@@ -4,19 +4,25 @@
 """Compact files read a row at a time, and one-hot columns expanded per batch
 (NFR-2.AC2 to AC4, ADR-0023 rules 5 and 6).
 
-👤 The owner implements :class:`CompactRows` and :func:`expand_batch` (ADR-0023, "Who
-writes what"). Until then they raise ``NotImplementedError`` and their tests are strict
-expected failures. The file format is in :mod:`stratal.train.table_stream`.
+👤 :class:`CompactRows` and :func:`expand_batch` are owner units (ADR-0023, "Who writes
+what"), written by the agent at the owner's request on 2026-11-28 ("You write them";
+ADR-0012's table). The file format is in :mod:`stratal.train.table_stream`.
 """
 
+from typing import Any
+
+import numpy as np
 import torch
+import torch.nn.functional as F
 from torch.utils.data import Dataset
 
 from stratal.train.table_prep import TablePrep
 from stratal.train.table_stream import CompactFile
 
+_DTYPES = {"float32": "<f4", "int32": "<i4", "int64": "<i8"}
 
-class CompactRows(Dataset):  # 👤 owner
+
+class CompactRows(Dataset):
     """A split's compact file as a dataset: row *i* is a slice of the memory-mapped
     inputs, with its target (ADR-0023 rule 5). Replaces :class:`~stratal.train.data.TensorRows`
     for tables and texts.
@@ -36,16 +42,42 @@ class CompactRows(Dataset):  # 👤 owner
     """
 
     def __init__(self, file: CompactFile) -> None:
-        raise NotImplementedError("NFR-2.AC4: owner unit, ADR-0023 rule 5")
+        self.file = file
+        self._inputs: Any = None
+        self._targets: Any = None
 
     def __len__(self) -> int:
-        raise NotImplementedError("NFR-2.AC4: owner unit, ADR-0023 rule 5")
+        return self.file.rows
+
+    def __getstate__(self) -> dict[str, Any]:
+        # A loader's worker process maps the files itself; a mapping is never pickled.
+        return {"file": self.file, "_inputs": None, "_targets": None}
+
+    def _open(self) -> None:
+        file = self.file
+        self._inputs = np.memmap(
+            file.inputs, dtype=_DTYPES[file.input_type], mode="r", shape=(file.rows, file.width)
+        )
+        self._targets = np.memmap(
+            file.targets, dtype=_DTYPES[file.target_type], mode="r", shape=(file.rows,)
+        )
 
     def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor]:
-        raise NotImplementedError("NFR-2.AC4: owner unit, ADR-0023 rule 5")
+        if not 0 <= index < self.file.rows:
+            raise IndexError(f"row {index} of {self.file.rows}")
+        if self._inputs is None:  # an empty file cannot be mapped; it has no rows to ask for
+            self._open()
+        inputs: Any = self._inputs
+        targets: Any = self._targets
+        # np.array copies the row out of the mapping, so the tensor owns its memory.
+        x = torch.from_numpy(np.array(inputs[index]))
+        if self.file.input_type == "int32":
+            x = x.long()  # token IDs, as torch.long today
+        y = torch.from_numpy(np.array(targets[index]))
+        return x, y
 
 
-def expand_batch(prep: TablePrep, x: torch.Tensor) -> torch.Tensor:  # 👤 owner
+def expand_batch(prep: TablePrep, x: torch.Tensor) -> torch.Tensor:
     """A batch of compact table rows ``(B, compact_width(prep))`` as the vectors
     :meth:`TablePrep.encode` gives, ``(B, prep.raw_width)``, float32 (ADR-0023 rule 6).
 
@@ -59,4 +91,12 @@ def expand_batch(prep: TablePrep, x: torch.Tensor) -> torch.Tensor:  # 👤 owne
       ``torch.tensor(prep.encode(columns), dtype=torch.float32)`` for the same rows.
     * A text's batch is never passed here: token IDs need no expansion.
     """
-    raise NotImplementedError("NFR-2.AC4: owner unit, ADR-0023 rule 6")
+    if not prep.categorical:
+        return x
+    lead = len(prep.numeric) + len(prep.ordinal)
+    parts = [x[:, :lead]]
+    for k, column in enumerate(prep.categorical):
+        slots = x[:, lead + k].long()
+        parts.append(F.one_hot(slots, num_classes=len(column.categories) + 1).to(x.dtype))
+    parts.append(x[:, lead + len(prep.categorical) :])
+    return torch.cat(parts, dim=1)

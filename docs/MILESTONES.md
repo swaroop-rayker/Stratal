@@ -896,8 +896,8 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 **Done when**
 
 - [x] Stubs with contracts and strict expected-failure tests (2026-11-28): `table_stream.py` and `compact_rows.py`; `tests/unit/test_NFR_2_AC4_streaming.py` (dev: the fit equal to `fit` with whole reads forbidden, the table and token files byte for byte) and `tests/unit/test_NFR_2_AC2_AC4_compact_rows.py` (torch: every batch equal in two epochs and after a resume, for tables and texts; memory on 100,000 against 2,000,000 rows); synthetic splits in `stratal.testing.synthetic_tables`
-- [ ] 👤 `test_NFR_2_AC4_*`: the owner's units pass, and their expected-failure markers are removed
-- [ ] `test_NFR_2_AC2_*`: memory does not grow with the rows, within the allowance
+- [x] 👤 `test_NFR_2_AC4_*`: the owner's units pass, and their expected-failure markers are removed (2026-11-28; written by the agent at the owner's request, "You write them"; `TablePrep.encode` now expands `TablePrep.compact`, so the in-memory and streamed paths share one encoder)
+- [x] `test_NFR_2_AC2_*`: memory does not grow with the rows, within the allowance (2026-11-28: the data path's peak 622 MiB at 100,000 rows, 688 MiB at 2,000,000; growth 66 MiB against 93 MiB allowed)
 - [ ] The train stage wired to the streamed path; the existing training, fine-tune and resume tests (`test_RUN_1_*`, `test_M10_networks.py`, `test_M11_fine_tune.py`, `test_M11b_encodings.py`) pass unchanged
 - [ ] `test_NFR_2_AC3_*` on the live stack: the household power split with `Date` and `Time` one-hot trains one epoch inside `worker-gpu`'s limit, its peak RSS in the run's events
 - [ ] Full `.\scripts\check.ps1 -Gpu`

@@ -151,7 +151,25 @@ class TablePrep:
 
     # ------------------------------------------------------------------ encoding
     def encode(self, columns: Mapping[str, Sequence[Any]]) -> list[list[float]]:
-        """Rows of features (values by column name, as lists) as encoded vectors."""
+        """Rows of features (values by column name, as lists) as encoded vectors: the
+        compact vectors (:meth:`compact`) with each one-hot column's slot index expanded."""
+        lead = len(self.numeric) + len(self.ordinal)
+        widths = [len(column.categories) + 1 for column in self.categorical]
+        rows: list[list[float]] = []
+        for compact in self.compact(columns):
+            vector = compact[:lead]
+            for k, width in enumerate(widths):
+                one_hot = [0.0] * width
+                one_hot[int(compact[lead + k])] = 1.0
+                vector.extend(one_hot)
+            vector.extend(compact[lead + len(widths) :])
+            rows.append(vector)
+        return rows
+
+    def compact(self, columns: Mapping[str, Sequence[Any]]) -> list[list[float]]:
+        """Rows of features as compact vectors (ADR-0023 rule 4): numeric and ordinal values
+        encoded, then one slot index per one-hot column (its 1.0's place in :meth:`encode`),
+        then the embedding indices."""
         names = self.names
         count = len(columns[names[0]]) if names else 0
         rows: list[list[float]] = [[] for _ in range(count)]
@@ -169,9 +187,7 @@ class TablePrep:
             unknown = len(column.categories)
             for i, value in enumerate(columns[column.name]):
                 slot = index.get(str(value), unknown) if value is not None else unknown
-                one_hot = [0.0] * (unknown + 1)
-                one_hot[slot] = 1.0
-                rows[i].extend(one_hot)
+                rows[i].append(float(slot))
         for column in self.embedded:
             index = {category: k for k, category in enumerate(column.categories)}
             unknown = len(column.categories)
@@ -267,7 +283,7 @@ class TablePrep:
         )
 
 
-def _median(values: list[float]) -> float:
+def _median(values: Sequence[float]) -> float:
     ordered = sorted(values)
     middle = len(ordered) // 2
     if not ordered:
@@ -275,7 +291,7 @@ def _median(values: list[float]) -> float:
     return ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
 
 
-def _spread(values: list[float]) -> tuple[float, float]:
+def _spread(values: Sequence[float]) -> tuple[float, float]:
     """Mean and population standard deviation; a constant column gets 1, not 0."""
     if not values:
         return 0.0, 1.0

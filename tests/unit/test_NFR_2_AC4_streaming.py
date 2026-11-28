@@ -63,7 +63,6 @@ def test_NFR_2_AC4_compact_width_is_one_number_per_column(tmp_path: Path) -> Non
     assert prep.raw_width == 1 + 1 + (3 + 1) + 1  # colour expands to its 3 categories + unknown
 
 
-@OWNER
 @TASKS
 def test_NFR_2_AC4_streamed_fit_equals_fit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, regression: bool
@@ -75,7 +74,6 @@ def test_NFR_2_AC4_streamed_fit_equals_fit(
     assert fit_streamed(path) == expected  # every statistic bit for bit, not approximately
 
 
-@OWNER
 @TASKS
 def test_NFR_2_AC4_compact_file_holds_the_layout(tmp_path: Path, regression: bool) -> None:
     path = table_split(tmp_path / "t.parquet", regression=regression)
@@ -97,7 +95,6 @@ def test_NFR_2_AC4_compact_file_holds_the_layout(tmp_path: Path, regression: boo
         assert _numbers(file.targets, "f" if regression else "q") == targets
 
 
-@OWNER
 def test_NFR_2_AC4_compact_file_streams_and_handles_an_empty_split(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -112,7 +109,6 @@ def test_NFR_2_AC4_compact_file_streams_and_handles_an_empty_split(
     assert not list((tmp_path / "compact").glob("*.part*"))
 
 
-@OWNER
 def test_NFR_2_AC4_token_file_holds_the_ids(tmp_path: Path) -> None:
     path = token_split(tmp_path / "tok.parquet", length=8)
     accepted = [r for r in iter_rows(path) if r["status"] == "accepted" and r["split"]]

@@ -50,7 +50,6 @@ def _assert_same(compact, memory, expand) -> None:
         assert torch.equal(yc, ym)
 
 
-@OWNER
 @pytest.mark.parametrize("regression", [False, True], ids=["classification", "regression"])
 def test_NFR_2_AC4_table_batches_equal_the_in_memory_path(tmp_path: Path, regression: bool) -> None:
     path = table_split(tmp_path / "t.parquet", regression=regression, rows=600)
@@ -81,7 +80,6 @@ def test_NFR_2_AC4_table_batches_equal_the_in_memory_path(tmp_path: Path, regres
         )
 
 
-@OWNER
 def test_NFR_2_AC4_token_batches_equal_the_in_memory_path(tmp_path: Path) -> None:
     path = token_split(tmp_path / "tok.parquet", rows=400, length=8)
     accepted = sorted(
@@ -135,7 +133,6 @@ def _peak(path: Path, out: Path) -> dict[str, int]:
     return dict(json.loads(done.stdout.strip().splitlines()[-1]))
 
 
-@OWNER
 def test_NFR_2_AC2_training_memory_does_not_grow_with_the_rows(tmp_path: Path) -> None:
     fit_streamed(
         table_split(tmp_path / "probe.parquet", regression=False)
@@ -148,4 +145,9 @@ def test_NFR_2_AC2_training_memory_does_not_grow_with_the_rows(tmp_path: Path) -
     )
 
     allowance = (2_000_000 - 100_000) * large["numeric"] * 8 + 64 * 2**20
+    mib = 2**20
+    print(
+        f"NFR-2.AC2: peak {small['peak'] / mib:.0f} MiB at 100,000 rows, "
+        f"{large['peak'] / mib:.0f} MiB at 2,000,000; allowance {allowance / mib:.0f} MiB"
+    )
     assert large["peak"] - small["peak"] <= allowance, (small, large)
