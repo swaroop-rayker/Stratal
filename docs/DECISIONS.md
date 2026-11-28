@@ -875,6 +875,18 @@ Newest entries go at the bottom of their section. All entries below date from th
 - **How:** llama.cpp reads its flags from `LLAMA_ARG_*` variables, which Ollama's runner inherits.
 - **Why:** The runner kept every prompt in RAM, up to 8 GiB by default, and the 1,000 MiB limit killed it after about fifteen RAG questions; RAG prompts share no prefix worth caching.
 
+## After M12: large tables
+
+**Streaming reads in the api** (NFR-2; E-024 to E-026)
+- **What:** The rows, distributions, diff, spec-check and run-check endpoints stream manifests; none loads a table whole.
+- **How:** Batches of rows or of a few columns; a side-by-side walk for the diff; `summarise_tabular` and `table_shape` keep only distinct values; every streaming Parquet read opens with `pre_buffer=False`.
+- **Why:** A 2,075,259-row table killed the api at its 400 MiB limit on four screens. PyArrow 26's default pre-buffering read ahead whole files even when reading in batches (331 MB against 3 MB on one scan).
+
+**Streaming training** — [ADR-0023](decisions/ADR-0023-streaming-training.md) (NFR-2.AC2 to AC4, CL-18; accepted 2026-11-28)
+- **What:** The train stage fits a table's preprocessing in one streamed pass, encodes rows compactly to a memory-mapped file per run, and expands one-hot columns per batch; texts use the same file with their token IDs.
+- **How:** The owner writes the fit, the encoding, the row reader and the expansion (👤); the agent writes stubs, failing tests, a fake, the wiring and the cleanup. The seeded epoch order is unchanged.
+- **Why:** NFR-2 says datasets are never fully loaded, but training loaded every row: 1.2 GB to read the power table, and about 18.9 GB to encode its one-hot dates, against `worker-gpu`'s 2.75 GB.
+
 ## GPU
 **GPU ownership** — [ADR-0006](decisions/ADR-0006-gpu-ownership-and-vram-policy.md)
 - **What:** One lease decides who may use the GPU; every GPU process runs under a hard VRAM cap.

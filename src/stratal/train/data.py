@@ -99,7 +99,8 @@ class EpochOrder(Sampler[int]):
 
 class TensorRows(Dataset):
     """Rows already in memory: encoded table rows or token IDs, with their targets (ADR-0019
-    rule 12). Tables and token sequences are small next to images, so no loader workers."""
+    rule 12). Training now streams them (:class:`~stratal.train.compact_rows.CompactRows`,
+    ADR-0023); this is the reference the streamed batches are tested against."""
 
     def __init__(self, inputs: torch.Tensor, targets: torch.Tensor) -> None:
         if len(inputs) != len(targets):
