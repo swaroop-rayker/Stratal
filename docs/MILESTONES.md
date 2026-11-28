@@ -902,7 +902,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 - [x] `test_NFR_2_AC3_*` on the live stack: the household power split with `Date` and `Time` one-hot trains one epoch inside `worker-gpu`'s limit, its peak RSS in the run's events (2026-11-28, `job_0140`: 2,049,280 rows, input 2,881, one epoch in 100 s; peak RSS 1,699 MiB of 2,750, about 740 MiB while the rows streamed, the rest CUDA's; `tests/acceptance/test_M12b_streaming_acceptance.py`)
 - [x] Full `.\scripts\check.ps1 -Gpu` (2026-11-28, about 1 h 40 min): format, lint and pyright clean; unit 655 passed (29 skipped, run in the workers); `ml` 36; frontend typecheck, lint (the one existing TanStack Virtual warning), raw-hex rule, Vitest 166 and build; integration 183; integration (ml) 15; `torch` 112; `gpu` 12. The first attempt stopped at lint on a long docstring line in the new acceptance test, fixed before the rerun
 - [x] Docs updated (ARCHITECTURE, DATA_MODEL, ADR-0023 As built, DECISIONS; learning notes §5p and Decisions §31, not committed) (2026-11-28)
-- [ ] Owner's OK to merge
+- [x] Owner's OK to merge ("Yes, merge and push", 2026-11-28; merged as `607bc50`)
 
 ## M13 — Router, tools, caption refinement
 
