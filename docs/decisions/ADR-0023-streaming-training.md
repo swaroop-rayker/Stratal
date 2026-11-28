@@ -108,3 +108,18 @@
 - **An iterable dataset that streams Parquet row groups through a shuffle buffer.** It uses the least memory, but the order is no longer an exact seeded permutation, so a resumed run would not replay the same batches. That would break ADR-0014 rule 5 and RUN-1.2.
 - **Raise `worker-gpu`'s memory limit.** That only moves the ceiling. With one-hot dates the run needs about 19 GB, which is more than the laptop has.
 - **A random sample of the rows.** It changes what the model learns. It is a modelling choice, not a fix for NFR-2.
+
+## As built (2026-11-28, M12b)
+
+- **Who wrote it.** The owner's units (rules 3 to 6) were written by the agent at the owner's request ("You write them", recorded in ADR-0012), after the stubs and strict expected-failure tests (`fbdd076`); the units in `06a4b7d`, the wiring after.
+- **One encoder.** `TablePrep.encode` was split into `TablePrep.compact` (rule 4's layout) and the expansion, so the in-memory path, `/predict` and the compact files share one encoder; `expand_batch` restores exactly `encode`'s vector per batch.
+- **The fit** reuses `table_prep`'s `_median` and `_spread` (widened from `list` to `Sequence` so they take `array('d')`); an ordinal column keeps each row's position with NaN for "missing or unknown" until the median is known. `test_NFR_2_AC4_streamed_fit_equals_fit` holds it equal to `fit` with `load_tabular` and `read_table` forbidden.
+- **Files** are written 4,096 rows at a time under `.part` names and renamed; `rows/rows.json` records the key (the dataset version and `TablePrep.to_json()`, or the token length and classes) and each file's rows, width and number types. A run reuses the files only when the key matches.
+- **Texts** take their classes from every accepted row with a split in one streamed pass, as before, and no longer load their rows.
+- **Cleanup.** `run_train` deletes `rows/` when the run completes, fails or is cancelled, and keeps it on `JobPaused`, `StageHandoff` and `StageWaiting`; scoring on test (`run_test_eval`, M11's *Score on test*) deletes it in a `finally`. A process killed outright leaves it, as it leaves checkpoints.
+- **Reporting.** A `prepare` substage ("Fitting the preprocessing", "Encoding rows: train … · val … · test … (MB, s)", or "Reusing the encoded rows from before the pause") and `peak_rss_mb` in the stage's metrics, from the job's own process.
+- **Loader workers** stay 0 by default for tables and texts: a row is a slice of a mapped file, with nothing to decode.
+- **Measured.**
+  - AC2: the data path's peak was 622 MiB at 100,000 synthetic rows and 688 MiB at 2,000,000 (66 MiB growth, 93 MiB allowed).
+  - AC3, live (`job_0140`, 2026-11-28): the household power split with `Date` and `Time` one-hot (input 2,881), Tabular MLP, one epoch on the GPU, batch 256. The fit took 11 s; encoding 2,049,280 rows into 70.4 MB of files took 22 s; the epoch and scoring finished in 100 s in all. Peak RSS 1,699 MiB of `worker-gpu`'s 2,750 (the monitor's samples: 1,698). The RSS stayed at about 740 MiB while the rows streamed and rose to 1,660 MiB when CUDA initialised, so the peak is CUDA's, not the rows'. Val R² 0.81 on `Voltage`; `rows/` was gone afterwards.
+  - Before M12b the same run could not start: `load_tabular` alone peaked at 1,203 MiB, and the dense one-hot train split would have been about 18.9 GB.

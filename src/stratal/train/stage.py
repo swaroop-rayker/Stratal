@@ -17,6 +17,11 @@ runs start from that base (REG-2.1). A pause records the run's version as
 the version becomes ``trained``, and only then are the checkpoints removed
 (REG-1.1, REG-1.2, REG-2.6). A retry of a run that already registered its
 weights returns that result without training again.
+
+A table or a text is never loaded whole (NFR-2, ADR-0023): its preprocessing is fitted
+in one streamed pass, its rows are written as compact files in the job's ``rows/``
+folder and read a row at a time, and a table's one-hot columns are expanded per batch.
+The files outlive a pause, a handoff or a wait, and are deleted when the run ends.
 """
 
 import gc
@@ -24,15 +29,18 @@ import json
 import math
 import os
 import random
+import shutil
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
+from pathlib import Path
 from typing import Any, cast
 
 import torch
 from sqlalchemy.orm import Session
 from torch import nn
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, default_collate
 
 from stratal.build.io import TRAIN_VRAM_FRACTION, image_shape
 from stratal.build.shapes import Shape
@@ -45,15 +53,22 @@ from stratal.eval import task_metrics
 from stratal.label.models import ModelInfo
 from stratal.mon.events import MetricValue, utc_now
 from stratal.registry import store
-from stratal.runtime.context import JobCancelled, JobContext, JobPaused, StageHandoff
+from stratal.runtime.context import (
+    JobCancelled,
+    JobContext,
+    JobPaused,
+    StageHandoff,
+    StageWaiting,
+)
 from stratal.runtime.gpu_lease import gpu_lease
 from stratal.runtime.jobs import config_hash
 from stratal.runtime.stages import StageResult, StageRun
 from stratal.storage.blobs import BlobStore
 from stratal.train import checkpoint as ckpt
-from stratal.train import device, table_prep, weights
+from stratal.train import device, table_prep, table_stream, weights
+from stratal.train.compact_rows import CompactRows, expand_batch
 from stratal.train.config import TrainConfig
-from stratal.train.data import EpochOrder, LabelledImages, TensorRows, split_items
+from stratal.train.data import EpochOrder, LabelledImages, split_items
 from stratal.train.memory import TrainingState, suggest_batch_size, training_oom_error
 from stratal.train.reference import build_model, parameter_count
 from stratal.train.table_input import graph_of, with_table_input
@@ -61,6 +76,10 @@ from stratal.train.table_input import graph_of, with_table_input
 STAGE = "train"
 PROGRESS_EVERY_S = 1.0
 VRAM_FRACTION = TRAIN_VRAM_FRACTION
+ROWS_DIR = "rows"
+"""Beside ``checkpoints`` in the job's folder: the compact files (ADR-0023 rule 8)."""
+ROWS_KEY = "rows.json"
+"""What the compact files were made from; a resume reuses them only when it matches."""
 TRIAL_RESULT = "result.json"
 """A finished trial's metrics and history, beside its weights (ADR-0018 rule 7)."""
 """The per-process cap (ADR-0006 rule 8)."""
@@ -125,7 +144,22 @@ def _head_prefix(model: nn.Module) -> str:
     return last + "."
 
 
-def _loader(dataset: Any, *, batch: int, sampler: Any, workers: int, cuda: bool) -> DataLoader:
+def _expand(prep: table_prep.TablePrep, items: list[Any]) -> Any:
+    """A table's collate step: stack the compact rows, then expand one-hot columns
+    (ADR-0023 rule 6). Module level, so a loader's worker processes can pickle it."""
+    x, y = default_collate(items)
+    return expand_batch(prep, x), y
+
+
+def _loader(
+    dataset: Any,
+    *,
+    batch: int,
+    sampler: Any,
+    workers: int,
+    cuda: bool,
+    collate: Callable[[list[Any]], Any] | None = None,
+) -> DataLoader:
     # Its own generator, so creating the loader never draws from the global random
     # state, which a checkpoint restores exactly (ADR-0014 rule 5).
     return DataLoader(
@@ -135,6 +169,7 @@ def _loader(dataset: Any, *, batch: int, sampler: Any, workers: int, cuda: bool)
         num_workers=workers,
         pin_memory=cuda,
         generator=torch.Generator().manual_seed(0),
+        collate_fn=collate,
     )
 
 
@@ -148,6 +183,11 @@ class _Run:
         self.units = units
         self.hash = config_hash(config.model_dump(mode="json"))
         self.folder = ckpt.checkpoint_dir(run.data_dir, run.ctx.job_id)
+        self.rows_dir = self.folder.parent / ROWS_DIR
+        """A table's or text's compact files (ADR-0023 rule 8): kept across a pause, a
+        handoff or a wait, deleted when the run ends."""
+        self.collate: Callable[[list[Any]], Any] | None = None
+        """A table's collate step, which expands one-hot columns; ``None`` otherwise."""
         self.trial: Any = None
         """For an ``hpo_trial`` job: its link to the study (ADR-0018 rules 5 to 7)."""
         self.parent: Any = None
@@ -180,21 +220,12 @@ class _Run:
             assert dataset is not None
             self.dataset_id, self.dataset_slug = dataset.id, dataset.slug
             self.dtype = version.dtype
-            if self.dtype == LABELLED_TEXT:
-                rows = list(
-                    registry.load_version(
-                        session,
-                        self.run.data_dir,
-                        version_id,
-                        columns=["row_key", "status", "split", "label", "tokens"],
-                    )
-                )
-            elif self.dtype != TABULAR:
+            if self.dtype not in (TABULAR, LABELLED_TEXT):
                 rows = list(registry.load_version(session, self.run.data_dir, version_id))
         if self.dtype == TABULAR:
             self._prepare_table(manifest)
         elif self.dtype == LABELLED_TEXT:
-            self._prepare_text(manifest, rows)
+            self._prepare_text(manifest)
         else:
             self._prepare_images(rows)
         if len(self.train) == 0 or len(self.val) == 0:
@@ -205,8 +236,10 @@ class _Run:
             )
         self.outputs = len(self.classes) if self.task == "classification" else 1
         self.device = _device(self.config.device)
-        in_memory = self.dtype in (TABULAR, LABELLED_TEXT)
-        default_workers = 0 if in_memory else 4 if self.device == "cuda" else 1
+        # A table's or text's row is a slice of a mapped file: no decoding to spread over
+        # worker processes, unlike an image (ADR-0023 rule 5).
+        compact = self.dtype in (TABULAR, LABELLED_TEXT)
+        default_workers = 0 if compact else 4 if self.device == "cuda" else 1
         self.workers = (
             self.config.loader_workers
             if self.config.loader_workers is not None
@@ -249,13 +282,94 @@ class _Run:
         self.shape = cast(tuple[int, int, int], image_shape(rows).dims)  # one rule with the builder
         self.input = Shape("image", self.shape)
 
-    def _prepare_table(self, manifest: Any) -> None:
-        """A table: the fitted encoding from train (ADR-0019 rules 12 to 14, ML-1.3)."""
-        from stratal.ml.data import load_tabular
+    def _compact_files(
+        self, key: dict[str, Any], write: Callable[[str], table_stream.CompactFile]
+    ) -> dict[str, table_stream.CompactFile]:
+        """The three splits' compact files: reused when a paused or handed-off run made
+        them from the same input (``key``), else written (ADR-0023 rule 8)."""
+        recorded = self.rows_dir / ROWS_KEY
+        if recorded.is_file():
+            kept = json.loads(recorded.read_text(encoding="utf-8"))
+            kept_files = {
+                split: table_stream.CompactFile(
+                    Path(f["inputs"]),
+                    Path(f["targets"]),
+                    f["rows"],
+                    f["width"],
+                    f["input_type"],
+                    f["target_type"],
+                )
+                for split, f in kept.get("files", {}).items()
+            }
+            if kept.get("key") == key and all(
+                f.inputs.is_file() and f.targets.is_file() for f in kept_files.values()
+            ):
+                self.ctx.emit(
+                    stage=STAGE,
+                    substage="prepare",
+                    message="Reusing the encoded rows from before the pause",
+                    metrics={"encoded_rows": sum(f.rows for f in kept_files.values())},
+                )
+                return kept_files
+        self.remove_rows()
+        started = time.monotonic()
+        self.ctx.emit(stage=STAGE, substage="prepare", message="Encoding rows")
+        files: dict[str, table_stream.CompactFile] = {}
+        for split in ("train", "val", "test"):
+            files[split] = write(split)
+        size = sum(f.inputs.stat().st_size + f.targets.stat().st_size for f in files.values())
+        record = {
+            "key": key,
+            "files": {
+                split: {
+                    "inputs": str(f.inputs),
+                    "targets": str(f.targets),
+                    "rows": f.rows,
+                    "width": f.width,
+                    "input_type": f.input_type,
+                    "target_type": f.target_type,
+                }
+                for split, f in files.items()
+            },
+        }
+        partial_key = recorded.with_name(ROWS_KEY + ".part")
+        partial_key.write_text(json.dumps(record), encoding="utf-8")
+        os.replace(partial_key, recorded)
+        self.ctx.emit(
+            stage=STAGE,
+            substage="prepare",
+            message="Encoded rows: "
+            + " · ".join(f"{split} {f.rows:,}" for split, f in files.items())
+            + f" ({size / MB:.1f} MB, {time.monotonic() - started:.0f} s)",
+            metrics={
+                "encoded_rows": sum(f.rows for f in files.values()),
+                "encoded_mb": round(size / MB, 1),
+                "encode_s": round(time.monotonic() - started, 1),
+            },
+        )
+        return files
 
-        data = load_tabular(manifest)
-        self.table_schema = data.schema
-        fitted = table_prep.fit(data)
+    def remove_rows(self) -> None:
+        """Delete the compact files (ADR-0023 rule 8)."""
+        shutil.rmtree(self.rows_dir, ignore_errors=True)
+
+    def _prepare_table(self, manifest: Any) -> None:
+        """A table: the fitted encoding from train (ADR-0019 rules 12 to 14, ML-1.3), fitted
+        in one streamed pass and written as compact files read a row at a time (NFR-2,
+        ADR-0023): the table is never in memory."""
+        from stratal.data.records import table_schema_of
+
+        self.table_schema = table_schema_of(manifest)
+        started = time.monotonic()
+        self.ctx.emit(stage=STAGE, substage="prepare", message="Fitting the preprocessing")
+        fitted = table_stream.fit_streamed(manifest)
+        self.ctx.emit(
+            stage=STAGE,
+            substage="prepare",
+            message=f"Fitted the preprocessing on the train split "
+            f"({time.monotonic() - started:.0f} s)",
+            metrics={"fit_s": round(time.monotonic() - started, 1)},
+        )
         prep: table_prep.TablePrep = fitted
         if self.parent is not None:
             # The weights were learnt for the parent's scaling and encoding: keep them, a
@@ -278,24 +392,21 @@ class _Run:
         self.task = prep.task
         self.classes = list(prep.classes)
         self.noun = "rows"
-        target_type = torch.long if self.task == "classification" else torch.float32
-
-        def rows(split: str) -> TensorRows:
-            part = data.splits[split]
-            assert self.prep is not None
-            x = torch.tensor(self.prep.encode(part.columns), dtype=torch.float32)
-            x = x.reshape(len(part), self.prep.raw_width)
-            y = torch.tensor(self.prep.target(part.target) if len(part) else [], dtype=target_type)
-            return TensorRows(x, y)
-
-        self.train, self.val, self.test = rows("train"), rows("val"), rows("test")
+        key = {"version": self.run.input_version_id, "prep": prep.to_json()}
+        files = self._compact_files(
+            key, lambda split: table_stream.encode_compact(prep, manifest, split, self.rows_dir)
+        )
+        self.train, self.val, self.test = (CompactRows(files[s]) for s in ("train", "val", "test"))
+        self.collate = partial(_expand, prep)
         self.input = Shape("vector", (prep.width,))
         self.shape = self.input.dims
 
-    def _prepare_text(self, manifest: Any, rows: list[dict[str, Any]]) -> None:
+    def _prepare_text(self, manifest: Any) -> None:
         """Token IDs from the tokenize stage, L and the vocabulary from its metadata
-        (ADR-0019 rules 9 and 12)."""
-        from stratal.data.tokenize import decode_tokens, vocab_of
+        (ADR-0019 rules 9 and 12), written as compact files read a row at a time (NFR-2,
+        ADR-0023 rule 7)."""
+        from stratal.data.tokenize import vocab_of
+        from stratal.storage.manifest import iter_rows
 
         vocab = vocab_of(manifest)
         if vocab is None:
@@ -305,22 +416,22 @@ class _Run:
                 suggested_action="Run the labelled-text pipeline through its tokenize stage.",
             )
         length, size = int(vocab["max_length"]), int(vocab["size"])
-        accepted = sorted(
-            (r for r in rows if r["status"] == "accepted" and r["split"]),
-            key=lambda r: str(r["row_key"]),
-        )
-        self.classes = sorted({str(r["label"]) for r in accepted})
-        index = {name: i for i, name in enumerate(self.classes)}
+        # The classes of every accepted row with a split, as before; one streamed pass.
+        labels = {
+            str(r["label"])
+            for r in iter_rows(manifest, columns=["status", "split", "label"], batch_size=20_000)
+            if r["status"] == "accepted" and r["split"]
+        }
+        self.classes = sorted(labels)
         self.noun = "texts"
-
-        def rows_of(split: str) -> TensorRows:
-            part = [r for r in accepted if r["split"] == split]
-            x = torch.tensor([decode_tokens(str(r["tokens"])) for r in part], dtype=torch.long)
-            x = x.reshape(len(part), length)
-            y = torch.tensor([index[str(r["label"])] for r in part], dtype=torch.long)
-            return TensorRows(x, y)
-
-        self.train, self.val, self.test = rows_of("train"), rows_of("val"), rows_of("test")
+        key = {"version": self.run.input_version_id, "length": length, "classes": self.classes}
+        files = self._compact_files(
+            key,
+            lambda split: table_stream.encode_tokens_compact(
+                manifest, split, self.rows_dir, length=length, classes=self.classes
+            ),
+        )
+        self.train, self.val, self.test = (CompactRows(files[s]) for s in ("train", "val", "test"))
         self.input = Shape("tokens", (length,), vocab=size)
         self.shape = self.input.dims
 
@@ -438,6 +549,7 @@ class _Run:
                 sampler=sampler,
                 workers=self.workers,
                 cuda=cuda,
+                collate=self.collate,
             )
             window_start, window_steps, window_samples = time.monotonic(), 0, 0
             loss_sum = torch.zeros((), device=self.device)
@@ -664,7 +776,12 @@ class _Run:
         """``count`` batches of the run's own training data, repeating if it is small."""
         sampler = EpochOrder(len(self.train), seed=self.config.seed, epoch=0)
         loader = _loader(
-            self.train, batch=self.config.batch_size, sampler=sampler, workers=0, cuda=False
+            self.train,
+            batch=self.config.batch_size,
+            sampler=sampler,
+            workers=0,
+            cuda=False,
+            collate=self.collate,
         )
         batches: list[tuple[torch.Tensor, torch.Tensor]] = []
         while len(batches) < count:
@@ -751,7 +868,12 @@ class _Run:
         model.eval()
         total_loss, correct, seen = 0.0, 0, 0
         loader = _loader(
-            self.val, batch=512, sampler=None, workers=self.workers, cuda=self.device == "cuda"
+            self.val,
+            batch=512,
+            sampler=None,
+            workers=self.workers,
+            cuda=self.device == "cuda",
+            collate=self.collate,
         )
         with torch.no_grad():
             for x, y in loader:
@@ -855,7 +977,12 @@ class _Run:
         truth: list[Any] = []
         guess: list[Any] = []
         loader = _loader(
-            dataset, batch=512, sampler=None, workers=self.workers, cuda=self.device == "cuda"
+            dataset,
+            batch=512,
+            sampler=None,
+            workers=self.workers,
+            cuda=self.device == "cuda",
+            collate=self.collate,
         )
         with torch.no_grad():
             for x, y in loader:
@@ -1219,6 +1346,29 @@ class _Run:
         )
 
 
+def _test_scores(
+    run: StageRun, training: _Run, config: TrainConfig, weights_path: str
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A registered version's scores on its split's test rows; the encoded rows are
+    deleted afterwards, whatever happens (ADR-0023 rule 8)."""
+    try:
+        training.prepare()
+        model = with_table_input(
+            build_model(config.model, training.input, training.outputs), training.prep
+        )
+        weights.load_into(model, run.data_dir / weights_path)
+        if training.device != "cuda":
+            return training._final_scores(model, ("test",))
+        with gpu_lease(run.engine, holder=f"{run.ctx.job_id}/test_eval", wait_s=60):
+            torch.cuda.set_per_process_memory_fraction(VRAM_FRACTION)
+            scores = training._final_scores(model.to("cuda"), ("test",))
+            del model
+            torch.cuda.empty_cache()
+            return scores
+    finally:
+        training.remove_rows()
+
+
 def run_test_eval(run: StageRun, units: TrainUnits = OWNER_UNITS) -> StageResult:
     """A deep-learning study's ``test_eval`` stage: the registered best version scored on
     the test split, once (HPO-1.4, ADR-0018 rule 8). A retry after the write returns
@@ -1247,19 +1397,7 @@ def run_test_eval(run: StageRun, units: TrainUnits = OWNER_UNITS) -> StageResult
     config_json, weights_path, dataset_version = found
     config = TrainConfig.model_validate(config_json)
     training = _Run(replace(run, input_version_id=dataset_version), config, units)
-    training.prepare()
-    model = with_table_input(
-        build_model(config.model, training.input, training.outputs), training.prep
-    )
-    weights.load_into(model, run.data_dir / weights_path)
-    if training.device == "cuda":
-        with gpu_lease(run.engine, holder=f"{run.ctx.job_id}/test_eval", wait_s=60):
-            torch.cuda.set_per_process_memory_fraction(VRAM_FRACTION)
-            scalars, detail = training._final_scores(model.to("cuda"), ("test",))
-            del model
-            torch.cuda.empty_cache()
-    else:
-        scalars, detail = training._final_scores(model, ("test",))
+    scalars, detail = _test_scores(run, training, config, weights_path)
     test = {k: v for k, v in scalars.items() if k.startswith("test_")}
     wrote = hpo_store.record_test_once(run.engine, study_id, {**test, "detail": detail.get("test")})
     if wrote:
@@ -1306,19 +1444,7 @@ def _score_version(run: StageRun, version_id: str, units: TrainUnits) -> StageRe
         update={"init_from": None, "reset_head": False, "freeze": []}
     )
     training = _Run(replace(run, input_version_id=dataset_version), config, units)
-    training.prepare()
-    model = with_table_input(
-        build_model(config.model, training.input, training.outputs), training.prep
-    )
-    weights.load_into(model, run.data_dir / weights_path)
-    if training.device == "cuda":
-        with gpu_lease(run.engine, holder=f"{run.ctx.job_id}/test_eval", wait_s=60):
-            torch.cuda.set_per_process_memory_fraction(VRAM_FRACTION)
-            scalars, detail = training._final_scores(model.to("cuda"), ("test",))
-            del model
-            torch.cuda.empty_cache()
-    else:
-        scalars, detail = training._final_scores(model, ("test",))
+    scalars, detail = _test_scores(run, training, config, weights_path)
     test = {k: v for k, v in scalars.items() if k.startswith("test_")}
     with Session(run.engine) as session, session.begin():
         row = session.get(ModelVersion, version_id, with_for_update=True)
@@ -1346,6 +1472,19 @@ def run_train(run: StageRun, units: TrainUnits = OWNER_UNITS) -> StageResult:
     training = _Run(run, config, units)
     finished = training.already_registered()
     if finished is not None:
+        training.remove_rows()
         return finished
-    training.prepare()
-    return training.execute()
+    try:
+        training.prepare()
+        result = training.execute()
+    except (JobPaused, StageHandoff, StageWaiting):
+        raise  # the run comes back: its encoded rows are reused (ADR-0023 rule 8)
+    except BaseException:
+        training.remove_rows()  # failed or cancelled: nothing will read them again
+        raise
+    training.remove_rows()
+    # The job's own process (ADR-0003): its peak is this run's (NFR-2.AC3).
+    import resource
+
+    result.metrics["peak_rss_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
+    return result
