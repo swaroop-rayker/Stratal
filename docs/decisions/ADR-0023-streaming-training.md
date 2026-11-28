@@ -1,6 +1,6 @@
 # ADR-0023 — Streaming training on tables and texts
 
-**Status:** Proposed on 2026-11-28, for the owner's review. Nothing in SPEC.md or the code changes until it is accepted. Revises [ADR-0019](ADR-0019-tabular-and-text-models.md) rules 12 and 13 where they assume a table fits in memory.
+**Status:** Accepted by the owner on 2026-11-28 ("Approve as proposed"). Open questions 1 to 3 are settled as proposed: tables and texts together, encoded files per run, one-hot expanded in the loader. Questions 4 (classical batch learning) and 5 (which milestone) had no proposal and are still open. Revises [ADR-0019](ADR-0019-tabular-and-text-models.md) rules 12 and 13 where they assume a table fits in memory.
 
 ## Context
 

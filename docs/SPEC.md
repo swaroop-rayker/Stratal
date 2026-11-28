@@ -497,6 +497,9 @@ The sampler runs as a separate process/thread from the jobs (this is what NFR-13
   - `NFR-1.AC1` logged peak per job.
 - **NFR-2** `⚑ CL-03` RAM: peak < 9 GB across all Stratal containers, with the WSL VM capped at 10 GB; datasets are streamed, never fully loaded.
   - `NFR-2.AC1` memory profile on a 20k-image run.
+  - `NFR-2.AC2` `⚑ CL-18` 👤 A network trains on a table and on a text with the train stage's memory bounded by the batch and by per-column statistics, not by the rows: on synthetic tables of 100,000 and 2,000,000 rows with the same columns, the stage's peak RSS differs by at most (rows × numeric columns × 8 bytes) + 64 MiB.
+  - `NFR-2.AC3` `⚑ CL-18` 👤 On the household power split, with `Date` and `Time` one-hot (2,881 inputs), a network trains for one epoch inside `worker-gpu`'s memory limit, and its peak RSS is recorded in the run's events.
+  - `NFR-2.AC4` `⚑ CL-18` 👤 Streaming changes no result: on the same table, seed and config, the fitted preprocessing and every batch's tensors equal those of the in-memory path, and a paused run resumes into the same batches (RUN-1.2).
 - **NFR-3** Throughput: captioning ≥ 2 img/s on the RTX 4050 (benchmark, then adjust the target).
   - `NFR-3.AC1` benchmark in README.
 - **NFR-4** Reproducibility: same data + config + seed → same splits, same version IDs, and metrics within tolerance.
@@ -827,6 +830,7 @@ Every difference from the input. All entries were approved by the owner on 2026-
 | CL-15 | NFR-11 to NFR-13 | Stated three times, in two wordings. Long form (twice): `NFR-11 Overhead: monitoring shall use < 2% CPU and add < 1% to job runtime. — AC: benchmark with monitoring on vs off.` `NFR-12 Retention: per-second samples kept 7 days, then downsampled to 1-minute averages. — AC: retention job verified.` `NFR-13 Independence: if the monitoring process crashes, jobs must not crash, and the reverse. — AC: kill the monitor mid-job → job continues.` Short form (once): `NFR-11 Monitoring overhead: < 2% CPU, < 1% added job runtime. -- AC: benchmark monitoring on vs off.` `NFR-12 Telemetry retention: per-second samples kept 7 days, then downsampled to 1-minute averages. -- AC: retention job verified.` `NFR-13 Independence: monitor crash must not crash jobs, and vice versa. -- AC: kill monitor mid-job -> job continues.` | One statement each, in §4, using the long form's sentence and the short form's label | Same meaning stated three times |
 | CL-16 | Section numbers | Section 8 absent; "UI/UX workflow" and "GATE 0" unnumbered | Numbered §8, §9.2 and §9.3 | So every part can be cited |
 | CL-17 | DATA-2 | (unstated) | "Remove" means mark and keep, with duplicate-group IDs | Needed for leakage-safe splits in DATA-4 |
+| CL-18 | NFR-2 | (no acceptance criterion for training) | `NFR-2.AC2` to `AC4`: the train stage streams tables and texts (owner-implemented) | Accepted 2026-11-28. A 2-million-row table could not be trained: the stage loaded and encoded every row first. E-024 to E-026 fixed the same flaw elsewhere. [ADR-0023](decisions/ADR-0023-streaming-training.md) |
 
 ## Appendix B — Open clarifications (not yet approved)
 
