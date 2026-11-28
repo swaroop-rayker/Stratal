@@ -875,6 +875,33 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 - [ ] Demo: ingest the documentation, build two index versions with different chunk sizes and read their hit@5 on SCR-06; ask SCR-12 questions with citations, and one it must decline; search "dogs at night"; start a training run and watch chat give the GPU back
   - Run by the agent on 2026-11-27: the docs ingested (`job_0129`, `job_0131`); two index versions, 256 and 128 tokens, hit@5 0.88 and 0.92 on SCR-06 (question set v2); RAG answers with citations on SCR-12; image search ("a red bus on a city street", ten red buses); a training run (`job_0137`) took the GPU about 4 s after asking for it, chat meanwhile refused with `gpu_busy` naming it, and the LLM reloaded in 4.8 s after. Waiting for the owner: the threshold, so a question can be declined, and the verdict on "dogs at night"
 - [x] Docs updated (ARCHITECTURE, DATA_MODEL, API, ERRORS; learning notes) (2026-11-27; also DECISIONS, ADR-0021 and ADR-0022 As built; learning notes §30 and §5o, not committed)
+- [x] Owner's OK to merge ("Yes, merge and push", 2026-11-27; merged as `448852a`)
+
+**Fixed after the merge** (2026-11-27 and 28, each merged with the owner's OK): opening, building on, comparing and starting a run on the 2,075,259-row household power split killed `api` at its 400 MiB limit. The rows, distributions, diff, spec-check and run-check endpoints now stream, and every streaming Parquet read turns off PyArrow's pre-buffering (E-024 `0800b74`, E-025 `55d5768`, E-026 `e2cad5f`; guards `test_NFR_2_*`).
+
+## M12b — Streaming training
+
+**Size** M · **Branch** `m12b-streaming-training` · **Serves** NFR-2.AC2, NFR-2.AC3, NFR-2.AC4 (CL-18) · Added at the owner's request on 2026-11-28 ("Truly streaming training. draft it", ADR-0023 "Approve as proposed", then "Own milestone first"). It comes before M13, as M11b came after M11; the letter keeps M13's number.
+
+**Before starting:** ADR-0023 accepted (2026-11-28; open questions 1 to 3 as proposed). Still open: question 4 (classical batch learning, later, now or never), which M12b does not need.
+
+**Scope**
+
+- 👤 The streamed fit, equal to `fit` (rule 3): `stratal.train.table_stream.fit_streamed`.
+- 👤 Compact files for tables and texts (rules 4 and 7): `encode_compact`, `encode_tokens_compact`.
+- 👤 Reading them by row and expanding one-hot columns per batch (rules 5 and 6): `stratal.train.compact_rows.CompactRows`, `expand_batch`.
+- The agent's part: the stubs and strict expected-failure tests (delivered first), a fake for the wiring, the train stage wired to the streamed path for tables and texts with the files in the run's folder (kept across a pause, deleted at the end, rebuilt if missing), the substages "Fitting the preprocessing" and "Encoding rows", and the docs (ARCHITECTURE, DATA_MODEL for the run folder, ADR-0023's As built).
+- No screen changes.
+
+**Done when**
+
+- [x] Stubs with contracts and strict expected-failure tests (2026-11-28): `table_stream.py` and `compact_rows.py`; `tests/unit/test_NFR_2_AC4_streaming.py` (dev: the fit equal to `fit` with whole reads forbidden, the table and token files byte for byte) and `tests/unit/test_NFR_2_AC2_AC4_compact_rows.py` (torch: every batch equal in two epochs and after a resume, for tables and texts; memory on 100,000 against 2,000,000 rows); synthetic splits in `stratal.testing.synthetic_tables`
+- [ ] 👤 `test_NFR_2_AC4_*`: the owner's units pass, and their expected-failure markers are removed
+- [ ] `test_NFR_2_AC2_*`: memory does not grow with the rows, within the allowance
+- [ ] The train stage wired to the streamed path; the existing training, fine-tune and resume tests (`test_RUN_1_*`, `test_M10_networks.py`, `test_M11_fine_tune.py`, `test_M11b_encodings.py`) pass unchanged
+- [ ] `test_NFR_2_AC3_*` on the live stack: the household power split with `Date` and `Time` one-hot trains one epoch inside `worker-gpu`'s limit, its peak RSS in the run's events
+- [ ] Full `.\scripts\check.ps1 -Gpu`
+- [ ] Docs updated (ARCHITECTURE, DATA_MODEL, ADR-0023 As built, DECISIONS; learning notes)
 - [ ] Owner's OK to merge
 
 ## M13 — Router, tools, caption refinement
