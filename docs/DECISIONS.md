@@ -887,6 +887,16 @@ Newest entries go at the bottom of their section. All entries below date from th
 - **How:** The owner writes the fit, the encoding, the row reader and the expansion (👤); the agent writes stubs, failing tests, a fake, the wiring and the cleanup. The seeded epoch order is unchanged.
 - **Why:** NFR-2 says datasets are never fully loaded, but training loaded every row: 1.2 GB to read the power table, and about 18.9 GB to encode its one-hot dates, against `worker-gpu`'s 2.75 GB.
 
+**Classical models on large tables** — [ADR-0019](decisions/ADR-0019-tabular-and-text-models.md) Addendum C (NFR-2, ML-1.3; accepted 2026-11-29; E-028)
+- **What:** A classical run's table is loaded as Arrow columns, and its one-hot columns reach scikit-learn as a sparse matrix, except for gradient boosting and Gaussian naive Bayes, which refuse sparse input.
+- **How:** `load_tabular` builds each split 50,000 rows at a time through `to_arrow`; `OneHotEncoder(sparse_output=True)` for estimators outside `DENSE_ONLY`, found by fitting all 14; Ridge's iterative solver tightened to `tol=1e-10`. Tests hold the load equal to the old lists and each estimator's model equal sparse or dense; random forests, by the owner's choice, within 2 %.
+- **Why:** Lasso on the 2-million-row power table needed about 1.5 GB to load and 38 GB of dense one-hot matrix, 99.7 % zeros; it now trains in 27 s at 1.2 GB.
+
+**A scale test for every table path** (NFR-2; 2026-11-29)
+- **What:** `tests/acceptance/test_NFR_2_scale.py` drives a synthetic 2,000,000-row table through every endpoint and job kind that reads a table.
+- **How:** A job that dies, an api that stops answering, or a job above 90 % of its container's limit fails it; known gaps are strict expected failures (the split stage, E-027).
+- **Why:** Six paths loaded a whole table and were found one by one by the owner, because every test used a few hundred rows.
+
 ## GPU
 **GPU ownership** — [ADR-0006](decisions/ADR-0006-gpu-ownership-and-vram-policy.md)
 - **What:** One lease decides who may use the GPU; every GPU process runs under a hard VRAM cap.

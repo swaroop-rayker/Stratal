@@ -38,7 +38,12 @@ def build_estimator(spec: SklearnSpec, task: Task, seed: int) -> Any:
     if name == "linear":
         return _sk("linear_model").LinearRegression(fit_intercept=p["fit_intercept"])
     if name == "ridge":
-        return _sk("linear_model").Ridge(alpha=p["alpha"], fit_intercept=p["fit_intercept"])
+        # "auto" solves a dense matrix exactly (Cholesky, which ignores ``tol``), as before;
+        # for a sparse one it iterates (sparse_cg) and stops at ``tol``, 1e-4 by default,
+        # which gave a model 8e-4 away from the exact one. 1e-10 makes it agree (rule 35).
+        return _sk("linear_model").Ridge(
+            alpha=p["alpha"], fit_intercept=p["fit_intercept"], tol=1e-10
+        )
     if name == "lasso":
         return _sk("linear_model").Lasso(
             alpha=p["alpha"], max_iter=p["max_iter"], random_state=seed
@@ -135,16 +140,30 @@ def build_estimator(spec: SklearnSpec, task: Task, seed: int) -> Any:
     raise AssertionError(f"no estimator {name}")
 
 
+DENSE_ONLY = frozenset({"gradient_boosting", "naive_bayes"})
+"""Estimators that refuse a sparse matrix (scikit-learn 1.9's HistGradientBoosting and
+GaussianNB), found by fitting every estimator on one (2026-11-29); the others get the
+one-hot columns sparse (ADR-0019 rule 35). ``test_ML_1_3_each_estimator_gets_the_input_it
+_accepts`` keeps this set true."""
+
+
 def preprocessor(
     numeric: list[str],
     categorical: list[str],
     ordinal: list[tuple[str, tuple[str, ...]]] | None = None,
+    *,
+    sparse: bool = False,
 ) -> Any:
     """Imputing, scaling and encoding, fitted with the pipeline on train only (ML-1.3).
 
     An ``ordinal`` column (DATA-7.3) is encoded in its given order; a value outside the
     order, or missing, becomes -1 and is then imputed with the median position and
-    scaled like a number (ADR-0019 rule 29)."""
+    scaled like a number (ADR-0019 rule 29).
+
+    With ``sparse``, the one-hot encoder's output is sparse, and the transformer returns a
+    sparse matrix when most of it is zeros (scikit-learn's ``sparse_threshold``, 0.3): the
+    same numbers without the zeros, which is what lets a table with thousands of
+    categories fit in memory (NFR-2, ADR-0019 rule 35)."""
     pipeline, compose = _sk("pipeline"), _sk("compose")
     impute, prep = _sk("impute"), _sk("preprocessing")
     parts: list[tuple[str, Any, list[str]]] = []
@@ -170,7 +189,7 @@ def preprocessor(
                         ("impute", impute.SimpleImputer(strategy="constant", fill_value="missing")),
                         (
                             "encode",
-                            prep.OneHotEncoder(handle_unknown="ignore", sparse_output=False),
+                            prep.OneHotEncoder(handle_unknown="ignore", sparse_output=sparse),
                         ),
                     ]
                 ),
@@ -204,12 +223,24 @@ def preprocessor(
 
 def build_pipeline(spec: SklearnSpec, data: TabularData, seed: int) -> Any:
     task = task_for(spec.estimator, data.task)
+    sparse = spec.estimator not in DENSE_ONLY
     return _sk("pipeline").Pipeline(
         [
-            ("preprocess", preprocessor(data.numeric, data.categorical, data.ordinal)),
+            (
+                "preprocess",
+                preprocessor(data.numeric, data.categorical, data.ordinal, sparse=sparse),
+            ),
             ("model", build_estimator(spec, task, seed)),
         ]
     )
+
+
+def _row(encoded: Any, i: int) -> list[float]:
+    """Row ``i`` of an encoded matrix, dense or sparse, as numbers."""
+    row = encoded[i]
+    if hasattr(row, "toarray"):
+        row = row.toarray()[0]
+    return [float(x) for x in row]
 
 
 @dataclass(frozen=True)
@@ -278,9 +309,7 @@ def score(pipeline: Any, data: TabularData, spec: SklearnSpec, splits: tuple[str
     detail["train"] = train
     kept = [i for i, v in enumerate(labels) if v != -1]
     if 2 <= len(clusters) < len(kept):
-        m = task_metrics.clustering(
-            [[float(x) for x in encoded[i]] for i in kept], [labels[i] for i in kept]
-        )
+        m = task_metrics.clustering([_row(encoded, i) for i in kept], [labels[i] for i in kept])
         scalars["silhouette"] = round(m.silhouette, 6)
         scalars["davies_bouldin"] = round(m.davies_bouldin, 6)
         train.update(silhouette=m.silhouette, davies_bouldin=m.davies_bouldin)

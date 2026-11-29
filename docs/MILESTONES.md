@@ -904,6 +904,13 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 - [x] Docs updated (ARCHITECTURE, DATA_MODEL, ADR-0023 As built, DECISIONS; learning notes §5p and Decisions §31, not committed) (2026-11-28)
 - [x] Owner's OK to merge ("Yes, merge and push", 2026-11-28; merged as `607bc50`)
 
+**Fixed after the merge** (branch `fix-large-tables`, 2026-11-29)
+
+- [x] The scale test (`tests/acceptance/test_NFR_2_scale.py`): a synthetic 2,000,000-row table through every endpoint and job kind that reads a table; a job above 90 % of its container's limit fails it. First live results: every endpoint answers (diff 25 s), the network trains at 1,695 of 2,750 MiB
+- [x] Classical models on large tables (E-028, ADR-0019 Addendum C, accepted 2026-11-29; random forests may differ slightly sparse or dense, the owner's choice): Lasso on the 2,000,000-row table trains in 27 s at 1,233 of 1,900 MiB
+- [ ] E-027, the split stage at 1,879 of 1,900 MiB on that table: the owner's unit (DATA-4), not decided; a strict expected failure in the scale test
+- [ ] Full `.\scripts\check.ps1 -Gpu`, then the owner's OK to merge
+
 ## M13 — Router, tools, caption refinement
 
 **Size** L · **Branch** `m13-router-tools` · **Serves** LLM-3.1, LLM-3.2, LLM-4.1 (P2), LLM-5.1 (P2), LABEL-1.6, LABEL-1.7 (P2); MON-3.1's Inference row for routed requests; the phase-3 done-definition

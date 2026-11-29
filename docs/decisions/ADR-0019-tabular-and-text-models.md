@@ -210,7 +210,7 @@ A tokenizer fitted inside training and stored with the weights was the alternati
 
 ## Addendum C — Classical models on large tables (NFR-2, ML-1.1 to ML-1.3)
 
-**Status:** Proposed on 2026-11-29. The owner chose the direction on 2026-11-28 ("lets go with the layer 2 and 3 fixes"); this addendum is for the owner's OK before rule 35 is built. Rule 34 changes no design and is built first.
+**Status:** Accepted by the owner on 2026-11-29 ("Approve as proposed"), after choosing the direction on 2026-11-28 ("lets go with the layer 2 and 3 fixes"). Rule 34 was built first (`ca38b31`), as it changes no design; rule 35 after the acceptance.
 
 ### Context
 
@@ -234,3 +234,14 @@ A tokenizer fitted inside training and stored with the weights was the alternati
 - The scale test's classical run is expected to fit: about 0.1 GB of columns and about 0.2 GB of sparse matrix, against 1,900 MiB. The scale test's expected-failure marker comes off when it does.
 - Saved models do not change: `skops` stores the fitted encoder's categories either way; `sparse_output` is one more saved parameter.
 - An estimator that needs dense input on a very wide table can still run out of memory. That is what the pre-check above would refuse up front.
+
+### As built (Addendum C, 2026-11-29)
+
+- **Rule 34** as proposed (`ca38b31`): `SplitTable.table` holds each split's features; `column`, `names`, `take`, `empty` and `distinct` read it, and the hand-built `columns` lists still work for tests. Loaded in chunks of 50,000 rows. `to_arrow` converts numbers with `float()` first (the integers beyond 2⁵³ found by its test).
+- **Rule 35.** Which estimators refuse sparse input was found by fitting each of the 14 on a forced-sparse matrix (scikit-learn 1.9.1): **gradient boosting** (`HistGradientBoosting*`) and **Gaussian naive Bayes**. They form `ml.pipeline.DENSE_ONLY` and get the dense matrix, as before; the other twelve get the one-hot columns sparse, and `ColumnTransformer`'s default `sparse_threshold` (0.3) returns a sparse matrix when most of it is zeros. PCA, expected to need dense input, takes sparse in this version; the three clusterers failed at first only because the clustering metrics read matrix rows with `float()`, now `_row()`, which handles both.
+- **Same model, measured** (`test_ML_1_3_sparse_and_dense_give_the_same_model`, a table with a 40-category column, about 93 % zeros):
+  - identical: every classifier's labels; decision tree, k-NN, k-means, DBSCAN, HDBSCAN;
+  - within 2e-6 relative: linear regression, Lasso, SVM, PCA's explained variance;
+  - **Ridge** differed by 8e-4: its `auto` solver is exact (Cholesky) on dense input but iterates (`sparse_cg`) on sparse input and stopped at `tol=1e-4`. `tol=1e-10` brings it to 1.75e-10; on dense input Cholesky ignores `tol`, so existing results do not change.
+- **Random forests: a deviation from the rule as proposed, accepted by the owner on 2026-11-29 ("Accept sparse forests").** The rule said forests would give exactly the same model. They do not: scikit-learn grows a tree from sparse input with another splitter, which draws each split's random features differently, so the result is another forest from the same algorithm. Measured: 0.5 % largest relative difference in predictions from the dense forest with the same seed, against 11.5 to 12.4 % between seeds of the dense forest, and the same validation error (MSE 0.3985 against 0.3992). The test holds forests to 2 % and validation error within 1 %. A forest retrained on an existing table may therefore differ slightly from one trained before this change.
+- **Live** (`job_0155`, the scale test's 2,000,000-row table with one-hot `date` and `time`): Lasso fitted 1,580,846 train rows in 10 s, 27 s for the whole job; peak RSS 1,233 MiB of `worker-cpu`'s 1,900 (it was killed at about 1,870 MiB before); val and test R² 0.675; saved as 1.9 MB with skops.

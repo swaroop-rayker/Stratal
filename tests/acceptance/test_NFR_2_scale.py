@@ -286,12 +286,6 @@ def test_NFR_2_a_network_trains_on_a_2m_row_table_and_fine_tune_checks(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="job_0142: the classical path holds the table as Python lists and one-hot densely "
-    "(about 38 GB); fixed by the layer 2 and 3 changes, then this marker goes",
-)
 def test_NFR_2_a_classical_model_trains_on_a_2m_row_table(scale: dict[str, str]) -> None:
     job = _call(
         "POST",
