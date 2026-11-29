@@ -159,6 +159,9 @@
 .scr11 .try-text { min-height: 72px; padding: var(--sp-2); border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--text-primary); font: var(--fs-13) var(--font-ui); resize: vertical; width: 100%; }
 .scr11 .try-row { display: flex; align-items: center; gap: var(--sp-2); }
 .scr11 .try-row .spacer { flex: 1; }
+/* A long row key ("…_consumption.txt#0000688") wraps inside the note, so Clear and Predict stay in the card. */
+.scr11 .try-row > .note2 { min-width: 0; overflow-wrap: anywhere; }
+.scr11 .try-row > .btn { flex: none; }
 .scr11 .try-answer { display: grid; grid-template-columns: 96px 1fr 48px; gap: 4px var(--sp-2); align-items: center; font: var(--fs-12) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-secondary); }
 .scr11 .try-answer b { color: var(--text-primary); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scr11 .try-answer .try-p { text-align: right; color: var(--text-primary); }
