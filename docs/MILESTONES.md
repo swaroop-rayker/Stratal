@@ -913,6 +913,32 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 - [x] Full `.\scripts\check.ps1 -Gpu` (2026-11-29): format, lint and pyright clean; unit 659; `ml` 71; frontend 166 (the one existing warning); integration 183; integration (ml) 15; `torch` 112; `gpu` 12
 - [x] The owner's OK to merge ("Yes, merge and push", 2026-11-29; merged as `993b03a`)
 
+## M12c — Housekeeping and model choice
+
+**Size** M · **Branch** `m12c-housekeeping` · **Serves** DATA-3.6, DATA-3.7, RUN-1.11, REG-1.5, REG-3.1, LLM-1.2, UI-1.1's manual LLM choice (CL-19) · Added at the owner's request on 2026-11-29, before M13 ("Before starting M13 I want to add some useful features…"); plan approved the same day with four choices: refuse a dataset version that models or studies depend on, listing them; show the downloaded models and let their files be removed; an LLM picker without a download; one controls sheet and the models screen straight to hi-fi.
+
+**Before starting:** ADR-0024 accepted (2026-11-29, with the plan); SPEC CL-19 added; INV-13 and INV-15 amended.
+
+**Scope**
+
+- Purge (ADR-0024): a plan (dry run) and a `purge` job for datasets, versions, jobs (by ID or period), lineages, model versions and downloaded models; refusals with reasons; rows, then files, then a mark-and-sweep of unused blobs.
+- Chats: delete by selection or by period; grouped by period on SCR-12.
+- The chat's LLM picker (UI-1.1 slice) and `GET /pretrained-models`.
+- Screens: buttons, checkboxes, group headers and their states on SCR-02 (datasets; versions grouped by run), SCR-07 (jobs by period), SCR-11's lineage page and SCR-12; SCR-11's `/models` list redesigned with a *Downloaded* section. No other redesign.
+
+**Done when**
+
+- [x] ADR-0024 accepted; SPEC CL-19; INV-13 and INV-15 amended (2026-11-29)
+- [ ] G1 (SCREENS.md v6), G2a (the controls sheet) and G2b (SCR-11 `/models` hi-fi) approved
+- [ ] `test_DATA_3_6_*`: closure, refusals (and their climb to ancestors), INV-02/03/04 after a purge, shared blobs kept, the sweep's race guard
+- [ ] `test_RUN_1_11_*`: jobs by ID and by period, references nulled, folders gone, active jobs refused
+- [ ] `test_REG_3_1_*` and `test_REG_1_5_*`: lineage and version deletes with their guards; the downloaded-model list and its removal
+- [ ] `test_LLM_1_2_*` and `test_UI_1_1_*`: chats by period; the answer comes from the LLM picked
+- [ ] `test_DATA_3_7_*`: versions grouped by run
+- [ ] G3: screenshots of every changed screen in each state, compared with G2; contrast and keyboard path
+- [ ] Live: `scale-2m` deleted through the UI, the sweep's memory measured, the scale test recreating it
+- [ ] Checks, docs (ARCHITECTURE, DATA_MODEL, API, DECISIONS; learning notes) and the owner's OK to merge
+
 ## M13 — Router, tools, caption refinement
 
 **Size** L · **Branch** `m13-router-tools` · **Serves** LLM-3.1, LLM-3.2, LLM-4.1 (P2), LLM-5.1 (P2), LABEL-1.6, LABEL-1.7 (P2); MON-3.1's Inference row for routed requests; the phase-3 done-definition
