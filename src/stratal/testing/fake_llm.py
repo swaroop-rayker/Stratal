@@ -73,6 +73,11 @@ class FakeOllama:
         if self.card is not None and not self.card.stuck:
             self.card.used = self.card.base
 
+    def delete(self, name: str) -> None:
+        self.calls.append(("delete", name))
+        if name in self.created:
+            self.created.remove(name)
+
     def chat(self, body: dict[str, Any]) -> FakeStream:
         self.calls.append(("chat", body))
         stream = FakeStream(self.parts, self.gate)

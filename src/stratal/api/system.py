@@ -58,7 +58,7 @@ def system(session: Db, bus: Redis) -> Json:
     }
 
 
-OWN_KINDS = ("train", "retention")
+OWN_KINDS = ("train", "retention", "purge")
 """Stages that are job kinds of their own, not pipeline stages: not listed for the drawer."""
 
 

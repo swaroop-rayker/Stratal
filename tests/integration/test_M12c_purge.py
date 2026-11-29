@@ -1,0 +1,673 @@
+"""DATA-3.6, RUN-1.11, REG-3.1, REG-1.5 (ADR-0024): deleting data permanently.
+
+Against the real PostgreSQL, with real manifests and blobs in a temporary data folder:
+the plan's closure and refusals, the run's row order and files, and the blob sweep.
+Model rows are written directly (no training: this image has no PyTorch); the jobs that
+"made" things are rows too. Through the API: the plan, the token check, the job queued.
+"""
+
+import os
+import shutil
+import time
+import uuid
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from stratal.api.app import create_app
+from stratal.api.jobs import get_enqueue
+from stratal.core.bus import Bus
+from stratal.core.errors import ModelBusy, PlanChanged
+from stratal.core.settings import get_settings
+from stratal.data import registry
+from stratal.data.commit import VersionRecord, commit_version
+from stratal.data.ingest import IngestConfig, run_ingest
+from stratal.db.engine import get_engine
+from stratal.db.models import (
+    Dataset,
+    DatasetVersion,
+    Derivation,
+    Event,
+    Job,
+    JobStage,
+    ModelLineage,
+    ModelVersion,
+)
+from stratal.pretrained.catalog import STAMP, get_model, model_dir
+from stratal.purge import run as purge
+from stratal.purge.plan import JobRange, Plan, PurgeRequest, build_plan
+from stratal.registry import store
+from stratal.registry.retention import InUse
+from stratal.storage.blobs import BlobStore
+from stratal.storage.derivations import KIND_PHASH
+from stratal.storage.manifest import STATUS_ACCEPTED, iter_rows
+from stratal.testing.fakes import ListSink, fake_version_identity
+from stratal.testing.harness import Runner
+from stratal.testing.synthetic import make_image_folder
+
+pytestmark = [pytest.mark.integration]
+
+NOTHING_IN_USE = InUse(reasons={})
+
+
+class Events:
+    def __init__(self) -> None:
+        self.items: list[dict[str, Any]] = []
+
+    def __call__(self, **fields: Any) -> None:
+        self.items.append(fields)
+
+    def messages(self) -> list[str]:
+        return [str(e.get("message")) for e in self.items]
+
+
+class Released:
+    def __init__(self, busy: Sequence[str] = ()) -> None:
+        self.calls: list[tuple[list[str], list[str]]] = []
+        self.busy = list(busy)
+
+    def __call__(self, models: Sequence[str], versions: Sequence[str]) -> dict[str, Any]:
+        self.calls.append((list(models), list(versions)))
+        return {"released": [m for m in models if m not in self.busy], "busy": self.busy}
+
+
+class World:
+    """Datasets, versions, jobs and models in one temporary data folder."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.tmp = tmp_path
+        self.data = tmp_path / "data"
+        self.engine = get_engine()
+        self.blobs = BlobStore(self.data)
+
+    # ------------------------------------------------------------------ datasets
+    def ingest(self, slug: str, folder: Path, job_id: str | None = None) -> str:
+        result = run_ingest(
+            source=folder,
+            data_dir=self.data,
+            config=IngestConfig(),
+            derive=fake_version_identity,
+            sink=ListSink(),
+        )
+        with Session(self.engine) as session, session.begin():
+            dataset = registry.ensure_dataset(session, slug=slug, modality="image")
+            registry.register_version(
+                session,
+                dataset=dataset,
+                record=result.record,
+                new_blob_bytes=result.new_blob_bytes,
+                created_by_job_id=job_id,
+            )
+        return result.record.version_id
+
+    def child(self, parent: str, stage: str, **config: int) -> str:
+        with Session(self.engine) as session:
+            row = session.get(DatasetVersion, parent)
+            assert row is not None
+            manifest, dataset_id = row.manifest_path, row.dataset_id
+        record: VersionRecord = commit_version(
+            data_dir=self.data,
+            stage=stage,
+            parent_version_id=parent,
+            rows=iter_rows(self.data / manifest),
+            config=config,
+            derive=fake_version_identity,
+            sink=ListSink(),
+        )
+        with Session(self.engine) as session, session.begin():
+            dataset = session.get(Dataset, dataset_id)
+            assert dataset is not None
+            registry.register_version(session, dataset=dataset, record=record, new_blob_bytes=0)
+        return record.version_id
+
+    def manifest(self, version_id: str) -> Path:
+        with Session(self.engine) as session:
+            row = session.get(DatasetVersion, version_id)
+            assert row is not None
+            return self.data / row.manifest_path
+
+    def hashes(self, version_id: str) -> set[str]:
+        return {
+            str(r["sha256"])
+            for r in iter_rows(self.manifest(version_id), columns=["sha256", "status"])
+            if r["status"] == STATUS_ACCEPTED
+        }
+
+    def age_blobs(self, seconds: float = 3600) -> None:
+        """Files written before the sweep started, as in life (rule 9's cutoff)."""
+        past = time.time() - seconds
+        for path in (self.data / "blobs").rglob("*"):
+            if path.is_file():
+                os.utime(path, (past, past))
+
+    # ------------------------------------------------------------------ jobs and models
+    def job(
+        self, job_id: str, *, state: str = "completed", kind: str = "pipeline", **more: Any
+    ) -> str:
+        with Session(self.engine) as session, session.begin():
+            session.add(Job(id=job_id, kind=kind, state=state, spec={"kind": kind}, **more))
+        folder = self.data / "jobs" / job_id
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "events.jsonl").write_text("{}\n", encoding="utf-8")
+        return job_id
+
+    def lineage(self, lineage_id: str, slug: str) -> str:
+        with Session(self.engine) as session, session.begin():
+            dataset_id = session.scalar(select(Dataset.id).where(Dataset.slug == slug))
+            assert dataset_id is not None
+            session.add(
+                ModelLineage(
+                    id=lineage_id,
+                    key_hash=f"key-{lineage_id}",
+                    name=f"mlp on {slug}",
+                    task="classification",
+                    model_spec={"name": "mlp"},
+                    dataset_id=dataset_id,
+                    input_shape=[3, 32, 32],
+                    classes=["a", "b"],
+                    parameters=1000,
+                )
+            )
+        return lineage_id
+
+    def model(
+        self,
+        version_id: str,
+        lineage_id: str,
+        *,
+        state: str = "trained",
+        parent: str | None = None,
+        on: str | None = None,
+        job_id: str | None = None,
+    ) -> str:
+        folder = store.version_folder(lineage_id, version_id)
+        (self.data / folder).mkdir(parents=True, exist_ok=True)
+        (self.data / folder / store.WEIGHTS_FILE).write_bytes(b"w" * 4096)
+        with Session(self.engine) as session, session.begin():
+            session.add(
+                ModelVersion(
+                    id=version_id,
+                    lineage_id=lineage_id,
+                    state=state,
+                    weights_status="present",
+                    parent_version_id=parent,
+                    job_id=job_id,
+                    dataset_version_id=on,
+                    config={},
+                    config_hash="0" * 64,
+                    weights_path=folder,
+                    weights_bytes=4096,
+                )
+            )
+        return version_id
+
+    # ------------------------------------------------------------------ purge
+    def plan(self, use: InUse = NOTHING_IN_USE, **request: Any) -> Plan:
+        with Session(self.engine) as session:
+            return build_plan(session, PurgeRequest(**request), data_dir=self.data, use=use)
+
+    def purge(
+        self,
+        *,
+        token: str | None = None,
+        release: Callable[..., dict[str, Any]] | None = None,
+        use: InUse = NOTHING_IN_USE,
+        **request: Any,
+    ) -> tuple[dict[str, Any], Events]:
+        events = Events()
+        metrics = purge.run(
+            self.engine,
+            self.data,
+            events,
+            request=PurgeRequest(**request),
+            token=token if token is not None else self.plan(use, **request).token,
+            use=lambda _session: use,
+            release=release or Released(),
+            started=datetime.now(UTC),
+        )
+        return dict(metrics), events
+
+    def count(self, model: Any, *where: Any) -> int:
+        with Session(self.engine) as session:
+            return int(session.scalar(select(func.count()).select_from(model).where(*where)) or 0)
+
+
+@pytest.fixture
+def world(bus: Bus, tmp_path: Path) -> World:
+    return World(tmp_path)
+
+
+def _two_datasets(world: World) -> tuple[str, str, str, str]:
+    """``a`` (ingest → clean) and ``b`` (ingest), sharing three images."""
+    folder_a = make_image_folder(world.tmp / "a", valid=6, seed=1).root
+    folder_b = world.tmp / "b"
+    folder_b.mkdir()
+    for path in sorted((folder_a / "valid").iterdir())[:3]:
+        shutil.copy(path, folder_b / path.name)
+    extra = make_image_folder(world.tmp / "b-extra", valid=2, seed=9).root
+    for path in (extra / "valid").iterdir():
+        shutil.copy(path, folder_b / f"x-{path.name}")
+    a_raw = world.ingest("set-a", folder_a)
+    a_clean = world.child(a_raw, "clean", threshold=4)
+    b_raw = world.ingest("set-b", folder_b)
+    return a_raw, a_clean, b_raw, str(folder_b)
+
+
+# ---------------------------------------------------------------------------- datasets
+
+
+def test_DATA_3_6_a_dataset_goes_whole_and_shared_blobs_stay(world: World) -> None:
+    a_raw, a_clean, b_raw, _ = _two_datasets(world)
+    shared = world.hashes(a_raw) & world.hashes(b_raw)
+    only_a = world.hashes(a_raw) - world.hashes(b_raw)
+    assert len(shared) == 3 and only_a
+    world.age_blobs()
+    manifests = [world.manifest(a_raw), world.manifest(a_clean), world.manifest(b_raw)]
+
+    plan = world.plan(datasets=["set-a"])
+    view = plan.view()
+    assert view["counts"]["datasets"] == 1 and view["counts"]["versions"] == 2
+    assert {v["why"] for v in view["versions"]} == {"in set-a"}
+    assert view["sweep"] is True and view["blocked"] == []
+
+    metrics, events = world.purge(datasets=["set-a"])
+
+    assert metrics["datasets_deleted"] == 1 and metrics["versions_deleted"] == 2
+    assert world.count(Dataset, Dataset.slug == "set-a") == 0
+    assert world.count(DatasetVersion, DatasetVersion.version_id.in_([a_raw, a_clean])) == 0
+    assert all(world.blobs.exists(h) for h in world.hashes(b_raw))  # INV-04 for b
+    assert not any(world.blobs.exists(h) for h in only_a)
+    assert any("Swept the blob store" in m for m in events.messages())
+    assert int(metrics["bytes_freed"]) > 0
+    assert [m.exists() for m in manifests] == [False, False, True]
+
+
+def test_DATA_3_6_a_version_takes_its_later_versions_and_keeps_its_parent(world: World) -> None:
+    a_raw, a_clean, *_ = _two_datasets(world)
+    a_label = world.child(a_clean, "label", batch_size=8)
+
+    view = world.plan(versions=[a_clean]).view()
+    whys = {v["version_id"]: v["why"] for v in view["versions"]}
+    assert whys == {a_clean: "selected", a_label: f"a later version of {a_clean}"}
+    assert view["counts"]["datasets"] == 0
+
+    world.purge(versions=[a_clean])
+    assert world.count(DatasetVersion, DatasetVersion.version_id == a_raw) == 1
+    assert world.count(DatasetVersion, DatasetVersion.version_id.in_([a_clean, a_label])) == 0
+    # INV-03 holds for what is left, and the dataset itself stays.
+    assert world.count(Dataset, Dataset.slug == "set-a") == 1
+
+
+def test_DATA_3_6_a_version_a_model_used_is_refused_and_the_refusal_climbs(
+    world: World,
+) -> None:
+    a_raw, a_clean, *_ = _two_datasets(world)
+    a_label = world.child(a_clean, "label", batch_size=8)
+    world.lineage("ml_one", "set-a")
+    world.model("mv_base0000001", "ml_one", state="base")
+    world.model("mv_trained0001", "ml_one", parent="mv_base0000001", on=a_label)
+
+    plan = world.plan(versions=[a_raw])
+    blocked = {b.id: b for b in plan.blocked}
+    assert plan.empty
+    assert blocked[a_label].reason.startswith("models were trained on it")
+    assert blocked[a_label].by == ["mv_trained0001"]
+    assert blocked[a_clean].reason == f"its later version {a_label} is kept"
+    assert blocked[a_raw].reason == f"its later version {a_label} is kept"  # the cause
+
+    whole = world.plan(datasets=["set-a"])
+    assert whole.empty and whole.blocked[0].reason.startswith("models were trained on it")
+    assert whole.blocked[0].by == ["ml_one"]
+
+    # With its models, the dataset goes: they are deleted first, in the same transaction.
+    both = world.plan(datasets=["set-a"], lineages=["ml_one"])
+    assert both.blocked == [] and len(both.version_ids) == 3
+    world.purge(datasets=["set-a"], lineages=["ml_one"])
+    assert world.count(ModelLineage) == 0 and world.count(ModelVersion) == 0
+    assert not (world.data / store.REGISTRY_DIR / "ml_one").exists()
+
+
+def test_DATA_3_6_an_unfinished_job_keeps_the_versions_it_uses(world: World) -> None:
+    _, a_clean, *_ = _two_datasets(world)
+    world.job("job_0001", state="running", input_version_id=a_clean)
+
+    plan = world.plan(versions=[a_clean])
+    assert plan.empty
+    assert plan.blocked[0].reason == "an unfinished job uses it"
+    assert plan.blocked[0].by == ["job_0001"]
+
+
+def test_DATA_3_6_a_changed_plan_is_refused_before_anything_goes(world: World) -> None:
+    a_raw, a_clean, *_ = _two_datasets(world)
+    token = world.plan(versions=[a_raw]).token
+    world.child(a_clean, "label", batch_size=8)  # one more version would go now
+
+    with pytest.raises(PlanChanged):
+        world.purge(versions=[a_raw], token=token)
+    assert world.count(DatasetVersion, DatasetVersion.version_id == a_raw) == 1
+
+
+# ---------------------------------------------------------------------------- the sweep
+
+
+def test_DATA_3_6_the_sweep_keeps_what_a_running_job_may_still_name(world: World) -> None:
+    """Rule 9: a job that started before the sweep may hold blobs its manifest does not
+    name yet; reusing a blob refreshes its time, so it is judged as new."""
+    _, _, b_raw, _ = _two_datasets(world)
+    orphan = world.blobs.put_bytes(b"nothing names this").sha256
+    old = world.blobs.put_bytes(b"nothing names this either").sha256
+    world.age_blobs()
+    world.job("job_0042", state="running", started_at=datetime.now(UTC) - timedelta(minutes=5))
+    recent = world.blobs.put_bytes(b"the running job wrote this").sha256
+    assert world.blobs.put_bytes(b"nothing names this").created is False  # reused: touched
+
+    _, events = world.purge(datasets=["set-a"])
+
+    assert world.blobs.exists(recent) and world.blobs.exists(orphan)
+    assert not world.blobs.exists(old)
+    sweep = next(e for e in events.items if e.get("substage") == "sweep")
+    assert sweep["metrics"]["blob_files_too_recent"] == 2
+
+    with Session(world.engine) as session, session.begin():
+        job = session.get(Job, "job_0042")
+        assert job is not None
+        job.state = "completed"
+    world.age_blobs()
+    world.purge(versions=[b_raw])
+    assert not world.blobs.exists(recent) and not world.blobs.exists(orphan)
+    assert world.blobs.total_bytes() == 0
+
+
+def test_DATA_3_6_cached_facts_about_gone_images_are_dropped(world: World) -> None:
+    a_raw, _, b_raw, _ = _two_datasets(world)
+    only_a = sorted(world.hashes(a_raw) - world.hashes(b_raw))
+    shared = sorted(world.hashes(a_raw) & world.hashes(b_raw))
+    with Session(world.engine) as session, session.begin():
+        for sha in (only_a[0], shared[0]):
+            session.add(Derivation(kind=KIND_PHASH, input_hash=sha, params_hash="p", value="00"))
+    world.age_blobs()
+
+    world.purge(datasets=["set-a"])
+
+    left = {d for d in world_scalars(world, select(Derivation.input_hash))}
+    assert shared[0] in left and only_a[0] not in left
+
+
+def world_scalars(world: World, query: Any) -> list[Any]:
+    with Session(world.engine) as session:
+        return list(session.scalars(query))
+
+
+# ---------------------------------------------------------------------------- jobs
+
+
+def test_RUN_1_11_finished_jobs_go_and_what_they_made_stays(world: World) -> None:
+    world.job("job_0001")
+    folder_a = make_image_folder(world.tmp / "a", valid=4, seed=2).root
+    raw = world.ingest("set-a", folder_a, job_id="job_0001")
+    with Session(world.engine) as session, session.begin():
+        session.add(
+            Event(
+                event_uid=uuid.uuid4(),
+                ts=datetime.now(UTC),
+                job_id="job_0001",
+                stage="ingest",
+                type="log",
+                level="INFO",
+                message="ingested",
+            )
+        )
+
+    metrics, _ = world.purge(jobs=["job_0001"])
+
+    assert metrics["jobs_deleted"] == 1
+    assert world.count(Job) == 0 and world.count(Event, Event.job_id == "job_0001") == 0
+    assert not (world.data / "jobs" / "job_0001").exists()
+    with Session(world.engine) as session:
+        version = session.get(DatasetVersion, raw)
+        assert version is not None and version.created_by_job_id is None
+
+
+def test_RUN_1_11_a_period_takes_its_finished_jobs_and_keeps_the_running(world: World) -> None:
+    now = datetime.now(UTC)
+    world.job("job_0001", created_at=now - timedelta(days=2))
+    world.job("job_0002", created_at=now - timedelta(hours=30), state="failed")
+    world.job("job_0003", created_at=now - timedelta(hours=26), state="running")
+    world.job("job_0004", created_at=now - timedelta(hours=1))  # another period
+    world.job("job_0005", created_at=now - timedelta(hours=28), state="running", kind="purge")
+    period = {"created_from": now - timedelta(days=3), "created_to": now - timedelta(hours=24)}
+
+    plan = world.plan(job_range=period)
+    assert plan.job_ids == {"job_0001", "job_0002"}
+    assert [(b.id, b.reason) for b in plan.blocked] == [("job_0003", "it is running")]
+
+    world.purge(job_range=JobRange(**period).model_dump())
+    assert sorted(world_scalars(world, select(Job.id))) == ["job_0003", "job_0004", "job_0005"]
+
+
+def test_RUN_1_11_a_job_that_trained_a_model_goes_and_the_model_stays(world: World) -> None:
+    folder_a = make_image_folder(world.tmp / "a", valid=4, seed=2).root
+    raw = world.ingest("set-a", folder_a)
+    world.job("job_0007", kind="train")
+    with Session(world.engine) as session, session.begin():
+        session.add(
+            JobStage(
+                job_id="job_0007",
+                idx=0,
+                name="train",
+                queue="gpu",
+                status="completed",
+                config={},
+                config_hash="0" * 64,
+            )
+        )
+    world.lineage("ml_one", "set-a")
+    world.model("mv_base0000001", "ml_one", state="base", job_id=None)
+    world.model("mv_trained0001", "ml_one", parent="mv_base0000001", on=raw, job_id="job_0007")
+
+    world.purge(jobs=["job_0007"])
+
+    with Session(world.engine) as session:
+        version = session.get(ModelVersion, "mv_trained0001")
+        assert version is not None and version.job_id is None
+        assert version.weights_status == "present"
+    assert world.count(JobStage) == 0
+
+
+# ---------------------------------------------------------------------------- models
+
+
+def _models(world: World) -> None:
+    folder_a = make_image_folder(world.tmp / "a", valid=4, seed=2).root
+    raw = world.ingest("set-a", folder_a)
+    world.lineage("ml_one", "set-a")
+    world.model("mv_base0000001", "ml_one", state="base")
+    world.model("mv_first000001", "ml_one", parent="mv_base0000001", on=raw)
+    world.model("mv_second00001", "ml_one", parent="mv_first000001", on=raw)
+
+
+def test_REG_3_1_a_lineage_goes_with_its_folder(world: World) -> None:
+    _models(world)
+    view = world.plan(lineages=["ml_one"]).view()
+    assert view["lineages"][0]["versions"] == 3 and view["lineages"][0]["bytes"] >= 3 * 4096
+
+    metrics, _ = world.purge(lineages=["ml_one"])
+
+    assert metrics["lineages_deleted"] == 1 and metrics["model_versions_deleted"] == 3
+    assert world.count(ModelLineage) == 0 and world.count(ModelVersion) == 0
+    assert not (world.data / store.REGISTRY_DIR / "ml_one").exists()
+    assert world.count(Dataset) == 1  # what it was trained on stays
+
+
+def test_REG_3_1_a_version_goes_and_its_successor_is_relinked(world: World) -> None:
+    _models(world)
+    world.purge(model_versions=["mv_first000001"])
+    with Session(world.engine) as session:
+        second = session.get(ModelVersion, "mv_second00001")
+        assert second is not None and second.parent_version_id == "mv_base0000001"
+    assert not (world.data / store.version_folder("ml_one", "mv_first000001")).exists()
+    assert (world.data / store.version_folder("ml_one", "mv_second00001")).exists()
+
+
+def test_REG_3_1_refusals_name_their_cause(world: World) -> None:
+    _models(world)
+    base = world.plan(model_versions=["mv_base0000001"])
+    assert base.blocked[0].reason == "a base goes only with its whole model (INV-13)"
+
+    loaded = InUse(reasons={"mv_second00001": "loaded for inference on the gpu"})
+    plan = world.plan(loaded, lineages=["ml_one"])
+    assert plan.empty and "loaded for inference" in plan.blocked[0].reason
+
+    world.lineage("ml_two", "set-a")
+    world.model("mv_base0000002", "ml_two", state="base")
+    world.model("mv_tuned000001", "ml_two", parent="mv_first000001")  # a fine-tune (RUN-1.10)
+    tuned = world.plan(lineages=["ml_one"])
+    assert tuned.empty and tuned.blocked[0].by == ["mv_tuned000001"]
+    assert world.plan(lineages=["ml_one", "ml_two"]).blocked == []
+
+    unknown = InUse(reasons={}, unknown="Redis did not answer")
+    assert world.plan(unknown, model_versions=["mv_second00001"]).empty
+
+
+# ---------------------------------------------------------------------------- downloads
+
+
+def _pulled(world: World, name: str) -> Path:
+    entry = get_model(name)
+    folder = model_dir(world.data / "models", entry)
+    folder.mkdir(parents=True)
+    (folder / entry.files[0].path).parent.mkdir(parents=True, exist_ok=True)
+    (folder / entry.files[0].path).write_bytes(b"m" * 2048)
+    (folder / STAMP).write_text("{}", encoding="utf-8")
+    return folder
+
+
+def test_REG_1_5_removing_a_download_releases_it_and_removes_its_files(world: World) -> None:
+    folder = _pulled(world, "bge-small-en-v1.5")
+    view = world.plan(pretrained=["bge-small-en-v1.5", "blip-large"]).view()
+    assert [p["name"] for p in view["pretrained"]] == ["bge-small-en-v1.5"]
+    assert view["pretrained"][0]["bytes"] >= 2048 and view["pretrained"][0]["stops"]
+    assert view["blocked"][0]["reason"] == "not pulled: nothing to remove"
+
+    released = Released()
+    metrics, _ = world.purge(pretrained=["bge-small-en-v1.5"], release=released)
+
+    assert released.calls == [(["bge-small-en-v1.5"], [])]
+    assert metrics["pretrained_removed"] == 1 and not folder.exists()
+
+
+def test_REG_1_5_a_download_a_running_stage_loads_is_kept(world: World) -> None:
+    _pulled(world, "bge-small-en-v1.5")
+    world.job("job_0009", state="running")
+    with Session(world.engine) as session, session.begin():
+        session.add(
+            JobStage(
+                job_id="job_0009",
+                idx=0,
+                name="index",
+                queue="cpu",
+                status="running",
+                config={},
+                config_hash="0" * 64,
+            )
+        )
+    plan = world.plan(pretrained=["bge-small-en-v1.5"])
+    assert plan.empty and plan.blocked[0].by == ["job_0009"]
+
+
+def test_REG_1_5_a_model_inference_is_answering_with_stops_the_purge(world: World) -> None:
+    folder = _pulled(world, "qwen3-1.7b-q4km")
+    with pytest.raises(ModelBusy):
+        world.purge(pretrained=["qwen3-1.7b-q4km"], release=Released(busy=["qwen3-1.7b-q4km"]))
+    assert folder.exists()
+
+
+# ---------------------------------------------------------------------------- the API
+
+
+class Api:
+    def __init__(self) -> None:
+        self.queued: list[Any] = []
+        app = create_app()
+        app.dependency_overrides[get_enqueue] = lambda: self.queued.append
+        self.client = TestClient(app)
+
+
+def test_DATA_3_6_the_api_plans_checks_the_token_and_queues_a_job(world: World) -> None:
+    world.data = get_settings().data_dir  # the API's own data folder
+    raw = world.ingest("api-set", make_image_folder(world.tmp / "a", valid=3, seed=4).root)
+    api = Api()
+    request = {"datasets": ["api-set"]}
+
+    plan = api.client.post("/api/v1/purge/plan", json=request).json()
+    assert plan["counts"] == {
+        "datasets": 1,
+        "versions": 1,
+        "jobs": 0,
+        "lineages": 0,
+        "model_versions": 0,
+        "pretrained": 0,
+        "blocked": 0,
+    }
+    world.child(raw, "clean", threshold=2)  # what the dataset holds changed since
+
+    stale = api.client.post("/api/v1/purge/run", json={"request": request, "token": plan["token"]})
+    assert stale.status_code == 409 and stale.json()["code"] == "plan_changed"
+    fresh = stale.json()["plan"]
+    assert fresh["counts"]["versions"] == 2 and fresh["token"] != plan["token"]
+    assert api.queued == []
+
+    queued = api.client.post(
+        "/api/v1/purge/run", json={"request": request, "token": fresh["token"]}
+    )
+    assert queued.status_code == 202, queued.text
+    assert queued.json()["kind"] == "purge" and len(api.queued) == 1
+
+    nothing = {"datasets": ["no-such-set"]}
+    token = api.client.post("/api/v1/purge/plan", json=nothing).json()["token"]
+    refused = api.client.post("/api/v1/purge/run", json={"request": nothing, "token": token})
+    assert refused.status_code == 422
+    assert api.client.post("/api/v1/purge/plan", json={}).status_code == 422
+
+
+def test_REG_1_5_the_api_lists_the_downloaded_models(world: World) -> None:
+    listed = Api().client.get("/api/v1/pretrained-models").json()
+    names = {item["name"]: item for item in listed["items"]}
+    assert set(names) >= {"qwen3-1.7b-q4km", "bge-small-en-v1.5", "blip-large"}
+    llm = names["qwen3-1.7b-q4km"]
+    assert llm["role"] == "llm" and llm["pull_command"].endswith("qwen3-1.7b-q4km")
+    assert llm["catalog_bytes"] > 0
+
+
+def test_DATA_3_6_the_purge_job_runs_end_to_end(world: World, runner: Runner) -> None:
+    """The ``purge`` stage on the CPU queue, as a worker runs it: inference is not up
+    here, so it is unreachable, which only matters for downloaded models."""
+    world.data = get_settings().data_dir
+    raw = world.ingest("job-set", make_image_folder(world.tmp / "a", valid=3, seed=5).root)
+    manifest = world.manifest(raw)
+    hashes = world.hashes(raw)
+    world.age_blobs()
+    api = Api()
+    request = {"datasets": ["job-set"]}
+    token = api.client.post("/api/v1/purge/plan", json=request).json()["token"]
+    job_id = api.client.post("/api/v1/purge/run", json={"request": request, "token": token}).json()[
+        "id"
+    ]
+
+    runner.queue.extend(api.queued)
+    runner.run_queued()
+    runner.collect()
+
+    job = runner.job(job_id)
+    assert job["state"] == "completed", job
+    assert world.count(Dataset, Dataset.slug == "job-set") == 0 and not manifest.exists()
+    assert not any(world.blobs.exists(h) for h in hashes)
+    messages = [e["message"] for e in runner.events(job_id)]
+    assert any(m.startswith("Deleted 1 dataset: job-set") for m in messages)
+    assert any(m.startswith("Freed ") for m in messages)

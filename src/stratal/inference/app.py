@@ -7,7 +7,7 @@ them through unchanged.
 """
 
 import json
-from collections.abc import AsyncGenerator, Generator, Iterator
+from collections.abc import AsyncGenerator, Generator, Iterator, Sequence
 from typing import Any, Literal, Protocol
 
 from fastapi import FastAPI
@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from stratal.api.problem import install_error_handlers
 from stratal.core.errors import LlmUnavailable, StratalError
+from stratal.pretrained.catalog import get_model
 
 
 class Predictor(Protocol):
@@ -40,8 +41,10 @@ class Chatter(Protocol):
         *,
         route: str = "llm",
         extra: dict[str, Any] | None = None,
+        model: str | None = None,
     ) -> Any: ...
     def status(self) -> dict[str, Any]: ...
+    def release(self, name: str) -> bool: ...
 
 
 class ChatMessage(BaseModel):
@@ -63,6 +66,8 @@ class ChatBody(BaseModel):
     index_version_id: str | None = Field(default=None, pattern=r"^ds_[0-9a-f]{12}$")
     labelled_version_id: str | None = Field(default=None, pattern=r"^ds_[0-9a-f]{12}$")
     k: int | None = Field(default=None, ge=1, le=20)
+    model: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9.\-]{1,63}$")
+    """The LLM that answers, by catalog name (UI-1.1); the current one when left out."""
 
     @model_validator(mode="after")
     def _complete(self) -> "ChatBody":
@@ -79,14 +84,38 @@ class Images(Protocol):
     """What the app needs from :class:`stratal.inference.image_search.ImageSearch`."""
 
     def search(self, text: str, version_id: str, k: int = 10) -> Iterator[dict[str, Any]]: ...
+    def release(self) -> None: ...
+    def forget(self, versions: Sequence[str]) -> None: ...
 
 
 class Rag(Protocol):
     """What the app needs from :class:`stratal.inference.rag.RagService`."""
 
     def start(
-        self, question: str, index_version_id: str, k: int | None = None
+        self,
+        question: str,
+        index_version_id: str,
+        k: int | None = None,
+        *,
+        model: str | None = None,
     ) -> Iterator[dict[str, Any]]: ...
+
+
+class Cache(Protocol):
+    """What ``/release`` needs from :class:`stratal.inference.rag.Retriever`."""
+
+    def release(self) -> None: ...
+    def forget(self, versions: Sequence[str]) -> None: ...
+
+
+class ReleaseBody(BaseModel):
+    """What a purge is about to delete (ADR-0024 rule 6): downloaded models by catalog
+    name, and dataset versions whose cached data must go."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    models: list[str] = Field(default_factory=lambda: list[str](), max_length=32)
+    versions: list[str] = Field(default_factory=lambda: list[str](), max_length=100_000)
 
 
 def _problem_event(exc: Exception) -> dict[str, Any]:
@@ -181,6 +210,7 @@ def create_inference_app(
     llm: Chatter | None = None,
     rag: Rag | None = None,
     images: Images | None = None,
+    retriever: Cache | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Stratal inference", docs_url=None, redoc_url=None)
     install_error_handlers(app)
@@ -214,11 +244,35 @@ def create_inference_app(
             if rag is None:
                 raise LlmUnavailable("This inference service runs without retrieval.")
             assert body.question is not None and body.index_version_id is not None
-            events = rag.start(body.question, body.index_version_id, body.k)
+            events = rag.start(body.question, body.index_version_id, body.k, model=body.model)
             return _ndjson_response(events)
         if llm is None:
             raise LlmUnavailable("This inference service runs without the LLM.")
-        generation = llm.start([m.model_dump() for m in body.messages])
+        generation = llm.start([m.model_dump() for m in body.messages], model=body.model)
         return _ndjson_response(generation.events())
+
+    @app.post("/release")
+    def release(body: ReleaseBody) -> dict[str, Any]:
+        """Let go of what a purge deletes (ADR-0024 rule 6): unload a downloaded model and
+        forget Ollama's copy, drop cached embedders and towers, and forget deleted versions'
+        cached data. A model an answer is using right now is ``busy``: the purge refuses."""
+        released: list[str] = []
+        busy: list[str] = []
+        for name in body.models:
+            role = get_model(name).role
+            if role == "llm":
+                if llm is not None and not llm.release(name):
+                    busy.append(name)
+                    continue
+            elif role == "embedding" and retriever is not None:
+                retriever.release()
+            elif role == "clip" and images is not None:
+                images.release()
+            released.append(name)
+        if body.versions:
+            for cache in (retriever, images):
+                if cache is not None:
+                    cache.forget(body.versions)
+        return {"released": released, "busy": busy}
 
     return app

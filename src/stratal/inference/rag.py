@@ -120,6 +120,19 @@ class Retriever:
             self._count = self._counter_factory(self._models())
         return self._count(text)
 
+    def release(self) -> None:
+        """Drop the embedder and the token counter: their files are being removed
+        (ADR-0024 rule 6). The next question loads them again, or is refused unpulled."""
+        with self._lock:
+            self._embedder = None
+            self._count = None
+
+    def forget(self, versions: Sequence[str]) -> None:
+        """Drop the cached indexes of deleted versions (ADR-0024 rule 6)."""
+        with self._lock:
+            for version_id in versions:
+                self._cache.pop(version_id, None)
+
     def load(self, version_id: str) -> _Index:
         with self._lock:
             found = self._cache.get(version_id)
@@ -219,7 +232,14 @@ class RagService:
         self._engine = engine
         self._sink: EventSink = sink or LogSink()
 
-    def start(self, question: str, index_version_id: str, k: int | None = None) -> Iterator[Json]:
+    def start(
+        self,
+        question: str,
+        index_version_id: str,
+        k: int | None = None,
+        *,
+        model: str | None = None,
+    ) -> Iterator[Json]:
         """Retrieve now, and start the LLM if it is needed, so a refusal happens before the
         stream begins; returns the events."""
         started = time.monotonic()
@@ -240,7 +260,7 @@ class RagService:
             return self._abstain(base, hits, threshold, started, retrieval_ms)
         messages, given = self._retriever.prompt(question, hits)
         generation = self._llm.start(
-            messages, route="rag", extra={**base, "retrieval_ms": retrieval_ms}
+            messages, route="rag", extra={**base, "retrieval_ms": retrieval_ms}, model=model
         )
         return self._answer(generation, given, threshold)
 
