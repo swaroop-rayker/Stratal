@@ -306,7 +306,7 @@ def fit(data: TabularData) -> TablePrep:
     numeric: list[NumericColumn] = []
     for name in data.numeric:
         present = [
-            float(v) for v in train.columns[name] if v is not None and math.isfinite(float(v))
+            float(v) for v in train.column(name) if v is not None and math.isfinite(float(v))
         ]
         median = _median(present)
         mean, std = _spread(present)
@@ -314,16 +314,15 @@ def fit(data: TabularData) -> TablePrep:
     ordinal: list[OrdinalColumn] = []
     for name, order in data.ordinal:
         index = {category: float(k) for k, category in enumerate(order)}
-        known = [index[str(v)] for v in train.columns[name] if v is not None and str(v) in index]
+        values = train.column(name)
+        known = [index[str(v)] for v in values if v is not None and str(v) in index]
         median = _median(known) if known else (len(order) - 1) / 2
-        positions = [
-            index.get(str(v), median) if v is not None else median for v in train.columns[name]
-        ]
+        positions = [index.get(str(v), median) if v is not None else median for v in values]
         mean, std = _spread(positions)
         ordinal.append(OrdinalColumn(name, tuple(order), mean, std, median))
 
     def seen(name: str) -> tuple[str, ...]:
-        return tuple(sorted({str(v) for v in train.columns[name] if v is not None}))
+        return tuple(sorted({str(v) for v in train.column(name) if v is not None}))
 
     categorical = [CategoricalColumn(name, seen(name)) for name in data.one_hot]
     embedded = [

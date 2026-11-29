@@ -124,12 +124,7 @@ def suggest(trial: optuna.Trial, marker: Marker) -> Any:
 
 
 def _subset(part: SplitTable, rows: Any) -> SplitTable:
-    index = [int(i) for i in rows]
-    return SplitTable(
-        {name: [values[i] for i in index] for name, values in part.columns.items()},
-        [part.target[i] for i in index],
-        [part.groups[i] for i in index],
-    )
+    return part.take([int(i) for i in rows])
 
 
 class ClassicalStudy:
@@ -250,7 +245,7 @@ class ClassicalStudy:
                 splits={
                     "train": _subset(train, fit_rows),
                     "val": _subset(train, held_rows),
-                    "test": SplitTable({n: [] for n in train.columns}),
+                    "test": train.empty(),
                 },
             )
             pipeline = fit(build_pipeline(spec, fold, self.seed), fold, spec)

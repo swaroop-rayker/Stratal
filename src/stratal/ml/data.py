@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.compute as _compute
 
 from stratal.core.errors import StratalError
 from stratal.data.dataset_types import TableSchema
@@ -22,18 +23,63 @@ from stratal.data.records import table_schema_of, table_task
 from stratal.ml.params import DataFacts, SupervisedTask
 from stratal.storage.manifest import STATUS_ACCEPTED, iter_rows
 
+pc: Any = _compute  # its functions are generated at import, unknown to pyright
+_LOAD_CHUNK = 50_000
+"""Rows turned into Arrow arrays at a time by :func:`load_tabular`."""
+
 
 @dataclass
 class SplitTable:
-    """The accepted rows of one split: the features as columns, and the targets."""
+    """The accepted rows of one split: the features, and the targets.
+
+    The features are either ``columns`` (Python lists, as tests build them) or ``table``
+    (a PyArrow table, as :func:`load_tabular` builds it, NFR-2: one 8-byte number or one
+    short string per value instead of a Python object). Read them through
+    :meth:`column` and :meth:`features`, which work with either.
+    """
 
     columns: dict[str, list[Any]] = field(default_factory=lambda: dict[str, list[Any]]())
     target: list[Any] = field(default_factory=lambda: list[Any]())
     groups: list[str] = field(default_factory=lambda: list[str]())
     """Each row's split group (DATA-4.2), so cross-validation folds keep groups whole."""
+    table: Any = None
+    """The features as :func:`to_arrow` builds them, when the split was loaded columnar."""
 
     def __len__(self) -> int:
         return len(self.target)
+
+    def column(self, name: str) -> list[Any]:
+        """One feature's values as a list (built from ``table`` if the split is columnar)."""
+        if self.table is not None:
+            return list(self.table.column(name).to_pylist())
+        return self.columns[name]
+
+    def names(self) -> list[str]:
+        return list(self.table.column_names) if self.table is not None else list(self.columns)
+
+    def take(self, rows: Sequence[int]) -> "SplitTable":
+        """The rows at ``rows``, in that order: a cross-validation fold (HPO-1.2)."""
+        index = [int(i) for i in rows]
+        target = [self.target[i] for i in index]
+        groups = [self.groups[i] for i in index]
+        if self.table is not None:
+            positions = pa.array(index, type=pa.int64())  # typed, so an empty fold works
+            return SplitTable(target=target, groups=groups, table=self.table.take(positions))
+        return SplitTable(
+            {name: [values[i] for i in index] for name, values in self.columns.items()},
+            target,
+            groups,
+        )
+
+    def empty(self) -> "SplitTable":
+        """No rows, the same features."""
+        return self.take([])
+
+    def distinct(self, name: str) -> int:
+        """How many distinct values a feature has, missing values aside."""
+        if self.table is not None:
+            return int(pc.count_distinct(self.table.column(name), mode="only_valid").as_py())
+        return len({v for v in self.columns[name] if v is not None})
 
 
 @dataclass(frozen=True)
@@ -97,17 +143,17 @@ class TabularData:
 
     def arrow(self, split: str) -> Any:
         """The split's features as a PyArrow table: numbers as float64, categories as strings."""
-        return to_arrow(self.splits[split].columns, self.numeric, self.text_columns)
+        part = self.splits[split]
+        if part.table is not None:
+            return part.table
+        return to_arrow(part.columns, self.numeric, self.text_columns)
 
     def facts(self) -> DataFacts:
         train = self.splits["train"]
         width = (
             len(self.numeric)
             + len(self.ordinal)
-            + sum(
-                len({v for v in train.columns[name] if v is not None}) + 1
-                for name in self.categorical
-            )
+            + sum(train.distinct(name) + 1 for name in self.categorical)
         )
         return DataFacts(train_rows=len(train), encoded_width=width)
 
@@ -187,7 +233,12 @@ def summarise_tabular(manifest: Path) -> TabularSummary:
 def to_arrow(
     columns: Mapping[str, Sequence[Any]], numeric: Sequence[str], categorical: Sequence[str]
 ) -> Any:
-    arrays = [pa.array(list(columns[n]), type=pa.float64()) for n in numeric]
+    # float() first, as table_prep does for networks: Arrow refuses an integer beyond 2**53
+    # in a float64 column instead of rounding it, which crashed classical runs on such data.
+    arrays = [
+        pa.array([None if v is None else float(v) for v in columns[n]], type=pa.float64())
+        for n in numeric
+    ]
     arrays += [pa.array(list(columns[n]), type=pa.string()) for n in categorical]
     return pa.Table.from_arrays(arrays, names=[*numeric, *categorical])
 
@@ -202,7 +253,12 @@ def records_table(
 
 
 def load_tabular(manifest: Path) -> TabularData:
-    """A tabular split version's accepted rows, by split."""
+    """A tabular split version's accepted rows, by split, columnar (NFR-2, ADR-0019 rule 34).
+
+    Each split's features become one PyArrow table, built ``_LOAD_CHUNK`` rows at a time
+    with :func:`to_arrow`, so the values are exactly those it gives for the same lists;
+    only one chunk is ever held as Python objects.
+    """
     schema = table_schema_of(manifest)
     if schema is None:
         raise StratalError(
@@ -210,20 +266,35 @@ def load_tabular(manifest: Path) -> TabularData:
             suggested_action="Train classical models on a split of a tabular dataset.",
         )
     task = table_task(schema)
-    features = [c.name for c in schema.columns if c.role == "feature" and not c.ignored]
-    splits: dict[str, SplitTable] = {
-        s: SplitTable({n: [] for n in features}) for s in ("train", "val", "test")
-    }
+    lists = TabularData(schema, task, {})
+    numeric, text = lists.numeric, lists.text_columns
+    names = [*numeric, *text]
+    splits: dict[str, SplitTable] = {s: SplitTable() for s in ("train", "val", "test")}
+    pending: dict[str, dict[str, list[Any]]] = {s: {n: [] for n in names} for s in splits}
+    chunks: dict[str, list[Any]] = {s: [] for s in splits}
+
+    def flush(split: str) -> None:
+        chunks[split].append(to_arrow(pending[split], numeric, text))
+        pending[split] = {n: [] for n in names}
+
     columns = ["row_key", "status", "split", "record", "label", "target_value", "split_group"]
-    for row in iter_rows(manifest, columns=columns):
+    for row in iter_rows(manifest, columns=columns, batch_size=20_000):
         if row["status"] != STATUS_ACCEPTED or row["split"] not in splits:
             continue
+        split = str(row["split"])
         values: dict[str, Any] = json.loads(row["record"]) if row["record"] else {}
-        part = splits[str(row["split"])]
-        for name in features:
-            part.columns[name].append(values.get(name))
+        buffer = pending[split]
+        for name in names:
+            buffer[name].append(values.get(name))
+        part = splits[split]
         part.target.append(row["label"] if task == "classification" else row["target_value"])
         part.groups.append(str(row["split_group"] or row["row_key"]))
+        if names and len(buffer[names[0]]) == _LOAD_CHUNK:
+            flush(split)
+    for split, part in splits.items():
+        flush(split)
+        part.table = pa.concat_tables(chunks[split]).combine_chunks()
+        chunks[split].clear()
     if not splits["train"]:
         raise StratalError(
             f"{manifest.name} has no accepted train rows.",

@@ -60,9 +60,9 @@ def test_NFR_2_AC4_table_batches_equal_the_in_memory_path(tmp_path: Path, regres
     for split in ("train", "val"):
         part = data.splits[split]
         memory = TensorRows(
-            torch.tensor(prep.encode(part.columns), dtype=torch.float32).reshape(
-                len(part), prep.raw_width
-            ),
+            torch.tensor(
+                prep.encode({n: part.column(n) for n in prep.names}), dtype=torch.float32
+            ).reshape(len(part), prep.raw_width),
             torch.tensor(prep.target(part.target), dtype=target),
         )
         compact = CompactRows(encode_compact(prep, path, split, tmp_path / "c"))
