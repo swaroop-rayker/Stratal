@@ -35,6 +35,16 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-027 — The split stage nearly fills worker-cpu on a 2-million-row table
+
+- **Date:** 2026-11-29
+- **Seen:** The new scale test (`tests/acceptance/test_NFR_2_scale.py`) ingested, cleaned and split a synthetic 2,000,000-row table shaped like the household power data. The pipeline (`job_0145`) completed, but its process peaked at 1,879 MiB of `worker-cpu`'s 1,900 (1,884 MiB on the first run, `job_0143`). Ingest stayed near 870 MiB; the split stage held 1.6 to 1.88 GB for about five minutes while it logged "Grouping 1,976,058 accepted records into 1,976,058 groups · stratified by target quintile".
+- **Where:** M10's split for records (DATA-4.1 to DATA-4.4, 👤 the owner's), on a tabular version; NFR-2.
+- **Cause:** Not yet investigated in detail. The split holds every accepted row's group, stratum and assignment in memory at once, as Python objects; 1.98 million single-row groups make that about a gigabyte.
+- **Fix:** Not decided. It is the owner's unit. A slightly larger table would be killed.
+- **Guard:** `test_NFR_2_the_pipeline_keeps_headroom_on_a_2m_row_table` requires the job that made the split to stay under 90 % of the limit. It is a strict expected failure until this is fixed.
+- **Status:** open
+
 ### E-026 — Starting a classical run on the 2-million-row table killed the api
 
 - **Date:** 2026-11-28
