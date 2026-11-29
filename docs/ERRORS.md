@@ -45,7 +45,7 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
   - the one-hot encoder's output was dense: 1,639,424 rows × about 2,888 columns × 8 bytes ≈ 38 GB, 99.7 % zeros.
 - **Fix:** ADR-0019 Addendum C, accepted 2026-11-29: the table loads as Arrow columns (rule 34, `ca38b31`), and one-hot output is sparse for every estimator that accepts it (rule 35). On the way, two faults were found and fixed: an integer beyond 2⁵³ in a numeric column crashed any classical run (Arrow refused it), and the clustering metrics could not read a sparse row. Live, the same Lasso on the scale test's 2,000,000-row table (`job_0155`) trains in 27 s, peaking at 1,233 MiB.
 - **Guard:** `test_NFR_2_the_columnar_load_equals_the_lists`, `test_ML_1_3_each_estimator_gets_the_input_it_accepts`, `test_ML_1_3_sparse_and_dense_give_the_same_model`, and the scale test's `test_NFR_2_a_classical_model_trains_on_a_2m_row_table`, no longer an expected failure.
-- **Still open:** the wrong advice in a classical run's out-of-memory error, and a memory pre-check at submission (offered 2026-11-28, not decided). Gradient boosting and naive Bayes still get the dense matrix and would run out of memory on this table.
+- **Still open:** the wrong advice in a classical run's out-of-memory error, and a memory pre-check at submission (offered 2026-11-28, not decided). Naive Bayes was fixed on 2026-11-29 (ADR-0019 rule 36: fitted a chunk at a time, the same model), and gradient boosting the same day (rule 37: one-hot while the dense matrix fits in 256 MiB, else its native categorical splits, the owner's choice).
 - **Status:** verified
 
 ### E-027 — The split stage nearly fills worker-cpu on a 2-million-row table

@@ -56,6 +56,13 @@ TRUSTED: tuple[str, ...] = (
     "sklearn.ensemble._hist_gradient_boosting.gradient_boosting.HistGradientBoostingRegressor",
     "sklearn.ensemble._hist_gradient_boosting.binning._BinMapper",
     "sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor",
+    # Boosting with native categories (ADR-0019 rule 37) builds its own preprocessor, whose
+    # pass-through step is FunctionTransformer(partial(check_array, ...)). skops rebuilds a
+    # function only if that very function is trusted, so these three admit check_array and
+    # nothing else (test_NFR_8_a_function_transformer_with_another_function_is_refused).
+    "sklearn.preprocessing._function_transformer.FunctionTransformer",
+    "functools.partial",
+    "sklearn.utils.validation.check_array",
     "sklearn._loss.loss.HalfSquaredError",
     "sklearn._loss.loss.HalfBinomialLoss",
     "sklearn._loss.loss.HalfMultinomialLoss",
@@ -73,6 +80,7 @@ TRUSTED: tuple[str, ...] = (
     "sklearn.metrics._dist_metrics.EuclideanDistance64",
     "sklearn.metrics._dist_metrics.ManhattanDistance64",
     "sklearn.naive_bayes.GaussianNB",
+    "stratal.ml.chunked.ChunkedGaussianNB",  # GaussianNB fitted in chunks (rule 36)
     "sklearn.cluster._kmeans.KMeans",
     "sklearn.cluster._dbscan.DBSCAN",
     "sklearn.cluster._hdbscan.hdbscan.HDBSCAN",

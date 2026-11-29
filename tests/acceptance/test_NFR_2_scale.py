@@ -286,6 +286,34 @@ def test_NFR_2_a_network_trains_on_a_2m_row_table_and_fine_tune_checks(
     )
 
 
+def test_NFR_2_gradient_boosting_trains_on_a_2m_row_table(scale: dict[str, str]) -> None:
+    """ADR-0019 rule 37: too wide for one-hot, so boosting switches to native categories by
+    itself, trains, and registers (its model's types are trusted by skops, NFR-8)."""
+    job = _call(
+        "POST",
+        "/jobs",
+        {
+            "kind": "train",
+            "dataset_version": scale["split"],
+            "classical": {
+                "model": {
+                    "kind": "sklearn",
+                    "estimator": "gradient_boosting",
+                    "params": {"max_iter": 50},
+                }
+            },
+        },
+    )
+    done = _wait(job["id"], timeout_s=3600)
+    peak = _assert_ran_within(done, "worker-cpu")
+    metrics = done["stages"][0]["metrics"]
+    assert done.get("model_version_id"), "registered"
+    print(
+        f"ACCEPTANCE NFR-2 scale boosting {job['id']}: peak RSS {peak:.0f} MiB, "
+        f"val R² {metrics.get('val_r2')}, {metrics.get('seconds')} s"
+    )
+
+
 def test_NFR_2_a_classical_model_trains_on_a_2m_row_table(scale: dict[str, str]) -> None:
     job = _call(
         "POST",
