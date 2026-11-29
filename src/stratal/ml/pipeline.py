@@ -121,7 +121,10 @@ def build_estimator(spec: SklearnSpec, task: Task, seed: int) -> Any:
             n_neighbors=p["n_neighbors"], weights=p["weights"], p=p["p"]
         )
     if name == "naive_bayes":
-        return _sk("naive_bayes").GaussianNB(var_smoothing=p["var_smoothing"])
+        # GaussianNB, fitted and asked a chunk of rows at a time when the matrix is sparse
+        # (ADR-0019 rule 36): the same model, without densifying a wide table whole.
+        chunked = importlib.import_module("stratal.ml.chunked")
+        return chunked.ChunkedGaussianNB(var_smoothing=p["var_smoothing"])
     if name == "kmeans":
         return _sk("cluster").KMeans(
             n_clusters=p["n_clusters"],
@@ -140,11 +143,36 @@ def build_estimator(spec: SklearnSpec, task: Task, seed: int) -> Any:
     raise AssertionError(f"no estimator {name}")
 
 
-DENSE_ONLY = frozenset({"gradient_boosting", "naive_bayes"})
-"""Estimators that refuse a sparse matrix (scikit-learn 1.9's HistGradientBoosting and
-GaussianNB), found by fitting every estimator on one (2026-11-29); the others get the
-one-hot columns sparse (ADR-0019 rule 35). ``test_ML_1_3_each_estimator_gets_the_input_it
-_accepts`` keeps this set true."""
+DENSE_ONLY = frozenset({"gradient_boosting"})
+"""Estimators that refuse a sparse matrix (scikit-learn 1.9's HistGradientBoosting), found
+by fitting every estimator on one (2026-11-29); the others get the one-hot columns sparse
+(ADR-0019 rule 35). Gaussian naive Bayes left this set with rule 36 (``ChunkedGaussianNB``).
+``test_ML_1_3_each_estimator_gets_the_input_it_accepts`` keeps this set true."""
+
+
+DENSE_BUDGET_MB = 256
+"""The largest dense training matrix (rows × one-hot width × 8 bytes) gradient boosting is
+given (ADR-0019 rule 37). Building and binning it takes about three times its size, which
+keeps a run well inside worker-cpu's 1,900 MiB. Above it, boosting uses native categories."""
+NATIVE_CATEGORIES = 255
+"""Gradient boosting's native categorical splits take at most 255 categories per column
+(scikit-learn 1.9.1's ``max_bins``): the 254 most frequent, and one for the rest."""
+
+
+def dense_matrix_mb(data: TabularData) -> float:
+    """The dense one-hot training matrix's size: what gradient boosting would be given."""
+    return len(data.splits["train"]) * data.facts().encoded_width * 8 / 2**20
+
+
+def boosts_natively(spec: SklearnSpec, data: TabularData) -> bool:
+    """Whether gradient boosting gets native categories instead of one-hot columns: only
+    when the dense one-hot matrix would exceed ``DENSE_BUDGET_MB`` (the owner's choice,
+    2026-11-29, "Native only when too big"); otherwise models are exactly as before."""
+    return (
+        spec.estimator == "gradient_boosting"
+        and bool(data.categorical)
+        and dense_matrix_mb(data) > DENSE_BUDGET_MB
+    )
 
 
 def preprocessor(
@@ -153,6 +181,7 @@ def preprocessor(
     ordinal: list[tuple[str, tuple[str, ...]]] | None = None,
     *,
     sparse: bool = False,
+    native: bool = False,
 ) -> Any:
     """Imputing, scaling and encoding, fitted with the pipeline on train only (ML-1.3).
 
@@ -163,9 +192,24 @@ def preprocessor(
     With ``sparse``, the one-hot encoder's output is sparse, and the transformer returns a
     sparse matrix when most of it is zeros (scikit-learn's ``sparse_threshold``, 0.3): the
     same numbers without the zeros, which is what lets a table with thousands of
-    categories fit in memory (NFR-2, ADR-0019 rule 35)."""
+    categories fit in memory (NFR-2, ADR-0019 rule 35).
+
+    With ``native`` (gradient boosting on a table too wide for one-hot, rule 37), each
+    categorical column becomes one column of category codes for boosting's own categorical
+    splits: its ``NATIVE_CATEGORIES - 1`` most frequent train categories keep their own
+    code, the rest share one, and a category unseen in train is missing (NaN). A missing
+    value is the category "missing", as for one-hot."""
     pipeline, compose = _sk("pipeline"), _sk("compose")
     impute, prep = _sk("impute"), _sk("preprocessing")
+    encoder = (
+        prep.OrdinalEncoder(
+            handle_unknown="use_encoded_value",
+            unknown_value=math.nan,
+            max_categories=NATIVE_CATEGORIES,
+        )
+        if native
+        else prep.OneHotEncoder(handle_unknown="ignore", sparse_output=sparse)
+    )
     parts: list[tuple[str, Any, list[str]]] = []
     if numeric:
         parts.append(
@@ -187,10 +231,7 @@ def preprocessor(
                 pipeline.Pipeline(
                     [
                         ("impute", impute.SimpleImputer(strategy="constant", fill_value="missing")),
-                        (
-                            "encode",
-                            prep.OneHotEncoder(handle_unknown="ignore", sparse_output=sparse),
-                        ),
+                        ("encode", encoder),
                     ]
                 ),
                 categorical,
@@ -224,13 +265,21 @@ def preprocessor(
 def build_pipeline(spec: SklearnSpec, data: TabularData, seed: int) -> Any:
     task = task_for(spec.estimator, data.task)
     sparse = spec.estimator not in DENSE_ONLY
+    native = boosts_natively(spec, data)
+    estimator = build_estimator(spec, task, seed)
+    if native:
+        # The categorical block follows the numeric one in the transformer's output.
+        first = len(data.numeric)
+        estimator.set_params(categorical_features=list(range(first, first + len(data.categorical))))
     return _sk("pipeline").Pipeline(
         [
             (
                 "preprocess",
-                preprocessor(data.numeric, data.categorical, data.ordinal, sparse=sparse),
+                preprocessor(
+                    data.numeric, data.categorical, data.ordinal, sparse=sparse, native=native
+                ),
             ),
-            ("model", build_estimator(spec, task, seed)),
+            ("model", estimator),
         ]
     )
 

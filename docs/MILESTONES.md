@@ -908,6 +908,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 
 - [x] The scale test (`tests/acceptance/test_NFR_2_scale.py`): a synthetic 2,000,000-row table through every endpoint and job kind that reads a table; a job above 90 % of its container's limit fails it. First live results: every endpoint answers (diff 25 s), the network trains at 1,695 of 2,750 MiB
 - [x] Classical models on large tables (E-028, ADR-0019 Addendum C, accepted 2026-11-29; random forests may differ slightly sparse or dense, the owner's choice): Lasso on the 2,000,000-row table trains in 27 s at 1,233 of 1,900 MiB
+- [x] Naive Bayes and gradient boosting on wide tables (2026-11-29, branch `fix-wide-classical`, at the owner's request; ADR-0019 rules 36 and 37): naive Bayes fitted in chunks, the same model; boosting on native categories only when one-hot would exceed 256 MiB (the owner's choice). Checked by targeted tests at the owner's request, not the full gate: classical unit 90, classical integration 15, and live boosting on the 2,000,000-row table at 1,412 of 1,900 MiB
 - [ ] E-027, the split stage at 1,879 of 1,900 MiB on that table: the owner's unit (DATA-4), not decided; a strict expected failure in the scale test
 - [x] Full `.\scripts\check.ps1 -Gpu` (2026-11-29): format, lint and pyright clean; unit 659; `ml` 71; frontend 166 (the one existing warning); integration 183; integration (ml) 15; `torch` 112; `gpu` 12
 - [x] The owner's OK to merge ("Yes, merge and push", 2026-11-29; merged as `993b03a`)

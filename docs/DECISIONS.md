@@ -892,6 +892,11 @@ Newest entries go at the bottom of their section. All entries below date from th
 - **How:** `load_tabular` builds each split 50,000 rows at a time through `to_arrow`; `OneHotEncoder(sparse_output=True)` for estimators outside `DENSE_ONLY`, found by fitting all 14; Ridge's iterative solver tightened to `tol=1e-10`. Tests hold the load equal to the old lists and each estimator's model equal sparse or dense; random forests, by the owner's choice, within 2 %.
 - **Why:** Lasso on the 2-million-row power table needed about 1.5 GB to load and 38 GB of dense one-hot matrix, 99.7 % zeros; it now trains in 27 s at 1.2 GB.
 
+**Naive Bayes and gradient boosting on wide tables** — ADR-0019 rules 36 and 37 (NFR-2, ML-1.3; 2026-11-29, at the owner's request)
+- **What:** Naive Bayes, which refuses sparse input, is fitted and asked a chunk of rows at a time; gradient boosting keeps one-hot columns while the dense matrix fits in 256 MiB and otherwise uses its native categorical splits (the 254 most frequent categories per column, the rest merged).
+- **How:** `ChunkedGaussianNB` accumulates unsmoothed and adds `fit`'s smoothing once, so it is the whole-matrix model; `boosts_natively` decides per run. Three types join skops' allow-list for boosting's own preprocessor, admitting `check_array` only, which a planted-file test holds.
+- **Why:** Both still densified a wide one-hot table whole (2.3 GB for 200,000 rows × 1,500 categories); both now fit it under 400 MiB. Naive Bayes changes no model; boosting changes only above the budget, the owner's choice ("Native only when too big") over always-native or refusing.
+
 **A scale test for every table path** (NFR-2; 2026-11-29)
 - **What:** `tests/acceptance/test_NFR_2_scale.py` drives a synthetic 2,000,000-row table through every endpoint and job kind that reads a table.
 - **How:** A job that dies, an api that stops answering, or a job above 90 % of its container's limit fails it; known gaps are strict expected failures (the split stage, E-027).
