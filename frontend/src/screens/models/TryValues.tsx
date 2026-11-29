@@ -39,11 +39,32 @@ function truthOf(row: TestRow): string | null {
   return row.target_value === null || row.target_value === undefined ? null : String(row.target_value);
 }
 
+/** Decimal places for a regression answer: the true value's own, between 2 and 6, so the
+ * prediction, the true value and the gap read alike (2 without a true value). */
+export function regressionDecimals(truth: string | null): number {
+  if (truth === null || truth.trim() === "") return 2;
+  const text = truth.trim();
+  if (!/^-?\d+(\.\d+)?$/.test(text)) return 6; // "1e-7": too small for 2 places to show it
+  return Math.min(6, Math.max(2, (text.split(".")[1] ?? "").length));
+}
+
+/** A regression answer against the row's true value: both, and how far apart. A predicted
+ * number is almost never exactly the true one, so "matches"/"differs" would always read
+ * "differs" (the owner's change, 2026-11-29). ``null`` when there is no number to compare. */
+export function regressionGap(value: number | null | undefined, truth: string | null): { truth: string; predicted: string; off: string } | null {
+  if (value === null || value === undefined || truth === null || !Number.isFinite(Number(truth)) || truth.trim() === "") return null;
+  const places = regressionDecimals(truth);
+  const actual = Number(truth);
+  return { truth: actual.toFixed(places), predicted: value.toFixed(places), off: Math.abs(value - actual).toFixed(places) };
+}
+
 /** The answer by task (decision 7): classes as bars, a value, a cluster or a projection. */
 export function Answer({ result, truth, target }: { result: Prediction; truth: string | null; target: string | null }) {
   const top = result.top ?? [];
-  const guess = result.task === "classification" ? top[0]?.class ?? null : result.value !== null && result.value !== undefined ? String(result.value) : null;
-  const matches = truth !== null && guess !== null && (result.task === "classification" ? guess === truth : Math.abs(Number(guess) - Number(truth)) < 1e-9);
+  const guess = result.task === "classification" ? top[0]?.class ?? null : null;
+  const matches = truth !== null && guess !== null && guess === truth;
+  const gap = result.task === "regression" ? regressionGap(result.value, truth) : null;
+  const places = regressionDecimals(truth);
   return (
     <>
       <div className="try-answer" role="status" aria-label="Prediction">
@@ -54,15 +75,18 @@ export function Answer({ result, truth, target }: { result: Prediction; truth: s
             <span className="try-p">{t.probability === null ? "–" : t.probability.toFixed(3)}</span>
           </span>
         )) : result.task === "regression" ? (
-          <><b>{target ?? "value"}</b><span /><span className="try-p">{(result.value ?? 0).toFixed(1)}</span></>
+          <><b>{target ?? "value"}</b><span /><span className="try-p">{result.value === null || result.value === undefined ? "–" : result.value.toFixed(places)}</span></>
         ) : result.task === "clustering" ? (
           <><b>cluster</b><span /><span className="try-p">{String(result.cluster)}</span></>
         ) : (
           <><b>components</b><span /><span className="try-p">{(result.components ?? []).map((c) => c.toFixed(2)).join(", ")}</span></>
         )}
       </div>
-      {truth !== null && (result.task === "classification" || result.task === "regression") ? (
-        <div className="callout info"><Icon name={matches ? "check" : "x"} /><span>This row's {result.task === "regression" ? "value" : "label"}: <b>{truth}</b> · {matches ? "matches" : "differs"}</span></div>
+      {truth !== null && result.task === "classification" ? (
+        <div className="callout info"><Icon name={matches ? "check" : "x"} /><span>This row's label: <b>{truth}</b> · {matches ? "matches" : "differs"}</span></div>
+      ) : null}
+      {gap !== null ? (
+        <div className="callout info"><Icon name="info" /><span>This row's value: <b>{gap.truth}</b> · predicted <b>{gap.predicted}</b> · off by {gap.off}</span></div>
       ) : null}
       <span className="try-served">{servedText(result)}</span>
     </>
