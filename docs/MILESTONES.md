@@ -929,12 +929,12 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 **Done when**
 
 - [x] ADR-0024 accepted; SPEC CL-19; INV-13 and INV-15 amended (2026-11-29)
-- [ ] G1 (SCREENS.md v6), G2a (the controls sheet) and G2b (SCR-11 `/models` hi-fi) approved
-- [ ] `test_DATA_3_6_*`: closure, refusals (and their climb to ancestors), INV-02/03/04 after a purge, shared blobs kept, the sweep's race guard
-- [ ] `test_RUN_1_11_*`: jobs by ID and by period, references nulled, folders gone, active jobs refused
-- [ ] `test_REG_3_1_*` and `test_REG_1_5_*`: lineage and version deletes with their guards; the downloaded-model list and its removal
-- [ ] `test_LLM_1_2_*` and `test_UI_1_1_*`: chats by period; the answer comes from the LLM picked
-- [ ] `test_DATA_3_7_*`: versions grouped by run
+- [x] G1 (SCREENS.md v6), G2a (the controls sheet) and G2b (SCR-11 `/models` hi-fi) approved (2026-11-29)
+- [x] `test_DATA_3_6_*`: closure, refusals (and their climb to ancestors), INV-02/03/04 after a purge, shared blobs kept, the sweep's race guard
+- [x] `test_RUN_1_11_*`: jobs by ID and by period, references nulled, folders gone, active jobs refused
+- [x] `test_REG_3_1_*` and `test_REG_1_5_*`: lineage and version deletes with their guards; the downloaded-model list and its removal
+- [x] `test_LLM_1_2_*` and `test_UI_1_1_*`: chats by period; the answer comes from the LLM picked
+- [x] `test_DATA_3_7_*`: versions grouped by run
 - [ ] G3: screenshots of every changed screen in each state, compared with G2; contrast and keyboard path
 - [ ] Live: `scale-2m` deleted through the UI, the sweep's memory measured, the scale test recreating it
 - [ ] Checks, docs (ARCHITECTURE, DATA_MODEL, API, DECISIONS; learning notes) and the owner's OK to merge
