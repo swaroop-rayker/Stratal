@@ -910,7 +910,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 - [x] Classical models on large tables (E-028, ADR-0019 Addendum C, accepted 2026-11-29; random forests may differ slightly sparse or dense, the owner's choice): Lasso on the 2,000,000-row table trains in 27 s at 1,233 of 1,900 MiB
 - [ ] E-027, the split stage at 1,879 of 1,900 MiB on that table: the owner's unit (DATA-4), not decided; a strict expected failure in the scale test
 - [x] Full `.\scripts\check.ps1 -Gpu` (2026-11-29): format, lint and pyright clean; unit 659; `ml` 71; frontend 166 (the one existing warning); integration 183; integration (ml) 15; `torch` 112; `gpu` 12
-- [ ] The owner's OK to merge
+- [x] The owner's OK to merge ("Yes, merge and push", 2026-11-29; merged as `993b03a`)
 
 ## M13 — Router, tools, caption refinement
 
