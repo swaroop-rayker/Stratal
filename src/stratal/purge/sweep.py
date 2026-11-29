@@ -39,15 +39,16 @@ from stratal.registry.retention import ACTIVE_JOB_STATES
 from stratal.storage.derivations import (
     KIND_CAPTION,
     KIND_CLIP_IMAGE,
-    KIND_CLIP_SCORE,
     KIND_PHASH,
     KIND_PREPROCESS,
 )
 
 pc: Any = _compute
 
-IMAGE_KINDS = (KIND_PHASH, KIND_PREPROCESS, KIND_CAPTION, KIND_CLIP_SCORE, KIND_CLIP_IMAGE)
-"""Derivation kinds keyed by an image file's hash: cached facts about content."""
+IMAGE_KINDS = (KIND_PHASH, KIND_PREPROCESS, KIND_CAPTION, KIND_CLIP_IMAGE)
+"""Derivation kinds keyed by an image file's hash: cached facts about content. Not
+``clip_score``, keyed by an image–caption pair's hash (``label.stage.pair_key``), which no
+manifest names: dropping it by this rule dropped every score (E-029)."""
 HASH = re.compile(r"\b[0-9a-f]{64}\b")
 BATCH = 50_000
 DELETE_CHUNK = 2_000

@@ -39,13 +39,14 @@ from stratal.db.models import (
     ModelLineage,
     ModelVersion,
 )
+from stratal.label.stage import pair_key
 from stratal.pretrained.catalog import STAMP, get_model, model_dir
 from stratal.purge import run as purge
 from stratal.purge.plan import JobRange, Plan, PurgeRequest, build_plan
 from stratal.registry import store
 from stratal.registry.retention import InUse
 from stratal.storage.blobs import BlobStore
-from stratal.storage.derivations import KIND_PHASH
+from stratal.storage.derivations import KIND_CLIP_SCORE, KIND_PHASH
 from stratal.storage.manifest import STATUS_ACCEPTED, iter_rows
 from stratal.testing.fakes import ListSink, fake_version_identity
 from stratal.testing.harness import Runner
@@ -388,15 +389,18 @@ def test_DATA_3_6_cached_facts_about_gone_images_are_dropped(world: World) -> No
     a_raw, _, b_raw, _ = _two_datasets(world)
     only_a = sorted(world.hashes(a_raw) - world.hashes(b_raw))
     shared = sorted(world.hashes(a_raw) & world.hashes(b_raw))
+    pair = pair_key(only_a[0], "a red picture")  # keyed by the pair, never by a file
     with Session(world.engine) as session, session.begin():
         for sha in (only_a[0], shared[0]):
             session.add(Derivation(kind=KIND_PHASH, input_hash=sha, params_hash="p", value="00"))
+        session.add(Derivation(kind=KIND_CLIP_SCORE, input_hash=pair, params_hash="p", value=0.31))
     world.age_blobs()
 
     world.purge(datasets=["set-a"])
 
     left = {d for d in world_scalars(world, select(Derivation.input_hash))}
     assert shared[0] in left and only_a[0] not in left
+    assert pair in left  # E-029: a CLIP score is not a file's fact; the sweep keeps it
 
 
 def world_scalars(world: World, query: Any) -> list[Any]:
