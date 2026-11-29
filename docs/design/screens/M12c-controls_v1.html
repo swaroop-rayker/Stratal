@@ -1,0 +1,838 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M12c controls — hi-fi sheet v1</title>
+<style>
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap; src: url("../../../assets/fonts/IBMPlexSans-Regular.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap; src: url("../../../assets/fonts/IBMPlexSans-Medium.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap; src: url("../../../assets/fonts/IBMPlexSans-SemiBold.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("../../../assets/fonts/JetBrainsMono-Regular.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 500; font-display: swap; src: url("../../../assets/fonts/JetBrainsMono-Medium.woff2") format("woff2"); }
+/* ============================================================================
+   TOKENS: copied unchanged from docs/design/system-preview.html (design system v1).
+   ========================================================================== */
+:root {
+  --bg: #0e1116; --surface: #161a22; --surface-raised: #1d222c; --surface-sunken: #0a0d11;
+  --border: #2a313d; --border-strong: #66728a;
+  --text-primary: #e6e9ef; --text-secondary: #a9b1bf; --text-muted: #8a93a3;
+  --accent: #a596ff; --accent-hover: #b9adff; --accent-soft: #a596ff24; --on-accent: #14102e;
+  --success: #3fb97f; --warning: #e0a23a; --danger: #f4737b; --info: #58a6f0; --on-danger: #2b0b0e;
+  --success-soft: #3fb97f22; --warning-soft: #e0a23a22; --danger-soft: #f4737b22; --info-soft: #58a6f022;
+  --state-queued: #98a2b3; --state-running: #58a6f0; --state-paused: #e0a23a;
+  --state-completed: #3fb97f; --state-failed: #f4737b; --state-cancelled: #8a93a3; --state-stalled: #e58ad6;
+  --res-cpu: #5aa9f5; --res-ram: #3cc4b4; --res-gpu: #a3d35c; --res-vram: #f29e4c; --res-temp: #f4737b;
+  --shadow-1: 0 1px 2px #00000066; --shadow-2: 0 4px 12px #00000080; --shadow-3: 0 12px 32px #000000a6;
+  --scrim: #05070ab3; --focus: #a596ff;
+  --font-ui: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px; --fs-24: 24px;
+  --lh-tight: 1.25; --lh-normal: 1.5; --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px; --sp-16: 64px;
+  --r-xs: 2px; --r-sm: 4px; --r-md: 6px; --r-lg: 10px; --r-pill: 999px; --bw: 1px; --focus-width: 2px;
+  --h-sm: 24px; --h-md: 32px; --h-lg: 40px;
+  --z-sticky: 100; --z-drawer: 200; --z-modal: 300; --z-toast: 400; --z-tooltip: 500;
+  --dur-fast: 80ms; --dur-base: 160ms; --dur-slow: 240ms; --ease: cubic-bezier(.2, 0, 0, 1);
+}
+[data-theme="light"] {
+  --bg: #f5f6f8; --surface: #ffffff; --surface-raised: #ffffff; --surface-sunken: #eceef2;
+  --border: #d9dde4; --border-strong: #79828f;
+  --text-primary: #171b22; --text-secondary: #4a5361; --text-muted: #5f6877;
+  --accent: #5a45d6; --accent-hover: #4a36c2; --accent-soft: #5a45d61a; --on-accent: #ffffff;
+  --success: #177a4b; --warning: #8a5800; --danger: #c22f3d; --info: #1c69bd; --on-danger: #ffffff;
+  --success-soft: #177a4b1a; --warning-soft: #8a58001a; --danger-soft: #c22f3d1a; --info-soft: #1c69bd1a;
+  --state-queued: #566070; --state-running: #1c69bd; --state-paused: #8a5800;
+  --state-completed: #177a4b; --state-failed: #c22f3d; --state-cancelled: #5f6877; --state-stalled: #a8348f;
+  --res-cpu: #1f6fc4; --res-ram: #0b7d70; --res-gpu: #4d7a12; --res-vram: #b0560a; --res-temp: #c2364a;
+  --shadow-1: 0 1px 2px #171b221f; --shadow-2: 0 4px 12px #171b2224; --shadow-3: 0 12px 32px #171b2233;
+  --scrim: #171b2266; --focus: #5a45d6;
+}
+@media (prefers-reduced-motion: reduce) { :root { --dur-fast: 0ms; --dur-base: 0ms; --dur-slow: 0ms; } .pulse, .skeleton { animation: none !important; } }
+
+/* ============================================================================ design-system components (from the preview, unchanged) */
+* { box-sizing: border-box; }
+html { background: var(--bg); color-scheme: dark; } [data-theme="light"] { color-scheme: light; }
+body { margin: 0; background: var(--bg); color: var(--text-primary); font: var(--fw-regular) var(--fs-13)/var(--lh-normal) var(--font-ui); }
+.mono, code, kbd, .num { font-family: var(--font-mono); } .num { font-variant-numeric: tabular-nums; }
+svg.i { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+:focus-visible, .is-focus { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); height: var(--h-md); padding: 0 var(--sp-3); border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text-primary); font: var(--fw-medium) var(--fs-13)/1 var(--font-ui); cursor: pointer; white-space: nowrap; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
+.btn.danger { background: transparent; border-color: var(--danger); color: var(--danger); }
+.btn.sm { height: var(--h-sm); padding: 0 var(--sp-2); font-size: var(--fs-12); }
+.btn:disabled, .btn.is-disabled { opacity: .45; cursor: not-allowed; }
+.btn[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--text-primary); position: relative; z-index: 1; }
+.group-btns { display: inline-flex; } .group-btns .btn { border-radius: 0; margin-left: -1px; } .group-btns .btn:first-child { border-radius: var(--r-sm) 0 0 var(--r-sm); margin-left: 0; } .group-btns .btn:last-child { border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.count { font: var(--fs-11) var(--font-mono); padding: 0 var(--sp-1); border-radius: var(--r-xs); background: var(--surface-raised); color: var(--text-secondary); border: var(--bw) solid var(--border); }
+.select { display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--h-sm); padding: 0 var(--sp-2); border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-sunken); font-size: var(--fs-12); color: var(--text-primary); }
+.select svg.i { width: 12px; height: 12px; color: var(--text-secondary); } .select.is-disabled { opacity: .45; }
+.table-wrap { border: var(--bw) solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+table.t { width: 100%; border-collapse: collapse; font-size: var(--fs-13); }
+.t th { text-align: left; font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); background: var(--surface-raised); padding: var(--sp-2) var(--sp-3); border-bottom: var(--bw) solid var(--border); white-space: nowrap; }
+.t th[aria-sort] { color: var(--text-primary); }
+.t td { padding: 0 var(--sp-3); border-bottom: var(--bw) solid var(--border); height: 40px; white-space: nowrap; }
+.t tr:last-child td { border-bottom: 0; }
+.t tbody tr:hover, .t tr.is-hover { background: var(--accent-soft); }
+.t tr[aria-selected=true] { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.t .r { text-align: right; } .t td.r { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.t td.id { font-family: var(--font-mono); font-size: var(--fs-12); }
+.pill { display: inline-flex; align-items: center; gap: var(--sp-1); height: 20px; padding: 0 var(--sp-2) 0 6px; border-radius: var(--r-pill); font: var(--fw-medium) var(--fs-11)/1 var(--font-ui); letter-spacing: .02em; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); border: var(--bw) solid color-mix(in srgb, var(--c) 40%, transparent); white-space: nowrap; }
+.pill svg.i { width: 12px; height: 12px; }
+.pill.queued { --c: var(--state-queued); } .pill.running { --c: var(--state-running); } .pill.completed { --c: var(--state-completed); } .pill.failed { --c: var(--state-failed); } .pill.cancelled { --c: var(--state-cancelled); }
+.pill.cancelled { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--c) 60%, transparent); }
+.pulse { width: 6px; height: 6px; border-radius: var(--r-pill); background: currentColor; animation: pulse 1.4s var(--ease) infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+.badge { display: inline-flex; align-items: center; gap: var(--sp-1); height: 18px; padding: 0 6px; border-radius: var(--r-xs); font: var(--fw-medium) var(--fs-11)/1 var(--font-mono); background: var(--surface-raised); color: var(--text-secondary); border: var(--bw) solid var(--border); }
+.badge.err { color: var(--danger); background: var(--danger-soft); border-color: transparent; }
+.progress { height: 6px; border-radius: var(--r-pill); background: var(--surface-sunken); border: var(--bw) solid var(--border); overflow: hidden; display: inline-block; vertical-align: middle; }
+.progress > i { display: block; height: 100%; width: var(--p, 0%); background: var(--c, var(--state-running)); }
+kbd { display: inline-block; min-width: 20px; padding: 0 5px; text-align: center; font-size: var(--fs-11); line-height: 18px; border: var(--bw) solid var(--border-strong); border-bottom-width: 2px; border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text-secondary); }
+.toast { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3) var(--sp-4); background: var(--surface-raised); border: var(--bw) solid var(--border); border-left: 3px solid var(--c, var(--info)); border-radius: var(--r-md); box-shadow: var(--shadow-2); max-width: 400px; }
+.toast > svg { color: var(--c, var(--info)); margin-top: 2px; } .toast b { display: block; } .toast span { color: var(--text-secondary); font-size: var(--fs-12); }
+.modal { width: 460px; max-width: 100%; background: var(--surface-raised); border: var(--bw) solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-3); }
+.modal > header { padding: var(--sp-4) var(--sp-4) 0; font: var(--fw-semibold) var(--fs-16) var(--font-ui); display: flex; gap: var(--sp-2); align-items: center; } .modal > header svg.i { color: var(--danger); }
+.modal > div { padding: var(--sp-3) var(--sp-4); color: var(--text-secondary); } .modal > div b { color: var(--text-primary); }
+.modal > footer { padding: var(--sp-3) var(--sp-4); display: flex; justify-content: flex-end; gap: var(--sp-2); border-top: var(--bw) solid var(--border); }
+.state { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: var(--sp-2); padding: var(--sp-6) var(--sp-4); border: var(--bw) dashed var(--border-strong); border-radius: var(--r-md); }
+.state > svg.i { width: 28px; height: 28px; color: var(--text-muted); } .state b { font-size: var(--fs-14); } .state p { margin: 0; font-size: var(--fs-12); color: var(--text-secondary); max-width: 40ch; }
+.state.err { border-style: solid; border-color: color-mix(in srgb, var(--danger) 50%, transparent); background: var(--danger-soft); } .state.err > svg.i { color: var(--danger); }
+.skeleton { display: inline-block; height: 12px; border-radius: var(--r-sm); background: linear-gradient(90deg, var(--surface-raised) 25%, var(--border) 50%, var(--surface-raised) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+
+/* ============================================================================ SCR-01 shell (approved v1, unchanged) */
+.frame { position: relative; width: 1280px; background: var(--bg); color: var(--text-primary); border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); overflow: hidden; }
+.frame.compact { width: 1024px; }
+.shell { display: grid; grid-template-columns: 216px 1fr; grid-template-rows: 48px 1fr 28px; height: 100%; }
+.shell.rail { grid-template-columns: 56px 1fr; }
+.side { grid-row: 1 / 3; display: flex; flex-direction: column; gap: 2px; padding: var(--sp-3) var(--sp-2); background: var(--surface); border-right: var(--bw) solid var(--border); }
+.brand { display: flex; align-items: center; gap: var(--sp-2); height: var(--h-sm); padding: 0 var(--sp-2); margin-bottom: var(--sp-4); font-weight: var(--fw-semibold); font-size: var(--fs-14); } .brand svg.i { width: 18px; height: 18px; color: var(--accent); }
+.grp { margin: var(--sp-3) var(--sp-2) var(--sp-1); font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
+.nav { display: flex; align-items: center; gap: var(--sp-2); height: var(--h-md); padding: 0 var(--sp-2); border-radius: var(--r-sm); color: var(--text-secondary); font-weight: var(--fw-medium); }
+.nav[aria-current=page] { background: var(--accent-soft); color: var(--text-primary); box-shadow: inset 2px 0 0 var(--accent); } .nav kbd { margin-left: auto; }
+.top { grid-column: 2; display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-4); background: var(--bg); border-bottom: var(--bw) solid var(--border); }
+.crumbs { display: flex; align-items: center; gap: var(--sp-1); color: var(--text-muted); } .crumbs b { color: var(--text-primary); font-weight: var(--fw-semibold); }
+.spacer { flex: 1; }
+.jobind { display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--h-md); padding: 0 var(--sp-2) 0 var(--sp-1); border: var(--bw) solid var(--border); border-radius: var(--r-pill); background: var(--surface); font: var(--fs-12) var(--font-ui); } .jobind .stage { color: var(--text-secondary); } .jobind svg.i { color: var(--text-muted); }
+.jobind.idle { background: transparent; color: var(--text-secondary); }
+.status { grid-column: 1 / 3; display: flex; align-items: stretch; background: var(--surface); border-top: var(--bw) solid var(--border); font: var(--fs-11) var(--font-mono); color: var(--text-secondary); }
+.m { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); border-right: var(--bw) solid var(--border); white-space: nowrap; } .m .sq { width: 8px; height: 8px; border-radius: var(--r-xs); background: var(--res); } .m b { color: var(--text-primary); font-weight: var(--fw-medium); } .m small { color: var(--text-muted); }
+.conn { margin-left: auto; border-right: 0; border-left: var(--bw) solid var(--border); color: var(--text-muted); } .conn .live { color: var(--success); display: inline-flex; gap: var(--sp-1); align-items: center; }
+
+/* ============================================================================ SCR-07 (tokens only) */
+.content { grid-column: 2; position: relative; overflow: hidden; padding: var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); background: var(--bg); }
+.phead { display: flex; align-items: center; gap: var(--sp-3); } .phead h1 { margin: 0; font-size: var(--fs-20); font-weight: var(--fw-semibold); }
+.toolbar { display: flex; align-items: center; gap: var(--sp-2); }
+.search { position: relative; width: 200px; } .search .input { height: var(--h-sm); padding: 0 var(--sp-2) 0 26px; border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--text-muted); font-size: var(--fs-12); display: flex; align-items: center; }
+.search svg.i { position: absolute; left: var(--sp-2); top: 5px; color: var(--text-muted); width: 13px; height: 13px; } .search kbd { position: absolute; right: var(--sp-1); top: 2px; }
+.t tr.sec td { height: 28px; background: var(--surface-raised); font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
+.t tr.sec td .count { margin-left: var(--sp-1); }
+.now { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); }
+.now .mono { color: var(--text-primary); font-size: var(--fs-12); }
+.now .stg { font: var(--fs-12) var(--font-mono); color: var(--text-secondary); }
+.now .progress { width: 72px; }
+.now.err .code { color: var(--danger); font-family: var(--font-mono); }
+.now.muted { color: var(--text-muted); }
+.now svg.i { width: 12px; height: 12px; color: var(--text-muted); }
+.acts { display: inline-flex; gap: var(--sp-1); justify-content: flex-end; width: 100%; }
+.t td.acts-cell { width: 120px; text-align: right; }
+.toasts { position: absolute; right: var(--sp-4); bottom: calc(28px + var(--sp-4)); z-index: var(--z-toast); }
+.scrim { position: absolute; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: var(--z-modal); }
+
+/* ============================================================================ document chrome */
+.doc { max-width: 1340px; margin: 0 auto; padding: var(--sp-6) var(--sp-8) var(--sp-16); }
+.doc > header { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) 0; margin-bottom: var(--sp-4); background: var(--bg); border-bottom: var(--bw) solid var(--border); }
+.doc > header h1 { font-size: var(--fs-20); line-height: var(--lh-tight); margin: 0; }
+.doc > h2 { font-size: var(--fs-16); margin: var(--sp-10) 0 var(--sp-2); }
+.doc > p, .doc li { color: var(--text-secondary); max-width: 92ch; }
+.cap { font-size: var(--fs-12); color: var(--text-muted); margin: var(--sp-2) 0 0; max-width: 1280px; }
+.n { position: absolute; z-index: var(--z-tooltip); width: 20px; height: 20px; border-radius: var(--r-pill); background: var(--text-primary); color: var(--bg); font: var(--fw-semibold) var(--fs-11)/20px var(--font-ui); text-align: center; box-shadow: 0 0 0 2px var(--accent); }
+body.no-notes .n { display: none; }
+table.legend { width: 1280px; border-collapse: collapse; margin-top: var(--sp-3); background: var(--surface); border: var(--bw) solid var(--border); }
+.legend th, .legend td { text-align: left; vertical-align: top; padding: var(--sp-2) var(--sp-3); border-bottom: var(--bw) solid var(--border); font-size: var(--fs-12); }
+.legend th { font-size: var(--fs-11); text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); background: var(--surface-raised); }
+.legend td .n { position: static; display: inline-block; }
+.changes { background: var(--surface); border: var(--bw) solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); max-width: 1280px; } .changes li { color: var(--text-primary); margin: var(--sp-1) 0; }
+
+
+/* ============================================================================ SCR-01 sidebar foot (approved v1, unchanged) */
+.side .foot { margin-top: auto; display: flex; flex-direction: column; gap: 2px; padding-top: var(--sp-2); border-top: var(--bw) solid var(--border); }
+.health { display: flex; align-items: center; gap: var(--sp-2); height: var(--h-md); padding: 0 var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); }
+.health svg.i { color: var(--success); }
+
+/* ============================================================================ form field (design-system preview, unchanged) */
+.field { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.field > label { font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-secondary); display: flex; align-items: center; gap: var(--sp-2); }
+.field > small { font-size: var(--fs-11); color: var(--text-muted); }
+.field.error > small { color: var(--danger); display: flex; gap: var(--sp-1); align-items: center; }
+.input { height: var(--h-md); padding: 0 var(--sp-2); border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--text-primary); font: var(--fs-13) var(--font-ui); width: 100%; display: flex; align-items: center; }
+.input.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.field.error .input { border-color: var(--danger); }
+.badge.info { color: var(--info); background: var(--info-soft); border-color: transparent; } .badge.warn { color: var(--warning); background: var(--warning-soft); border-color: transparent; } .badge.ok { color: var(--success); background: var(--success-soft); border-color: transparent; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* Contrast rules approved at G3 since the v1 mockups (in the built app). */
+[data-theme="light"] .pill { color: color-mix(in srgb, var(--c) 80%, var(--text-primary)); }
+[data-theme="light"] .badge.err { color: color-mix(in srgb, var(--danger) 80%, var(--text-primary)); }
+[data-theme="light"] .badge.info { color: color-mix(in srgb, var(--info) 80%, var(--text-primary)); }
+[data-theme="light"] .badge.warn { color: color-mix(in srgb, var(--warning) 80%, var(--text-primary)); }
+[data-theme="light"] .badge.ok { color: color-mix(in srgb, var(--success) 80%, var(--text-primary)); }
+[data-theme="dark"] .t tr[aria-selected=true] .pill, [data-theme="dark"] .t tr.is-hover .pill { color: color-mix(in srgb, var(--c) 70%, var(--text-primary)); }
+
+/* ============================================================================ SCR-12 chat (tokens only; classes prefixed ch-) */
+.ch-body { display: grid; grid-template-columns: 240px minmax(0, 1fr); height: 100%; min-height: 0; }
+.ch-sess { border-right: var(--bw) solid var(--border); background: var(--surface); padding: var(--sp-3) var(--sp-2); display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+.ch-sess .btn { justify-content: flex-start; margin-bottom: var(--sp-2); }
+.ch-sess .grp { margin: var(--sp-2) var(--sp-2) var(--sp-1); }
+.ch-it { display: flex; flex-direction: column; gap: 2px; padding: 6px var(--sp-2); border-radius: var(--r-sm); color: var(--text-secondary); position: relative; }
+.ch-it b { font-size: var(--fs-13); font-weight: var(--fw-medium); color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-it span { font-size: var(--fs-11); color: var(--text-muted); display: flex; gap: var(--sp-1); align-items: center; }
+.ch-it[aria-current=true] { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.ch-it[aria-current=true] span { color: var(--text-secondary); }
+.ch-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg); }
+.ch-conv { flex: 1; overflow: hidden; padding: var(--sp-5) 0 var(--sp-3); display: flex; flex-direction: column; align-items: center; }
+.ch-col { width: 760px; max-width: calc(100% - 2 * var(--sp-5)); display: flex; flex-direction: column; gap: var(--sp-4); }
+.ch-q { align-self: flex-end; max-width: 560px; background: var(--surface-raised); border: var(--bw) solid var(--border); border-radius: var(--r-lg) var(--r-lg) var(--r-xs) var(--r-lg); padding: var(--sp-2) var(--sp-3); }
+.ch-a { align-self: flex-start; width: 100%; background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-lg) var(--r-lg) var(--r-lg) var(--r-xs); padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.ch-a p { margin: 0; line-height: 1.6; }
+.ch-a.abst { border-style: dashed; border-color: var(--border-strong); background: transparent; }
+.ch-a.abst .lead { display: flex; gap: var(--sp-2); align-items: center; font-weight: var(--fw-semibold); }
+.ch-a.abst .lead svg.i { color: var(--info); }
+.ch-a.err { border-color: color-mix(in srgb, var(--danger) 50%, transparent); background: var(--danger-soft); }
+.ch-a.err .lead { display: flex; gap: var(--sp-2); align-items: center; }
+.ch-a.err .lead svg.i { color: var(--danger); }
+.ch-a .sub { font-size: var(--fs-12); color: var(--text-secondary); margin: 0; }
+.ch-cite { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 16px; padding: 0 3px; margin: 0 1px; vertical-align: 1px; border-radius: var(--r-xs); font: var(--fw-medium) var(--fs-11)/1 var(--font-mono); color: var(--accent); background: var(--accent-soft); border: var(--bw) solid color-mix(in srgb, var(--accent) 40%, transparent); }
+.ch-src { border-top: var(--bw) solid var(--border); padding-top: var(--sp-2); display: flex; flex-direction: column; gap: 2px; }
+.ch-src h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); display: flex; gap: var(--sp-2); }
+.ch-s { display: grid; grid-template-columns: 22px minmax(0, 1fr) 64px; gap: var(--sp-2); align-items: start; padding: 4px var(--sp-1); border-radius: var(--r-sm); }
+.ch-s.is-hover { background: var(--accent-soft); }
+.ch-s.is-hover .no { color: color-mix(in srgb, var(--accent) 60%, var(--text-primary)); }
+.ch-s .no { font: var(--fw-medium) var(--fs-11)/16px var(--font-mono); text-align: center; border-radius: var(--r-xs); color: var(--accent); background: var(--accent-soft); border: var(--bw) solid color-mix(in srgb, var(--accent) 40%, transparent); }
+.ch-s .where { font: var(--fs-12) var(--font-mono); color: var(--text-primary); display: block; }
+.ch-s .snip { font-size: var(--fs-12); color: var(--text-secondary); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-s .rel { font: var(--fs-12) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-secondary); text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.ch-s .rel i { display: block; width: 48px; height: 3px; border-radius: var(--r-pill); background: linear-gradient(90deg, var(--text-secondary) var(--p), var(--border) var(--p)); }
+.ch-more { display: flex; gap: var(--sp-2); align-items: center; padding: 4px var(--sp-1); font-size: var(--fs-12); color: var(--text-secondary); }
+.ch-more .no { font: var(--fs-11)/16px var(--font-mono); min-width: 22px; text-align: center; border: var(--bw) dashed var(--border-strong); border-radius: var(--r-xs); color: var(--text-muted); }
+.ch-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); font: var(--fs-11) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-muted); align-items: center; }
+.ch-foot b { font-weight: var(--fw-medium); color: var(--text-secondary); }
+.ch-foot .route { font-family: var(--font-ui); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--text-secondary); }
+.ch-foot .cold { color: var(--warning); }
+.ch-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--sp-2); }
+.ch-img { display: flex; flex-direction: column; gap: 3px; font: var(--fs-11) var(--font-mono); color: var(--text-muted); min-width: 0; }
+.ch-img .ph { aspect-ratio: 4 / 3; border-radius: var(--r-sm); border: var(--bw) solid var(--border); background: linear-gradient(160deg, var(--a), var(--b)); }
+.ch-img b { font-weight: var(--fw-medium); color: var(--text-primary); }
+.ch-comp { border-top: var(--bw) solid var(--border); background: var(--surface); padding: var(--sp-3) 0 var(--sp-4); display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
+.ch-comp .row { width: 760px; max-width: calc(100% - 2 * var(--sp-5)); display: flex; gap: var(--sp-2); align-items: center; }
+.ch-comp .hint { font-size: var(--fs-11); color: var(--text-muted); display: inline-flex; gap: var(--sp-1); align-items: center; }
+.ch-box { flex: 1; min-height: 56px; border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-sunken); padding: var(--sp-2) var(--sp-3); color: var(--text-muted); display: flex; align-items: flex-start; }
+.ch-box.is-focus { color: var(--text-primary); }
+.ch-send { align-self: flex-end; }
+.ch-mode .btn { height: 28px; font-size: var(--fs-12); gap: 6px; }
+.ch-gpu { width: 760px; max-width: calc(100% - 2 * var(--sp-5)); display: flex; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--warning-soft); border: var(--bw) solid color-mix(in srgb, var(--warning) 45%, transparent); font-size: var(--fs-12); }
+.ch-gpu svg.i { color: var(--warning); }
+.ch-gpu a { color: var(--accent); }
+.caret { display: inline-block; width: 7px; height: 15px; margin-left: 2px; background: var(--accent); vertical-align: -2px; animation: pulse 1s steps(2) infinite; }
+.ch-stopped { display: inline-flex; gap: var(--sp-1); align-items: center; font-size: var(--fs-12); color: var(--text-secondary); }
+.ch-link { color: var(--accent); text-decoration: none; }
+.ch-states { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-3); padding: var(--sp-4); height: 100%; }
+.ch-mini { border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface); display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
+.ch-mini > h3 { margin: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-12); font-weight: var(--fw-semibold); color: var(--text-secondary); border-bottom: var(--bw) solid var(--border); background: var(--surface-raised); display: flex; gap: var(--sp-2); align-items: center; }
+.ch-mini > .in { padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); flex: 1; min-height: 0; }
+.callout { display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); font-size: var(--fs-12); border: var(--bw) solid var(--border); background: var(--surface-raised); }
+.callout.info { background: var(--info-soft); border-color: color-mix(in srgb, var(--info) 40%, transparent); } .callout.info > svg.i { color: var(--info); margin-top: 2px; }
+.ch-rail { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: var(--sp-3) 0; border-right: var(--bw) solid var(--border); background: var(--surface); }
+.ch-rail .btn { width: 32px; padding: 0; }
+.ch-body.rail { grid-template-columns: 48px minmax(0, 1fr); }
+[data-theme="light"] .ch-foot .cold { color: color-mix(in srgb, var(--warning) 85%, var(--text-primary)); }
+[data-theme="light"] .ch-cite, [data-theme="light"] .ch-s .no { color: color-mix(in srgb, var(--accent) 90%, var(--text-primary)); }
+/* ============================================================================ toggle and tooltip (design-system preview, unchanged) */
+.toggle { display: inline-flex; align-items: center; gap: var(--sp-2); cursor: pointer; font-size: var(--fs-13); position: relative; }
+.toggle input { position: absolute; opacity: 0; }
+.toggle i { width: 30px; height: 18px; border-radius: var(--r-pill); background: var(--surface-sunken); border: var(--bw) solid var(--border-strong); position: relative; }
+.toggle i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: var(--r-pill); background: var(--text-secondary); }
+.toggle input:checked + i { background: var(--accent); border-color: var(--accent); }
+.toggle input:checked + i::after { transform: translateX(12px); background: var(--on-accent); }
+.tooltip { display: inline-block; padding: var(--sp-1) var(--sp-2); background: var(--text-primary); color: var(--bg); border-radius: var(--r-sm); font-size: var(--fs-12); max-width: 280px; box-shadow: var(--shadow-2); }
+
+/* ============================================================================ SCR-02 (approved v1 classes, unchanged) */
+.d2 { display: grid; grid-template-columns: 248px 1fr; background: var(--bg); min-height: 0; }
+.list { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-right: var(--bw) solid var(--border); }
+.list-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-4) var(--sp-3) var(--sp-3); }
+.list-head h2 { margin: 0; font-size: var(--fs-16); font-weight: var(--fw-semibold); }
+.ds { display: grid; grid-template-columns: auto 1fr auto; gap: 2px var(--sp-2); padding: var(--sp-2) var(--sp-3); border-top: var(--bw) solid var(--border); cursor: pointer; align-items: start; }
+.ds[aria-selected=true] { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.ds.is-checked { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ds .slug { font: var(--fw-medium) var(--fs-13) var(--font-mono); } .ds .r { text-align: right; font: var(--fs-12) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.ds .sub { grid-column: 2 / 4; font-size: var(--fs-12); color: var(--text-muted); display: flex; gap: var(--sp-1); align-items: center; }
+.ds .sub .mono { color: var(--text-secondary); font-size: var(--fs-11); }
+.ds .cb { margin-top: 2px; }
+.detail { padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.dhead2 { display: flex; align-items: baseline; gap: var(--sp-3); }
+.dhead2 h1 { margin: 0; font: var(--fw-semibold) var(--fs-20)/var(--lh-tight) var(--font-mono); }
+.dhead2 .sub { color: var(--text-muted); font-size: var(--fs-12); }
+.stage-tag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--r-xs); font: var(--fs-11) var(--font-mono); color: var(--text-secondary); border: var(--bw) solid var(--border); background: var(--surface-raised); }
+.counts { display: flex; align-items: center; gap: var(--sp-1); font: var(--fs-11) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.counts .n-acc { color: var(--text-primary); }
+.stack { display: flex; width: 48px; height: 6px; border-radius: var(--r-pill); overflow: hidden; background: var(--surface-sunken); flex: none; }
+.stack i { display: block; height: 100%; } .stack .acc { background: var(--success); } .stack .rej { background: var(--danger); } .stack .fil { background: var(--warning); }
+.parent { font: var(--fs-12) var(--font-mono); color: var(--text-secondary); } .parent.raw { color: var(--text-muted); font-family: var(--font-ui); }
+.t td.menu { color: var(--text-muted); text-align: center; width: 28px; padding: 0 var(--sp-1); }
+
+/* ============================================================================ M12c additions (tokens only; classes prefixed k-) */
+.cb { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); vertical-align: middle; cursor: pointer; }
+.cb:disabled { cursor: not-allowed; opacity: .5; }
+.t th.k-c, .t td.k-c { width: 32px; padding: 0 0 0 var(--sp-3); }
+.t tr.is-checked td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.t tr.k-with td { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.k-with-note { font-size: var(--fs-11); color: var(--text-muted); margin-left: var(--sp-2); font-family: var(--font-ui); }
+.t tr.k-grp td { height: 32px; background: var(--surface-raised); border-bottom: var(--bw) solid var(--border); }
+.k-gh { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); white-space: nowrap; }
+.k-gh .lbl { font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
+.k-gh .run { font: var(--fw-medium) var(--fs-12) var(--font-mono); color: var(--text-primary); }
+.k-gh .chain { font: var(--fs-11) var(--font-mono); color: var(--text-secondary); }
+.k-gh .pill { height: 18px; font-size: 10px; }
+.k-gh .sz { font: var(--fs-11) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.k-gh .spacer { flex: 1; }
+.btn.k-dangerghost { background: transparent; border-color: transparent; color: var(--danger); }
+.btn.k-dangerghost:disabled { color: var(--text-muted); }
+.k-bulk { display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--h-md); padding: 0 var(--sp-1) 0 var(--sp-3); border: var(--bw) solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: var(--r-sm); background: var(--accent-soft); font-size: var(--fs-12); white-space: nowrap; }
+.k-bulk b { font-weight: var(--fw-semibold); } .k-bulk .num { color: var(--text-secondary); }
+.k-bulk.busy { border-color: var(--border); background: var(--surface); color: var(--text-secondary); }
+.k-bulk .spin { width: 12px; height: 12px; border-radius: var(--r-pill); border: 2px solid var(--border-strong); border-top-color: var(--state-running); display: inline-block; }
+.crop { position: relative; border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); overflow: hidden; background: var(--bg); color: var(--text-primary); }
+.crop-tag { display: flex; gap: var(--sp-2); align-items: center; height: 24px; padding: 0 var(--sp-3); background: var(--surface-sunken); border-bottom: var(--bw) dashed var(--border); font: var(--fs-11) var(--font-mono); color: var(--text-muted); }
+.crop-tag b { color: var(--text-secondary); font-weight: var(--fw-medium); }
+.crop-pad { padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.row { display: flex; gap: var(--sp-4); align-items: flex-start; flex-wrap: wrap; }
+.cardx { background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
+.cardx h3 { margin: 0; font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); }
+.states { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--sp-3); }
+.st1 { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; font-size: var(--fs-12); color: var(--text-secondary); }
+.st1 .demo { display: flex; align-items: center; gap: var(--sp-2); height: 32px; padding: 0 var(--sp-2); border-radius: var(--r-sm); background: var(--surface); border: var(--bw) solid var(--border); color: var(--text-primary); font: var(--fs-12) var(--font-mono); width: 100%; }
+.st1 .lab { font-size: var(--fs-11); text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
+/* the deletion warning */
+.k-dlg { width: 620px; max-width: 100%; background: var(--surface-raised); border: var(--bw) solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-3); display: flex; flex-direction: column; }
+.k-dlg > header { padding: var(--sp-4) var(--sp-4) 0; font: var(--fw-semibold) var(--fs-16) var(--font-ui); display: flex; gap: var(--sp-2); align-items: center; }
+.k-dlg > header svg.i { color: var(--danger); width: 16px; height: 16px; }
+.k-dlg > .body { padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); color: var(--text-secondary); }
+.k-dlg > .body b.em { color: var(--text-primary); }
+.k-dlg > footer { padding: var(--sp-3) var(--sp-4); display: flex; justify-content: flex-end; gap: var(--sp-2); border-top: var(--bw) solid var(--border); }
+.k-sec h4 { margin: 0 0 var(--sp-1); font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); display: flex; gap: var(--sp-2); align-items: center; }
+.k-sec .table-wrap { max-height: 196px; overflow: hidden; }
+.k-sec .t td { height: 30px; font-size: var(--fs-12); }
+.k-sec .t th { padding: var(--sp-1) var(--sp-3); }
+.k-why { font-size: var(--fs-11); color: var(--text-muted); }
+.k-kept { display: flex; flex-direction: column; gap: var(--sp-1); }
+.k-kept > div { display: grid; grid-template-columns: 16px 1fr; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-sm); background: var(--warning-soft); border: var(--bw) solid color-mix(in srgb, var(--warning) 35%, transparent); font-size: var(--fs-12); color: var(--text-primary); }
+.k-kept svg.i { color: var(--warning); margin-top: 2px; }
+.k-kept .ids { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: 2px; }
+.k-link { font: var(--fs-12) var(--font-mono); color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+[data-theme="light"] .k-link { color: color-mix(in srgb, var(--accent) 90%, var(--text-primary)); }
+.k-space { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-3); font-size: var(--fs-12); }
+.k-space > span:nth-child(even) { font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; color: var(--text-primary); }
+.typeconfirm { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-12); }
+.typeconfirm .input { font-family: var(--font-mono); }
+.note2 { font-size: var(--fs-12); color: var(--text-muted); margin: 0; } .note2 .mono { color: var(--text-secondary); }
+.k-banner { display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); font-size: var(--fs-12); color: var(--text-primary); }
+.k-banner.warn { background: var(--warning-soft); border: var(--bw) solid color-mix(in srgb, var(--warning) 45%, transparent); } .k-banner.warn svg.i { color: var(--warning); margin-top: 2px; }
+.k-banner.err { background: var(--danger-soft); border: var(--bw) solid color-mix(in srgb, var(--danger) 45%, transparent); } .k-banner.err svg.i { color: var(--danger); margin-top: 2px; }
+.k-banner.info { background: var(--info-soft); border: var(--bw) solid color-mix(in srgb, var(--info) 45%, transparent); } .k-banner.info svg.i { color: var(--info); margin-top: 2px; }
+/* SCR-07 rows */
+.t td.r2 { font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
+.vbase { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: var(--r-pill); font: var(--fw-medium) var(--fs-11)/1 var(--font-ui); color: var(--text-secondary); border: var(--bw) solid var(--border-strong); }
+.weights-gone { color: var(--text-muted); }
+.pinbtn { color: var(--text-primary); } .pinbtn svg.i { fill: currentColor; }
+/* SCR-12 additions */
+.ch-sess.k-sel .ch-it { display: grid; grid-template-columns: 16px 1fr; column-gap: var(--sp-2); }
+.ch-sess.k-sel .ch-it .cb { grid-row: 1 / 3; margin-top: 3px; }
+.ch-it.is-checked { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.k-sesshead { display: flex; gap: var(--sp-1); margin-bottom: var(--sp-2); }
+.k-sesshead .btn { margin: 0; }
+.k-sgrp { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) var(--sp-2) var(--sp-1); font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
+.k-sgrp > span { white-space: nowrap; } .k-sgrp .spacer { flex: 1; } .k-sgrp .btn { text-transform: none; letter-spacing: 0; font-weight: var(--fw-medium); }
+.k-sfoot { margin-top: auto; border-top: var(--bw) solid var(--border); padding: var(--sp-2) var(--sp-1) 0; display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-12); }
+.k-sfoot b { font-weight: var(--fw-semibold); }
+.k-comp { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.k-comp .lab2 { font-size: var(--fs-12); color: var(--text-secondary); }
+.k-comp .select { height: var(--h-sm); }
+.k-menu { width: 300px; padding: var(--sp-1); background: var(--surface-raised); border: var(--bw) solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-2); }
+.k-menu .opt { display: grid; grid-template-columns: 16px 1fr auto; gap: var(--sp-2); align-items: center; min-height: 40px; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-13); }
+.k-menu .opt.is-hover { background: var(--accent-soft); }
+.k-menu .opt small { display: block; font: var(--fs-11) var(--font-mono); color: var(--text-muted); }
+.k-menu .opt svg.i { color: var(--accent); }
+.k-menu .hint { padding: var(--sp-2); border-top: var(--bw) solid var(--border); margin-top: var(--sp-1); font-size: var(--fs-11); color: var(--text-muted); }
+.k-menu .hint .mono { color: var(--text-secondary); }
+.legend2 { width: 100%; max-width: 1280px; border-collapse: collapse; background: var(--surface); border: var(--bw) solid var(--border); margin-top: var(--sp-3); }
+.legend2 th, .legend2 td { text-align: left; vertical-align: top; padding: var(--sp-2) var(--sp-3); border-bottom: var(--bw) solid var(--border); font-size: var(--fs-12); }
+.legend2 th { font-size: var(--fs-11); text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); background: var(--surface-raised); }
+.legend2 td .n { position: static; display: inline-block; }
+.light-copy { margin-top: var(--sp-3); color: var(--text-primary); }
+.light-copy > .cap { margin-bottom: var(--sp-2); }
+
+</style></head><body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+  <symbol id="i-ban" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M3.8 3.8l8.4 8.4"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 2.5l6 10.5H2zM8 6.5v3M8 11.2v.3"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 16 16"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="M10 10l3.5 3.5"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 16 16"><path d="M8 2.5l6 3-6 3-6-3zM2 8.5l6 3 6-3M2 11.5l6 3 6-3"/></symbol>
+  <symbol id="i-db" viewBox="0 0 16 16"><ellipse cx="8" cy="4" rx="5" ry="1.8"/><path d="M3 4v8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V4M3 8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8"/></symbol>
+  <symbol id="i-list" viewBox="0 0 16 16"><path d="M6 4h7M6 8h7M6 12h7M3 4h.3M3 8h.3M3 12h.3"/></symbol>
+  <symbol id="i-down" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 3v2.5h-2.5"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="6.5" r="1.5"/><path d="M4.5 5v6M11.5 8c0 2-3 2.5-5.5 3.5"/></symbol>
+  <symbol id="i-report" viewBox="0 0 16 16"><path d="M3.5 2.5h6l3 3v8h-9zM9.5 2.5v3h3M5.5 11v-2M8 11V7.5M10.5 11V9"/></symbol>
+<symbol id="i-pause" viewBox="0 0 16 16"><path d="M5.5 3.5v9M10.5 3.5v9" stroke-width="2.2"/></symbol>
+<symbol id="i-grid" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx=".8"/><rect x="9" y="2.5" width="4.5" height="4.5" rx=".8"/><rect x="2.5" y="9" width="4.5" height="4.5" rx=".8"/><rect x="9" y="9" width="4.5" height="4.5" rx=".8"/></symbol>
+<symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+<symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></symbol>
+  <symbol id="i-play" viewBox="0 0 16 16"><path d="M5.5 3.5v9l7-4.5z" fill="currentColor"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 16 16"><path d="M6 2.5h4M6.8 2.5v3.8L5 9h6L9.2 6.3V2.5M8 9v4.5"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 16 16"><path d="M2 8h3l1.5-3 3 6L11 8h3"/></symbol>
+  <symbol id="i-keys" viewBox="0 0 16 16"><rect x="1.8" y="4" width="12.4" height="8" rx="1.5"/><path d="M4.5 6.7h.3M7 6.7h.3M9.5 6.7h.3M5 9.4h6"/></symbol>
+  <symbol id="i-theme" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11a5.5 5.5 0 0 0 0-11z" fill="currentColor"/></symbol>
+  <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v4M8 5v.3"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2.5 4h2M7.5 4h6M2.5 8h7M12.5 8h1M2.5 12h4M9.5 12h4"/><circle cx="6" cy="4" r="1.5"/><circle cx="11" cy="8" r="1.5"/><circle cx="8" cy="12" r="1.5"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 16 16"><path d="M6 4h.3M10 4h.3M6 8h.3M10 8h.3M6 12h.3M10 12h.3" stroke-width="2.2"/></symbol>
+  <symbol id="i-more" viewBox="0 0 16 16"><path d="M8 3.5h.3M8 8h.3M8 12.5h.3" stroke-width="2.4"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></symbol>
+  <symbol id="i-image" viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="1"/><circle cx="6" cy="6.5" r="1.2"/><path d="M2.5 11.5l3.5-3 2.5 2 2-1.5 3 2.5"/></symbol>
+  <symbol id="i-send" viewBox="0 0 16 16"><path d="M2.5 8l11-5-4 11-2-4.5z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.2"/><path d="M3.5 10.5h-1v-8h8v1"/></symbol>
+</svg>
+<div class="doc">
+<header>
+  <svg class="i" style="width:18px;height:18px;color:var(--accent)"><use href="#i-ban"/></svg>
+  <h1>M12c controls: deleting, grouping and the LLM picker, hi-fi sheet v1</h1>
+  <span class="spacer"></span>
+  <button class="btn sm" id="theme" type="button" aria-pressed="false"><svg class="i"><use href="#i-theme"/></svg>Switch to light</button>
+</header>
+
+<p>Serves DATA-3.6, DATA-3.7, RUN-1.11, REG-3.1, LLM-1.2 and UI-1.1's slice (SCREENS.md v6 §3c; ADR-0024). As the owner asked on 2026-11-29, <b>no screen is redesigned here</b>: each crop is today's approved screen, unchanged, with only the new checkboxes, group headers, buttons, the deletion warning and their states added. SCR-11's <span class="mono">/models</span> page, the one redesign, is in its own file, <span class="mono">SCR-11models_v1.html</span>. Everything is drawn with design-system v1 tokens and components; the checkbox is the native one in the accent colour already approved on SCR-11's compare picker (M11). The data is the live stack's on 2026-11-29: real dataset slugs, version IDs, jobs, lineages, sizes and chats; one running job (<span class="mono">job_0164</span>) is added to show the disabled state.</p>
+
+<div class="changes"><b>v1</b>, first version:
+<ul>
+<li>Shared parts: the row checkbox in every state, the group header, the bulk bar, the deletion warning, toasts, periods.</li>
+<li>In place: SCR-02's dataset list and its versions grouped by run; SCR-07 grouped by period; SCR-11's lineage page; SCR-12's sessions by period and the composer's model select.</li>
+<li>The warning in each case: ready, partly refused, nothing to delete, plan changed, error; the typed phrase for whole datasets and models.</li>
+</ul></div>
+
+<!-- ======================================================================= 1 shared -->
+<h2>1. Shared parts</h2>
+<div class="cardx" style="max-width:1280px">
+  <h3>Row checkbox</h3>
+  <div class="states">
+    <div class="st1"><span class="lab">Unchecked</span><span class="demo"><input class="cb" type="checkbox" aria-label="Select ds_65fe3cd66a1a">ds_65fe3cd66a1a</span></div>
+    <div class="st1"><span class="lab">Checked</span><span class="demo"><input class="cb" type="checkbox" checked aria-label="Select ds_893b69f5905b">ds_893b69f5905b</span></div>
+    <div class="st1"><span class="lab">Focus (keyboard)</span><span class="demo"><input class="cb is-focus" type="checkbox" aria-label="Select ds_2802">ds_28027327ad3f</span></div>
+    <div class="st1"><span class="lab">Comes with another</span><span class="demo"><input class="cb" type="checkbox" checked disabled aria-label="ds_7ffe080f799f goes with ds_893b69f5905b">ds_7ffe080f799f</span><span>Checked and disabled: it goes with a selected version (INV-03).</span></div>
+    <div class="st1"><span class="lab">Disabled, with its reason</span><span class="demo"><input class="cb" type="checkbox" disabled aria-label="job_0164 is running: finish or cancel it first">job_0164</span><span class="tooltip">job_0164 is running: finish or cancel it first</span></div>
+  </div>
+</div>
+<div class="row" style="margin-top:var(--sp-3);max-width:1280px">
+  <div class="cardx" style="flex:1 1 420px">
+    <h3>Group header (a run, or a period)</h3>
+    <div class="table-wrap"><table class="t"><tbody>
+      <tr class="k-grp"><td class="k-c"><input class="cb" type="checkbox" aria-label="Select every version job_0006 made"></td><td><div class="k-gh"><span class="run">job_0006</span><span class="chain">ingest → clean → preprocess → label → filter</span><span class="count">5</span><span class="spacer"></span><button class="btn sm k-dangerghost" type="button">Delete all…</button></div></td></tr>
+      <tr class="k-grp"><td class="k-c"><input class="cb" type="checkbox" data-ind aria-label="Select every job of Today"></td><td><div class="k-gh"><span class="lbl">Today</span><span class="count">22</span><span class="sz">2 of 22 selected</span><span class="spacer"></span><button class="btn sm k-dangerghost" type="button">Delete all…</button></div></td></tr>
+      <tr class="k-grp"><td class="k-c"><input class="cb" type="checkbox" checked aria-label="Select every job of Yesterday"></td><td><div class="k-gh"><span class="lbl">Yesterday</span><span class="count">4</span><span class="spacer"></span><button class="btn sm k-dangerghost" type="button">Delete all…</button></div></td></tr>
+      <tr class="k-grp"><td class="k-c"><input class="cb" type="checkbox" disabled aria-label="Nothing in this group can be deleted now"></td><td><div class="k-gh"><span class="lbl">Running now</span><span class="count">1</span><span class="spacer"></span><button class="btn sm k-dangerghost" type="button" disabled title="Every job here is unfinished">Delete all…</button></div></td></tr>
+    </tbody></table></div>
+    <p class="note2">Unchecked, partly selected (the native indeterminate state, read as "mixed"), checked, and disabled when nothing in the group can go.</p>
+  </div>
+  <div class="cardx" style="flex:1 1 420px">
+    <h3>Bulk bar (replaces the toolbar's right side)</h3>
+    <div class="toolbar"><span class="note2">Nothing selected: the toolbar as today.</span></div>
+    <div class="toolbar"><span class="k-bulk" role="status"><b>3 versions selected</b><span class="num">· 734 KB</span><button class="btn sm ghost" type="button">Clear <kbd>Esc</kbd></button><button class="btn sm danger" type="button"><svg class="i"><use href="#i-ban"/></svg>Delete…</button></span></div>
+    <div class="toolbar"><span class="k-bulk busy" role="status"><span class="spin" aria-hidden="true"></span>Deleting… <a class="k-link">job_0164</a><button class="btn sm danger" type="button" disabled>Delete…</button></span></div>
+    <p class="note2">Shown, and busy while the queued purge runs (one at a time). It is a live region: "3 versions selected" is announced.</p>
+  </div>
+</div>
+<div class="row" style="margin-top:var(--sp-3);max-width:1280px">
+  <div class="cardx" style="flex:1 1 420px">
+    <h3>Toasts</h3>
+    <div class="toast" style="--c:var(--info)"><svg class="i"><use href="#i-clock"/></svg><div><b>Deleting coco1k and demo-m3…</b><span><span class="mono">job_0164</span> · purge · queued. <a class="k-link">Open</a></span></div></div>
+    <div class="toast" style="--c:var(--success)"><svg class="i"><use href="#i-check"/></svg><div><b>Deleted 2 datasets, 12 versions</b><span>Freed 1.9 MB, then 288 MB in files no other version uses.</span></div></div>
+    <div class="toast" style="--c:var(--danger)"><svg class="i"><use href="#i-x"/></svg><div><b>model_busy</b><span>Inference is answering with Qwen3-1.7B (Q4_K_M). Wait for the answer to finish, then delete again.</span></div></div>
+  </div>
+  <div class="cardx" style="flex:1 1 420px">
+    <h3>Periods (local time, computed in the browser)</h3>
+    <div class="k-space">
+      <span>Today</span><span>29 Nov 00:00 → now</span>
+      <span>Yesterday</span><span>28 Nov 00:00 → 29 Nov 00:00</span>
+      <span>Previous 7 days</span><span>22 Nov 00:00 → 28 Nov 00:00</span>
+      <span>Previous 30 days</span><span>30 Oct 00:00 → 22 Nov 00:00</span>
+      <span>Older</span><span>→ 30 Oct 00:00</span>
+    </div>
+    <p class="note2"><i>Delete all…</i> sends the period's exact start and end (<span class="mono">job_range</span>, or <span class="mono">updated_from</span>/<span class="mono">updated_to</span> for chats), so it covers rows the page has not loaded. A period with nothing in it is not shown.</p>
+  </div>
+</div>
+
+<!-- ======================================================================= 2 SCR-02 -->
+<h2>2. SCR-02 Datasets: the versions, grouped by run (DATA-3.7, DATA-3.6)</h2>
+<div class="dual" style="max-width:1280px">
+<div class="crop" style="width:1280px">
+  <div class="crop-tag"><b>SCR-02</b> /datasets/coco1k · the dataset list and the versions panel · one version selected</div>
+  <div class="d2">
+    <div class="list">
+      <div class="list-head"><h2>Datasets</h2><span class="count">15</span></div>
+      <div class="ds"><input class="cb" type="checkbox" aria-label="Select scale-2m"><span class="slug">scale-2m</span><span class="r">2,000,000</span><span class="sub"><span class="stage-tag">split</span> 29 Nov</span></div>
+      <div class="ds"><input class="cb" type="checkbox" aria-label="Select stratal-docs"><span class="slug">stratal-docs</span><span class="r">2,562</span><span class="sub"><span class="stage-tag">index</span> 27 Nov</span></div>
+      <div class="ds"><input class="cb" type="checkbox" aria-label="Select wine"><span class="slug">wine</span><span class="r">178</span><span class="sub"><span class="stage-tag">split</span> 25 Nov</span></div>
+      <div class="ds"><input class="cb" type="checkbox" aria-label="Select coco10k"><span class="slug">coco10k</span><span class="r">10,000</span><span class="sub"><span class="stage-tag">split</span> 22 Nov</span></div>
+      <div class="ds"><input class="cb" type="checkbox" aria-label="Select cifar10"><span class="slug">cifar10</span><span class="r">60,000</span><span class="sub"><span class="stage-tag">split</span> 18 Nov</span></div>
+      <div class="ds"><input class="cb" type="checkbox" aria-label="Select coco2k"><span class="slug">coco2k</span><span class="r">2,000</span><span class="sub"><span class="stage-tag">split</span> 16 Nov</span></div>
+      <div class="ds" aria-selected="true"><input class="cb" type="checkbox" aria-label="Select coco1k"><span class="slug">coco1k</span><span class="r">1,000</span><span class="sub"><span class="stage-tag">label</span> 16 Nov</span></div>
+      <div class="ds"><input class="cb" type="checkbox" aria-label="Select demo-m3"><span class="slug">demo-m3</span><span class="r">595</span><span class="sub"><span class="stage-tag">preprocess</span> 15 Nov</span></div>
+    </div>
+    <div class="detail">
+      <div class="dhead2"><h1>coco1k</h1><span class="sub">image · 9 versions · 1.7 MB of manifests</span><span class="spacer"></span><button class="btn" type="button"><svg class="i"><use href="#i-play"/></svg>Start pipeline…</button></div>
+      <div class="toolbar">
+        <label class="toggle"><input type="checkbox" checked><i></i>Group by run</label>
+        <span class="spacer"></span>
+        <span class="k-bulk" role="status"><b>3 versions selected</b><span class="num">· 734 KB</span><button class="btn sm ghost" type="button">Clear <kbd>Esc</kbd></button><button class="btn sm danger" type="button"><svg class="i"><use href="#i-ban"/></svg>Delete…</button></span>
+      </div>
+      <div class="table-wrap"><table class="t">
+        <thead><tr><th class="k-c"><span class="sr-only">Select</span></th><th aria-sort="descending">Version</th><th>Stage</th><th>Parent</th><th>Rows by status</th><th class="r">New files</th><th>Made</th><th></th></tr></thead>
+        <tbody>
+          <tr class="k-grp"><td class="k-c"><input class="cb" type="checkbox" aria-label="Select every version job_0012 made"></td><td colspan="7"><div class="k-gh"><a class="k-link">job_0012</a><span class="pill completed"><svg class="i"><use href="#i-check"/></svg>Completed</span><span class="chain">label</span><span class="count">1</span><span class="sz">203 KB · 16 Nov 13:42</span><span class="spacer"></span><button class="btn sm k-dangerghost" type="button">Delete all…</button></div></td></tr>
+          <tr><td class="k-c"><input class="cb" type="checkbox" aria-label="Select ds_65fe3cd66a1a"></td><td class="id">ds_65fe3cd66a1a</td><td><span class="stage-tag">label</span></td><td class="parent">ds_acf73ab0758b</td><td><span class="counts"><span class="stack"><i class="acc" style="width:99.4%"></i><i class="rej" style="width:.6%"></i></span><span class="n-acc">994</span> · 6 rejected</span></td><td class="r">0 B</td><td>16 Nov 13:42</td><td class="menu"><svg class="i"><use href="#i-more"/></svg></td></tr>
+          <tr class="k-grp"><td class="k-c"><input class="cb" type="checkbox" checked disabled aria-label="Every version job_0010 made goes with ds_893b69f5905b"></td><td colspan="7"><div class="k-gh"><a class="k-link">job_0010</a><span class="pill completed"><svg class="i"><use href="#i-check"/></svg>Completed</span><span class="chain">split</span><span class="count">1</span><span class="sz">266 KB · 16 Nov 13:33</span><span class="spacer"></span><button class="btn sm k-dangerghost" type="button">Delete all…</button></div></td></tr>
+          <tr class="k-with"><td class="k-c"><input class="cb" type="checkbox" checked disabled aria-label="ds_7ffe080f799f goes with ds_893b69f5905b"></td><td class="id">ds_7ffe080f799f<span class="k-with-note">goes with ds_893b…</span></td><td><span class="stage-tag">split</span></td><td class="parent">ds_893b69f5905b</td><td><span class="counts"><span class="stack"><i class="acc" style="width:98.5%"></i><i class="fil" style="width:.9%"></i><i class="rej" style="width:.6%"></i></span><span class="n-acc">985</span> · 9 filtered · 6 rejected</span></td><td class="r">0 B</td><td>16 Nov 13:33</td><td class="menu"><svg class="i"><use href="#i-more"/></svg></td></tr>
+          <tr class="k-grp"><td class="k-c"><input class="cb" type="checkbox" checked aria-label="Select every version job_0008 made"></td><td colspan="7"><div class="k-gh"><a class="k-link">job_0008</a><span class="pill completed"><svg class="i"><use href="#i-check"/></svg>Completed</span><span class="chain">filter → split</span><span class="count">2</span><span class="sz">468 KB · 16 Nov 12:18</span><span class="spacer"></span><button class="btn sm k-dangerghost" type="button">Delete all…</button></div></td></tr>
+          <tr class="is-checked"><td class="k-c"><input class="cb" type="checkbox" checked aria-label="Select ds_893b69f5905b"></td><td class="id">ds_893b69f5905b</td><td><span class="stage-tag">filter</span></td><td class="parent">ds_fdc77e3cc586</td><td><span class="counts"><span class="stack"><i class="acc" style="width:98.5%"></i><i class="fil" style="width:.9%"></i><i class="rej" style="width:.6%"></i></span><span class="n-acc">985</span> · 9 filtered · 6 rejected</span></td><td class="r">0 B</td><td>16 Nov 12:18</td><td class="menu"><svg class="i"><use href="#i-more"/></svg></td></tr>
+          <tr class="k-with"><td class="k-c"><input class="cb" type="checkbox" checked disabled aria-label="ds_28027327ad3f goes with ds_893b69f5905b"></td><td class="id">ds_28027327ad3f<span class="k-with-note">goes with ds_893b…</span></td><td><span class="stage-tag">split</span></td><td class="parent">ds_893b69f5905b</td><td><span class="counts"><span class="stack"><i class="acc" style="width:98.5%"></i><i class="fil" style="width:.9%"></i><i class="rej" style="width:.6%"></i></span><span class="n-acc">985</span> · 9 filtered · 6 rejected</span></td><td class="r">0 B</td><td>16 Nov 12:18</td><td class="menu"><svg class="i"><use href="#i-more"/></svg></td></tr>
+          <tr class="k-grp"><td class="k-c"><input class="cb" type="checkbox" aria-label="Select every version job_0006 made"></td><td colspan="7"><div class="k-gh"><a class="k-link">job_0006</a><span class="pill completed"><svg class="i"><use href="#i-check"/></svg>Completed</span><span class="chain">ingest → clean → preprocess → label → filter</span><span class="count">5</span><span class="sz">777 KB · new files 282 MB · 15 Nov 16:19</span><span class="spacer"></span><button class="btn sm k-dangerghost" type="button">Delete all…</button></div></td></tr>
+          <tr><td class="k-c"><input class="cb" type="checkbox" aria-label="Select ds_ef5728d21725"></td><td class="id">ds_ef5728d21725</td><td><span class="stage-tag">filter</span></td><td class="parent">ds_fdc77e3cc586</td><td><span class="counts"><span class="stack"><i class="acc" style="width:98.5%"></i><i class="fil" style="width:.9%"></i><i class="rej" style="width:.6%"></i></span><span class="n-acc">985</span> · 9 filtered · 6 rejected</span></td><td class="r">0 B</td><td>15 Nov 16:22</td><td class="menu"><svg class="i"><use href="#i-more"/></svg></td></tr>
+          <tr><td class="k-c"><input class="cb" type="checkbox" aria-label="Select ds_fdc77e3cc586"></td><td class="id">ds_fdc77e3cc586</td><td><span class="stage-tag">label</span></td><td class="parent">ds_acf73ab0758b</td><td><span class="counts"><span class="stack"><i class="acc" style="width:99.4%"></i><i class="rej" style="width:.6%"></i></span><span class="n-acc">994</span> · 6 rejected</span></td><td class="r">0 B</td><td>15 Nov 16:22</td><td class="menu"><svg class="i"><use href="#i-more"/></svg></td></tr>
+          <tr><td class="k-c"><input class="cb" type="checkbox" aria-label="Select ds_acf73ab0758b"></td><td class="id">ds_acf73ab0758b</td><td><span class="stage-tag">preprocess</span></td><td class="parent">ds_c54a93e02774</td><td><span class="counts"><span class="stack"><i class="acc" style="width:99.4%"></i><i class="rej" style="width:.6%"></i></span><span class="n-acc">994</span> · 6 rejected</span></td><td class="r">125 MB</td><td>15 Nov 16:20</td><td class="menu"><svg class="i"><use href="#i-more"/></svg></td></tr>
+        </tbody>
+      </table></div>
+      <p class="note2">Two more rows of <span class="mono">job_0006</span> (clean, ingest) below the fold. Checking <span class="mono">ds_893b69f5905b</span> checked its two later versions, one of them made by another run (<span class="mono">job_0010</span>), whose group header is therefore checked and disabled too. With <b>Group by run</b> off, the table is today's flat list, with the checkbox column.</p>
+    </div>
+  </div>
+</div>
+</div>
+<table class="legend2">
+<thead><tr><th>Region</th><th>Shows</th><th>Source</th><th>Live</th></tr></thead>
+<tbody>
+<tr><td>Dataset list checkboxes</td><td>Whole datasets to delete; one selection at a time per screen, so checking a dataset clears a version selection and back</td><td><span class="mono">GET /datasets</span></td><td>job completions refresh it, as today</td></tr>
+<tr><td>Run groups</td><td>One per <span class="mono">created_by_job_id</span>, newest first: job (link to SCR-04), state, the stages it made in order, count, manifest bytes, new-file bytes, when; versions with no job under "No run recorded"</td><td><span class="mono">GET /datasets/{slug}/versions</span> (fields it already returns)</td><td>as today</td></tr>
+<tr><td>"goes with"</td><td>Later versions of a checked version: checked, disabled</td><td>the versions' <span class="mono">parent_version_id</span>, in the browser; the plan decides</td><td></td></tr>
+<tr><td>Bulk bar</td><td>Count and manifest bytes of what is checked</td><td>the rows</td><td>busy until the purge job ends (job stream)</td></tr>
+</tbody></table>
+
+<h3 style="margin-top:var(--sp-6)">The warning, from SCR-02</h3>
+<div class="row">
+  <div class="dual">
+  <div class="k-dlg" role="alertdialog" aria-labelledby="w1">
+    <header id="w1"><svg class="i"><use href="#i-alert"/></svg>Delete 2 datasets permanently?</header>
+    <div class="body">
+      <div>This deletes <b class="em">coco1k and demo-m3: 12 versions and their manifests</b>, then the files no other version uses. Nothing can bring them back; ingesting the folders again makes new versions.</div>
+      <div class="k-sec"><h4>What goes</h4>
+        <div class="table-wrap"><table class="t"><thead><tr><th>Dataset</th><th class="r">Versions</th><th class="r">Manifests</th><th class="r">New files</th></tr></thead><tbody>
+          <tr><td class="id">coco1k</td><td class="r">9</td><td class="r">1.7 MB</td><td class="r">282 MB</td></tr>
+          <tr><td class="id">demo-m3</td><td class="r">3</td><td class="r">205 KB</td><td class="r">20.8 MB</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="k-sec"><h4>Kept</h4><p class="note2">Nothing: no model, study or unfinished job uses them.</p></div>
+      <div class="k-sec"><h4>Space</h4><div class="k-space"><span>Manifests and folders, now</span><span>1.9 MB</span><span>Files no remaining version uses, counted by the sweep</span><span>up to 303 MB</span></div></div>
+      <div class="typeconfirm"><label for="tc1">Type <b class="mono em">delete 2 datasets</b> to confirm</label><div class="input mono" id="tc1">delete 2 datasets</div><small class="note2">&nbsp;</small></div>
+    </div>
+    <footer><button class="btn is-focus" type="button">Keep them</button><button class="btn danger" type="button"><svg class="i"><use href="#i-ban"/></svg>Delete 2 datasets</button></footer>
+  </div>
+  </div>
+  <div class="k-dlg" role="alertdialog" aria-labelledby="w2">
+    <header id="w2"><svg class="i"><use href="#i-alert"/></svg>Delete the dataset scale-2m permanently?</header>
+    <div class="body">
+      <div class="k-banner info"><svg class="i"><use href="#i-info"/></svg><span><b>Nothing to delete.</b> Everything selected is kept, for the reason below.</span></div>
+      <div class="k-sec"><h4>Kept</h4><div class="k-kept">
+        <div><svg class="i"><use href="#i-alert"/></svg><span><b>scale-2m</b>: models were trained on it: delete them first, on Models.<span class="ids"><a class="k-link">lasso · scale-2m</a><a class="k-link">gradient_boosting · scale-2m</a><a class="k-link">tabular_mlp · scale-2m</a></span></span></div>
+      </div></div>
+      <div class="k-sec"><h4>Space</h4><div class="k-space"><span>Now</span><span>0 B</span></div></div>
+    </div>
+    <footer><button class="btn is-focus" type="button">Keep them</button><button class="btn danger" type="button" disabled>Nothing to delete</button></footer>
+  </div>
+</div>
+<div class="row" style="margin-top:var(--sp-3)">
+  <div class="k-dlg" role="alertdialog" aria-labelledby="w3">
+    <header id="w3"><svg class="i"><use href="#i-alert"/></svg>Delete 4 versions of coco1k permanently?</header>
+    <div class="body">
+      <div class="k-banner warn"><svg class="i"><use href="#i-alert"/></svg><span><b>What this deletes changed since it was shown:</b> 1 more version, <span class="mono">ds_4b1d0e7a92c3</span>, a split <span class="mono">job_0166</span> made from <span class="mono">ds_893b69f5905b</span> a minute ago. Read the list again, then confirm.</span></div>
+      <div class="k-sec"><h4>What goes</h4>
+        <div class="table-wrap"><table class="t"><thead><tr><th>Version</th><th>Stage</th><th>Why</th><th class="r">Manifest</th></tr></thead><tbody>
+          <tr><td class="id">ds_893b69f5905b</td><td><span class="stage-tag">filter</span></td><td class="k-why">selected</td><td class="r">203 KB</td></tr>
+          <tr><td class="id">ds_28027327ad3f</td><td><span class="stage-tag">split</span></td><td class="k-why">a later version of ds_893b…</td><td class="r">265 KB</td></tr>
+          <tr><td class="id">ds_7ffe080f799f</td><td><span class="stage-tag">split</span></td><td class="k-why">a later version of ds_893b…</td><td class="r">266 KB</td></tr>
+          <tr class="is-checked"><td class="id">ds_4b1d0e7a92c3</td><td><span class="stage-tag">split</span></td><td class="k-why">a later version of ds_893b… · new</td><td class="r">266 KB</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="k-sec"><h4>Space</h4><div class="k-space"><span>Manifests, now</span><span>1000 KB</span><span>Files no remaining version uses</span><span>none expected</span></div></div>
+    </div>
+    <footer><button class="btn is-focus" type="button">Keep them</button><button class="btn danger" type="button"><svg class="i"><use href="#i-ban"/></svg>Delete 4 versions</button></footer>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:var(--sp-3)">
+    <div class="k-dlg" role="alertdialog" aria-labelledby="w4" aria-busy="true">
+      <header id="w4"><svg class="i"><use href="#i-alert"/></svg>Delete 3 versions of coco1k permanently?</header>
+      <div class="body"><span class="skeleton" style="width:420px"></span><span class="skeleton" style="width:560px;height:72px"></span><span class="skeleton" style="width:300px"></span></div>
+      <footer><button class="btn is-focus" type="button">Keep them</button><button class="btn danger" type="button" disabled>Delete…</button></footer>
+    </div>
+    <div class="k-dlg" role="alertdialog" aria-labelledby="w5">
+      <header id="w5"><svg class="i"><use href="#i-alert"/></svg>Delete 3 versions of coco1k permanently?</header>
+      <div class="body"><div class="state err"><svg class="i"><use href="#i-x"/></svg><b>The plan could not be made</b><p><span class="mono">dependency_unavailable</span> · The database did not answer. Nothing was deleted.</p><button class="btn sm" type="button"><svg class="i"><use href="#i-refresh"/></svg>Retry</button></div></div>
+      <footer><button class="btn is-focus" type="button">Keep them</button><button class="btn danger" type="button" disabled>Delete…</button></footer>
+    </div>
+  </div>
+</div>
+<p class="cap">Left to right, top to bottom: ready, with the typed phrase (whole datasets); nothing to delete; plan changed (409 <span class="mono">plan_changed</span> replaced the plan; the new row is marked); loading; error. Versions are confirmed with the button alone (open point 9d). Every warning is <span class="mono">POST /purge/plan</span>; the button sends <span class="mono">POST /purge/run</span> with the plan's token, closes the dialog and raises the "Deleting…" toast.</p>
+
+<!-- ======================================================================= 3 SCR-07 -->
+<h2>3. SCR-07 Jobs: grouped by period (RUN-1.11)</h2>
+<div class="crop" style="width:1280px">
+  <div class="crop-tag"><b>SCR-07</b> /jobs · Today partly selected, Yesterday wholly</div>
+  <div class="crop-pad">
+    <div class="phead"><h1>Jobs</h1><span class="spacer"></span></div>
+    <div class="toolbar">
+      <span class="group-btns" role="group" aria-label="State"><button class="btn sm" aria-pressed="true" type="button">All <span class="count">163</span></button><button class="btn sm" type="button">Active <span class="count">1</span></button><button class="btn sm" type="button">Failed <span class="count">9</span></button></span>
+      <span class="select">Kind: any<svg class="i"><use href="#i-down"/></svg></span>
+      <span class="spacer"></span>
+      <span class="k-bulk" role="status"><b>6 jobs selected</b><span class="num">· 4.1 MB</span><button class="btn sm ghost" type="button">Clear <kbd>Esc</kbd></button><button class="btn sm danger" type="button"><svg class="i"><use href="#i-ban"/></svg>Delete…</button></span>
+    </div>
+    <div class="table-wrap"><table class="t">
+      <thead><tr><th class="k-c"><span class="sr-only">Select</span></th><th>Job</th><th>State</th><th>Dataset</th><th>Now / outcome</th><th aria-sort="descending">Created</th><th class="r">Duration</th><th></th></tr></thead>
+      <tbody>
+        <tr class="k-grp"><td class="k-c"><input class="cb" type="checkbox" data-ind aria-label="Select every finished job of Today"></td><td colspan="7"><div class="k-gh"><span class="lbl">Today</span><span class="count">22</span><span class="sz">2 of 22 selected</span><span class="spacer"></span><button class="btn sm k-dangerghost" type="button">Delete all…</button></div></td></tr>
+        <tr><td class="k-c"><input class="cb" type="checkbox" disabled aria-label="job_0164 is running: finish or cancel it first" title="job_0164 is running: finish or cancel it first"></td><td class="id">job_0164</td><td><span class="pill running"><span class="pulse"></span>Running</span></td><td class="id">scale-2m</td><td><span class="now"><span class="stg">ingest</span><span class="progress" style="--p:41%"><i></i></span><span class="num">41%</span></span></td><td>08:02</td><td class="r">1m 12s</td><td></td></tr>
+        <tr><td class="k-c"><input class="cb" type="checkbox" aria-label="Select job_0163"></td><td class="id">job_0163</td><td><span class="pill completed"><svg class="i"><use href="#i-check"/></svg>Completed</span></td><td><span class="now muted">—</span></td><td><span class="now">retention · nothing to delete</span></td><td>07:41</td><td class="r">1s</td><td></td></tr>
+        <tr><td class="k-c"><input class="cb" type="checkbox" aria-label="Select job_0162"></td><td class="id">job_0162</td><td><span class="pill completed"><svg class="i"><use href="#i-check"/></svg>Completed</span></td><td class="id">scale-2m</td><td><span class="now">train · gradient_boosting</span></td><td>07:41</td><td class="r">34s</td><td></td></tr>
+        <tr class="is-checked"><td class="k-c"><input class="cb" type="checkbox" checked aria-label="Select job_0152"></td><td class="id">job_0152</td><td><span class="pill failed"><svg class="i"><use href="#i-x"/></svg>Failed</span></td><td class="id">scale-2m</td><td><span class="now err"><span class="code">process_killed</span> train</span></td><td>04:37</td><td class="r">1m 2s</td><td></td></tr>
+        <tr class="is-checked"><td class="k-c"><input class="cb" type="checkbox" checked aria-label="Select job_0148"></td><td class="id">job_0148</td><td><span class="pill failed"><svg class="i"><use href="#i-x"/></svg>Failed</span></td><td class="id">scale-2m</td><td><span class="now err"><span class="code">process_killed</span> train</span></td><td>04:31</td><td class="r">58s</td><td></td></tr>
+        <tr><td></td><td colspan="7" class="note2">17 more today</td></tr>
+        <tr class="k-grp"><td class="k-c"><input class="cb" type="checkbox" checked aria-label="Select every finished job of Yesterday"></td><td colspan="7"><div class="k-gh"><span class="lbl">Yesterday</span><span class="count">4</span><span class="spacer"></span><button class="btn sm k-dangerghost" type="button">Delete all…</button></div></td></tr>
+        <tr class="is-checked"><td class="k-c"><input class="cb" type="checkbox" checked aria-label="Select job_0142"></td><td class="id">job_0142</td><td><span class="pill failed"><svg class="i"><use href="#i-x"/></svg>Failed</span></td><td class="id">individual-household-electric-power-consumption</td><td><span class="now err"><span class="code">process_killed</span> train_classical</span></td><td>28 Nov 17:45</td><td class="r">2m 40s</td><td></td></tr>
+        <tr class="is-checked"><td class="k-c"><input class="cb" type="checkbox" checked aria-label="Select job_0141"></td><td class="id">job_0141</td><td><span class="pill completed"><svg class="i"><use href="#i-check"/></svg>Completed</span></td><td><span class="now muted">—</span></td><td><span class="now">retention · nothing to delete</span></td><td>28 Nov 15:20</td><td class="r">1s</td><td></td></tr>
+        <tr class="is-checked"><td class="k-c"><input class="cb" type="checkbox" checked aria-label="Select job_0140"></td><td class="id">job_0140</td><td><span class="pill completed"><svg class="i"><use href="#i-check"/></svg>Completed</span></td><td class="id">individual-household-electric-power-consumption</td><td><span class="now">train · tabular_mlp</span></td><td>28 Nov 15:19</td><td class="r">1m 35s</td><td></td></tr>
+        <tr class="is-checked"><td class="k-c"><input class="cb" type="checkbox" checked aria-label="Select job_0139"></td><td class="id">job_0139</td><td><span class="pill failed"><svg class="i"><use href="#i-x"/></svg>Failed</span></td><td class="id">individual-household-electric-power-consumption</td><td><span class="now err"><span class="code">validation_failed</span> train</span></td><td>28 Nov 14:29</td><td class="r">12s</td><td></td></tr>
+        <tr class="k-grp"><td class="k-c"><input class="cb" type="checkbox" aria-label="Select every finished job of Previous 7 days"></td><td colspan="7"><div class="k-gh"><span class="lbl">Previous 7 days</span><span class="count">41</span><span class="spacer"></span><button class="btn sm k-dangerghost" type="button">Delete all…</button></div></td></tr>
+        <tr><td class="k-c"><input class="cb" type="checkbox" aria-label="Select job_0138"></td><td class="id">job_0138</td><td><span class="pill completed"><svg class="i"><use href="#i-check"/></svg>Completed</span></td><td><span class="now muted">—</span></td><td><span class="now">retention · deleted 1 version's weights</span></td><td>27 Nov 15:53</td><td class="r">1s</td><td></td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</div>
+<div class="row" style="margin-top:var(--sp-3)">
+  <div class="dual">
+  <div class="k-dlg" role="alertdialog" aria-labelledby="w6">
+    <header id="w6"><svg class="i"><use href="#i-alert"/></svg>Delete the history of every finished job of Yesterday?</header>
+    <div class="body">
+      <div>This deletes <b class="em">4 jobs</b> from 28 Nov: their rows, stages, transitions, events, samples and folders. What they made stays: versions and models keep their weights, and their "made by" reads <i>deleted job</i>.</div>
+      <div class="k-sec"><h4>What goes</h4>
+        <div class="table-wrap"><table class="t"><thead><tr><th>Job</th><th>Kind</th><th>State</th><th>Created</th><th class="r">Folder</th></tr></thead><tbody>
+          <tr><td class="id">job_0142</td><td>train</td><td><span class="pill failed"><svg class="i"><use href="#i-x"/></svg>Failed</span></td><td>17:45</td><td class="r">1.1 MB</td></tr>
+          <tr><td class="id">job_0141</td><td>retention</td><td><span class="pill completed"><svg class="i"><use href="#i-check"/></svg>Completed</span></td><td>15:20</td><td class="r">12 KB</td></tr>
+          <tr><td class="id">job_0140</td><td>train</td><td><span class="pill completed"><svg class="i"><use href="#i-check"/></svg>Completed</span></td><td>15:19</td><td class="r">2.0 MB</td></tr>
+          <tr><td class="id">job_0139</td><td>train</td><td><span class="pill failed"><svg class="i"><use href="#i-x"/></svg>Failed</span></td><td>14:29</td><td class="r">640 KB</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="k-sec"><h4>Space</h4><div class="k-space"><span>Job folders, now</span><span>3.7 MB</span></div></div>
+    </div>
+    <footer><button class="btn is-focus" type="button">Keep them</button><button class="btn danger" type="button"><svg class="i"><use href="#i-ban"/></svg>Delete 4 jobs' history</button></footer>
+  </div>
+  </div>
+  <div class="k-dlg" role="alertdialog" aria-labelledby="w7">
+    <header id="w7"><svg class="i"><use href="#i-alert"/></svg>Delete the history of every finished job of Today?</header>
+    <div class="body">
+      <div>This deletes <b class="em">21 jobs</b> from today. What they made stays.</div>
+      <div class="k-sec"><h4>Kept</h4><div class="k-kept">
+        <div><svg class="i"><use href="#i-alert"/></svg><span><b>job_0164 · pipeline</b>: it is running.<span class="ids"><a class="k-link">job_0164</a></span></span></div>
+      </div></div>
+      <div class="k-sec"><h4>Space</h4><div class="k-space"><span>Job folders, now</span><span>6.2 MB</span></div></div>
+    </div>
+    <footer><button class="btn is-focus" type="button">Keep them</button><button class="btn danger" type="button"><svg class="i"><use href="#i-ban"/></svg>Delete 21 jobs' history</button></footer>
+  </div>
+</div>
+<table class="legend2">
+<thead><tr><th>Region</th><th>Shows</th><th>Source</th><th>Live</th></tr></thead>
+<tbody>
+<tr><td>Period headers</td><td>Today, Yesterday, Previous 7 days, Previous 30 days, Older, by <span class="mono">created_at</span> in local time; the header's count is the jobs listed in it</td><td><span class="mono">GET /jobs</span>, grouped in the browser</td><td>a new job joins Today; the headers keep their place (no layout shift)</td></tr>
+<tr><td>Row checkboxes</td><td>Finished jobs (completed, failed, cancelled); unfinished ones disabled with their state</td><td>the job's <span class="mono">state</span></td><td>a job that finishes becomes selectable</td></tr>
+<tr><td><i>Delete all…</i></td><td>The warning for <span class="mono">job_range</span> = the period's start and end: unfinished jobs in it are listed as kept</td><td><span class="mono">POST /purge/plan</span></td><td></td></tr>
+</tbody></table>
+
+<!-- ======================================================================= 4 SCR-11 lineage -->
+<h2>4. SCR-11 lineage page: deleting versions or the whole model (REG-3.1)</h2>
+<div class="crop" style="width:1280px">
+  <div class="crop-tag"><b>SCR-11</b> /models/ml_319245b543d4 · the header and the versions table</div>
+  <div class="crop-pad">
+    <div class="phead"><h1><span class="mono">small_cnn · cifar10</span></h1><span class="sub" style="color:var(--text-muted);font-size:var(--fs-12)">classification · 8 versions · weights 3.3 MB</span><span class="spacer"></span><button class="btn" type="button"><svg class="i"><use href="#i-play"/></svg>Train again…</button><button class="btn danger" type="button"><svg class="i"><use href="#i-ban"/></svg>Delete model…</button></div>
+    <div class="toolbar"><span class="spacer"></span><span class="k-bulk" role="status"><b>2 versions selected</b><span class="num">· 1.1 MB</span><button class="btn sm ghost" type="button">Clear <kbd>Esc</kbd></button><button class="btn sm danger" type="button"><svg class="i"><use href="#i-ban"/></svg>Delete…</button></span></div>
+    <div class="table-wrap"><table class="t">
+      <thead><tr><th class="k-c"><span class="sr-only">Select</span></th><th>Version</th><th>State</th><th>Weights</th><th class="r">val acc</th><th aria-sort="descending">Created</th><th><span class="sr-only">Pinned</span></th></tr></thead>
+      <tbody>
+        <tr class="is-checked"><td class="k-c"><input class="cb" type="checkbox" checked aria-label="Select mv_19ee0f802934"></td><td class="id">mv_19ee0f802934</td><td><span class="vbase">trained</span></td><td>1.1 MB</td><td class="r">0.780</td><td>27 Nov 15:53</td><td></td></tr>
+        <tr class="is-checked"><td class="k-c"><input class="cb" type="checkbox" checked aria-label="Select mv_7ecc09aea5c4"></td><td class="id">mv_7ecc09aea5c4</td><td><span class="vbase">trained</span></td><td class="weights-gone">deleted by retention</td><td class="r">0.671</td><td>27 Nov 15:51</td><td></td></tr>
+        <tr><td class="k-c"><input class="cb" type="checkbox" aria-label="Select mv_a4a0fb846812"></td><td class="id">mv_a4a0fb846812</td><td><span class="vbase">trained</span></td><td class="weights-gone">deleted by retention</td><td class="r">0.804</td><td>20 Nov 13:13</td><td></td></tr>
+        <tr><td class="k-c"><input class="cb" type="checkbox" aria-label="Select mv_e80834ce01b0"></td><td class="id">mv_e80834ce01b0</td><td><span class="vbase">trained</span></td><td>1.1 MB</td><td class="r">0.844</td><td>18 Nov 10:30</td><td><span class="pinbtn"><svg class="i"><use href="#i-pin"/></svg></span></td></tr>
+        <tr><td></td><td colspan="6" class="note2">3 more trained versions</td></tr>
+        <tr><td class="k-c"><input class="cb" type="checkbox" disabled aria-label="The base goes with the whole model: Delete model…" title="The base goes with the whole model: Delete model…"></td><td class="id">mv_3462e579d7dd</td><td><span class="vbase">base</span></td><td>1.1 MB</td><td class="r">—</td><td>18 Nov 05:30</td><td></td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</div>
+<div class="row" style="margin-top:var(--sp-3)">
+  <div class="k-dlg" role="alertdialog" aria-labelledby="w8">
+    <header id="w8"><svg class="i"><use href="#i-alert"/></svg>Delete 1 of 2 versions of small_cnn · cifar10 permanently?</header>
+    <div class="body">
+      <div>This deletes <b class="em">1 version: its row, metrics and files</b>. A version trained from it is re-linked to its own parent. Unlike retention, it cannot be re-trained from here.</div>
+      <div class="k-sec"><h4>What goes</h4>
+        <div class="table-wrap"><table class="t"><thead><tr><th>Version</th><th>Weights</th><th class="r">val acc</th><th class="r">Size</th></tr></thead><tbody>
+          <tr><td class="id">mv_7ecc09aea5c4</td><td class="weights-gone">deleted by retention</td><td class="r">0.671</td><td class="r">4 KB</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="k-sec"><h4>Kept</h4><div class="k-kept">
+        <div><svg class="i"><use href="#i-alert"/></svg><span><b>mv_19ee0f802934</b>: loaded for inference on the GPU. It is released after 60 s idle, or open it and stop <i>Try it</i>.<span class="ids"><a class="k-link">mv_19ee0f802934</a></span></span></div>
+      </div></div>
+      <div class="k-sec"><h4>Space</h4><div class="k-space"><span>Registry folder, now</span><span>4 KB</span></div></div>
+    </div>
+    <footer><button class="btn is-focus" type="button">Keep them</button><button class="btn danger" type="button"><svg class="i"><use href="#i-ban"/></svg>Delete 1 version</button></footer>
+  </div>
+  <div class="dual">
+  <div class="k-dlg" role="alertdialog" aria-labelledby="w9">
+    <header id="w9"><svg class="i"><use href="#i-alert"/></svg>Delete the model small_cnn · cifar10 permanently?</header>
+    <div class="body">
+      <div>This deletes <b class="em">the whole model: 8 versions (the base and 7 trained), their pins, its retention setting and its checkpoints</b>, with the registry folder. The dataset it was trained on stays.</div>
+      <div class="k-sec"><h4>What goes</h4>
+        <div class="table-wrap"><table class="t"><thead><tr><th>Model</th><th class="r">Versions</th><th class="r">Folder</th></tr></thead><tbody>
+          <tr><td class="id">small_cnn · cifar10</td><td class="r">8</td><td class="r">3.3 MB</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="k-sec"><h4>Kept</h4><p class="note2">Nothing.</p></div>
+      <div class="typeconfirm"><label for="tc2">Type <b class="mono em">delete 8 versions</b> to confirm</label><div class="input mono" id="tc2">delete 8 vers</div><small class="note2">The delete button stays disabled until “delete 8 versions” is typed exactly.</small></div>
+    </div>
+    <footer><button class="btn is-focus" type="button">Keep them</button><button class="btn danger" type="button" disabled><svg class="i"><use href="#i-ban"/></svg>Delete the model</button></footer>
+  </div>
+  </div>
+</div>
+<p class="cap">Left: versions, partly refused (one is loaded for inference). Right: the whole model, with the phrase half typed. The base's checkbox is disabled; only <i>Delete model…</i> removes it (INV-13). Sources: <span class="mono">GET /models/{lineage}</span> for the table, <span class="mono">POST /purge/plan</span> with <span class="mono">model_versions</span> or <span class="mono">lineages</span> for the warning.</p>
+
+<!-- ======================================================================= 5 SCR-12 -->
+<h2>5. SCR-12 Chat: sessions by period, and the model select (LLM-1.2, UI-1.1)</h2>
+<div class="dual" style="max-width:1280px">
+<div class="crop" style="width:1280px;height:520px">
+  <div class="crop-tag"><b>SCR-12</b> /chat/cs_9efb8b596c67 · the session list in select mode, and the composer</div>
+  <div class="ch-body" style="height:494px">
+    <aside class="ch-sess k-sel" aria-label="Conversations">
+      <div class="k-sesshead"><button class="btn sm" type="button"><svg class="i"><use href="#i-plus"/></svg>New chat</button><span class="spacer"></span><button class="btn sm" type="button" aria-pressed="true"><svg class="i"><use href="#i-check"/></svg>Select</button></div>
+      <div class="k-sgrp"><input class="cb" type="checkbox" data-ind aria-label="Select every conversation of Previous 7 days"><span>Previous 7 days</span><span class="spacer"></span><button class="btn sm k-dangerghost" type="button">Delete all…</button></div>
+      <div class="ch-it is-checked" aria-current="true"><input class="cb" type="checkbox" checked aria-label="Select hi"><b>hi</b><span>LLM · 27 Nov 17:45</span></div>
+      <div class="ch-it is-checked"><input class="cb" type="checkbox" checked aria-label="Select Say OK again."><b>Say OK again.</b><span>LLM · 27 Nov 15:51</span></div>
+      <div class="ch-it is-checked"><input class="cb" type="checkbox" checked aria-label="Select In one sentence, what is a GPU?"><b>In one sentence, what is a GPU?</b><span>LLM · 27 Nov 15:51</span></div>
+      <div class="ch-it"><input class="cb" type="checkbox" aria-label="Select Say OK."><b>Say OK.</b><span>LLM · 27 Nov 15:50</span></div>
+      <div class="ch-it"><input class="cb" type="checkbox" aria-label="Select Which fonts does the design system use?"><b>Which fonts does the design system use?</b><span>RAG · 27 Nov 15:48</span></div>
+      <div class="ch-it"><input class="cb" type="checkbox" aria-label="Select What is the target time to the first token of an LLM answer?"><b>What is the target time to the first token of an LLM answer?</b><span>RAG · 27 Nov 15:48</span></div>
+      <div class="ch-it"><input class="cb" type="checkbox" aria-label="Select How are documents cut into chunks for retrieval?"><b>How are documents cut into chunks for retrieval?</b><span>RAG · 27 Nov 15:48</span></div>
+      <div class="k-sfoot" role="status"><b>3 selected</b><span class="spacer"></span><button class="btn sm ghost" type="button">Clear</button><button class="btn sm danger" type="button"><svg class="i"><use href="#i-ban"/></svg>Delete…</button></div>
+    </aside>
+    <div class="ch-main" style="justify-content:space-between">
+      <div class="ch-conv" style="flex:none;padding-top:var(--sp-5)"><div class="ch-col">
+        <div class="ch-q">hi</div>
+        <div class="ch-a"><p>Hello! How can I help you today?</p><div class="ch-foot"><span class="route">LLM</span><b>qwen3-1.7b · d7f544e</b><span>GPU</span><span>first token 0.3 s</span><span>0.6 s</span><span>58 tokens/s</span></div></div>
+      </div></div>
+      <div style="padding:0 var(--sp-5) var(--sp-4);display:flex;flex-direction:column;gap:var(--sp-2);align-items:center">
+        <div style="width:760px;display:flex;flex-direction:column;gap:var(--sp-2);position:relative">
+          <div class="k-menu" style="position:absolute;bottom:92px;left:212px;width:360px" role="listbox" aria-label="Model">
+            <div class="opt is-hover" role="option" aria-selected="true"><svg class="i"><use href="#i-check"/></svg><span>Qwen3-1.7B (Q4_K_M)<small>qwen3-1.7b-q4km · d7f544e · 1.0 GB</small></span><span class="badge">default</span></div>
+            <div class="hint">Only allow-listed LLMs that are pulled appear here. Pulling another is a download you run: <span class="mono">models pull &lt;name&gt;</span>.</div>
+          </div>
+          <div class="k-comp">
+            <span class="group-btns" role="group" aria-label="Mode"><button class="btn sm" aria-pressed="true" type="button"><svg class="i"><use href="#i-chat"/></svg>LLM</button><button class="btn sm" type="button"><svg class="i"><use href="#i-report"/></svg>RAG</button><button class="btn sm" type="button"><svg class="i"><use href="#i-image"/></svg>Images</button></span>
+            <span class="lab2">Model</span><span class="select is-focus" aria-expanded="true">Qwen3-1.7B (Q4_K_M)<svg class="i"><use href="#i-down"/></svg></span><span class="note2">1 pulled</span>
+          </div>
+          <div class="input" style="height:64px;align-items:flex-start;padding-top:var(--sp-2);color:var(--text-muted)">Ask the local model…</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+<div class="row" style="margin-top:var(--sp-3);max-width:1280px">
+  <div class="cardx" style="flex:1 1 100%">
+    <h3>Composer, each mode</h3>
+    <div class="k-comp"><span class="group-btns"><button class="btn sm" aria-pressed="true" type="button">LLM</button><button class="btn sm" type="button">RAG</button><button class="btn sm" type="button">Images</button></span><span class="lab2">Model</span><span class="select">Qwen3-1.7B (Q4_K_M)<svg class="i"><use href="#i-down"/></svg></span></div>
+    <div class="k-comp"><span class="group-btns"><button class="btn sm" type="button">LLM</button><button class="btn sm" aria-pressed="true" type="button">RAG</button><button class="btn sm" type="button">Images</button></span><span class="lab2">Index</span><span class="select">stratal-docs · ds_710b60b40962<svg class="i"><use href="#i-down"/></svg></span><span class="lab2">Model</span><span class="select">Qwen3-1.7B (Q4_K_M)<svg class="i"><use href="#i-down"/></svg></span></div>
+    <div class="k-comp"><span class="group-btns"><button class="btn sm" type="button">LLM</button><button class="btn sm" type="button">RAG</button><button class="btn sm" aria-pressed="true" type="button">Images</button></span><span class="lab2">Labelled version</span><span class="select">coco10k · ds_ade1d41f91f5<svg class="i"><use href="#i-down"/></svg></span><span class="note2">CLIP finds the images: no model choice</span></div>
+    <div class="k-comp"><span class="group-btns"><button class="btn sm" aria-pressed="true" type="button">LLM</button><button class="btn sm" type="button">RAG</button><button class="btn sm" type="button">Images</button></span><span class="lab2">Model</span><span class="select is-disabled">No LLM pulled<svg class="i"><use href="#i-down"/></svg></span></div>
+    <p class="note2">The last: nothing pulled, so <i>LLM</i> and <i>RAG</i> answers are refused before sending, with the pull command (as today's "No index yet" state).</p>
+  </div>
+  <div class="cardx" style="flex:1 1 380px">
+    <h3>A model removed since it was picked</h3>
+    <div class="ch-a err" style="width:100%"><div class="lead"><svg class="i"><use href="#i-x"/></svg><b class="mono">validation_failed</b></div><p class="sub">'qwen3-1.7b-q4km' is not a pulled LLM on the allow-list. Pick one of the LLMs in the composer.</p><div><button class="btn sm" type="button"><svg class="i"><use href="#i-refresh"/></svg>Retry</button></div></div>
+    <p class="note2">The answer's footer already names the model and revision (<span class="mono">LLM · qwen3-1.7b · d7f544e · GPU · …</span>), so a mixed session shows which model said what.</p>
+  </div>
+  <div class="k-dlg" role="alertdialog" aria-labelledby="w10" style="width:440px">
+    <header id="w10"><svg class="i"><use href="#i-alert"/></svg>Delete every conversation of Previous 7 days?</header>
+    <div class="body"><div><b class="em">100 are listed</b> for 22–27 Nov; any others last active then go too. Their messages are removed; the requests' timings stay for NFR-6.</div></div>
+    <footer><button class="btn is-focus" type="button">Keep them</button><button class="btn danger" type="button"><svg class="i"><use href="#i-ban"/></svg>Delete conversations</button></footer>
+  </div>
+</div>
+<table class="legend2">
+<thead><tr><th>Region</th><th>Shows</th><th>Source</th><th>Live</th></tr></thead>
+<tbody>
+<tr><td>Session groups</td><td>Today's "Today / Earlier" split becomes the five periods, by <span class="mono">updated_at</span></td><td><span class="mono">GET /chat/sessions</span></td><td>a session moves to Today when it gets a new answer</td></tr>
+<tr><td><i>Select</i></td><td>Turns the checkboxes on; while on, a click selects instead of opening. Off again with <i>Select</i>, <span class="mono">Esc</span>, or after a delete. Each session's own delete button stays when it is off</td><td></td><td></td></tr>
+<tr><td>Delete</td><td>Selected IDs, or a period's range</td><td><span class="mono">POST /chat/sessions/delete</span> (no job: rows only)</td><td>the list refetches</td></tr>
+<tr><td>Model</td><td>Pulled allow-list LLMs, the default marked; sent as <span class="mono">model</span> with each <i>LLM</i> or <i>RAG</i> message; remembered for the session</td><td><span class="mono">GET /chat/sources</span> (<span class="mono">llms</span>), <span class="mono">POST /chat</span></td><td></td></tr>
+</tbody></table>
+
+<!-- ======================================================================= notes -->
+<h2>Accessibility and keyboard</h2>
+<ul>
+<li>Every checkbox has an accessible name: "Select ds_893b69f5905b", "Select every version job_0008 made", "Select every finished job of Yesterday". A disabled one names its reason ("job_0164 is running: finish or cancel it first"; "ds_7ffe080f799f goes with ds_893b69f5905b"), also shown as a tooltip. The group checkbox's partly selected state is the native <span class="mono">indeterminate</span>, read as "mixed".</li>
+<li><span class="mono">Tab</span> reaches the checkboxes in row order; <span class="mono">Space</span> toggles; <span class="mono">Esc</span> clears the selection. Clicking a row still opens it (the checkbox cell stops the click).</li>
+<li>The bulk bar is a polite live region ("3 versions selected"). The warning is an alert dialog: focus starts on <i>Keep them</i>, <span class="mono">Esc</span> keeps; its title names what goes.</li>
+<li>Meaning is never colour alone: "Kept" rows have the alert icon and their reason; checked rows are checked, not only tinted; danger buttons carry the <span class="mono">ban</span> icon and the word.</li>
+<li>Contrast uses the approved tokens; links in light use the 90 % accent mix, as at earlier Gate 3s. To be measured at G3.</li>
+</ul>
+
+<h2>Tests this sheet implies (Vitest)</h2>
+<ul>
+<li><span class="mono">test_DATA_3_6_selecting_a_version_checks_its_later_versions</span>, <span class="mono">test_DATA_3_7_versions_are_grouped_by_their_run</span>, <span class="mono">test_DATA_3_6_whole_datasets_need_the_phrase</span>, <span class="mono">test_DATA_3_6_a_changed_plan_replaces_the_plan</span>, <span class="mono">test_DATA_3_6_nothing_to_delete_disables_the_button</span>.</li>
+<li><span class="mono">test_RUN_1_11_jobs_are_grouped_by_period</span>, <span class="mono">test_RUN_1_11_unfinished_jobs_cannot_be_selected</span>, <span class="mono">test_RUN_1_11_delete_all_sends_the_period</span>.</li>
+<li><span class="mono">test_REG_3_1_the_base_cannot_be_selected</span>, <span class="mono">test_REG_3_1_deleting_the_model_needs_the_phrase</span>.</li>
+<li><span class="mono">test_LLM_1_2_sessions_are_grouped_by_period</span>, <span class="mono">test_LLM_1_2_select_mode_selects_instead_of_opening</span>, <span class="mono">test_UI_1_1_the_model_select_lists_pulled_llms</span>, <span class="mono">test_UI_1_1_images_mode_has_no_model</span>.</li>
+<li>The periods helper: midnight, a DST change, an empty period not shown.</li>
+</ul>
+</div>
+
+<script>
+(function () {
+  function mixed(root) { root.querySelectorAll('[data-ind]').forEach(function (el) { el.indeterminate = true; }); }
+  document.querySelectorAll('.dual').forEach(function (block) {
+    var wrap = document.createElement('div');
+    wrap.setAttribute('data-theme', 'light');
+    wrap.className = 'light-copy';
+    var cap = document.createElement('p'); cap.className = 'cap'; cap.textContent = 'The same, in the light theme.';
+    wrap.appendChild(cap);
+    var copy = block.cloneNode(true);
+    copy.querySelectorAll('[id]').forEach(function (el) { el.removeAttribute('id'); });
+    copy.classList.remove('dual');
+    wrap.appendChild(copy);
+    block.after(wrap);
+  });
+  mixed(document);
+  var root = document.documentElement, btn = document.getElementById('theme');
+  function set(light) { root.setAttribute('data-theme', light ? 'light' : 'dark'); btn.lastChild.textContent = light ? 'Switch to dark' : 'Switch to light'; btn.setAttribute('aria-pressed', String(light)); }
+  btn.addEventListener('click', function () { set(root.getAttribute('data-theme') !== 'light'); });
+  if (location.hash === '#light') set(true);
+})();
+</script>
+</body>
+</html>
