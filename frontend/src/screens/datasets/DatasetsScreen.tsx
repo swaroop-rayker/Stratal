@@ -1,17 +1,22 @@
 // SCR-02 datasets and versions (SCREENS.md §3; mockup SCR-02_v1; DATA-3.1, 3.2, 3.4, UI-2.1).
+// v6 (M12c): checkboxes, versions grouped by run, deleting (DATA-3.6, DATA-3.7; sheet
+// M12c-controls_v1, G2 2026-11-29).
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { useQueryClient } from "@tanstack/react-query";
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import type { Job, JobState, Schemas } from "../../api/client";
-import { useDataset, useDatasets, useVersions } from "../../api/queries";
+import { keys, useDataset, useDatasets, useVersions } from "../../api/queries";
 import { useFeedMessage } from "../../api/stream";
+import { requestOf, type PurgeRequest } from "../../api/purge";
+import { BulkBar, Check, GroupRow, PurgeDialog, type Selection, usePurgeJob, useSelection } from "../../components/purge";
 import { copy, EmptyState, ErrorState } from "../../components/states";
 import { Button, Icon, type IconName, Kbd, Progress, Skeleton, StatePill } from "../../components/ui";
 import { bytes, count, stagePercent } from "../../lib/format";
 import { currentStage, useActiveJobs } from "../../shell/JobIndicator";
 import { useCrumbs, useShortcuts } from "../../shell/hooks";
+import { groupByRun, laterVersions, type Run } from "./runs";
 import { type StartFrom, StartPipelineDrawer } from "./StartPipelineDrawer";
 
 type Dataset = Schemas["Dataset"];
@@ -61,7 +66,7 @@ function MadeBy({ version }: { version: Version }) {
           <span className="mono">{version.created_by_job_id}</span>
         </span>
       ) : (
-        " · CLI"
+        " · no run recorded"
       )}
       {state ? <Icon name={icon} className={tone} style={{ color: tone ? undefined : `var(--state-${state})` }} /> : null}
       {state ? <span className="sr-only">{state}</span> : null}
@@ -128,6 +133,7 @@ function PendingRow({ job }: { job: Job }) {
   const pct = stagePercent(stage?.step, stage?.total);
   return (
     <tr className="pending" onClick={() => void navigate(`/jobs/${job.id}`)}>
+      <td className="k-c" />
       <td>
         <StatePill state={job.state} label="Pending" />
       </td>
@@ -156,14 +162,57 @@ function PendingRow({ job }: { job: Job }) {
   );
 }
 
-function VersionsTable({ dataset, onContinue }: { dataset: Dataset; onContinue: (v: Version) => void }) {
+function RunHeader({ run, goesWith, selection, onDelete }: {
+  run: Run;
+  goesWith: Map<string, string>;
+  selection: Selection;
+  onDelete: (run: Run) => void;
+}) {
+  const navigate = useNavigate();
+  const members = run.versions.map((v) => v.version_id).filter((id) => !goesWith.has(id));
+  const label = run.jobId ? `the versions ${run.jobId} made` : "the versions with no run recorded";
+  return (
+    <GroupRow
+      colSpan={8}
+      label={label}
+      members={members}
+      selection={selection}
+      comesWith={members.length === 0}
+      onDeleteAll={() => { onDelete(run); }}
+    >
+      {run.jobId ? (
+        <button type="button" className="k-link" onClick={() => void navigate(`/jobs/${run.jobId ?? ""}`)}>{run.jobId}</button>
+      ) : (
+        <span className="lbl">No run recorded</span>
+      )}
+      {run.state ? <StatePill state={run.state} /> : null}
+      <span className="chain">{run.chain.join(" → ")}</span>
+      <span className="count">{run.versions.length}</span>
+      <span className="sz">
+        {bytes(run.manifestBytes)}
+        {run.newBytes ? ` · new files ${bytes(run.newBytes)}` : ""} · {when(run.startedAt, new Date(), false)}
+      </span>
+    </GroupRow>
+  );
+}
+
+function VersionsTable({ dataset, onContinue, selection, grouped, onDeleteRun }: {
+  dataset: Dataset;
+  onContinue: (v: Version) => void;
+  selection: Selection;
+  grouped: boolean;
+  onDeleteRun: (run: Run) => void;
+}) {
   const navigate = useNavigate();
   const versions = useVersions(dataset.slug);
   const active = useActiveJobs();
   const [selected, setSelected] = useState(0);
   const rows = useRef<(HTMLTableRowElement | null)[]>([]);
   const pending = (active.data?.items ?? []).filter((j) => j.dataset === dataset.slug);
-  const items = versions.data?.items ?? [];
+  const listed = useMemo(() => versions.data?.items ?? [], [versions.data]);
+  const runs = useMemo(() => (grouped ? groupByRun(listed) : null), [grouped, listed]);
+  const items = runs ? runs.flatMap((r) => r.versions) : listed;
+  const goesWith = useMemo(() => laterVersions(selection.ids, listed), [selection.ids, listed]);
 
   const move = useCallback(
     (delta: number) => {
@@ -229,6 +278,9 @@ function VersionsTable({ dataset, onContinue }: { dataset: Dataset; onContinue: 
         <table className="t" aria-label={`Versions of ${dataset.slug}`}>
           <thead>
             <tr>
+              <th className="k-c">
+                <span className="sr-only">Select</span>
+              </th>
               <th aria-sort="descending">
                 Version <Icon name="sort" style={{ width: 10, height: 10 }} />
               </th>
@@ -246,9 +298,15 @@ function VersionsTable({ dataset, onContinue }: { dataset: Dataset; onContinue: 
             {pending.map((job) => (
               <PendingRow key={job.id} job={job} />
             ))}
-            {items.map((v, i) => (
+            {items.map((v, i) => {
+              const root = goesWith.get(v.version_id);
+              const chosen = selection.has(v.version_id);
+              const head = runs?.find((r) => r.versions[0]?.version_id === v.version_id);
+              return [
+                head ? <RunHeader key={`run:${head.jobId ?? ""}`} run={head} goesWith={goesWith} selection={selection} onDelete={onDeleteRun} /> : null,
               <tr
                 key={v.version_id}
+                className={chosen ? "is-checked" : root ? "k-with" : undefined}
                 ref={(el) => {
                   rows.current[i] = el;
                 }}
@@ -262,7 +320,19 @@ function VersionsTable({ dataset, onContinue }: { dataset: Dataset; onContinue: 
                   if (e.key === "Enter") void navigate(`/versions/${v.version_id}`);
                 }}
               >
-                <td className="id">{v.version_id}</td>
+                <td className="k-c">
+                  <Check
+                    checked={chosen || root !== undefined}
+                    disabled={root !== undefined}
+                    label={`Select ${v.version_id}`}
+                    reason={root ? `${v.version_id} goes with ${root}` : undefined}
+                    onChange={(on) => { selection.toggle(v.version_id, on); }}
+                  />
+                </td>
+                <td className="id">
+                  {v.version_id}
+                  {root ? <span className="k-with-note">goes with {root.slice(0, 8)}…</span> : null}
+                </td>
                 <td>
                   <span className="stage-tag">{v.stage}</span>
                 </td>
@@ -279,8 +349,9 @@ function VersionsTable({ dataset, onContinue }: { dataset: Dataset; onContinue: 
                 <td className="menu">
                   <RowMenu version={v} onContinue={() => { onContinue(v); }} />
                 </td>
-              </tr>
-            ))}
+              </tr>,
+              ];
+            })}
           </tbody>
         </table>
       </div>
@@ -288,7 +359,12 @@ function VersionsTable({ dataset, onContinue }: { dataset: Dataset; onContinue: 
   );
 }
 
-function DatasetDetail({ slug, onContinue }: { slug: string; onContinue: (v: Version) => void }) {
+function DatasetDetail({ slug, onContinue, toolbar, table }: {
+  slug: string;
+  onContinue: (v: Version) => void;
+  toolbar: ReactNode;
+  table: Omit<Parameters<typeof VersionsTable>[0], "dataset" | "onContinue">;
+}) {
   const dataset = useDataset(slug);
   if (dataset.isPending) {
     return (
@@ -350,7 +426,8 @@ function DatasetDetail({ slug, onContinue }: { slug: string; onContinue: (v: Ver
           <span className="v">{bytes(d.stored_bytes)}</span>
         </div>
       </div>
-      <VersionsTable dataset={d} onContinue={onContinue} />
+      {toolbar}
+      <VersionsTable dataset={d} onContinue={onContinue} {...table} />
     </section>
   );
 }
@@ -364,6 +441,12 @@ export function DatasetsScreen() {
   const [filter, setFilter] = useState("");
   const [drawer, setDrawer] = useState<StartFrom | null>(null);
   const filterRef = useRef<HTMLInputElement>(null);
+  const datasetSel = useSelection();
+  const versionSel = useSelection();
+  const [grouped, setGrouped] = useState(true);
+  const purge = usePurgeJob();
+  const [dialog, setDialog] = useState<Deletion | null>(null);
+  const deleted = useRef(new Set<string>());
 
   useCrumbs(slug ? [{ label: "Datasets", to: "/datasets" }, { label: slug }] : [{ label: "Datasets" }]);
 
@@ -376,6 +459,18 @@ export function DatasetsScreen() {
   const items = useMemo(() => datasets.data?.items ?? [], [datasets.data]);
   const shown = items.filter((d) => d.slug.includes(filter.trim().toLowerCase()));
   const selected = slug ?? items[0]?.slug;
+  // The table's own query, read (not observed) here: a second observer would refetch it.
+  const versionsOf = client.getQueryData<Schemas["VersionList"]>(keys.versions(selected ?? ""));
+
+  // One selection at a time per screen; a version selection belongs to its dataset.
+  const { clear: clearVersions } = versionSel;
+  useEffect(() => { clearVersions(); }, [selected, clearVersions]);
+  // A dataset this screen deleted: leave its page once the list no longer has it.
+  useEffect(() => {
+    if (slug && deleted.current.has(slug) && datasets.isSuccess && !items.some((d) => d.slug === slug)) {
+      void navigate("/datasets", { replace: true });
+    }
+  }, [slug, items, datasets.isSuccess, navigate]);
 
   useEffect(() => {
     if (!slug && items[0]) void navigate(`/datasets/${items[0].slug}`, { replace: true });
@@ -385,6 +480,51 @@ export function DatasetsScreen() {
   useShortcuts(bindings);
 
   const running = new Set((active.data?.items ?? []).map((j) => j.dataset));
+  const listed = versionsOf?.items ?? [];
+  const implied = laterVersions(versionSel.ids, listed);
+  const versionBytes = listed
+    .filter((v) => versionSel.has(v.version_id) || implied.has(v.version_id))
+    .reduce((sum, v) => sum + v.manifest_bytes, 0);
+  const datasetBytes = items.filter((d) => datasetSel.has(d.slug)).reduce((sum, d) => sum + d.stored_bytes, 0);
+
+  function deleteDatasets() {
+    const slugs = [...datasetSel.ids];
+    setDialog({
+      request: requestOf({ datasets: slugs }),
+      title: slugs.length === 1 ? `Delete the dataset ${slugs[0] ?? ""} permanently?` : `Delete ${String(slugs.length)} datasets permanently?`,
+      kind: "datasets",
+      slugs,
+    });
+  }
+  function deleteVersions(ids: string[], title: string) {
+    setDialog({ request: requestOf({ versions: ids }), title, kind: "versions", slugs: [] });
+  }
+  const toolbar = (
+    <div className="toolbar">
+      <label className="toggle">
+        <input type="checkbox" checked={grouped} onChange={(e) => { setGrouped(e.target.checked); }} />
+        <i />
+        Group by run
+      </label>
+      <span className="spacer" />
+      {datasetSel.size > 0 ? (
+        <BulkBar count={datasetSel.size} noun={["dataset", "datasets"]} size={datasetBytes} busyJob={purge.jobId} onClear={datasetSel.clear} onDelete={deleteDatasets} />
+      ) : (
+        <BulkBar
+          count={versionSel.size + implied.size}
+          noun={["version", "versions"]}
+          size={versionBytes}
+          busyJob={purge.jobId}
+          onClear={versionSel.clear}
+          onDelete={() => {
+            const n = versionSel.size + implied.size;
+            deleteVersions([...versionSel.ids], `Delete ${String(n)} ${n === 1 ? "version" : "versions"} of ${selected ?? ""} permanently?`);
+          }}
+        />
+      )}
+    </div>
+  );
+
   const openDrawer = (from: StartFrom) => {
     setDrawer(from);
   };
@@ -452,8 +592,16 @@ export function DatasetsScreen() {
         ) : (
           <div role="listbox" aria-label="Datasets">
             {shown.map((d) => (
+              <div key={d.slug} className={datasetSel.has(d.slug) ? "ds-row is-checked" : "ds-row"}>
+              <Check
+                checked={datasetSel.has(d.slug)}
+                label={`Select ${d.slug}`}
+                onChange={(on) => {
+                  if (on) versionSel.clear();
+                  datasetSel.toggle(d.slug, on);
+                }}
+              />
               <button
-                key={d.slug}
                 type="button"
                 role="option"
                 className="ds"
@@ -492,6 +640,7 @@ export function DatasetsScreen() {
                   ) : null}
                 </span>
               </button>
+              </div>
             ))}
             {shown.length === 0 ? <p className="foot-note" style={{ padding: "var(--sp-3)" }}>No dataset matches “{filter}”.</p> : null}
           </div>
@@ -502,6 +651,27 @@ export function DatasetsScreen() {
           slug={selected}
           onContinue={(v) => {
             openDrawer({ mode: "version", versionId: v.version_id, dataset: v.dataset });
+          }}
+          toolbar={toolbar}
+          table={{
+            selection: {
+              ...versionSel,
+              toggle: (id, on) => {
+                if (on) datasetSel.clear();
+                versionSel.toggle(id, on);
+              },
+              setMany: (ids, on) => {
+                if (on) datasetSel.clear();
+                versionSel.setMany(ids, on);
+              },
+            },
+            grouped,
+            onDeleteRun: (run) => {
+              deleteVersions(
+                run.versions.map((v) => v.version_id),
+                run.jobId ? `Delete every version ${run.jobId} made?` : "Delete every version with no run recorded?",
+              );
+            },
           }}
         />
       ) : (
@@ -516,6 +686,46 @@ export function DatasetsScreen() {
           }}
         />
       ) : null}
+      <PurgeDialog
+        open={dialog !== null}
+        onOpenChange={(open) => { if (!open) setDialog(null); }}
+        request={dialog?.request ?? null}
+        title={dialog?.title ?? ""}
+        intro={(plan) =>
+          dialog?.kind === "datasets" ? (
+            <>
+              This deletes{" "}
+              <b className="em">
+                {plan.datasets.map((d) => d.slug).join(" and ")}: {plan.counts.versions} versions and their manifests
+              </b>
+              , then the files no other version uses. Nothing can bring them back; ingesting the folders again makes new versions.
+            </>
+          ) : (
+            <>
+              This deletes <b className="em">{plan.counts.versions} {plan.counts.versions === 1 ? "version" : "versions"} and their manifests</b>,
+              then the files no other version uses. A version&apos;s later versions go with it.
+            </>
+          )
+        }
+        confirmLabel={(plan) =>
+          plan.counts.datasets > 0
+            ? `Delete ${String(plan.counts.datasets)} ${plan.counts.datasets === 1 ? "dataset" : "datasets"}`
+            : `Delete ${String(plan.counts.versions)} ${plan.counts.versions === 1 ? "version" : "versions"}`
+        }
+        onQueued={(job) => {
+          for (const s of dialog?.slugs ?? []) deleted.current.add(s);
+          datasetSel.clear();
+          versionSel.clear();
+          purge.start(job);
+        }}
+      />
     </div>
   );
+}
+
+interface Deletion {
+  request: PurgeRequest;
+  title: string;
+  kind: "datasets" | "versions";
+  slugs: string[];
 }

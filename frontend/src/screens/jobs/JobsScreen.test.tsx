@@ -8,6 +8,7 @@ import type { Job, JobStage } from "../../api/client";
 import { globalFeed } from "../../api/stream";
 import { stubApi } from "../../test/api";
 import { FakeSource } from "../../test/eventsource";
+import { PERIOD_LABELS, periodOf } from "../../lib/periods";
 import { JobsScreen } from "./JobsScreen";
 
 function stage(idx: number, name: string, extra: Partial<JobStage> = {}): JobStage {
@@ -90,7 +91,8 @@ describe("SCR-07", () => {
     routes();
     renderJobs();
     const table = await screen.findByRole("table", { name: "Jobs" });
-    const rows = within(table).getAllByRole("row").slice(1).map((r) => r.textContent);
+    // Finished jobs are grouped by period (RUN-1.11): the period headers are left out here.
+    const rows = within(table).getAllByRole("row").slice(1).filter((r) => !r.classList.contains("k-grp")).map((r) => r.textContent);
     expect(rows[0]).toMatch(/^Active2/);
     expect(rows[1]).toMatch(/^job_0142Running/);
     expect(rows[1]).toContain("label");
@@ -193,4 +195,52 @@ describe("SCR-07", () => {
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Enter" });
     expect(await screen.findByTestId("where")).toHaveTextContent("/jobs/job_0146");
   });
+
+  test("test_RUN_1_11_unfinished_jobs_cannot_be_selected", async () => {
+    routes();
+    renderJobs();
+    await screen.findByRole("table", { name: "Jobs" });
+    expect(screen.getByRole("checkbox", { name: "job_0142 is running: finish or cancel it first" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "job_0146 is queued: finish or cancel it first" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select job_0147" }));
+    expect(screen.getByText("1 job selected")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Delete…/ })).toBeEnabled();
+  });
+
+  test("test_RUN_1_11_jobs_are_grouped_by_period", async () => {
+    routes();
+    renderJobs();
+    const table = await screen.findByRole("table", { name: "Jobs" });
+    const label = PERIOD_LABELS[periodOf(new Date(done.created_at), new Date())];
+    const header = within(table).getAllByRole("row").find((r) => r.classList.contains("k-grp"));
+    expect(header?.textContent).toContain(`${label}3`);
+    expect(within(header as HTMLElement).getByRole("checkbox", { name: `Select every one of ${label}` })).toBeEnabled();
+  });
+
+  test("test_RUN_1_11_delete_all_sends_the_period", async () => {
+    const calls = routes(undefined, { "/api/v1/purge/plan": EMPTY_PLAN, "/api/v1/models": { items: [], next_cursor: null } });
+    renderJobs();
+    await screen.findByRole("table", { name: "Jobs" });
+    fireEvent.click(screen.getByRole("button", { name: "Delete all…" }));
+    await vi.waitFor(() => { expect(calls.some((c) => c.url.pathname === "/api/v1/purge/plan")).toBe(true); });
+    const body = calls.find((c) => c.url.pathname === "/api/v1/purge/plan")?.body as { job_range?: { created_from: string; created_to: string } };
+    expect(body.job_range?.created_from).toMatch(/^20\d\d-/);
+    expect(new Date(body.job_range?.created_to ?? "").getTime()).toBeGreaterThan(new Date(body.job_range?.created_from ?? "").getTime());
+  });
+
+  test("test_RUN_1_11_with_a_filter_delete_all_names_the_jobs_shown", async () => {
+    const calls = routes(undefined, { "/api/v1/purge/plan": EMPTY_PLAN, "/api/v1/models": { items: [], next_cursor: null } });
+    renderJobs("/jobs?dataset=birds2k");
+    await screen.findByRole("table", { name: "Jobs" });
+    fireEvent.click(screen.getByRole("button", { name: "Delete all…" }));
+    await vi.waitFor(() => { expect(calls.some((c) => c.url.pathname === "/api/v1/purge/plan")).toBe(true); });
+    expect(calls.find((c) => c.url.pathname === "/api/v1/purge/plan")?.body).toEqual({ jobs: ["job_0140"] });
+  });
 });
+
+const EMPTY_PLAN = {
+  datasets: [], versions: [], jobs: [], lineages: [], model_versions: [], pretrained: [], blocked: [],
+  counts: { datasets: 0, versions: 0, jobs: 0, lineages: 0, model_versions: 0, pretrained: 0, blocked: 0 },
+  bytes_to_free: 0, blob_bytes_estimate: 0, sweep: false, token: "tok-aaaaaaaaaaaa",
+};
+

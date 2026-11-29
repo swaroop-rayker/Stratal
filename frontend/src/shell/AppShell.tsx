@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router";
 
+import { usePurgeLive } from "../api/purge";
 import { useGlobalFeed } from "../api/stream";
 import { Modal, ModalClose } from "../components/Modal";
 import { Icon, type IconName } from "../components/ui";
@@ -70,6 +71,7 @@ function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
 
 export function AppShell() {
   const connection = useGlobalFeed();
+  usePurgeLive();
   const client = useQueryClient();
   const wasDown = useRef(false);
   // Back from an outage: what changed meanwhile is read again (the stream replays events,

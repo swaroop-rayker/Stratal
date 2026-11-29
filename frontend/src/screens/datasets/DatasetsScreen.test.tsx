@@ -1,6 +1,6 @@
 // UI-2.1, DATA-3.2, DATA-3.4 (SCR-02): datasets and versions in each of their states.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -65,8 +65,10 @@ describe("SCR-02", () => {
     });
     renderAt("/datasets/coco10k");
     const table = await screen.findByRole("table", { name: "Versions of coco10k" });
-    const rows = within(table).getAllByRole("row").slice(1);
-    expect(rows.map((r) => within(r).getAllByRole("cell")[0]?.textContent)).toEqual([
+    // Grouped by run (DATA-3.7): the group headers are rows of their own; the ID is the
+    // second cell, after the checkbox (DATA-3.6).
+    const rows = within(table).getAllByRole("row").slice(1).filter((r) => !r.classList.contains("k-grp"));
+    expect(rows.map((r) => within(r).getAllByRole("cell")[1]?.textContent)).toEqual([
       "ds_c8e21d0f6a3b",
       "ds_0b1f9e77a3c4",
     ]);
@@ -156,4 +158,41 @@ describe("SCR-02", () => {
     });
     expect(fromVersion).toEqual({ kind: "pipeline", from_version: "ds_e1aa7c52d940", dataset_type: "image_caption", stages: {}, until_stage: null });
   });
+
+  test("test_DATA_3_6_a_checked_version_checks_its_later_versions", async () => {
+    const child = version("ds_c8e21d0f6a3b", "preprocess", "ds_0b1f9e77a3c4");
+    stubApi({
+      "/api/v1/datasets": { items: [coco], next_cursor: null },
+      "/api/v1/datasets/coco10k": coco,
+      "/api/v1/datasets/coco10k/versions": { items: [child, raw], next_cursor: null },
+      "/api/v1/jobs": emptyList,
+    });
+    renderAt("/datasets/coco10k");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select ds_0b1f9e77a3c4" }));
+    const later = screen.getByRole("checkbox", { name: "ds_c8e21d0f6a3b goes with ds_0b1f9e77a3c4" });
+    expect(later).toBeChecked();
+    expect(later).toBeDisabled();
+    expect(screen.getByText("2 versions selected")).toBeInTheDocument();
+    // Both came from job_0142: its run's header is checked too.
+    expect(screen.getByRole("checkbox", { name: "Select every one of the versions job_0142 made" })).toBeChecked();
+    // One selection at a time: checking a dataset clears the versions.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select coco10k" }));
+    expect(screen.getByText("1 dataset selected")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Select ds_0b1f9e77a3c4" })).not.toBeChecked();
+  });
+
+  test("test_DATA_3_7_group_by_run_switches_to_the_flat_list", async () => {
+    stubApi({
+      "/api/v1/datasets": { items: [coco], next_cursor: null },
+      "/api/v1/datasets/coco10k": coco,
+      "/api/v1/datasets/coco10k/versions": { items: [latest, raw], next_cursor: null },
+      "/api/v1/jobs": emptyList,
+    });
+    renderAt("/datasets/coco10k");
+    const table = await screen.findByRole("table", { name: "Versions of coco10k" });
+    expect(within(table).getAllByRole("row").filter((r) => r.classList.contains("k-grp"))).toHaveLength(1);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Group by run" }));
+    expect(within(table).getAllByRole("row").filter((r) => r.classList.contains("k-grp"))).toHaveLength(0);
+  });
 });
+

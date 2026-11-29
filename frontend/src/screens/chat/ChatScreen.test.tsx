@@ -20,6 +20,7 @@ const NOW = new Date().toISOString();
 const sources = {
   indexes: [{ version_id: INDEX, dataset: "stratal-docs", chunks: 2555, chunk_tokens: 128, created_at: NOW }],
   images: [{ version_id: IMAGES, dataset: "coco10k", stage: "split", images: 9830, created_at: NOW }],
+  llms: [{ name: "qwen3-1.7b-q4km", display: "Qwen3-1.7B (Q4_K_M)", revision: "d7f544eead69", bytes: 1_107_409_649, default: true }],
 };
 
 function source(n: number, cited: boolean, relevance = 0.8 - n * 0.02): Source {
@@ -266,4 +267,86 @@ describe("SCR-12", () => {
     expect(footer).toHaveTextContent("103 tok/s");
     expect(footer).toHaveTextContent(`index ${INDEX}`);
   });
+
+  test("test_UI_1_1_the_model_select_lists_pulled_llms", async () => {
+    const chat = routes(null);
+    chat.events = [["session", { session_id: SESSION, message_id: 1 }], ["done", {}]];
+    renderChat("/chat");
+    const select = await screen.findByRole("combobox", { name: "Model" });
+    await vi.waitFor(() => { expect(select).toHaveValue("qwen3-1.7b-q4km"); });
+    expect(select).toHaveTextContent("Qwen3-1.7B (Q4_K_M) · default");
+    expect(screen.getByText("1 pulled")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await vi.waitFor(() => { expect(chat.posted).toHaveLength(1); });
+    expect(chat.posted[0]).toMatchObject({ mode: "llm", message: "Hello", model: "qwen3-1.7b-q4km" });
+  });
+
+  test("test_UI_1_1_images_mode_has_no_model", async () => {
+    routes(null);
+    renderChat("/chat");
+    await screen.findByRole("combobox", { name: "Model" });
+    fireEvent.click(screen.getByRole("button", { name: "Images" }));
+    expect(screen.queryByRole("combobox", { name: "Model" })).not.toBeInTheDocument();
+  });
+
+  test("test_UI_1_1_no_pulled_llm_refuses_before_sending", async () => {
+    stubApi({
+      "/api/v1/chat/sources": { ...sources, llms: [] },
+      "/api/v1/chat/sessions": { items: [], next_cursor: null },
+      "/api/v1/jobs": { items: [], next_cursor: null, counts: {} },
+    });
+    renderChat("/chat");
+    expect(await screen.findByText(/need a pulled LLM/)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Model" })).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Hello" } });
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  test("test_LLM_1_2_sessions_are_grouped_by_period", async () => {
+    const old = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    stubApi({
+      "/api/v1/chat/sources": sources,
+      "/api/v1/chat/sessions": {
+        items: [
+          { id: "cs_aaaaaaaaaaaa", title: "Today's question", mode: "llm", created_at: NOW, updated_at: new Date().toISOString() },
+          { id: "cs_bbbbbbbbbbbb", title: "An older one", mode: "rag", created_at: old, updated_at: old },
+        ],
+        next_cursor: null,
+      },
+      "/api/v1/jobs": { items: [], next_cursor: null, counts: {} },
+    });
+    renderChat("/chat");
+    const rail = await screen.findByRole("complementary", { name: "Conversations" });
+    await within(rail).findByText("Today's question");
+    expect(rail).toHaveTextContent(/Today.*Today's question.*Previous 7 days.*An older one/);
+  });
+
+  test("test_LLM_1_2_select_mode_selects_instead_of_opening", async () => {
+    const calls = stubApi({
+      "/api/v1/chat/sources": sources,
+      "/api/v1/chat/sessions": {
+        items: [
+          { id: "cs_aaaaaaaaaaaa", title: "First", mode: "llm", created_at: NOW, updated_at: new Date().toISOString() },
+          { id: "cs_bbbbbbbbbbbb", title: "Second", mode: "llm", created_at: NOW, updated_at: new Date().toISOString() },
+        ],
+        next_cursor: null,
+      },
+      "/api/v1/chat/sessions/delete": { deleted: 1, ids: ["cs_aaaaaaaaaaaa"] },
+      "/api/v1/jobs": { items: [], next_cursor: null, counts: {} },
+    });
+    renderChat("/chat");
+    await screen.findByText("First");
+    expect(screen.queryByRole("checkbox", { name: "Select “First”" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Select conversations" }));
+    fireEvent.click(screen.getByText("First"));
+    expect(screen.getByRole("checkbox", { name: "Select “First”" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Select every conversation of Today" })).toHaveProperty("indeterminate", true);
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Delete…/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Delete conversations/ }));
+    await vi.waitFor(() => { expect(calls.some((c) => c.url.pathname === "/api/v1/chat/sessions/delete")).toBe(true); });
+    expect(calls.find((c) => c.url.pathname === "/api/v1/chat/sessions/delete")?.body).toEqual({ ids: ["cs_aaaaaaaaaaaa"] });
+  });
 });
+
