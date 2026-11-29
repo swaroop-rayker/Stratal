@@ -88,7 +88,10 @@ def test_NFR_2_AC4_compact_file_holds_the_layout(tmp_path: Path, regression: boo
         assert file.input_type == "float32"
         assert file.target_type == ("float32" if regression else "int64")
         assert file.inputs == tmp_path / "compact" / f"{split}.inputs"
-        rows = [_compact(prep, vector) for vector in prep.encode(part.columns)]
+        rows = [
+            _compact(prep, vector)
+            for vector in prep.encode({n: part.column(n) for n in prep.names})
+        ]
         flat = array("f", [value for row in rows for value in row]).tolist()  # float32 rounding
         assert _numbers(file.inputs, "f") == flat
         targets = array("f" if regression else "q", prep.target(part.target)).tolist()

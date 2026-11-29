@@ -207,3 +207,30 @@ A tokenizer fitted inside training and stored with the weights was the alternati
   - **`sources/household-power/power.parquet`** (2,075,259 rows, 6 columns, target `Global_active_power`, 25,979 rows empty in every column), in a one-off `worker-cpu` container with its 2,500 MiB limit, cgroup `memory.peak`: **ingest 494 MiB** (61 s; 2,049,280 accepted, 25,979 `missing_target`), **ingest and transform 753 MiB** (a further 93 s; drop, derive, filter `Voltage > 230`: 31,107 filtered), of which about 366 MiB is the page cache of the two manifests (175 MiB and 191 MiB); the process's own peak was 426 MiB. Under half the limit, as the rule asked.
   - **Arrow's allocator.** With Arrow's default allocator (mimalloc) the same ingest kept the memory it freed: the process peaked at 628 MiB, and 158 MiB above its baseline at 500,000 rows, 346 MiB at 2,075,259, while live Python memory stayed under 75 MiB and Arrow's pool under 174 MiB. `worker-cpu` now sets `ARROW_DEFAULT_MEMORY_POOL=system` (compose.yaml): 372 MiB. Tested by `test_DATA_1_4_streaming.py` (many small blocks or batches give the same version as one).
 - **Where refusals sit (rule 26).** Our own checks give `loc` = `["stages", "transform", "operations", i, field]`. Two kinds come from the config model before them: a fitted operation's refusal has `loc` ending at the operation's index, and a structural error (a missing field) carries the operation's tag before the field (`[…, "operations", 1, "rename", "to"]`). SCR-15 maps both to the operation's card.
+
+## Addendum C — Classical models on large tables (NFR-2, ML-1.1 to ML-1.3)
+
+**Status:** Proposed on 2026-11-29. The owner chose the direction on 2026-11-28 ("lets go with the layer 2 and 3 fixes"); this addendum is for the owner's OK before rule 35 is built. Rule 34 changes no design and is built first.
+
+### Context
+
+- `job_0142` and the scale test's classical run (`job_0144`, `job_0148`, `job_0152`) asked for Lasso on a 2,000,000-row table whose `date` and `time` columns are one-hot. Each was killed in `worker-cpu` (limit 1,900 MiB) at about 1,870 to 1,960 MiB.
+- **Layer 3, the load.** `load_tabular` holds every split as Python lists, one object per value: about 1.5 GB for this table before anything is fitted (measured on the household power split: 1,203 MiB for the load alone).
+- **Layer 2, the matrix.** Rule 17's `OneHotEncoder` is built with `sparse_output=False`, so the matrix scikit-learn fits on is dense: 1,639,424 rows × about 2,888 columns × 8 bytes ≈ 38 GB. 99.7 % of it is zeros.
+- **Layer 1, the algorithm**, is not changed here. A classical `fit` needs its whole training matrix in memory. Learning a batch at a time is ADR-0023's open question 4.
+
+### Decision
+
+34. **The loaded table is columnar (NFR-2).** `load_tabular` builds each split's features as a PyArrow table, a record batch at a time: numeric columns as float64, the others as strings, exactly as `to_arrow` converts them today. `TabularData.arrow(split)` returns that table without building Python lists first. The targets and split groups stay one value per row. The old lists are built only on request, for the small uses that read them (`table_prep.fit`, tests). The test `test_NFR_2_the_columnar_load_equals_the_lists` holds the new tables equal to `to_arrow` of the old lists, crossing chunk boundaries, on tables with missing values, large integers, Unicode and empty strings; a value the old conversion refused (a boolean in a categorical column) is refused alike. **Found while writing it:** Arrow refuses an integer beyond 2⁵³ in a float64 column instead of rounding it, so a classical run on a numeric column holding such integers (a Parquet table's large IDs, say) crashed. `to_arrow` now converts numeric values with `float()` first, as `table_prep` already did for networks; the integer is then rounded to the nearest float64, as any float64 model would. A column like that is better made categorical or `ignore`.
+35. **One-hot output is sparse where the estimator accepts it (ML-1.3, amends rule 17).** The categorical encoder is built with `sparse_output=True`, and the `ColumnTransformer` then returns a sparse matrix when most of it is zeros. An estimator that does not take sparse input gets the dense matrix, as today. Which estimators those are is decided by a test that fits every estimator on a small table with both outputs, not by a list written from memory. Gaussian naive Bayes and PCA are expected to need dense input. The test `test_ML_1_3_sparse_and_dense_give_the_same_model` holds the predictions equal: exactly for trees, forests and nearest neighbours, and to a tight tolerance for the linear models, whose sums run in another order.
+
+### Not decided here
+
+- **A memory pre-check at submission** (refusing a run whose matrix cannot fit, with the numbers and what to change), and the corrected advice in a classical run's out-of-memory error. Offered on 2026-11-28; the owner has not answered.
+- **The split stage's memory** on this table (E-027), which is the owner's unit.
+
+### Consequences
+
+- The scale test's classical run is expected to fit: about 0.1 GB of columns and about 0.2 GB of sparse matrix, against 1,900 MiB. The scale test's expected-failure marker comes off when it does.
+- Saved models do not change: `skops` stores the fitted encoder's categories either way; `sparse_output` is one more saved parameter.
+- An estimator that needs dense input on a very wide table can still run out of memory. That is what the pre-check above would refuse up front.
