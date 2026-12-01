@@ -937,7 +937,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 - [x] `test_DATA_3_7_*`: versions grouped by run
 - [x] G3 (reopened and approved 2026-12-01, see `design/g3/M12c.md` for what was not seen live): screenshots of every changed screen in each state, compared with G2; contrast and keyboard path
 - [x] Live: `scale-2m` and its three models deleted through the UI (2026-12-01, `job_0166`, `job_0167`), the sweep's memory measured (913 MiB kernel peak), the scale test recreating it: the first run's setup failed on the split's 1,934 MiB (E-027), the rerun on the split it made passed 4, with E-027's expected failure
-- [ ] Checks, docs (ARCHITECTURE, DATA_MODEL, API, DECISIONS; learning notes) and the owner's OK to merge
+- [x] Checks, docs (ARCHITECTURE, DATA_MODEL, API, DECISIONS; learning notes) and the owner's OK to merge (2026-12-01, "Yes, merge and push")
 
 ## M13 — Router, tools, caption refinement
 
