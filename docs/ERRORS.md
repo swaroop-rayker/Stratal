@@ -35,6 +35,17 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-030 — Deleting more than 14 models at once failed on the connection pool
+
+- **Date:** 2026-12-01
+- **Seen:** The owner deleted 18 model lineages on SCR-11 (`job_0177`): "job_0177 failed in purge · stage_failed · TimeoutError: QueuePool limit of size 5 overflow 10 reached, connection timed out, timeout 30.00".
+- **Where:** M12c, `stratal.purge.run`, REG-3.1, INV-16
+- **Cause:** The purge takes every touched lineage's lock before it deletes anything, and `holding_lineage` takes one database connection per lock. The pool has 15, and the deleting transaction needs one too, so from 15 lineages on the purge waited for itself. Retention takes one lineage at a time and is not affected. No test deleted more than two lineages.
+- **Damage:** none. The locks come before the rows, so nothing was deleted: 19 lineages and 60 versions were there afterwards.
+- **Fix:** `store.holding_lineages` holds all the locks on one connection, in sorted order, and releases them with `pg_advisory_unlock_all`, also when taking one fails half-way. `holding_lineage` uses it.
+- **Guard:** `test_REG_3_1_more_lineages_than_the_connection_pool_go_at_once` (20 lineages, a pool of 2; on the old code it fails with the same error) and `test_REG_3_1_every_lineage_is_locked_and_released_whatever_happens` (fails without the release)
+- **Status:** fixed; the guards pass
+
 ### E-029 — The first live purge dropped every cached CLIP score
 - **Date:** 2026-11-29
 - **Seen:** The M12c G3 check deleted a temporary 20-image dataset (`m12c-temp`, `job_0165`). The sweep reported `derivations_dropped: 21351`; afterwards `derivations` held no `clip_score` row at all, though no image it scored was gone.

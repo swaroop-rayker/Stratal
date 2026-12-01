@@ -270,9 +270,7 @@ def run(
         )
     lineages = sorted(plan.lineage_ids)
     touched = sorted({lineage for lineage, _ in folders.values()})
-    with contextlib.ExitStack() as locks:
-        for lineage_id in touched:  # INV-16, in a fixed order
-            locks.enter_context(store.holding_lineage(engine, lineage_id))
+    with store.holding_lineages(engine, touched):  # INV-16
         with Session(engine) as session, session.begin():
             _delete_job_rows(session, sorted(plan.job_ids))
             _delete_model_rows(session, lineages, sorted(plan.model_version_ids))
