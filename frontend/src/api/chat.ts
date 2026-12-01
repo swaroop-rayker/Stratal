@@ -50,6 +50,19 @@ export interface AttachedImage {
   url?: string;
 }
 
+/** One read-only look-up of the assistant (LLM-4.1). */
+export interface LookUp {
+  name: string;
+  arguments: Record<string, unknown>;
+  /** In the look-up's order; a stored row's keys are not in any. Answers stored before
+   * 2026-12-01's fix have none. */
+  columns?: string[];
+  rows: Record<string, unknown>[];
+  note: string | null;
+  found: number;
+  ms: number;
+}
+
 /** What one answer carries besides its text, from its events (live) or its stored message. */
 export interface AnswerDetails {
   citations?: Source[];
@@ -67,6 +80,9 @@ export interface AnswerDetails {
   /** Auto: what the router chose, and what answered instead when that failed (LLM-3.2). */
   route?: RouteChoice;
   fallback?: { from: string; to: string; code: string; detail: string };
+  /** The assistant (LLM-4.1): its look-ups, and what in the answer is in none of them. */
+  tools?: LookUp[];
+  unverified?: string[];
   /** RAG's passages with no written answer: why the LLM could not write one. */
   unanswered?: { code: string; detail: string };
 }
@@ -91,6 +107,8 @@ export type ChatEvent =
   | { name: "token"; data: { text: string } }
   | { name: "citations"; data: AnswerDetails }
   | { name: "images"; data: AnswerDetails }
+  | { name: "tool"; data: LookUp }
+  | { name: "checked"; data: { unverified: string[]; look_ups: number } }
   | { name: "done"; data: Partial<RequestTimings> }
   | { name: "error"; data: Problem };
 

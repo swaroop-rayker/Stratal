@@ -22,6 +22,7 @@ import { CompareTab } from "./CompareVersions";
 import { DistributionsTab } from "./Distributions";
 import { LineageStrip } from "./LineageStrip";
 import { ModelsTab } from "./ModelsTab";
+import { RefineTiles } from "./Refined";
 import { RowDrawer } from "./RowDrawer";
 import { count as versionCount, type Row, STATUS_COLOR, type Status, type Version } from "./rows";
 import { RowsPanel, RowStatus, STATUSES } from "./RowsPanel";
@@ -353,6 +354,8 @@ function Actions({ version, stats, lineage, onContinue, onReview, onTrain, compa
       void navigate(`/versions/${version.version_id}/report?job=${job.id}`); // SCR-06 follows the build (frame B)
     },
   });
+  // The caption comparison (LABEL-1.7): SCR-06 builds it, or shows it when there is one.
+  const compareCaptions = version.stage === "refine" ? `/versions/${version.version_id}/report?kind=caption_compare` : null;
   const allRejected = versionCount(version, "accepted") === 0;
   const why = "Needs captions: run the label stage first";
   const review = (
@@ -430,6 +433,12 @@ function Actions({ version, stats, lineage, onContinue, onReview, onTrain, compa
         {transformButton}
         {trainButton}
         {reportButton}
+        {compareCaptions ? (
+          <Button onClick={() => void navigate(compareCaptions)}>
+            <Icon name="report" />
+            Compare the captions
+          </Button>
+        ) : null}
         {version.created_by_job_id ? (
           <Button onClick={() => void navigate(`/jobs/${version.created_by_job_id ?? ""}`)}>
             <Icon name="list" />
@@ -454,6 +463,9 @@ function Actions({ version, stats, lineage, onContinue, onReview, onTrain, compa
                 ) : null}
                 {tx ? (
                   <Menu.Item onSelect={() => void navigate(tx.to)}><Icon name="sliders" />{tx.edit ? "Edit the transform…" : "Transform…"}</Menu.Item>
+                ) : null}
+                {compareCaptions ? (
+                  <Menu.Item onSelect={() => void navigate(compareCaptions)}><Icon name="report" />Compare the captions</Menu.Item>
                 ) : null}
                 <Menu.Item disabled={!trainOk} onSelect={onTrain}><Icon name="plus" />Train a model…</Menu.Item>
                 {reportable ? (
@@ -692,6 +704,8 @@ export function VersionScreen() {
 
       {kind === "chunks" && v.stage === "index" ? (
         <IndexFacts version={v} lineage={lineage.data} />
+      ) : v.stage === "refine" ? (
+        <RefineTiles version={v} />
       ) : (
       <Tiles
         version={v}
@@ -742,6 +756,7 @@ export function VersionScreen() {
             reasons={reasons}
             splits={splits}
             labelled={labelled}
+            refined={configOf(lineage.data, v, "refine") !== null}
             view={view}
             selected={selected}
             onSelect={setSelected}

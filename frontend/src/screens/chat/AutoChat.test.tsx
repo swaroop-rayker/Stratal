@@ -293,3 +293,92 @@ describe("SCR-12 Auto", () => {
     expect(screen.queryByText("pasted.png")).not.toBeInTheDocument();
   });
 });
+
+const BEST = {
+  name: "best_model", columns: ["model", "model_version", "lineage", "dataset_version", "test_macro_f1", "trained"], arguments: { dataset: "cifar10", version: "v3", metric: "f1" }, note: "Ranked by test_macro_f1, highest first.", found: 2, ms: 8.1,
+  rows: [
+    // As a stored row: JSONB keeps no key order.
+    { model: "small_cnn", lineage: "ml_1111111111aa", trained: "2026-11-24", test_macro_f1: 0.8391, model_version: "mv_a4a0fb846812", dataset_version: "ds_f8e67211dd94" },
+    { model: "small_cnn", model_version: "mv_bd1dd9537073", lineage: "ml_1111111111aa", dataset_version: "ds_f8e67211dd94", test_macro_f1: 0.8376, trained: "2026-11-22" },
+  ],
+};
+const ASSISTANT = { route: "assistant", by: "classifier", score: 0.8, runner_up: "rag", runner_up_score: 0.6, choose_ms: 18.9 };
+
+describe("SCR-12, the suite assistant", () => {
+  const answered = (text: string, unverified: string[], tools: unknown[] = [BEST]) =>
+    turn({ text, details: { route: ASSISTANT, tools, unverified }, request: timings({ route: "assistant" }) });
+
+  test("test_LLM_4_1_look_ups_are_folded_rows_that_open_a_table", async () => {
+    open(answered("The best F1 is 0.8391.", []));
+    const row = await screen.findByRole("button", { name: 'best_model, dataset "cifar10", version "v3", metric "f1", 2 rows' });
+    expect(row).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("table")).toBeNull();
+    fireEvent.click(row);
+    const table = within(screen.getByRole("table", { name: "best_model, 2 rows" }));
+    expect(table.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["model", "model version", "dataset version", "test macro f1", "trained"]);
+    expect(table.getByText("0.8391")).toBeInTheDocument();
+    expect(screen.getByText("Ranked by test_macro_f1, highest first.")).toBeInTheDocument();
+    expect(screen.getByText("look-up", { exact: false, selector: ".ch-foot span" })).toHaveTextContent("1 look-up");
+  });
+
+  test("test_LLM_4_1_ids_open_their_screens", async () => {
+    open(answered("Job_0140 made `ds_f8e67211dd94`.", []));
+    expect(await screen.findByRole("link", { name: "ds_f8e67211dd94" })).toHaveAttribute("href", "/versions/ds_f8e67211dd94");
+    expect(screen.getByRole("link", { name: "Job_0140" })).toHaveAttribute("href", "/jobs/job_0140");
+    expect(screen.queryByText(/`/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /best_model/ }));
+    expect(screen.getByRole("link", { name: "mv_a4a0fb846812" })).toHaveAttribute("href", "/models/ml_1111111111aa?version=mv_a4a0fb846812");
+  });
+
+  test("test_LLM_4_1_what_is_in_no_look_up_is_marked_with_a_word", async () => {
+    open(answered("It is 0.8391, about 2 above mv_000000000000, at 0.2 and 12.", ["2", "mv_000000000000"]));
+    const marks = (await screen.findAllByTitle(/Not in any look-up/)).map((m) => m.textContent);
+    expect(marks).toEqual(["2 · unverified", "mv_000000000000 · unverified"]);
+    expect(screen.getByText(/0\.8391, about/)).toBeInTheDocument();
+  });
+
+  test("test_LLM_4_1_a_percentage_and_a_signed_number_are_marked_whole", async () => {
+    open(answered("Up 12.5% from -3.", ["12.5%", "-3"]));
+    expect((await screen.findAllByTitle(/Not in any look-up/)).map((m) => m.textContent)).toEqual(["12.5% · unverified", "-3 · unverified"]);
+  });
+
+  test("test_LLM_4_1_an_unclear_dataset_shows_its_candidates", async () => {
+    open(answered("Which dataset?", [], [{ ...BEST, columns: ["dataset"], arguments: { version: "v3" }, rows: [{ dataset: "cifar10" }, { dataset: "coco1k" }], note: "Not looked up: no dataset was named.", found: 2 }]));
+    expect(await screen.findByText("not looked up · 2 candidates")).toBeInTheDocument();
+  });
+
+  test("test_LLM_4_1_an_answer_stored_without_its_columns_still_opens", async () => {
+    open(answered("0.8391.", [], [{ ...BEST, columns: undefined }]));
+    fireEvent.click(await screen.findByRole("button", { name: /best_model/ }));
+    expect(within(screen.getByRole("table")).getAllByRole("columnheader")).toHaveLength(5);
+  });
+
+  test("test_LLM_4_1_a_look_up_that_found_nothing_says_why", async () => {
+    open(answered("There is none.", [], [{ ...BEST, rows: [], found: 0, note: "There is no job 'job_9'." }]));
+    fireEvent.click(await screen.findByRole("button", { name: /best_model, .* 0 rows/ }));
+    expect(screen.getByText("There is no job 'job_9'.")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  test("test_LLM_4_1_live_the_look_ups_come_before_the_answer", async () => {
+    const chat = open(null);
+    chat.hold = true;
+    chat.events = [["session", { session_id: SESSION, message_id: 1 }], ["route", ASSISTANT], ["meta", { route: "assistant", device: "gpu" }], ["tool", BEST]];
+    await say("best f1 on cifar10 v3?");
+    expect(await screen.findByText("Looking it up…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /best_model/ })).toBeInTheDocument();
+    expect(screen.getByText("Assistant")).toBeInTheDocument();
+  });
+
+  test("test_LLM_4_1_live_the_check_arrives_with_the_answer", async () => {
+    const chat = open(null);
+    chat.hold = true;
+    chat.events = [
+      ["session", { session_id: SESSION, message_id: 1 }], ["route", ASSISTANT], ["tool", BEST], ["token", { text: "It is 0.9." }],
+      ["checked", { unverified: ["0.9"], look_ups: 1 }],
+    ];
+    await say("best f1 on cifar10 v3?");
+    expect(await screen.findByText(/0\.9 · unverified/)).toBeInTheDocument();
+    expect(screen.queryByText("Looking it up…")).toBeNull();
+  });
+});

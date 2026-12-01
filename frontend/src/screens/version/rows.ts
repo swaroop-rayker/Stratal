@@ -99,6 +99,10 @@ export function nodeFact(v: Version, current = false): string {
       return `${n("accepted")} captioned`;
     case "filter":
       return `${n("filtered")} filtered`;
+    case "refine": {
+      const done = v.counts["refine"] as { rows_refined?: number; rows_not_refined?: number } | undefined;
+      return done ? `${(done.rows_refined ?? 0).toLocaleString("en-US")} refined · ${(done.rows_not_refined ?? 0).toLocaleString("en-US")} not` : `${n("accepted")} accepted`;
+    }
     case "split": {
       const parts = ["train", "val", "test"].map((k) => config[k]).filter((p): p is number => typeof p === "number");
       return parts.length === 3

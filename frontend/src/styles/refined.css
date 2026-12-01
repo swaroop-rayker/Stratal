@@ -1,0 +1,50 @@
+/* Refined captions on SCR-03 and the caption comparison on SCR-06, copied from
+   docs/design/screens/M13-sheets_v1.html (G2 approved 2026-12-01). Tokens only; prefix rf-.
+   Changes for a live page: "live:". */
+.rf-none { color: var(--text-muted); display: inline-flex; gap: var(--sp-1); align-items: center; }
+.rf-none svg.i { width: 12px; height: 12px; color: var(--warning); }
+.rf-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-3); }
+.rf-box { border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.rf-box h3 { margin: 0; font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); }
+.rf-box p { margin: 0; font-size: var(--fs-13); overflow-wrap: anywhere; }
+.rf-box small { font: var(--fs-11) var(--font-mono); color: var(--text-muted); overflow-wrap: anywhere; }
+.rf-tags { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.rf-tag { display: inline-flex; align-items: center; min-height: 20px; padding: 0 var(--sp-2); border-radius: var(--r-pill); border: var(--bw) solid var(--border-strong); font-size: var(--fs-12); color: var(--text-primary); }
+.rf-empty { color: var(--text-muted); font-size: var(--fs-12); }
+
+.scr06 .rf-hist { display: grid; align-items: end; gap: 6px; height: 150px; border-bottom: var(--bw) solid var(--border-strong); }
+.scr06 .rf-hist > div { display: grid; grid-template-columns: 1fr 1fr; align-items: end; height: 100%; gap: 1px; }
+.scr06 .rf-hist i { display: block; min-height: 1px; border-radius: var(--r-xs) var(--r-xs) 0 0; }
+.scr06 .rf-hist i.raw { background: transparent; border: var(--bw) solid var(--text-secondary); border-bottom: 0; background-image: repeating-linear-gradient(45deg, var(--text-secondary) 0 1px, transparent 1px 5px); }
+.scr06 .rf-hist i.ref { background: var(--cat-1); }
+.scr06 .rf-hist i.z { min-height: 0; } /* live: a bin with nothing in it draws nothing */
+.scr06 .rf-ax { display: flex; justify-content: space-between; font: var(--fs-11) var(--font-mono); color: var(--text-muted); padding-top: var(--sp-1); }
+.scr06 .rf-ax.bins { display: grid; gap: 6px; } .scr06 .rf-ax.bins span { white-space: nowrap; overflow: visible; width: 0; }
+.scr06 .rf-key { display: flex; gap: var(--sp-4); font-size: var(--fs-12); color: var(--text-secondary); }
+.scr06 .rf-key span { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.scr06 .rf-key i { width: 12px; height: 12px; border-radius: var(--r-xs); display: inline-block; }
+.scr06 .rf-key i.raw { border: var(--bw) solid var(--text-secondary); background-image: repeating-linear-gradient(45deg, var(--text-secondary) 0 1px, transparent 1px 4px); }
+.scr06 .rf-key i.ref { background: var(--cat-1); }
+.scr06 .rf-ci { position: relative; height: 34px; }
+.scr06 .rf-ci .ax { position: absolute; left: 0; right: 0; top: 16px; height: 1px; background: var(--border-strong); }
+.scr06 .rf-ci .zero { position: absolute; top: 6px; bottom: 6px; width: 0; border-left: 1px dashed var(--text-primary); }
+.scr06 .rf-ci .bar { position: absolute; top: 14px; height: 5px; border-radius: var(--r-pill); background: var(--cat-1); min-width: 3px; }
+.scr06 .rf-ci .pt { position: absolute; top: 10px; width: 3px; height: 13px; margin-left: -1px; background: var(--text-primary); }
+.scr06 .rf-ch { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center; padding: var(--sp-2) var(--sp-3); border-bottom: var(--bw) solid var(--border); color: inherit; text-decoration: none; }
+.scr06 .rf-ch:last-child { border-bottom: 0; }
+.scr06 .rf-ch:hover { background: var(--accent-soft); }
+.scr06 .rf-ch:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -2px; }
+.scr06 .rf-ch .im { width: 72px; height: 54px; object-fit: cover; border-radius: var(--r-sm); border: var(--bw) solid var(--border); background: var(--surface-sunken); }
+.scr06 .rf-ch div { font-size: var(--fs-12); min-width: 0; }
+.scr06 .rf-ch div span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.scr06 .rf-ch div span b { font-weight: var(--fw-medium); color: var(--text-secondary); display: inline-block; width: 56px; }
+.scr06 .rf-ch .num { text-align: right; font: var(--fs-12) var(--font-mono); color: var(--text-primary); white-space: nowrap; }
+.scr06 .rf-ch .num small { display: block; color: var(--text-secondary); font-size: var(--fs-11); }
+.scr06 .rf-ax + .ptext { margin-top: var(--sp-2); }
+/* live: numbers sit under their headings */
+.scr06 .rf-two .t th.r { text-align: right; }
+/* live: ten changes are read without a scroll inside the page's own */
+.scr06 .panel .table-wrap.tall { max-height: none; }
+@media (max-width: 1279px) {
+  .scr06 .rf-two { grid-template-columns: minmax(0, 1fr); }
+}

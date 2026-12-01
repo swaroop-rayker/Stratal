@@ -51,6 +51,7 @@ import {
   readImage,
   routeLabel,
 } from "./auto";
+import { CheckedText, LookUps } from "./assistant";
 
 const PLACEHOLDER: Record<ChatMode, string> = {
   auto: "Ask anything, or attach an image…",
@@ -207,7 +208,7 @@ export function ChatScreen() {
       const update = (change: (a: Answer) => Answer) => { setLive((a) => (a ? change(a) : a)); };
       const onEvent = (event: ChatEvent) => {
         if (event.name === "route") {
-          if (event.data.route === "llm" || event.data.route === "rag") {
+          if (event.data.route === "llm" || event.data.route === "rag" || event.data.route === "assistant") {
             timer = window.setTimeout(() => { setLoadingModel(true); }, LOADING_AFTER_MS);
           }
         } else if (event.name !== "session") {
@@ -233,6 +234,12 @@ export function ChatScreen() {
           case "citations":
           case "images":
             update((a) => ({ ...a, details: { ...a.details, ...event.data } }));
+            break;
+          case "tool":
+            update((a) => ({ ...a, details: { ...a.details, tools: [...(a.details.tools ?? []), event.data] } }));
+            break;
+          case "checked":
+            update((a) => ({ ...a, details: { ...a.details, unverified: event.data.unverified } }));
             break;
           case "done":
             update((a) => ({ ...a, timings: { ...a.timings, ...event.data } }));
@@ -871,12 +878,23 @@ function AnswerBubble({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
         <p className="sub" role="status">
           <i className="pulse" /> Describing the image… The first one after a pause loads Florence-2, which takes a few seconds.
         </p>
-      ) : unanswered ? null : (
+      ) : unanswered ? null : kind === "assistant" ? (
+        answer.text ? (
+          <p>
+            <CheckedText text={answer.text} unverified={answer.details.unverified ?? []} />
+          </p>
+        ) : answer.streaming ? (
+          <p className="sub" role="status">
+            <i className="pulse" /> Looking it up…
+          </p>
+        ) : null
+      ) : (
         <p>
           <CitedText text={answer.text} onCite={show} />
           {answer.streaming ? <span className="caret" aria-hidden="true" /> : null}
         </p>
       )}
+      {answer.details.tools?.length ? <LookUps tools={answer.details.tools} /> : null}
       {kind === "captioner" && answer.text ? (
         <p className="sub">
           <Icon name="info" className="au-inf" /> Florence-2 describes an image; it does not answer questions about one.
@@ -1027,6 +1045,11 @@ function Footer({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
       {kind === "images" && answer.details.searched ? (
         <span>
           <b>{answer.details.searched.toLocaleString()}</b> images searched
+        </span>
+      ) : null}
+      {answer.details.tools?.length ? (
+        <span>
+          <b>{answer.details.tools.length}</b> {answer.details.tools.length === 1 ? "look-up" : "look-ups"}
         </span>
       ) : null}
       {kind === "rag" && t.index_version_id ? <span>index {t.index_version_id}</span> : null}

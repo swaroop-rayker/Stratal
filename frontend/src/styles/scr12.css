@@ -121,3 +121,26 @@
 .scr12 .au-empty div { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface); font-size: var(--fs-12); color: var(--text-secondary); }
 .scr12 .au-empty b { color: var(--text-primary); }
 .scr12 .au-empty svg.i { margin-top: 2px; color: var(--text-secondary); }
+
+/* The assistant's look-ups (SCR-12auto_v1 frame B). live: the fold is a button. */
+.scr12 .au-unv { display: inline-flex; align-items: center; gap: 3px; padding: 0 4px; border-radius: var(--r-xs); border: var(--bw) dashed var(--warning); font-size: var(--fs-12); color: var(--text-primary); }
+.scr12 .au-unv svg.i { width: 11px; height: 11px; color: var(--warning); }
+[data-theme="light"] .scr12 .au-unv svg.i { color: color-mix(in srgb, var(--warning) 85%, var(--text-primary)); }
+.scr12 .au-tools { display: flex; flex-direction: column; gap: var(--sp-1); border-top: var(--bw) solid var(--border); padding-top: var(--sp-2); }
+.scr12 .au-tools h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); }
+.scr12 .au-tool { border: var(--bw) solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+.scr12 .au-tool > .h { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 30px; padding: 0 var(--sp-2); border: 0; text-align: left; cursor: pointer; font: var(--fs-12) var(--font-mono); color: var(--text-secondary); background: var(--surface-raised); }
+.scr12 .au-tool > .h:hover { color: var(--text-primary); }
+.scr12 .au-tool > .h:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -2px; border-radius: var(--r-md); }
+.scr12 .au-tool > .h svg.i { width: 12px; height: 12px; flex: none; }
+.scr12 .au-tool > .h b { font-weight: var(--fw-medium); color: var(--text-primary); }
+.scr12 .au-tool > .h .args { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.scr12 .au-tool > .h .rows { margin-left: auto; color: var(--text-secondary); font-family: var(--font-ui); white-space: nowrap; }
+.scr12 .au-tool p.sub { margin: var(--sp-2); font-size: var(--fs-12); }
+.scr12 .au-tool .table-wrap { border: 0; border-radius: 0; overflow: auto; max-height: 280px; }
+.scr12 .au-tool .t { width: 100%; border-collapse: collapse; font-size: var(--fs-12); }
+.scr12 .au-tool .t th { background: transparent; text-align: left; font-size: var(--fs-11); font-weight: var(--fw-semibold); color: var(--text-secondary); padding: var(--sp-1) var(--sp-2); border-bottom: var(--bw) solid var(--border); white-space: nowrap; }
+.scr12 .au-tool .t td { height: 30px; padding: 0 var(--sp-2); border-bottom: var(--bw) solid var(--border); white-space: nowrap; }
+.scr12 .au-tool .t tr:last-child td { border-bottom: 0; }
+.scr12 .au-tool .t th.r, .scr12 .au-tool .t td.r { text-align: right; } .scr12 .au-tool .t td.r { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.scr12 .au-tool .t td.wrap { white-space: normal; min-width: 220px; overflow-wrap: anywhere; } .scr12 .au-tool .t td.muted { color: var(--text-muted); }

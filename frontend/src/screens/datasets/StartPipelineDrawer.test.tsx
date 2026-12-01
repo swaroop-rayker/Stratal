@@ -10,7 +10,7 @@ import { StartPipelineDrawer, type StartFrom } from "./StartPipelineDrawer";
 
 const stage = (name: string, optional = false) => ({ name, optional });
 const TYPES = [
-  { name: "image_caption", title: "Image–caption pairs", input_kind: null, families: [], default_metrics: [], trainable: false, note: "", source: "image files; captioned and scored by the label stage", stages: ["ingest", "clean", "preprocess", "label", "filter", "split", "evaluate"].map((n) => stage(n)) },
+  { name: "image_caption", title: "Image–caption pairs", input_kind: null, families: [], default_metrics: [], trainable: false, note: "", source: "image files; captioned and scored by the label stage", stages: ["ingest", "clean", "preprocess", "label", "filter", "refine", "split", "evaluate"].map((n) => stage(n, n === "refine")) },
   { name: "text_corpus", title: "Text corpus", input_kind: null, families: [], default_metrics: [], trainable: false, note: "", source: ".md and .txt files, at any depth", stages: ["ingest", "clean_text", "chunk", "index"].map((n) => stage(n)) },
   { name: "tabular", title: "Tabular", input_kind: "vector", families: ["mlp"], default_metrics: [], trainable: true, note: "", source: "one .csv or .parquet table", stages: [stage("ingest"), stage("transform", true), stage("clean_table"), stage("split")] },
 ];
@@ -38,7 +38,7 @@ function setup() {
     "/api/v1/config/defaults": (url: URL) =>
       url.searchParams.get("dataset_type") === "text_corpus"
         ? { ingest: { min_size: 256 }, clean_text: { max_chars: 1_000_000 }, chunk: { chunk_tokens: 256, overlap_tokens: 32, min_tokens: 32 }, index: { embedding_model: "bge-small-en-v1.5", embedding_revision: "5c38ec7c405e" } }
-        : { ingest: { min_size: 256 }, split: { seed: 0 } },
+        : { ingest: { min_size: 256 }, refine: { model: "qwen3-1.7b-q4km", max_tokens: 200 }, split: { seed: 0 } },
     "/api/v1/config/schemas/*": { type: "object", properties: {} },
     "/api/v1/jobs": { id: "job_0100", ...emptyList },
   });
@@ -164,5 +164,55 @@ describe("Start pipeline drawer", () => {
     await pickWineAsTable();
     fireEvent.click(await screen.findByRole("button", { name: "Stop after ingest" }));
     expect(screen.getByRole("radio", { name: "Stop after ingest" })).toBeChecked();
+  });
+});
+
+describe("the refine switch (LABEL-1.6; SCREENS.md v7)", () => {
+  async function images() {
+    const calls = setup();
+    renderDrawer({ mode: "folder" });
+    await pickFolder("/sources/coco10k");
+    fireEvent.click(await screen.findByRole("radio", { name: /Image–caption pairs/ }));
+    return calls;
+  }
+  const sent = (calls: ReturnType<typeof setup>) => calls.find((c) => c.method === "POST")?.body as Record<string, unknown>;
+
+  test("test_LABEL_1_6_refine_is_off_by_default_and_not_sent", async () => {
+    const calls = await images();
+    expect(await screen.findByRole("checkbox", { name: "Run refine" })).not.toBeChecked();
+    expect(screen.queryByRole("radio", { name: "Stop after refine" })).toBeNull();
+    expect(screen.queryByText(/runs on the raw version once it exists/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Start job/ }));
+    await waitFor(() => { expect(sent(calls)).toBeDefined(); });
+    expect(sent(calls).stages).toEqual({});
+  });
+
+  test("test_LABEL_1_6_switched_on_it_is_named_even_with_its_defaults", async () => {
+    const calls = await images();
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Run refine" }));
+    await waitFor(() => { expect(screen.getByRole("checkbox", { name: "Run refine" })).toHaveFocus(); });
+    expect(screen.getByText(/captions rewritten by the LLM/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Stop after refine" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start job · to refine" }));
+    await waitFor(() => { expect(sent(calls)).toBeDefined(); });
+    expect(sent(calls)).toMatchObject({ stages: { refine: {} }, until_stage: "refine" });
+  });
+
+  test("test_LABEL_1_6_a_run_that_stops_before_it_does_not_name_it", async () => {
+    const calls = await images();
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Run refine" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Stop after label" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start job · to label" }));
+    await waitFor(() => { expect(sent(calls)).toBeDefined(); });
+    expect(sent(calls).stages).toEqual({});
+  });
+
+  test("test_LABEL_1_6_switched_off_again_the_run_goes_to_the_end", async () => {
+    await images();
+    const toggle = await screen.findByRole("checkbox", { name: "Run refine" });
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("radio", { name: "Stop after refine" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Run refine" }));
+    expect(screen.getByRole("button", { name: "Start job · to evaluate" })).toBeInTheDocument();
   });
 });

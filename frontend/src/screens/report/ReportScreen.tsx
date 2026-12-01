@@ -12,6 +12,7 @@ import { ErrorState } from "../../components/states";
 import { Badge, Button, Icon, Progress, Skeleton, StatePill } from "../../components/ui";
 import { clock, count, errorDetail, stagePercent } from "../../lib/format";
 import { useCrumbs } from "../../shell/hooks";
+import { CaptionReport } from "./CaptionReport";
 import { RetrievalReport } from "./RetrievalReport";
 
 type Report = Schemas["Report"];
@@ -413,10 +414,12 @@ function ClipPanel({ body, threshold, reviewId }: { body: Body; threshold: numbe
   );
 }
 
-/** SCR-06: the phase-1 eval report, or with ``?kind=retrieval`` an index's retrieval report. */
+/** SCR-06: the phase-1 eval report; with ``?kind=retrieval`` an index's retrieval report, with
+ * ``?kind=caption_compare`` a refine version's caption comparison. */
 export function ReportScreen() {
   const [params] = useSearchParams();
-  return params.get("kind") === "retrieval" ? <RetrievalReport /> : <EvalReport />;
+  const kind = params.get("kind");
+  return kind === "retrieval" ? <RetrievalReport /> : kind === "caption_compare" ? <CaptionReport /> : <EvalReport />;
 }
 
 function EvalReport() {
