@@ -83,7 +83,9 @@ export function useSelection(): Selection {
   useEffect(() => {
     if (ids.size === 0) return;
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape" && !document.querySelector("[role=dialog], [role=alertdialog]")) clear();
+      // An Esc a dialog took to close itself is prevented by then: it must not also clear.
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (!document.querySelector("[role=dialog], [role=alertdialog]")) clear();
     }
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("keydown", onKey); };

@@ -299,6 +299,8 @@ export function ChatScreen() {
           aria-pressed={selecting}
           aria-label="Select conversations"
           onClick={() => {
+            // At 1024 px the rail is folded: selecting needs the list, so it opens.
+            if (!selecting) setRailOpen(true);
             setSelecting((on) => !on);
             picked.clear();
           }}

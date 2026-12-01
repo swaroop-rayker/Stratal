@@ -270,6 +270,21 @@ describe("SCR-11 v6 (M12c)", () => {
     expect(calls.find((c) => c.url.pathname === "/api/v1/purge/plan")?.body).toEqual({ pretrained: ["blip-large"] });
   });
 
+  test("test_REG_3_1_an_esc_the_warning_took_keeps_the_selection", async () => {
+    modelsRoutes();
+    renderAt("/models");
+    fireEvent.click(await screen.findByRole("checkbox", { name: `Select ${LINEAGE.name}` }));
+    // A browser unmounts the warning before the selection hears the key; jsdom does not, so
+    // what it leaves behind, a prevented event, is made here.
+    const taken = (event: Event) => { event.preventDefault(); };
+    document.addEventListener("keydown", taken, { capture: true });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    document.removeEventListener("keydown", taken, { capture: true });
+    expect(screen.getByText("1 model selected")).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByText("1 model selected")).not.toBeInTheDocument();
+  });
+
   test("test_REG_3_1_lineages_can_be_selected_and_deleted", async () => {
     const calls = modelsRoutes({
       "/api/v1/purge/plan": {
