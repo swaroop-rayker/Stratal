@@ -974,6 +974,11 @@ Newest entries go at the bottom of their section. All entries below date from th
 - **How:** An optional stage under the job's lease, cached by caption text; six read-only queries the model may choose from, its answer checked against them.
 - **Why:** A small model is useful when its output is constrained and checked, and never trusted: a schema for one, look-ups and a check for the other.
 
+**The caption comparison** — [ADR-0025](decisions/ADR-0025-router-and-refinement.md) (LABEL-1.7; M13)
+- **What:** A report that scores each image's raw and refined caption by CLIP.
+- **How:** A one-stage CPU job: both captions through the same text tower, against the image vectors the label stage stored; the owner's paired statistics over the two lists of scores.
+- **Why:** The stored `clip_score` was measured on the GPU in fp16; measuring both sides the same way leaves the caption as the only difference.
+
 **Working model** — [ADR-0012](decisions/ADR-0012-working-model-and-git-workflow.md)
 - **What:** The owner implements the core logic; the agent builds the plumbing, supplies stubs and tests, and reviews.
 - **How:** Typed stubs with strict expected-failure tests named by requirement ID; fakes so plumbing is never blocked.

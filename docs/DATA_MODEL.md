@@ -263,6 +263,8 @@ Values as built in M3 (`params_hash` is SHA-256 of the canonical JSON of the par
 | `caption` | preprocessed copy's `sha256` | captioner name and revision, task, `max_new_tokens`, `num_beams`, dtype, the caption loop's `ALGORITHM_VERSION`, torch, transformers and Pillow versions | the caption text |
 | `clip_score` | SHA-256 of the copy's `sha256`, a newline and the caption | CLIP model and revision, dtype, the similarity's `ALGORITHM_VERSION`, library versions | the score, a number |
 | `text_embedding` (M12) | the chunk text's SHA-256 | the embedding model and revision, and the sentence-transformers version | the normalised bge vector, float32 base64; re-indexing a chunk already embedded costs nothing (ADR-0022 rule 4) |
+| `refined_caption` (M13) | the raw caption's SHA-256 | the LLM and revision, the prompt, the schema, `max_tokens`, the loop's `ALGORITHM_VERSION` | `{"fields"}` or `{"reason"}` (ADR-0025 rule 16); keyed by text, so the sweep never drops it |
+| `clip_text_embedding` (M13) | the caption's SHA-256 | CLIP model and revision, `cpu`, `fp32`, torch and transformers versions | the caption's CLIP text vector, float16 base64 (ADR-0025 rule 19); keyed by text |
 
 ### 4.10 `review_sessions` and `review_items` (LABEL-1.5)
 
@@ -272,7 +274,7 @@ Values as built in M3 (`params_hash` is SHA-256 of the canonical JSON of the par
 
 ### 4.11 `eval_reports` (EVAL-1.1)
 
-`id` (bigint identity, PK), `version_id` (FK), `kind` (`phase1_dataset`; `retrieval` since M12, a check constraint), `report` (jsonb), `review_session_id` (FK, nullable), `job_id` (FK, nullable), `created_at`. Index: `(version_id, created_at desc)`. Built in M5 (2026-11-16). The `report` document is described in [API.md §3.6](API.md#36-evaluation-eval-11).
+`id` (bigint identity, PK), `version_id` (FK), `kind` (`phase1_dataset`; `retrieval` since M12, `caption_compare` since M13, a check constraint), `report` (jsonb), `review_session_id` (FK, nullable), `job_id` (FK, nullable), `created_at`. Index: `(version_id, created_at desc)`. Built in M5 (2026-11-16). The `report` document is described in [API.md §3.6](API.md#36-evaluation-eval-11).
 
 ### 4.12 Model registry (M8, REG-1.1, REG-1.2, [ADR-0015](decisions/ADR-0015-model-registry-and-retention.md))
 
