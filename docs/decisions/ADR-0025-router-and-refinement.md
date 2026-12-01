@@ -106,6 +106,8 @@ LangGraph 1.2.22 with 24 packages it needs, 10.0 MB in all, resolved to releases
 - **`AutoRequest` is in `stratal.inference.auto`**, apart from the graph, so the HTTP app does not import LangGraph.
 - **The captioner (2026-12-01).** Live: a correct caption, 6–12 s cold and 0.7–0.8 s warm. `inference` held 1,240 MiB of process memory after it, and 1,257 with image search and RAG used too, of its 1,350: above rule 23's 90 %, so the limit comes back to the owner. The kernels PyTorch loads for Florence are the cost (about 600 MiB); a kept CUDA cache, cuDNN off and fewer beams did not lower it in the service, so none of them is used. `scripts/spikes/s13_captioner_memory.py` measures it.
 - **The answer queue.** An image is described while holding the LLM's answer slot (`LlmAdapter.holding_slot`), so the two never load together.
+- **`refine` (2026-12-01).** Live: 40 of 40 captions valid on S-11's prompt, then 60 of 60 on the one used, 0.35 s a caption (coco10k in about an hour, estimate). S-11's prompt gave every caption a style and 59 of 60 a word it does not have; one with an example gives 10 and 11. The prompt's version is in the config, so memoization never reuses a version made with another.
+- **Leftovers.** `inference` looks every 10 s for an LLM in Ollama while nobody holds the lease, and before each load. Live: a job killed with SIGKILL while refining; the card was back at 0 MiB within 9 s.
 - **The pixel limit.** An attached image is also refused above 16 megapixels: a small file can decode to more memory than `api` has (rule 9 gave only the 8 MB).
 
 ## Alternatives

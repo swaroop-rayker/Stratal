@@ -42,12 +42,19 @@ from stratal.storage.manifest import STATUS_ACCEPTED, Row, iter_rows, read_metad
 
 STAGE = "refine"
 PARENT_STAGE = "filter"
+PROMPT_VERSION = 1
+"""Bump with every change of :data:`PROMPT`: it is in the version's config, so a version made
+with another prompt is never reused by memoization."""
 PROMPT = (
-    "Rewrite the image caption as JSON with subject, attributes (a list of short phrases), "
-    "setting and style. Use only what the caption says; use an empty string or list when it "
-    "does not say."
+    "Rewrite the image caption as JSON. subject: the main thing. attributes: short phrases the "
+    'caption says about it, without the subject. setting: where it is, or "". style: the kind '
+    'of picture, only if the caption names it ("a black and white photo of..."), otherwise "". '
+    "Never add anything the caption does not say. Example: "
+    '"A brown dog running on a beach." -> {"subject": "dog", "attributes": ["brown", "running"], '
+    '"setting": "beach", "style": ""}'
 )
-"""S-11's prompt, which was valid 50 of 50 times. It is part of the cache key."""
+"""Measured on 60 of coco's captions (2026-12-01): 11 gained a word their caption does not have,
+against 59 with S-11's prompt, which had a style for every caption."""
 _LOOKUP_BATCH = 1000
 _ROW_BATCH = 2000
 
@@ -69,6 +76,7 @@ class RefineConfig(BaseModel):
         le=512,
         description="Captions refined between commits: what a stop can lose (LABEL-1.6).",
     )
+    prompt_version: int = Field(default=PROMPT_VERSION, json_schema_extra={"readOnly": True})
     algorithm_version: int = Field(
         default=refining.ALGORITHM_VERSION, json_schema_extra={"readOnly": True}
     )

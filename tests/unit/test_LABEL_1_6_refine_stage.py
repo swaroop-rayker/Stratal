@@ -1,6 +1,7 @@
 """LABEL-1.6 (ADR-0025 rules 13 to 18): the refine stage around the owner's loop, with a fake
 loop and a fake LLM, then the real Ollama adapter with Ollama faked. No GPU, no database."""
 
+import hashlib
 import json
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -14,7 +15,13 @@ from stratal.core.settings import Settings
 from stratal.data.commit import VersionRecord, commit_version
 from stratal.data.versioning import derive_version_identity
 from stratal.label.ollama_refiner import KEEP_ALIVE, open_ollama_refiner
-from stratal.label.refine_stage import RefineConfig, RefineResult, run_refine
+from stratal.label.refine_stage import (
+    PROMPT,
+    PROMPT_VERSION,
+    RefineConfig,
+    RefineResult,
+    run_refine,
+)
 from stratal.label.refining import (
     CaptionFields,
     RefineItem,
@@ -316,3 +323,11 @@ def test_NFR_1_a_full_card_refuses_the_load(ollama: Ollama) -> None:
     with pytest.raises(VramInsufficient), ollama.open():
         pass
     assert not ollama.api.loaded
+
+
+def test_LABEL_1_6_a_prompt_change_needs_a_new_version_number() -> None:
+    """The prompt is not in the config, its version is: changing one without the other would
+    let memoization reuse a version made with the old prompt. Update both here together."""
+    digest = hashlib.sha256(PROMPT.encode()).hexdigest()[:12]
+    assert (PROMPT_VERSION, digest) == (1, "d649753648f8")
+    assert RefineConfig().prompt_version == PROMPT_VERSION
