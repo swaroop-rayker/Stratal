@@ -30,8 +30,11 @@
 | M10 | Classical ML, HPO, task metrics | 2 | L | Done 2026-11-20 |
 | M11 | Dashboards and monitoring completion | 2 | L | Done 2026-11-24 |
 | M11b | Tabular transforms | 2 | M | Done 2026-11-26 (with DATA-1.4.AC2, delimited-text tables) |
-| M12 | LLM serving and RAG | 3 | L | In progress (decisions 1–12 taken 2026-11-27: Qwen3-1.7B from S-11) |
-| M13 | Router, tools, caption refinement | 3 | L | Detailed, approved 2026-11-22 |
+| M12 | LLM serving and RAG | 3 | L | Merged 2026-11-27; the owner's threshold and "dogs at night" verdict still open |
+| M12b | Streaming training | – | M | Done 2026-11-28 |
+| M12c | Housekeeping and model choice | – | M | Done 2026-12-01 |
+| M13 | Router, tools, caption refinement | 3 | L | In progress (kickoff approved 2026-12-01; ADR-0025 and G1 v7 proposed) |
+| M13b | QLoRA | 3 | M | Split from M13 2026-12-01 |
 | M14 | Text→image and LoRA | 4 | L | Outline |
 | M15 | Translation, chat UI, polish | 5 | L | Outline |
 
@@ -802,7 +805,7 @@ Each ADR is written at the start of its milestone and approved before anything i
 |---|---|---|
 | ADR-0021 LLM serving | Ollama from pinned GGUF files with no route out (decision 2); `inference` as its adapter: the lease, unloads checked on the card, `gpu_busy`, a waiting job (decision 3); the CPU models beside the GPU model (decision 4); chat streamed over SSE from `api`; each request and its latency stored (DATA_MODEL §9's `chat_sessions` and `inference_requests`); the memory limits from S-11 (ADR-0007 revised, decision 10) | M12 |
 | ADR-0022 Corpora and retrieval | DATA-5.3's two types; `chunk` and `index` (decision 7); exact search with FAISS's `IndexFlatIP` (a corpus of a few thousand chunks needs no approximate index); the prompt and its citations; hit@k with section labels; the abstention rule; image search over the `clip_image_embedding` vectors (LLM-2.4) | M12 |
-| ADR-0023 Router, fallbacks and tools | The LangGraph graph in `api` (a classify node, a node per route, fallback edges); `api` gains LangGraph but still no ML library, since the models stay in `inference` and `ollama`; `route_unavailable`; the read-only tools; the `refine` stage | M13 |
+| ADR-0025 Router, fallbacks and tools (planned as ADR-0023, a number streaming training took) | The LangGraph graph in `inference` (K1, 2026-12-01; first planned in `api`): a classify node, a node per route, fallback edges; `route_unavailable`; the read-only tools; the `refine` stage | M13 |
 | ADR-0014 Addendum B | QLoRA as a kind of training run: a 4-bit base, LoRA adapters, the instruction pairs' adapter (DATA-5.3), checkpoints of the adapter only, held-out loss | M13 |
 
 ### Spikes
@@ -821,9 +824,9 @@ Each is named in SPEC §7.2 and added only when its milestone needs it. Every do
 | sentence-transformers; bge-small-en-v1.5 (about 130 MB) | LLM-2.1 | M12 | `gpu` and `ml-cpu` extras |
 | faiss-cpu (about 30 MB) | LLM-2.1, LLM-2.4 | M12 | `gpu` and `ml-cpu` extras |
 | LangGraph, with langchain-core | LLM-3.1 | M13 | `api` |
-| PEFT, bitsandbytes (about 100 MB) | LLM-5.1 | M13 | `gpu` extra |
-| The chosen LLM's safetensors checkpoint (3.5 to 6 GB) | LLM-5.1 | M13 | data volume |
-| databricks-dolly-15k (about 13 MB), if chosen | LLM-5.1 | M13 | `sources/` |
+| PEFT, bitsandbytes (about 100 MB) | LLM-5.1 | M13b | `gpu` extra (PEFT also requires accelerate, found 2026-12-01) |
+| The chosen LLM's safetensors checkpoint (3.5 to 6 GB) | LLM-5.1 | M13b | data volume |
+| databricks-dolly-15k (about 13 MB), if chosen | LLM-5.1 | M13b | `sources/` |
 
 Not planned: LangChain itself and langchain-community (the RAG chain is four steps of our own: embed, search, prompt, cite); TRL and accelerate (the QLoRA open point); vLLM (SPEC §7.6); PyMuPDF (the corpus is Markdown); an HTTP client library (the standard library's, which `api` already uses to call `inference`). No npm package is expected.
 
@@ -941,27 +944,40 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 
 ## M13 — Router, tools, caption refinement
 
-**Size** L · **Branch** `m13-router-tools` · **Serves** LLM-3.1, LLM-3.2, LLM-4.1 (P2), LLM-5.1 (P2), LABEL-1.6, LABEL-1.7 (P2); MON-3.1's Inference row for routed requests; the phase-3 done-definition
+**Size** L · **Branch** `m13-router-tools` · **Serves** LLM-3.1, LLM-3.2, LLM-4.1 (P2), LABEL-1.6, LABEL-1.7 (P2); MON-3.1's Inference row for routed requests; the phase-3 done-definition
 
-**Before starting:** M13's open points decided at its kickoff; ADR-0023 and ADR-0014 Addendum B approved; G2 for M13's screens approved.
+**Before starting:** M13's open points decided at its kickoff (K1 to K10, 2026-12-01); ADR-0025 approved; G2 for M13's screens approved.
+
+**Decided 2026-12-01** (the owner, "Approve all" to the kickoff plan):
+
+| # | Decision |
+|---|---|
+| K1 | The router runs in `inference`, not `api` (at its memory limit) |
+| K2 | The classifier is chosen by spike S-13, embeddings on a tie (`docs/spikes/S-13-router.md`) |
+| K3 | Routes: SPEC's five, plus image search and the assistant, reported apart; an attached image goes to the captioner |
+| K4, K5 | Captioning in `inference` on the GPU; only a thumbnail of an attached image is kept |
+| K6 | `worker-gpu` joins Ollama's internal network for `refine` |
+| K7 to K9 | Fallbacks, read-only tools and the `refine` stage as in ADR-0025 |
+| K10 | QLoRA split off as M13b, behind spike S-12 with a stop rule |
+| Owner units 👤 | `refine_items` (LABEL-1.6), `routing_report` (LLM-3.1), `compare_captions` (LABEL-1.7); in M13b the held-out loss and VRAM handling. The owner writes the 50 test requests; the agent writes the dev set |
+| Screens | Straight to hi-fi, no low-fi |
 
 **Scope**
 
-- The router (LLM-3.1) in `api` with LangGraph; image generation and translation answer `route_unavailable` until phases 4 and 5; the 50 labelled requests.
+- The router (LLM-3.1) in `inference` with LangGraph; image generation and translation answer `route_unavailable` until phases 4 and 5; the 50 labelled requests.
 - Fallbacks (LLM-3.2), each simulated in a test.
 - The suite assistant (LLM-4.1, P2), with read-only tools.
 - Caption refinement (LABEL-1.6), the `refine` stage; raw and refined captions compared by CLIP score (LABEL-1.7, P2), a report on SCR-06.
-- QLoRA (LLM-5.1, P2): spike S-12, then a training run with a 4-bit base and LoRA adapters; held-out loss against the base.
+- Captioning an attached image in chat (LLM-3.1's captioner route).
 - Screens: SCR-12's Auto mode and fallbacks; refined captions on SCR-03; the comparison report.
 - The phase-3 acceptance run, measured, with a README section; phase 4 (M14) detailed for approval.
 
 **Done when**
 
-- [ ] M13's open points decided; ADR-0023 and ADR-0014 Addendum B approved
+- [ ] M13's open points decided (K1 to K10, "Approve all", 2026-12-01); ADR-0025 approved
 - [ ] `test_LLM_3_1_*`: at least 45 of the 50 labelled requests routed correctly
 - [ ] `test_LLM_3_2_*`: each simulated model failure gives its fallback or a clear error
 - [ ] `test_LLM_4_1_*` (P2): "best F1 on dataset v3?" answered from metadata, matching the registry
-- [ ] `test_LLM_5_1_*` (P2): held-out loss after QLoRA is below the base's
 - [ ] `test_LABEL_1_6_*`: every refined caption validates against the schema, and the raw caption is kept
 - [ ] `test_LABEL_1_7_*` (P2): the comparison report is generated
 - [ ] `test_MON_3_1_*` extended: a routed request emits MON-3's Inference messages ("Request r_918 → router → captioner")
@@ -975,6 +991,25 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 
 ---
 
+## M13b — QLoRA
+
+**Size** M · **Branch** `m13b-qlora` · **Serves** LLM-5.1 (P2) · Split from M13 on 2026-12-01 (the owner, "Approve all"). It comes after M13 and before M14.
+
+**Before starting:** the downloads approved; spike S-12; ADR-0014 Addendum B approved.
+
+**Scope**
+
+- Spike S-12: bitsandbytes on the image's CUDA 13.2, the 4-bit load inside `worker-gpu`'s memory limit, VRAM and step time at a sequence length of 512. **Stop rule:** one day and three configurations (512 with r8, 256 with r8, 256 with r4); if none fits, stop and propose moving LLM-5.1 to M14's remote offload.
+- A training run with a 4-bit base and LoRA adapters; held-out loss against the base. The held-out loss and the VRAM handling are the owner's (👤).
+
+**Done when**
+
+- [ ] S-12 reported; ADR-0014 Addendum B approved
+- [ ] `test_LLM_5_1_*` (P2): held-out loss after QLoRA is below the base's
+- [ ] Docs updated; owner's OK to merge
+
+---
+
 ## Later phases (outline)
 
 Every numbered requirement is assigned to exactly one milestone. Scope and checklists are written at each phase kickoff. M8–M11 were detailed and approved on 2026-11-17 (above), with the requirements their outline rows gave them; those rows are replaced by the detail.
@@ -982,6 +1017,7 @@ Every numbered requirement is assigned to exactly one milestone. Scope and check
 | | Scope | Requirements |
 |---|---|---|
 | M12 | Local LLM serving, RAG with citations, hit@k evaluation, abstention, image search | LLM-1.1, 2.1–2.4; DATA-5.3; NFR-6 |
-| M13 | Router and fallback, tool-calling assistant, caption refinement and comparison, QLoRA | LLM-3.1, 3.2, 4.1, 5.1; LABEL-1.6, 1.7 |
+| M13 | Router and fallback, tool-calling assistant, caption refinement and comparison | LLM-3.1, 3.2, 4.1; LABEL-1.6, 1.7 |
+| M13b | QLoRA | LLM-5.1 |
 | M14 | Image generation, LoRA fine-tuning, before/after evaluation, remote offload round trip, adapters as deltas | IMG-1.1–1.4; REG-1.3 |
 | M15 | Translation serving and fine-tuning, parallel-text type, scratch vs pretrained, chat UI in manual and auto mode | TRANS-1.1, 1.2; DATA-5.4; EVAL-1.4; UI-1.1 |

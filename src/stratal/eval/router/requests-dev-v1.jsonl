@@ -1,0 +1,154 @@
+{"id":"e-llm-01","part":"examples","text":"Write a haiku about autumn.","image":false,"route":"llm"}
+{"id":"e-llm-02","part":"examples","text":"Explain what a learning rate is.","image":false,"route":"llm"}
+{"id":"e-llm-03","part":"examples","text":"Tell me a fun fact about octopuses.","image":false,"route":"llm"}
+{"id":"e-llm-04","part":"examples","text":"What is the difference between precision and recall?","image":false,"route":"llm"}
+{"id":"e-llm-05","part":"examples","text":"Suggest three names for a small bakery.","image":false,"route":"llm"}
+{"id":"e-llm-06","part":"examples","text":"Write a Python function that reverses a list.","image":false,"route":"llm"}
+{"id":"e-llm-07","part":"examples","text":"Give me a packing list for a weekend hike.","image":false,"route":"llm"}
+{"id":"e-llm-08","part":"examples","text":"Who wrote Pride and Prejudice?","image":false,"route":"llm"}
+{"id":"e-llm-09","part":"examples","text":"Summarise the plot of Romeo and Juliet in two sentences.","image":false,"route":"llm"}
+{"id":"e-llm-10","part":"examples","text":"What is the capital of Peru?","image":false,"route":"llm"}
+{"id":"e-llm-11","part":"examples","text":"Help me word a polite email asking for a deadline extension.","image":false,"route":"llm"}
+{"id":"e-llm-12","part":"examples","text":"Why is the sky blue?","image":false,"route":"llm"}
+{"id":"e-rag-01","part":"examples","text":"According to Stratal's docs, how are version IDs computed?","image":false,"route":"rag"}
+{"id":"e-rag-02","part":"examples","text":"What does ADR-0006 say about VRAM?","image":false,"route":"rag"}
+{"id":"e-rag-03","part":"examples","text":"Which milestone added tabular transforms, according to the project docs?","image":false,"route":"rag"}
+{"id":"e-rag-04","part":"examples","text":"Why does Stratal store blobs by their hash?","image":false,"route":"rag"}
+{"id":"e-rag-05","part":"examples","text":"How does Stratal resume captioning after a crash?","image":false,"route":"rag"}
+{"id":"e-rag-06","part":"examples","text":"What does the spec require for near-duplicate removal?","image":false,"route":"rag"}
+{"id":"e-rag-07","part":"examples","text":"What is the GPU lease in Stratal and who can hold it?","image":false,"route":"rag"}
+{"id":"e-rag-08","part":"examples","text":"Explain how retention decides which weights to delete.","image":false,"route":"rag"}
+{"id":"e-rag-09","part":"examples","text":"Why was Florence-2 chosen as the captioner?","image":false,"route":"rag"}
+{"id":"e-rag-10","part":"examples","text":"What are the memory limits of the containers in this project?","image":false,"route":"rag"}
+{"id":"e-rag-11","part":"examples","text":"How does the split stage avoid leakage?","image":false,"route":"rag"}
+{"id":"e-rag-12","part":"examples","text":"What happens in Stratal when the laptop goes to sleep during a job?","image":false,"route":"rag"}
+{"id":"e-image_gen-01","part":"examples","text":"Draw a watercolour of a lighthouse at dusk.","image":false,"route":"image_gen"}
+{"id":"e-image_gen-02","part":"examples","text":"Generate an image of a red bicycle on a beach.","image":false,"route":"image_gen"}
+{"id":"e-image_gen-03","part":"examples","text":"Make me a picture of a dragon reading a book.","image":false,"route":"image_gen"}
+{"id":"e-image_gen-04","part":"examples","text":"Create a logo of a fox in flat style.","image":false,"route":"image_gen"}
+{"id":"e-image_gen-05","part":"examples","text":"Paint a snowy village at night.","image":false,"route":"image_gen"}
+{"id":"e-image_gen-06","part":"examples","text":"I want an illustration of a robot gardener.","image":false,"route":"image_gen"}
+{"id":"e-image_gen-07","part":"examples","text":"Produce a photorealistic image of a glass teapot.","image":false,"route":"image_gen"}
+{"id":"e-image_gen-08","part":"examples","text":"Sketch a medieval castle on a cliff.","image":false,"route":"image_gen"}
+{"id":"e-image_gen-09","part":"examples","text":"Design a poster showing a sunset over mountains.","image":false,"route":"image_gen"}
+{"id":"e-image_gen-10","part":"examples","text":"Render a futuristic city with flying cars.","image":false,"route":"image_gen"}
+{"id":"e-image_gen-11","part":"examples","text":"Can you draw a cat wearing a spacesuit?","image":false,"route":"image_gen"}
+{"id":"e-image_gen-12","part":"examples","text":"Generate four pictures of autumn forests.","image":false,"route":"image_gen"}
+{"id":"e-captioner-01","part":"examples","text":"Describe what is in this picture.","image":false,"route":"captioner"}
+{"id":"e-captioner-02","part":"examples","text":"Caption the attached photo of a kitchen.","image":false,"route":"captioner"}
+{"id":"e-captioner-03","part":"examples","text":"What can you see in the image I uploaded?","image":false,"route":"captioner"}
+{"id":"e-captioner-04","part":"examples","text":"Write a caption for this photo.","image":false,"route":"captioner"}
+{"id":"e-captioner-05","part":"examples","text":"Tell me what this picture shows.","image":false,"route":"captioner"}
+{"id":"e-captioner-06","part":"examples","text":"Look at my photo and describe it.","image":false,"route":"captioner"}
+{"id":"e-captioner-07","part":"examples","text":"What is happening in the attached image?","image":false,"route":"captioner"}
+{"id":"e-captioner-08","part":"examples","text":"Give a one-line description of the picture I sent.","image":false,"route":"captioner"}
+{"id":"e-captioner-09","part":"examples","text":"Which objects appear in this photograph?","image":false,"route":"captioner"}
+{"id":"e-captioner-10","part":"examples","text":"Please caption this image.","image":false,"route":"captioner"}
+{"id":"e-captioner-11","part":"examples","text":"Is there a person in the photo I attached?","image":false,"route":"captioner"}
+{"id":"e-captioner-12","part":"examples","text":"Describe the scene in the uploaded screenshot.","image":false,"route":"captioner"}
+{"id":"e-translator-01","part":"examples","text":"Translate 'where is the station?' into French.","image":false,"route":"translator"}
+{"id":"e-translator-02","part":"examples","text":"How do I say 'thank you very much' in Japanese?","image":false,"route":"translator"}
+{"id":"e-translator-03","part":"examples","text":"Translate this sentence to Hindi: the weather is nice today.","image":false,"route":"translator"}
+{"id":"e-translator-04","part":"examples","text":"What is the German word for butterfly?","image":false,"route":"translator"}
+{"id":"e-translator-05","part":"examples","text":"Put 'good morning, everyone' into Kannada.","image":false,"route":"translator"}
+{"id":"e-translator-06","part":"examples","text":"Translate to English: ¿Dónde está la biblioteca?","image":false,"route":"translator"}
+{"id":"e-translator-07","part":"examples","text":"How would you write 'happy birthday' in Italian?","image":false,"route":"translator"}
+{"id":"e-translator-08","part":"examples","text":"Please translate the following to Spanish: I lost my keys.","image":false,"route":"translator"}
+{"id":"e-translator-09","part":"examples","text":"Say 'I am hungry' in Korean.","image":false,"route":"translator"}
+{"id":"e-translator-10","part":"examples","text":"What does 'danke schön' mean in English?","image":false,"route":"translator"}
+{"id":"e-translator-11","part":"examples","text":"Convert this paragraph into Portuguese: We arrived late because of the rain.","image":false,"route":"translator"}
+{"id":"e-translator-12","part":"examples","text":"I need the French translation of 'invoice'.","image":false,"route":"translator"}
+{"id":"e-images-01","part":"examples","text":"Show me pictures of dogs at night.","image":false,"route":"images"}
+{"id":"e-images-02","part":"examples","text":"Find images of red buses in my dataset.","image":false,"route":"images"}
+{"id":"e-images-03","part":"examples","text":"Search the photos for people on skis.","image":false,"route":"images"}
+{"id":"e-images-04","part":"examples","text":"Which images have a pizza in them?","image":false,"route":"images"}
+{"id":"e-images-05","part":"examples","text":"Show photos with a beach and umbrellas.","image":false,"route":"images"}
+{"id":"e-images-06","part":"examples","text":"Look for pictures of cats on sofas in coco10k.","image":false,"route":"images"}
+{"id":"e-images-07","part":"examples","text":"Find me the images that show a train station.","image":false,"route":"images"}
+{"id":"e-images-08","part":"examples","text":"Search images: child holding a kite.","image":false,"route":"images"}
+{"id":"e-images-09","part":"examples","text":"Show the most similar photos to 'a bowl of fruit'.","image":false,"route":"images"}
+{"id":"e-images-10","part":"examples","text":"Do we have any pictures of elephants? Show them.","image":false,"route":"images"}
+{"id":"e-images-11","part":"examples","text":"Find photos of a street in the rain.","image":false,"route":"images"}
+{"id":"e-images-12","part":"examples","text":"Pull up images with a laptop on a desk.","image":false,"route":"images"}
+{"id":"e-assistant-01","part":"examples","text":"What is the best F1 on the wine dataset?","image":false,"route":"assistant"}
+{"id":"e-assistant-02","part":"examples","text":"Which model has the highest accuracy on cifar10?","image":false,"route":"assistant"}
+{"id":"e-assistant-03","part":"examples","text":"List my datasets.","image":false,"route":"assistant"}
+{"id":"e-assistant-04","part":"examples","text":"How many rows does the latest coco10k split have?","image":false,"route":"assistant"}
+{"id":"e-assistant-05","part":"examples","text":"What learning rate did job_0140 use?","image":false,"route":"assistant"}
+{"id":"e-assistant-06","part":"examples","text":"Show the config of my last training run.","image":false,"route":"assistant"}
+{"id":"e-assistant-07","part":"examples","text":"Which runs failed this week?","image":false,"route":"assistant"}
+{"id":"e-assistant-08","part":"examples","text":"How many versions does the breast-cancer dataset have?","image":false,"route":"assistant"}
+{"id":"e-assistant-09","part":"examples","text":"What was the best trial of my last study?","image":false,"route":"assistant"}
+{"id":"e-assistant-10","part":"examples","text":"Compare the test accuracy of my last two runs.","image":false,"route":"assistant"}
+{"id":"e-assistant-11","part":"examples","text":"What was the peak VRAM of job_0137?","image":false,"route":"assistant"}
+{"id":"e-assistant-12","part":"examples","text":"When was the last model trained on diabetes?","image":false,"route":"assistant"}
+{"id":"c-llm-01","part":"check","text":"give me a joke","image":false,"route":"llm"}
+{"id":"c-llm-02","part":"check","text":"how long do i boil an egg","image":false,"route":"llm"}
+{"id":"c-llm-03","part":"check","text":"what's 17 times 23","image":false,"route":"llm"}
+{"id":"c-llm-04","part":"check","text":"Compose a short poem for my sister's wedding.","image":false,"route":"llm"}
+{"id":"c-llm-05","part":"check","text":"Is it better to learn Rust or Go first?","image":false,"route":"llm"}
+{"id":"c-llm-06","part":"check","text":"explain overfitting like I'm five","image":false,"route":"llm"}
+{"id":"c-llm-07","part":"check","text":"List the planets in order.","image":false,"route":"llm"}
+{"id":"c-llm-08","part":"check","text":"Rewrite this more formally: gotta bounce, see ya.","image":false,"route":"llm"}
+{"id":"c-llm-09","part":"check","text":"What should I cook with chickpeas and spinach?","image":false,"route":"llm"}
+{"id":"c-llm-10","part":"check","text":"What does SQL stand for?","image":false,"route":"llm"}
+{"id":"c-rag-01","part":"check","text":"how does chat give the GPU back when a job is waiting","image":false,"route":"rag"}
+{"id":"c-rag-02","part":"check","text":"why doesn't Stratal use websockets","image":false,"route":"rag"}
+{"id":"c-rag-03","part":"check","text":"What did spike S-11 find about cold starts?","image":false,"route":"rag"}
+{"id":"c-rag-04","part":"check","text":"what's the rule for choosing the split seed in our docs","image":false,"route":"rag"}
+{"id":"c-rag-05","part":"check","text":"Where does the project say models may be downloaded from?","image":false,"route":"rag"}
+{"id":"c-rag-06","part":"check","text":"Reason the owner picked Qwen3 over SmolLM3?","image":false,"route":"rag"}
+{"id":"c-rag-07","part":"check","text":"what is INV-15","image":false,"route":"rag"}
+{"id":"c-rag-08","part":"check","text":"how are citations checked in RAG answers","image":false,"route":"rag"}
+{"id":"c-rag-09","part":"check","text":"Does the design allow two jobs on the GPU at the same time?","image":false,"route":"rag"}
+{"id":"c-rag-10","part":"check","text":"What is the purge plan token for?","image":false,"route":"rag"}
+{"id":"c-image_gen-01","part":"check","text":"a picture of a whale in the clouds, please make one","image":false,"route":"image_gen"}
+{"id":"c-image_gen-02","part":"check","text":"draw me something spooky","image":false,"route":"image_gen"}
+{"id":"c-image_gen-03","part":"check","text":"i'd like you to create a wallpaper with blue waves","image":false,"route":"image_gen"}
+{"id":"c-image_gen-04","part":"check","text":"make an icon of a paper plane","image":false,"route":"image_gen"}
+{"id":"c-image_gen-05","part":"check","text":"imagine a garden on Mars and show me the result as art","image":false,"route":"image_gen"}
+{"id":"c-image_gen-06","part":"check","text":"new image: a fox in a library, oil painting style","image":false,"route":"image_gen"}
+{"id":"c-image_gen-07","part":"check","text":"Generate a portrait of an old sailor.","image":false,"route":"image_gen"}
+{"id":"c-image_gen-08","part":"check","text":"could you paint a bowl of lemons","image":false,"route":"image_gen"}
+{"id":"c-image_gen-09","part":"check","text":"turn this idea into an image: a clock made of leaves","image":false,"route":"image_gen"}
+{"id":"c-image_gen-10","part":"check","text":"sketch of two astronauts playing chess","image":false,"route":"image_gen"}
+{"id":"c-captioner-01","part":"check","text":"what's in the pic","image":false,"route":"captioner"}
+{"id":"c-captioner-02","part":"check","text":"caption this","image":false,"route":"captioner"}
+{"id":"c-captioner-03","part":"check","text":"tell me about the photo above","image":false,"route":"captioner"}
+{"id":"c-captioner-04","part":"check","text":"what colour is the car in the image I just sent?","image":false,"route":"captioner"}
+{"id":"c-captioner-05","part":"check","text":"Describe the attachment.","image":false,"route":"captioner"}
+{"id":"c-captioner-06","part":"check","text":"can you see what animal this is in my picture","image":false,"route":"captioner"}
+{"id":"c-captioner-07","part":"check","text":"Read my uploaded photo and say what's going on","image":false,"route":"captioner"}
+{"id":"c-captioner-08","part":"check","text":"How many people are in this picture?","image":false,"route":"captioner"}
+{"id":"c-captioner-09","part":"check","text":"I've attached a photo; give it a title.","image":false,"route":"captioner"}
+{"id":"c-captioner-10","part":"check","text":"what does this image show?","image":false,"route":"captioner"}
+{"id":"c-translator-01","part":"check","text":"bonjour in english?","image":false,"route":"translator"}
+{"id":"c-translator-02","part":"check","text":"how do you say cheese in spanish","image":false,"route":"translator"}
+{"id":"c-translator-03","part":"check","text":"translate pls: see you tomorrow -> german","image":false,"route":"translator"}
+{"id":"c-translator-04","part":"check","text":"What's 'water' in Tamil?","image":false,"route":"translator"}
+{"id":"c-translator-05","part":"check","text":"I need this in French: the meeting has moved to Friday.","image":false,"route":"translator"}
+{"id":"c-translator-06","part":"check","text":"english for 'guten Appetit'","image":false,"route":"translator"}
+{"id":"c-translator-07","part":"check","text":"Render 'peace' in Arabic.","image":false,"route":"translator"}
+{"id":"c-translator-08","part":"check","text":"Could you turn 'nice to meet you' into Mandarin?","image":false,"route":"translator"}
+{"id":"c-translator-09","part":"check","text":"give me the Hindi for mother","image":false,"route":"translator"}
+{"id":"c-translator-10","part":"check","text":"Translate: il fait froid aujourd'hui","image":false,"route":"translator"}
+{"id":"c-images-01","part":"check","text":"any photos of giraffes?","image":false,"route":"images"}
+{"id":"c-images-02","part":"check","text":"find me pics with a clock tower","image":false,"route":"images"}
+{"id":"c-images-03","part":"check","text":"dogs at night","image":false,"route":"images"}
+{"id":"c-images-04","part":"check","text":"show images of food on a table","image":false,"route":"images"}
+{"id":"c-images-05","part":"check","text":"search my labelled images for surfers","image":false,"route":"images"}
+{"id":"c-images-06","part":"check","text":"pictures of a man with a tie","image":false,"route":"images"}
+{"id":"c-images-07","part":"check","text":"which photos contain a fire hydrant","image":false,"route":"images"}
+{"id":"c-images-08","part":"check","text":"get me images similar to a cat by a window","image":false,"route":"images"}
+{"id":"c-images-09","part":"check","text":"look up pictures showing snow","image":false,"route":"images"}
+{"id":"c-images-10","part":"check","text":"show me a few photos of bicycles from the dataset","image":false,"route":"images"}
+{"id":"c-assistant-01","part":"check","text":"best f1 on dataset v3?","image":false,"route":"assistant"}
+{"id":"c-assistant-02","part":"check","text":"which run got the lowest val loss","image":false,"route":"assistant"}
+{"id":"c-assistant-03","part":"check","text":"what hyperparameters did the best wine model use","image":false,"route":"assistant"}
+{"id":"c-assistant-04","part":"check","text":"how many jobs ran yesterday","image":false,"route":"assistant"}
+{"id":"c-assistant-05","part":"check","text":"what's the status of job_0168","image":false,"route":"assistant"}
+{"id":"c-assistant-06","part":"check","text":"accuracy of small_cnn on cifar10","image":false,"route":"assistant"}
+{"id":"c-assistant-07","part":"check","text":"list versions of coco1k","image":false,"route":"assistant"}
+{"id":"c-assistant-08","part":"check","text":"did my last training finish","image":false,"route":"assistant"}
+{"id":"c-assistant-09","part":"check","text":"which dataset version was mv_2a22efa1197a trained on","image":false,"route":"assistant"}
+{"id":"c-assistant-10","part":"check","text":"top 3 trials by score in the latest study","image":false,"route":"assistant"}

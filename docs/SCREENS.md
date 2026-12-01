@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **v6 approved by the owner on 2026-11-29**: M12c, housekeeping and model choice (DATA-3.6, DATA-3.7, RUN-1.11, REG-3.1, REG-1.5, LLM-1.2, a slice of UI-1.1; ADR-0024): §3c, open point 9. **v5 approved by the owner on 2026-11-27** (phase 3, M12: SCR-12's phase-3 slice, corpora and indexes on SCR-02 and SCR-03, the retrieval report on SCR-06, Flow 5 in steps, Flow 7; open point 8). **v4, amended on 2026-11-24 at the owner's request, the amendment approved the same day**: the *Start pipeline* drawer, type first (DATA-1.4, DATA-5.2, DATA-7.1; M11b scope, commit `3c9e48e`; open point 7). **v4 approved by the owner on 2026-11-24** (tabular transforms, M11b, DATA-7.1–7.5: SCR-15 the transform editor, SCR-03's *Columns* tab and *Transform…* action, Flow 6; open point 6). **v3, approved by the owner on 2026-11-20** (Gate 1 revision: choosing the model kind after the split — the *Train a model* drawer, SCR-03, SCR-08, SCR-09, SCR-11, Flow 4 steps 1–3; open point 5). v2 approved by the owner on 2026-11-17 (phase-2 screens detailed in §3a, Flow 4 in steps, Flow 3's phase-2 part). v1 approved 2026-11-15. Changes from here on are new versions and need approval |
+| Status | **v7 proposed 2026-12-01, for Gate 1** (phase 3, M13: LLM-3.1, LLM-3.2, LLM-4.1, LABEL-1.6, LABEL-1.7; ADR-0025): §3d, open point 10; not approved yet. **v6 approved by the owner on 2026-11-29**: M12c, housekeeping and model choice (DATA-3.6, DATA-3.7, RUN-1.11, REG-3.1, REG-1.5, LLM-1.2, a slice of UI-1.1; ADR-0024): §3c, open point 9. **v5 approved by the owner on 2026-11-27** (phase 3, M12: SCR-12's phase-3 slice, corpora and indexes on SCR-02 and SCR-03, the retrieval report on SCR-06, Flow 5 in steps, Flow 7; open point 8). **v4, amended on 2026-11-24 at the owner's request, the amendment approved the same day**: the *Start pipeline* drawer, type first (DATA-1.4, DATA-5.2, DATA-7.1; M11b scope, commit `3c9e48e`; open point 7). **v4 approved by the owner on 2026-11-24** (tabular transforms, M11b, DATA-7.1–7.5: SCR-15 the transform editor, SCR-03's *Columns* tab and *Transform…* action, Flow 6; open point 6). **v3, approved by the owner on 2026-11-20** (Gate 1 revision: choosing the model kind after the split — the *Train a model* drawer, SCR-03, SCR-08, SCR-09, SCR-11, Flow 4 steps 1–3; open point 5). v2 approved by the owner on 2026-11-17 (phase-2 screens detailed in §3a, Flow 4 in steps, Flow 3's phase-2 part). v1 approved 2026-11-15. Changes from here on are new versions and need approval |
 | Builds on | [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) v1 (Gate 0, approved 2026-11-15) |
 | Data sources | Endpoints are from [API.md](API.md). Phase-2 screens name the endpoints their milestone adds (*planned*). Phase-3 to phase-5 interfaces are not specified yet, so those screens are outlines and are detailed at their phase kickoff |
 | Approvals | Logged in [design/APPROVALS.md](design/APPROVALS.md) |
@@ -525,6 +525,48 @@ M12c adds deleting, grouping and the LLM picker to screens that exist, with **no
 
 **States.** Loading (each section's skeleton); nothing trained ("No models trained yet", *Train a model…*); nothing pulled ("No downloaded models", with the pull command); an error per section with *Retry*; a removal queued (the row reads "Removing… job_0165").
 
+## 3d. Router, tools and refined captions (v7, M13)
+
+*Proposed for Gate 1.* From [ADR-0025](decisions/ADR-0025-router-and-refinement.md) (proposed). **Additions to screens that exist; no screen is redesigned**, and nothing uses a colour outside the design system. Endpoints marked *planned* are specified in API.md as they are built.
+
+### SCR-12 — Auto, an attached image, fallbacks and the assistant
+
+| Region | Added | Source | Live |
+|---|---|---|---|
+| Composer | *Auto* as the first segment (*Auto* · *LLM* · *RAG* · *Images*). In *Auto* the index version, the labelled version and the LLM are kept behind one *Sources* button, the latest of each preselected | `POST /chat` with `mode: auto` *planned*; `GET /chat/sources` | |
+| Attach | In *Auto*, an *Attach image* button (also paste and drop): JPEG, PNG or WebP, at most 8 MB; a thumbnail with *Remove* above the box | `image_b64` *planned* | |
+| Route line | Above each *Auto* answer: "Auto → RAG", or "Auto → Captioner (an image is attached)"; the runner-up in the tooltip. While classifying: "Choosing…" | the `route` event *planned* | yes |
+| Person's message | The attached image's thumbnail | `chat_messages.details` | |
+| Caption answer | The caption as the answer's text, with "Florence-2 describes an image; it does not answer questions about one." | `meta`, `token`, `done` | yes |
+| Fallback notice | A warning line inside the answer naming what failed and what answered: "No index could be read, so the LLM answered without sources." For RAG without the LLM: "The GPU is in use by job_0181 (refine). These are the passages found; no answer was written.", with the sources | the `fallback` event *planned* | yes |
+| Route unavailable | "Image generation arrives in phase 4." or "Translation arrives in phase 5.", with *Ask the LLM instead*, which resends the message in *LLM* mode | the `error` event, `route_unavailable` | |
+| Tool results (assistant) | Under the answer, one folded row per call: tool, arguments, rows found. Opened, a small table; IDs link to their screens. A number not found in any result is marked "unverified" with an icon and text | the `tool` events *planned* | yes |
+| Answer footer | The route that answered; in *Auto* the time spent choosing ("chose in 20 ms") | `meta`, `done` | yes |
+| Answer with… | On an *Auto* answer: a menu that resends the message in another mode, when the route was wrong | `POST /chat` | |
+
+**States.** *Classifying*; *swapping models* ("Loading Florence-2…", "Loading the LLM…"); *image refused* (type or size, before sending); *image_required* ("Attach the image to describe."); *router unavailable* ("The router is unavailable, so the LLM answered."); *failed mid-answer* (the partial answer is kept, with the error under it). Empty state: a fourth line for *Auto*, "Auto picks for you". Keyboard: `Alt+1` becomes *Auto* and the other modes move to `Alt+2`–`Alt+4`.
+
+### SCR-03 — a refined version
+
+The Rows tab gains *Refined caption*; the row drawer shows the raw caption and, beside it, subject, attributes, setting, style and the refined caption, with the model and revision; a row that was not refined says why. Header facts: refined, not refined. Lineage: `filter → refine → split`. Source: `GET /versions/{id}/rows` (new columns).
+
+### SCR-06 — the caption comparison
+
+A report of kind `caption_compare` on a refine version (LABEL-1.7).
+
+| Region | Shows |
+|---|---|
+| Header | Version, CLIP model, rows compared, the building job, created; *Build* when there is none |
+| Scores | Two tiles, mean CLIP score raw and refined, and the difference with its 95 % interval; improved, tied and worsened counts |
+| Distributions | Both score distributions on one axis, with a legend and patterns, not colour alone |
+| Largest changes | The ten most improved and ten most worsened: thumbnail, both captions, both scores; each opens SCR-03 |
+
+States: not built, building (progress from the job), built, no CLIP vectors (the reason and the stage to run), error.
+
+### Other screens touched by v7, with no new region
+
+SCR-02's *Start pipeline* drawer lists `refine` with its own switch, as `transform` has; SCR-04 shows it like any stage, with progress per caption and cache hits; SCR-13's load and unload events include the captioner's.
+
 ## 4. Later screens (outline)
 
 Detailed at each phase kickoff, when their interfaces are specified. Listed now so the shell and the phase-1 screens leave room.
@@ -696,6 +738,13 @@ The M11b demo on the wine table (MILESTONES.md, M11b *Done when*), from its raw 
 
    **Decided 2026-11-29 by the owner: the recommended option in each of (a) to (d)**, and (e) as chosen ("Approved"). Later versions selected with a version, shown checked and disabled; grouped by run by default; *Select* for chats; a typed phrase only for whole datasets and models.
 
+10. **M13's additions (v7, open for Gate 1).**
+   - **(a) The default mode.** *Recommended:* *Auto* for a new chat, the last mode used afterwards. The alternative keeps *LLM* as the default.
+   - **(b) Correcting the router.** *Recommended:* *Answer with…* on an *Auto* answer. The alternative has the person change the mode and type again.
+   - **(c) Tool results.** *Recommended:* folded under the answer. The alternative shows them open, which pushes the answer up the page.
+   - **(d) RAG without the LLM.** *Recommended:* in *Auto* only, so manual *RAG* keeps its clear `gpu_busy`. The alternative does it in both.
+   - **(e) Gate 2.** Straight to hi-fi (kickoff, 2026-12-01): `SCR-12auto_v1.html` first, then one sheet `M13-sheets_v1.html` for SCR-03 and SCR-06. Each shows all its states in both themes.
+
 ## Revision history
 
 | Version | Date | Changes |
@@ -706,3 +755,4 @@ The M11b demo on the wine table (MILESTONES.md, M11b *Done when*), from its raw 
 | v5 | 2026-11-27 | Phase 3, M12 (LLM-1.1, LLM-2.1–2.4, DATA-5.3, NFR-6; ADR-0021 and ADR-0022, M12 decisions 7–9): §3b details SCR-12's phase-3 slice (manual mode *LLM*, *RAG*, *Images*; sessions, streaming answers, sources and citations, abstention, image results, the answer footer, the GPU line, its states; *Auto* hidden until M13), the *Start pipeline* drawer's two corpus types, SCR-03 for documents, chunks, indexes and instruction pairs, SCR-06's retrieval report (hit@k, other index versions, relevance against the threshold, missed questions), SCR-14's retrieval section; the inventory and navigation map; §4's *Not yet placed* updated; Flow 5's manual mode in steps; Flow 7, the retrieval demo; open point 8 (a)–(g). Approved by the owner the same day, with the recommended option in each of point 8's choices |
 | v6 | 2026-11-29 | M12c, housekeeping and model choice (DATA-3.6, DATA-3.7, RUN-1.11, REG-3.1, REG-1.5, LLM-1.2, UI-1.1's slice; ADR-0024): §3c with the shared parts (row checkbox, group header, bulk bar, the generalised deletion warning, toasts, periods), the controls per screen (SCR-02, SCR-07, SCR-11's lineage page, SCR-12's sessions and composer) and SCR-11 `/models` redesigned with *Downloaded*; the inventory rows of SCR-02, SCR-07, SCR-11 and SCR-12; open point 9 (a)–(e). Approved by the owner the same day, with the recommended option in each of point 9's choices |
 | v4 | 2026-11-24 | Tabular transforms (M11b, DATA-7.1–7.5; kickoff K8, ADR-0019 Addendum B rules 32–33): SCR-15, the transform editor at `/versions/:version_id/transform` (operations list generated from the stage's schema, column fields per step, the resulting schema, a 50-row preview from the stage's own code, *Run*), with its states; SCR-03's *Columns* tab for any tabular version (kind, role, encoding, missing, distinct, distribution) and its *Transform…* / *Edit the transform…* action, always opening on the raw version; the inventory row and navigation map; the screens the new stage touches without a new region; Flow 6, the wine demo; open point 6 (a)–(e). Approved by the owner the same day, with the recommended option in each of point 6's choices. **Amended the same day** at the owner's request (MILESTONES.md M11b scope, `3c9e48e`): the *Start pipeline* drawer, type first (the type before the stages, only its stages in its order, the stop, `transform` reachable, `dataset_type` always sent); the inventory's SCR-02 row; Flow 1 step 1; open point 7 (a)–(d). The amendment approved by the owner the same day, with the recommended option in each of point 7's choices |
+| v7 | 2026-12-01 | *Proposed, not approved.* Phase 3, M13 (LLM-3.1, LLM-3.2, LLM-4.1, LABEL-1.6, LABEL-1.7; ADR-0025): §3d with SCR-12's *Auto* mode, attached image, route line, fallbacks and tool results; SCR-03's refined captions; SCR-06's caption comparison; open point 10 (a)–(e) |
