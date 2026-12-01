@@ -935,7 +935,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 - [x] `test_REG_3_1_*` and `test_REG_1_5_*`: lineage and version deletes with their guards; the downloaded-model list and its removal
 - [x] `test_LLM_1_2_*` and `test_UI_1_1_*`: chats by period; the answer comes from the LLM picked
 - [x] `test_DATA_3_7_*`: versions grouped by run
-- [ ] G3 (reopened 2026-12-01, see `design/g3/M12c.md`): screenshots of every changed screen in each state, compared with G2; contrast and keyboard path
+- [x] G3 (reopened and approved 2026-12-01, see `design/g3/M12c.md` for what was not seen live): screenshots of every changed screen in each state, compared with G2; contrast and keyboard path
 - [ ] Live: `scale-2m` deleted through the UI, the sweep's memory measured, the scale test recreating it
 - [ ] Checks, docs (ARCHITECTURE, DATA_MODEL, API, DECISIONS; learning notes) and the owner's OK to merge
 
