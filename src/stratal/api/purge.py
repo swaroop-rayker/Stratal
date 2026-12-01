@@ -1,0 +1,203 @@
+"""Deleting data permanently, and the downloaded models (docs/API.md §3.15; ADR-0024).
+
+- ``POST /purge/plan``: the dry run. What a deletion takes (a version's later versions,
+  a dataset's versions, a lineage's versions), what it refuses and why, the bytes freed.
+- ``POST /purge/run``: queue the ``purge`` job for a plan, by its token. A plan that
+  changed in between is refused with the new plan, to confirm again.
+- ``GET /pretrained-models``: the allow-list's models, pulled or not (REG-1.5); removing
+  one is a purge target.
+"""
+
+from datetime import datetime
+from typing import Any
+
+from fastapi import APIRouter
+from pydantic import BaseModel, ConfigDict, Field
+
+from stratal.api import schemas
+from stratal.api.jobs import Db, Queue, Redis
+from stratal.core.bus import Bus
+from stratal.core.errors import PlanChanged, ValidationFailed
+from stratal.core.settings import get_settings
+from stratal.pretrained.status import states
+from stratal.purge.plan import Plan, PurgeRequest, build_plan
+from stratal.registry import retention
+from stratal.runtime import jobs as job_service
+
+router = APIRouter(tags=["purge"])
+Json = dict[str, Any]
+
+
+class PlanDataset(BaseModel):
+    slug: str
+    versions: int
+    bytes: int
+
+
+class PlanVersion(BaseModel):
+    version_id: str
+    dataset: str
+    stage: str
+    rows: int
+    bytes: int
+    created_at: datetime
+    why: str
+    """``selected``, ``in <dataset>`` or ``a later version of <id>``."""
+
+
+class PlanJob(BaseModel):
+    id: str
+    kind: str
+    state: str
+    created_at: datetime
+    bytes: int
+
+
+class PlanLineage(BaseModel):
+    id: str
+    name: str
+    versions: int
+    bytes: int
+
+
+class PlanModelVersion(BaseModel):
+    id: str
+    lineage_id: str
+    lineage: str
+    state: str
+    weights_status: str
+    bytes: int
+
+
+class PlanPretrained(BaseModel):
+    name: str
+    display: str
+    role: str
+    bytes: int
+    stops: str
+    """What stops working until it is pulled again."""
+
+
+class PlanBlocked(BaseModel):
+    kind: str
+    id: str
+    label: str
+    reason: str
+    by: list[str]
+    """What causes the refusal: models, studies, jobs, a later version."""
+
+
+class PlanCounts(BaseModel):
+    datasets: int
+    versions: int
+    jobs: int
+    lineages: int
+    model_versions: int
+    pretrained: int
+    blocked: int
+
+
+class PurgePlan(BaseModel):
+    datasets: list[PlanDataset]
+    versions: list[PlanVersion]
+    jobs: list[PlanJob]
+    lineages: list[PlanLineage]
+    model_versions: list[PlanModelVersion]
+    pretrained: list[PlanPretrained]
+    blocked: list[PlanBlocked]
+    counts: PlanCounts
+    bytes_to_free: int
+    """Manifests, job folders, registry folders and model folders, measured on disk."""
+    blob_bytes_estimate: int
+    """At most this much more, in files no remaining version uses: counted by the sweep."""
+    sweep: bool
+    token: str
+    """Names this exact plan; ``POST /purge/run`` is confirmed with it."""
+
+
+def _plan(session: Db, bus: Bus, request: PurgeRequest) -> Plan:
+    loaded, ok = retention.loaded_from(bus.get_inference_loaded)
+    use = retention.in_use(session, loaded, redis_ok=ok)
+    return build_plan(session, request, data_dir=get_settings().data_dir, use=use)
+
+
+@router.post("/purge/plan", response_model=PurgePlan)
+def purge_plan(body: PurgeRequest, session: Db, bus: Redis) -> Json:
+    """The dry run (DATA-3.6, RUN-1.11, REG-3.1, REG-1.5): changes nothing."""
+    return _plan(session, bus, body).view()
+
+
+class RunBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request: PurgeRequest
+    token: str = Field(min_length=8, max_length=64)
+
+
+@router.post(
+    "/purge/run",
+    status_code=202,
+    response_model=schemas.Job,
+    responses={409: {"description": "plan_changed: confirm the new plan, in `plan`"}},
+)
+def purge_run(body: RunBody, session: Db, enqueue: Queue, bus: Redis) -> Json:
+    """Queue the purge for a confirmed plan. Refused with ``plan_changed`` (and the new
+    plan) if what it would delete changed since the plan was shown."""
+    with session.begin():
+        plan = _plan(session, bus, body.request)
+        if plan.token != body.token:
+            raise PlanChanged(
+                "What this would delete changed since it was shown.",
+                suggested_action="Read the new plan in `plan` and confirm it.",
+                extensions={"plan": PurgePlan.model_validate(plan.view()).model_dump(mode="json")},
+            )
+        if plan.empty:
+            raise ValidationFailed(
+                "Nothing to delete: every target was refused or is already gone.",
+                suggested_action="Read `blocked` in POST /purge/plan for why.",
+            )
+        view = plan.view()
+        job, first = job_service.create_purge_job(
+            session,
+            request=body.request.model_dump(mode="json"),
+            token=body.token,
+            counts={k: int(v) for k, v in view["counts"].items()},
+        )
+        out = job_service.job_view(session, job)
+    enqueue(first)
+    job_service.after_commit(bus, job.id)
+    return out
+
+
+class PretrainedModel(BaseModel):
+    name: str
+    display: str
+    role: str
+    uses: str
+    stops: str
+    repo_id: str
+    revision: str
+    licence: str
+    purpose: str
+    catalog_bytes: int
+    weights_bytes: int
+    files: int
+    pulled: bool
+    pulled_at: datetime | None
+    disk_bytes: int
+    folder: str
+    pull_command: str
+
+
+class PretrainedList(BaseModel):
+    items: list[PretrainedModel]
+    disk_bytes: int
+
+
+@router.get("/pretrained-models", response_model=PretrainedList, tags=["models"])
+def pretrained_models() -> Json:
+    """The downloaded models (REG-1.5): every allow-list entry, pulled or not, with what
+    uses it and the bytes it holds."""
+    data_dir = get_settings().data_dir
+    items = [state.view(data_dir) for state in states(data_dir)]
+    return {"items": items, "disk_bytes": sum(int(i["disk_bytes"]) for i in items)}

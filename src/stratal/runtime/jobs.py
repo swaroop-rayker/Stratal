@@ -1076,6 +1076,20 @@ def create_retention_job(
     return create_job_from_plan(session, kind="retention", spec=spec, plan=[("retention", config)])
 
 
+def create_purge_job(
+    session: Session, *, request: dict[str, Any], token: str, counts: dict[str, int]
+) -> tuple[Job, Enqueue]:
+    """Queue a one-stage ``purge`` job on the CPU queue (ADR-0024 rule 1). ``counts`` is the
+    confirmed plan's summary, kept in the spec for the jobs list."""
+    config = stage_registry.PurgeConfig(request=request, token=token).model_dump(mode="json")
+    spec: dict[str, Any] = {
+        "kind": "purge",
+        "counts": counts,
+        "stages": {"purge": config},
+    }
+    return create_job_from_plan(session, kind="purge", spec=spec, plan=[("purge", config)])
+
+
 def retention_after_run(session: Session, job: Job) -> Enqueue | None:
     """After a training run completes or is cancelled, clean its lineage (REG-2.2, REG-2.6).
     ``None`` when the run never reached a lineage."""

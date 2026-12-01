@@ -902,6 +902,21 @@ Newest entries go at the bottom of their section. All entries below date from th
 - **How:** A job that dies, an api that stops answering, or a job above 90 % of its container's limit fails it; known gaps are strict expected failures (the split stage, E-027).
 - **Why:** Six paths loaded a whole table and were found one by one by the owner, because every test used a few hundred rows.
 
+**Deleting data permanently** — [ADR-0024](decisions/ADR-0024-deleting-data.md) (DATA-3.6, RUN-1.11, REG-3.1, REG-1.5; M12c, accepted 2026-11-29)
+- **What:** Datasets, versions, jobs' history, model lineages and versions, and downloaded models' files can be deleted for good, through one mechanism, `purge`: a dry-run plan, then a job that runs exactly the plan confirmed.
+- **How:** The plan takes a version's later versions with it and refuses anything something still uses, naming it (the owner's choice: never delete what was not selected); the run deletes rows in one transaction in foreign-key order, then files, then sweeps the blob store by mark and sweep, bounded by the files on disk, keeping any file newer than the oldest unfinished job.
+- **Why:** M1–M12 and the scale tests filled the data volume (9 GB of dataset files, 4 GB of downloads) and only retention could free anything, and only weights. Deleting rows breaks references, so it needs the same care as retention: a plan, a token, crash safety.
+
+**Versions grouped by run; jobs and chats by period** (DATA-3.7, RUN-1.11, LLM-1.2; SCREENS.md v6)
+- **What:** SCR-02 groups a dataset's versions by the job that made them; SCR-07 and SCR-12 group by Today, Yesterday, Previous 7 and 30 days, Older, each group selectable and deletable whole.
+- **How:** In the browser, from fields the API already returns; a period's *Delete all…* sends its exact start and end, or the IDs listed when a filter is on.
+- **Why:** One ingest → clean → preprocess cycle is one decision of the owner's, so it reads and goes as one; periods are how history is cleaned up.
+
+**The LLM is picked per request** (UI-1.1's slice; M12c)
+- **What:** `POST /chat` takes `model`, a pulled allow-list LLM; the composer offers those and nothing is downloaded from the UI.
+- **How:** The inference adapter switches inside its answer slot: the current model is unloaded back to the card's baseline, then the next one is built and loaded under the same lease, VRAM check and unload rules (ADR-0021).
+- **Why:** The owner asked for a model choice in chat; with one LLM on the allow-list today, a second is an allow-list entry and a pull, with no UI change.
+
 ## GPU
 **GPU ownership** — [ADR-0006](decisions/ADR-0006-gpu-ownership-and-vram-policy.md)
 - **What:** One lease decides who may use the GPU; every GPU process runs under a hard VRAM cap.

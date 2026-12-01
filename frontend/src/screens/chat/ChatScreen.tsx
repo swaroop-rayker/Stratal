@@ -2,6 +2,8 @@
 // manual mode with LLM, RAG and Images. Answers stream over SSE (ADR-0021 rule 8); a RAG answer
 // shows its checked citations and the sources it was given (ADR-0022 rule 7); below the owner's
 // threshold it is "I don't know" (rule 8); Images shows the nearest pictures (rule 12).
+// v6 (M12c): conversations by period, *Select* and bulk delete (LLM-1.2), the LLM picked
+// in the composer (UI-1.1's slice); sheet M12c-controls_v1, G2 2026-11-29.
 import { useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -17,6 +19,7 @@ import {
   type Source,
   chatKeys,
   deleteSession,
+  deleteSessions,
   streamChat,
   useChatSession,
   useChatSessions,
@@ -25,7 +28,9 @@ import {
 import { ApiError, type Problem } from "../../api/client";
 import { Modal } from "../../components/Modal";
 import { EmptyState, ErrorState } from "../../components/states";
+import { Check, type Selection, useSelection } from "../../components/purge";
 import { Button, Icon, type IconName, Kbd, Skeleton } from "../../components/ui";
+import { groupByPeriod, periodBounds, type PeriodKey } from "../../lib/periods";
 import { useActiveJobs } from "../../shell/JobIndicator";
 import { useCrumbs, useShortcuts } from "../../shell/hooks";
 
@@ -116,6 +121,10 @@ export function ChatScreen() {
   const [loadingModel, setLoadingModel] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
   const [deleting, setDeleting] = useState<SessionSummary | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const picked = useSelection();
+  const [bulk, setBulk] = useState<Bulk | null>(null);
+  const [modelName, setModelName] = useState<string | undefined>(undefined);
   const abort = useRef<AbortController | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
@@ -126,6 +135,8 @@ export function ChatScreen() {
   const images = sources.data?.images ?? [];
   const chosenIndex = indexId ?? indexes[0]?.version_id;
   const chosenImages = imagesId ?? images.find((i) => i.dataset.startsWith("coco"))?.version_id ?? images[0]?.version_id;
+  const llms = sources.data?.llms ?? [];
+  const chosenModel = modelName ?? llms.find((m) => m.default)?.name ?? llms[0]?.name;
 
   const answers = useMemo(() => storedAnswers(session.data?.messages ?? []), [session.data]);
 
@@ -195,6 +206,7 @@ export function ChatScreen() {
             session_id: sessionId,
             index_version_id: as === "rag" ? chosenIndex : undefined,
             labelled_version_id: as === "images" ? chosenImages : undefined,
+            model: as === "images" ? undefined : chosenModel,
           },
           onEvent,
           controller.signal,
@@ -216,7 +228,7 @@ export function ChatScreen() {
         }
       }
     },
-    [answers.length, chosenImages, chosenIndex, client, live?.streaming, navigate, sessionId],
+    [answers.length, chosenImages, chosenIndex, chosenModel, client, live?.streaming, navigate, sessionId],
   );
 
   // Once the conversation has stored this answer, the live copy goes. A request refused
@@ -271,6 +283,7 @@ export function ChatScreen() {
 
   const ragMissing = mode === "rag" && indexes.length === 0;
   const imagesMissing = mode === "images" && images.length === 0;
+  const llmMissing = mode !== "images" && sources.isSuccess && llms.length === 0;
   const empty = !sessionId && !live;
   const streaming = live?.streaming ?? false;
 
@@ -280,6 +293,20 @@ export function ChatScreen() {
         <Button size="sm" onClick={() => { setRailOpen(false); void navigate("/chat"); }} aria-label="New chat">
           <Icon name="plus" />
           <span className="lbl">New chat</span>
+        </Button>
+        <Button
+          size="sm"
+          aria-pressed={selecting}
+          aria-label="Select conversations"
+          onClick={() => {
+            // At 1024 px the rail is folded: selecting needs the list, so it opens.
+            if (!selecting) setRailOpen(true);
+            setSelecting((on) => !on);
+            picked.clear();
+          }}
+        >
+          <Icon name="check" />
+          <span className="lbl">Select</span>
         </Button>
         <Button size="sm" variant="ghost" className="ch-rail-toggle" aria-label="Conversations" aria-expanded={railOpen} onClick={() => { setRailOpen((o) => !o); }}>
           <Icon name="list" />
@@ -291,7 +318,20 @@ export function ChatScreen() {
           current={sessionId}
           onPick={() => { setRailOpen(false); }}
           onDelete={setDeleting}
+          selection={selecting ? picked : null}
+          onDeleteAll={(key, label, count) => { setBulk({ kind: "period", key, label, count }); }}
         />
+        {selecting && picked.size > 0 ? (
+          <div className="k-sfoot" role="status">
+            <b>{picked.size} selected</b>
+            <span className="spacer" />
+            <Button size="sm" variant="ghost" onClick={picked.clear}>Clear</Button>
+            <Button size="sm" variant="danger" onClick={() => { setBulk({ kind: "ids", ids: [...picked.ids] }); }}>
+              <Icon name="ban" />
+              Delete…
+            </Button>
+          </div>
+        ) : null}
       </aside>
       <div className="ch-main">
         {empty ? (
@@ -337,6 +377,14 @@ export function ChatScreen() {
               </span>
             </div>
           ) : null}
+          {llmMissing ? (
+            <div className="callout info">
+              <Icon name="info" />
+              <span>
+                <b>LLM</b> and <b>RAG</b> need a pulled LLM: <span className="mono">docker compose run --rm dev python -m stratal.cli models pull qwen3-1.7b-q4km</span>
+              </span>
+            </div>
+          ) : null}
           {ragMissing || imagesMissing ? (
             <div className="callout info">
               <Icon name="info" />
@@ -364,6 +412,20 @@ export function ChatScreen() {
               ))}
             </span>
             <VersionPicker mode={mode} sources={sources.data} index={chosenIndex} images={chosenImages} onIndex={setIndexId} onImages={setImagesId} />
+            {mode === "images" ? null : (
+              <span className="ch-model">
+                <label htmlFor="chat-model">Model</label>
+                <select id="chat-model" value={chosenModel ?? ""} disabled={llms.length === 0} onChange={(e) => { setModelName(e.target.value); }}>
+                  {llms.length === 0 ? <option value="">No LLM pulled</option> : null}
+                  {llms.map((m) => (
+                    <option key={m.name} value={m.name}>
+                      {m.display}{m.default ? " · default" : ""}
+                    </option>
+                  ))}
+                </select>
+                {llms.length > 0 ? <span className="note">{llms.length} pulled</span> : null}
+              </span>
+            )}
             <span className="hint">
               <Kbd>/</Kbd> to type · <Kbd>Alt</Kbd>
               <Kbd>1</Kbd>–<Kbd>3</Kbd> mode
@@ -390,7 +452,7 @@ export function ChatScreen() {
                 variant="primary"
                 className="ch-send"
                 onClick={() => void send(draft, mode)}
-                disabled={!draft.trim() || ragMissing || imagesMissing}
+                disabled={!draft.trim() || ragMissing || imagesMissing || llmMissing}
               >
                 <Icon name="send" />
                 Send
@@ -404,34 +466,77 @@ export function ChatScreen() {
         void client.invalidateQueries({ queryKey: chatKeys.sessions });
         if (id === sessionId) void navigate("/chat");
       }} />
+      <DeleteSessions
+        bulk={bulk}
+        onClose={() => { setBulk(null); }}
+        onDeleted={(ids) => {
+          setBulk(null);
+          picked.clear();
+          setSelecting(false);
+          void client.invalidateQueries({ queryKey: chatKeys.sessions });
+          if (sessionId && ids.includes(sessionId)) void navigate("/chat");
+        }}
+      />
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------- parts
 
-function SessionList({ sessions, loading, error, current, onPick, onDelete }: {
+type Bulk = { kind: "ids"; ids: string[] } | { kind: "period"; key: PeriodKey; label: string; count: number };
+
+function SessionList({ sessions, loading, error, current, onPick, onDelete, selection, onDeleteAll }: {
   sessions: SessionSummary[];
   loading: boolean;
   error: unknown;
   current: string | undefined;
   onPick: () => void;
   onDelete: (s: SessionSummary) => void;
+  /** Set in *Select* mode: a click selects instead of opening (LLM-1.2). */
+  selection: Selection | null;
+  onDeleteAll: (key: PeriodKey, label: string, count: number) => void;
 }) {
   if (loading) return <Skeleton width={180} height={12} />;
   if (error) return <ErrorState error={error} title="Conversations could not be loaded" />;
-  const today = new Date().toDateString();
-  const groups: [string, SessionSummary[]][] = [
-    ["Today", sessions.filter((s) => new Date(s.updated_at).toDateString() === today)],
-    ["Earlier", sessions.filter((s) => new Date(s.updated_at).toDateString() !== today)],
-  ];
+  const groups = groupByPeriod(sessions, (s) => s.updated_at, new Date());
   return (
     <>
-      {groups.map(([name, items]) =>
-        items.length ? (
-          <div key={name} style={{ display: "contents" }}>
-            <div className="grp">{name}</div>
-            {items.map((s) => (
+      {groups.map(({ key, label, items }) => {
+        const ids = items.map((s) => s.id);
+        const chosen = selection ? ids.filter((id) => selection.has(id)).length : 0;
+        return (
+          <div key={key} style={{ display: "contents" }}>
+            <div className={selection ? "grp k-sgrp" : "grp"}>
+              {selection ? (
+                <Check
+                  checked={chosen === ids.length}
+                  mixed={chosen > 0 && chosen < ids.length}
+                  label={`Select every conversation of ${label}`}
+                  onChange={(on) => { selection.setMany(ids, on); }}
+                />
+              ) : null}
+              <span>{label}</span>
+              {selection ? (
+                <>
+                  <span className="spacer" />
+                  <Button size="sm" className="k-dangerghost" onClick={() => { onDeleteAll(key, label, items.length); }}>Delete all…</Button>
+                </>
+              ) : null}
+            </div>
+            {items.map((s) =>
+              selection ? (
+                <div key={s.id} className={selection.has(s.id) ? "ch-it k-pick is-checked" : "ch-it k-pick"} aria-current={s.id === current ? "true" : undefined}>
+                  <label>
+                    <Check checked={selection.has(s.id)} label={`Select “${s.title}”`} onChange={(on) => { selection.toggle(s.id, on); }} />
+                    <span className="txt">
+                      <b>{s.title}</b>
+                      <span>
+                        {s.mode ? MODES.find((m) => m.mode === s.mode)?.label : ""} · {relative(s.updated_at)}
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              ) : (
               <div key={s.id} className="ch-it" aria-current={s.id === current ? "true" : undefined}>
                 <Link to={`/chat/${s.id}`} onClick={onPick}>
                   <b>{s.title}</b>
@@ -443,10 +548,11 @@ function SessionList({ sessions, loading, error, current, onPick, onDelete }: {
                   <Icon name="x" />
                 </Button>
               </div>
-            ))}
+              ),
+            )}
           </div>
-        ) : null,
-      )}
+        );
+      })}
     </>
   );
 }
@@ -741,6 +847,62 @@ function Footer({ answer }: { answer: Answer }) {
       ) : null}
       {answer.mode === "rag" && t.index_version_id ? <span>index {t.index_version_id}</span> : null}
     </div>
+  );
+}
+
+/** Deleting several conversations, or every one of a period (LLM-1.2): rows only, no job. */
+function DeleteSessions({ bulk, onClose, onDeleted }: {
+  bulk: Bulk | null;
+  onClose: () => void;
+  onDeleted: (ids: string[]) => void;
+}) {
+  const keep = useRef<HTMLButtonElement>(null);
+  const [problem, setProblem] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const title = bulk?.kind === "period" ? `Delete every conversation of ${bulk.label}?` : `Delete ${String(bulk?.kind === "ids" ? bulk.ids.length : 0)} conversations?`;
+  function confirm() {
+    if (!bulk) return;
+    const body =
+      bulk.kind === "ids"
+        ? { ids: bulk.ids }
+        : (() => {
+            const { from, to } = periodBounds(bulk.key, new Date());
+            return { updated_from: from, updated_to: to };
+          })();
+    setBusy(true);
+    deleteSessions(body).then(
+      (done) => { setBusy(false); setProblem(null); onDeleted(done.ids); },
+      (error: unknown) => { setBusy(false); setProblem(error); },
+    );
+  }
+  return (
+    <Modal
+      open={bulk !== null}
+      onOpenChange={(open) => { if (!open) { setProblem(null); onClose(); } }}
+      title={title}
+      icon={<Icon name="alert" />}
+      alert
+      initialFocus={keep}
+      footer={
+        <>
+          <Button ref={keep} onClick={onClose}>Keep them</Button>
+          <Button variant="danger" disabled={busy} onClick={confirm}>
+            <Icon name="ban" />
+            Delete conversations
+          </Button>
+        </>
+      }
+    >
+      {bulk?.kind === "period" ? (
+        <>
+          <b>{bulk.count} listed</b> for {bulk.label.toLowerCase()}; any others last active then go too.
+        </>
+      ) : (
+        <>The selected conversations</>
+      )}{" "}
+      Their messages are removed; the requests&apos; timings stay for NFR-6. This cannot be undone.
+      {problem ? <ErrorState error={problem} title="They could not be deleted" /> : null}
+    </Modal>
   );
 }
 

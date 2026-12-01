@@ -451,9 +451,9 @@ Each of these is to be enforced by a constraint or covered by a test.
 | INV-10 | Every WARN or ERROR event has a `reason` and a `suggested_action` |
 | INV-11 | A derivation is never overwritten: the same `(kind, input_hash, params_hash)` always means the same value |
 | INV-12 | At most one process holds the GPU lease |
-| INV-13 | A lineage has exactly one base, and retention never deletes it (REG-2.1): partial unique index; the keep rule |
+| INV-13 | A lineage has exactly one base, and retention never deletes it (REG-2.1): partial unique index; the keep rule. A purge deletes the base only with its whole lineage (REG-3.1, ADR-0024) |
 | INV-14 | A version is `present` (not partial) only if its folder is on disk, and every folder under `registry/<lineage>/` belongs to a `present` version: the disk report's `matches`; retention's orphan sweep and recovery restore it after a crash (NFR-15) |
-| INV-15 | Model-version rows are never deleted; deleting weights only changes `weights_status` (REG-2.7) |
+| INV-15 | Model-version rows are never deleted by retention; deleting weights only changes `weights_status` (REG-2.7). Only a purge the owner confirmed removes them (REG-3.1, ADR-0024, amended 2026-11-29) |
 | INV-16 | Every writer of registry files, and retention, holds the lineage's advisory lock while it writes or deletes them |
 
 ## 9. Planned for later phases

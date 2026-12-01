@@ -8,7 +8,10 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { ApiError, api, call, type Job, type JobState, type Schemas } from "../../api/client";
 import { useDatasets, useGpuTemperature, useSystem } from "../../api/queries";
+import { requestOf, type PurgeRequest } from "../../api/purge";
 import { useFeedMessage } from "../../api/stream";
+import { BulkBar, Check, GroupRow, PurgeDialog, usePurgeJob, useSelection } from "../../components/purge";
+import { groupByPeriod, periodBounds, type PeriodKey } from "../../lib/periods";
 import { Modal, ModalClose } from "../../components/Modal";
 import { EmptyState, ErrorState } from "../../components/states";
 import { Button, Icon, Kbd, Progress, Skeleton, StatePill } from "../../components/ui";
@@ -446,6 +449,9 @@ export function JobsScreen() {
   const rows = useRef<(HTMLTableRowElement | null)[]>([]);
   const search = useRef<HTMLInputElement>(null);
   const sentinel = useRef<HTMLTableRowElement>(null);
+  const sel = useSelection();
+  const purge = usePurgeJob();
+  const [deletion, setDeletion] = useState<{ request: PurgeRequest; title: string } | null>(null);
 
   const activeJobs = useMemo(() => active?.data?.items ?? [], [active?.data]);
   const finishedJobs = useMemo(() => finished?.data?.pages.flatMap((p) => p.items) ?? [], [finished?.data]);
@@ -533,9 +539,34 @@ export function JobsScreen() {
   const error = active?.error ?? finished?.error ?? null;
   const context: Context = { active: activeJobs, now, gpuTemp, resumeBelow: system.data?.thermal_resume_c ?? null };
 
+  // RUN-1.11: finished jobs by period (SCREENS.md v6 §3c). With a filter on, a period's
+  // *Delete all…* names the jobs listed, since the API's range does not filter.
+  const periods = groupByPeriod(finishedJobs, (j) => j.created_at, new Date(now));
+  const deletePeriod = (key: PeriodKey, label: string, jobs: Job[]) => {
+    if (filtered) {
+      setDeletion({
+        request: requestOf({ jobs: jobs.map((j) => j.id) }),
+        title: `Delete the history of the ${plural(jobs.length)} of ${label} shown?`,
+      });
+      return;
+    }
+    const { from, to } = periodBounds(key, new Date(now));
+    setDeletion({
+      request: requestOf({ job_range: { created_from: from, created_to: to } }),
+      title: `Delete the history of every finished job of ${label}?`,
+    });
+  };
+  const deleteSelected = () => {
+    setDeletion({
+      request: requestOf({ jobs: [...sel.ids] }),
+      title: `Delete the history of ${plural(sel.size)}?`,
+    });
+  };
+
   const row = (job: Job, i: number) => (
     <tr
       key={job.id}
+      className={sel.has(job.id) ? "is-checked" : undefined}
       ref={(el) => { rows.current[i] = el; }}
       tabIndex={i === selected ? 0 : -1}
       aria-selected={i === selected}
@@ -545,6 +576,15 @@ export function JobsScreen() {
         if (e.key === "Enter" && e.target === e.currentTarget) void navigate(`/jobs/${job.id}`);
       }}
     >
+      <td className="k-c">
+        <Check
+          checked={sel.has(job.id)}
+          disabled={!FINISHED_STATES.includes(job.state)}
+          label={`Select ${job.id}`}
+          reason={`${job.id} is ${job.state}: finish or cancel it first`}
+          onChange={(on) => { sel.toggle(job.id, on); }}
+        />
+      </td>
       <td className="id">
         <Link to={`/jobs/${job.id}`} tabIndex={-1} onClick={(e) => { e.stopPropagation(); }} style={{ color: "inherit", textDecoration: "none" }}>
           {job.id}
@@ -676,6 +716,9 @@ export function JobsScreen() {
           <table className="t" aria-label="Jobs">
             <thead>
               <tr>
+                <th className="k-c">
+                  <span className="sr-only">Select</span>
+                </th>
                 <th>Job</th>
                 <th>State</th>
                 <th className="col-wide">Dataset</th>
@@ -693,7 +736,7 @@ export function JobsScreen() {
             <tbody>
               {sections && activeJobs.length ? (
                 <tr className="sec">
-                  <td colSpan={8}>
+                  <td colSpan={9}>
                     Active<span className="count">{activeJobs.length}</span>
                   </td>
                 </tr>
@@ -701,15 +744,28 @@ export function JobsScreen() {
               {activeJobs.map((job, i) => row(job, i))}
               {sections && finishedJobs.length ? (
                 <tr className="sec">
-                  <td colSpan={8}>
+                  <td colSpan={9}>
                     Finished<span className="count">{counts ? FINISHED_STATES.reduce((a, s) => a + (counts[s] ?? 0), 0) : finishedJobs.length}</span>
                   </td>
                 </tr>
               ) : null}
-              {finishedJobs.map((job, i) => row(job, activeJobs.length + i))}
+              {periods.map((group) => [
+                <GroupRow
+                  key={`period:${group.key}`}
+                  colSpan={9}
+                  label={group.label}
+                  members={group.items.map((j) => j.id)}
+                  selection={sel}
+                  onDeleteAll={() => { deletePeriod(group.key, group.label, group.items); }}
+                >
+                  <span className="lbl">{group.label}</span>
+                  <span className="count">{group.items.length}</span>
+                </GroupRow>,
+                ...group.items.map((job) => row(job, activeJobs.length + finishedJobs.indexOf(job))),
+              ])}
               {hasNextPage ? (
                 <tr ref={sentinel} className="sec">
-                  <td colSpan={8}>{isFetchingNextPage ? "Loading older jobs…" : "Older jobs"}</td>
+                  <td colSpan={9}>{isFetchingNextPage ? "Loading older jobs…" : "Older jobs"}</td>
                 </tr>
               ) : null}
             </tbody>
@@ -778,9 +834,13 @@ export function JobsScreen() {
           <option value="report">Kind: report</option>
           <option value="train">Kind: train</option>
           <option value="retention">Kind: retention</option>
+          <option value="purge">Kind: purge</option>
         </select>
         <span className="spacer" />
-        <span className="search">
+        {sel.size > 0 || purge.jobId !== null ? (
+          <BulkBar count={sel.size} noun={["job", "jobs"]} busyJob={purge.jobId} onClear={sel.clear} onDelete={deleteSelected} />
+        ) : null}
+        <span className="search" hidden={sel.size > 0 || purge.jobId !== null}>
           <Icon name="search" />
           <input
             ref={search}
@@ -829,6 +889,24 @@ export function JobsScreen() {
         </div>
       ) : null}
       {drawer ? <StartPipelineDrawer open from={{ mode: "folder" }} onOpenChange={(o) => { if (!o) setDrawer(false); }} /> : null}
+      <PurgeDialog
+        open={deletion !== null}
+        onOpenChange={(open) => { if (!open) setDeletion(null); }}
+        request={deletion?.request ?? null}
+        title={deletion?.title ?? ""}
+        intro={(plan) => (
+          <>
+            This deletes <b className="em">{plural(plan.counts.jobs)}</b>: their rows, stages, transitions, events, samples and
+            folders. What they made stays: versions and models keep their weights, and their &quot;made by&quot; reads{" "}
+            <i>no run recorded</i>.
+          </>
+        )}
+        confirmLabel={(plan) => (plan.counts.jobs === 1 ? "Delete 1 job's history" : `Delete ${plural(plan.counts.jobs)}' history`)}
+        onQueued={(job) => {
+          sel.clear();
+          purge.start(job);
+        }}
+      />
     </div>
   );
 }

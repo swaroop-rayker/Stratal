@@ -53,6 +53,8 @@ Every error response uses RFC 9457 problem details with media type `application/
 | `llm_unavailable` | 503 | The LLM service is down, timed out, is still preparing its model, or did not give VRAM back after an unload (M12, ADR-0021) |
 | `llm_busy` | 503 | Answers run one at a time and four already wait; try again in a few seconds (M12, ADR-0021 rule 8) |
 | `no_image_embeddings` | 409 | Image search on a version with no CLIP image vectors; the label stage computes them, a query never does (M12, LLM-2.4) |
+| `plan_changed` | 409 | What a purge would delete changed since its plan was shown; the problem carries the new `plan` to confirm (M12c, ADR-0024 rule 1, §3.15) |
+| `model_busy` | 409 | A purge asked `inference` to let go of a downloaded model it is answering with; nothing was removed (M12c, ADR-0024 rule 6) |
 | `internal_error` | 500 | Anything unexpected. The detail carries the request ID, not a stack trace |
 
 A problem may carry extension members (RFC 9457 §3.2) beside the standard ones, such as `plan` or `version` above; each is named where the error is described.
@@ -431,16 +433,30 @@ Built in M11 (2026-11-22). A range whose `from` is not before `to` is `422 valid
 
 | Method and path | Purpose | Success |
 |---|---|---|
-| `POST /chat` | Ask: the answer streams as server-sent events. Body `{session_id?, mode: "llm" \| "rag" \| "images", message, index_version_id?, labelled_version_id?}` | `200 text/event-stream` |
-| `GET /chat/sources` | What *RAG* and *Images* can ask: `{indexes: [{version_id, dataset, chunks, chunk_tokens, created_at}], images: [{version_id, dataset, stage, images, created_at}]}`; image versions with no accepted image left out | `200` |
+| `POST /chat` | Ask: the answer streams as server-sent events. Body `{session_id?, mode: "llm" \| "rag" \| "images", message, index_version_id?, labelled_version_id?, model?}`; `model` (M12c, UI-1.1) is the LLM that answers *LLM* and *RAG*, by catalog name, one of `llms` below (`422` on `model` otherwise); left out, the default. A version that was deleted is `404 not_found` before anything is stored | `200 text/event-stream` |
+| `GET /chat/sources` | What *RAG* and *Images* can ask: `{indexes: [{version_id, dataset, chunks, chunk_tokens, created_at}], images: [{version_id, dataset, stage, images, created_at}], llms: [{name, display, revision, bytes, default}]}`; image versions with no accepted image left out; `llms` the pulled allow-list models of role `llm` (M12c) | `200` |
 | `GET /chat/sessions` | Conversations, newest first: `{items: [{id, title, mode, created_at, updated_at}], next_cursor}` | `200` |
 | `GET /chat/sessions/{session_id}` | One conversation with its messages, each `{id, role, mode, content, citations, details, request, created_at}`; `request` is the answer's timings (route, model, revision, device, index version, cold start, load, first token, total, tokens, tokens/s, status, error code) | `200` |
 | `DELETE /chat/sessions/{session_id}` | Delete a conversation and its messages; its requests' timings stay (NFR-6) | `204` |
+| `POST /chat/sessions/delete` | Delete several (M12c, LLM-1.2): body `{ids?, updated_from?, updated_to?}`, by ID, or every conversation last active in `[updated_from, updated_to)` (a period's group; both ends needed), or both. Messages go, timings stay. `{deleted, ids}` | `200` |
 
 - **The stream.** `api` forwards to `inference`'s `/chat` and relays it. Events, in order: `session` (`{session_id, message_id}`, the conversation created or continued), `meta` (route, model, revision, device, cold start and load time; for RAG the index), `token` (`{text}`, repeated), then `citations` for RAG (`{citations, sources, removed, uncited, abstained, nearest, threshold}`) or `images` for image search (`{images: [{row_key, sha256, derived_sha256, similarity}], searched, version_id}`), and `done` (first token, total, prompt and output tokens, tokens/s). A refusal or failure after the stream began is an `error` event carrying the problem; it is stored as `refused` or `failed`.
 - **Modes.** *LLM* sends the conversation's earlier *LLM* turns, up to about 4,000 characters; *RAG* and *Images* send the message only. *RAG* needs `index_version_id` and *Images* `labelled_version_id` (`422 validation_error` otherwise).
 - **Stop.** Closing the stream stops the answer: `inference` closes Ollama's stream and frees the LLM at once, and `api` stores the partial answer as `stopped`, timed with its own clock.
 - **Refusals** before any token: `gpu_busy` (a job holds the GPU, named), `llm_busy` (four answers already wait), `llm_unavailable`, `vram_insufficient`; for *Images*, `no_image_embeddings`.
+
+### 3.15 Deleting data, and the downloaded models (M12c, DATA-3.6, RUN-1.11, REG-3.1, REG-1.5; SCR-02, SCR-07, SCR-11; [ADR-0024](decisions/ADR-0024-deleting-data.md))
+
+| Method and path | Purpose | Success |
+|---|---|---|
+| `POST /purge/plan` | The dry run: what a deletion takes, what it keeps and why, and the space. Body `{datasets?, versions?, jobs?, job_range?: {created_from, created_to}, lineages?, model_versions?, pretrained?}`, at least one. Changes nothing | `200` the plan |
+| `POST /purge/run` | Queue the `purge` job (CPU queue, one stage) for a plan. Body `{request, token}`: the same request and the plan's `token`. `409 plan_changed` with the new `plan` when what it would delete changed; `422 validation_error` when everything was refused | `202` the job |
+| `GET /pretrained-models` | The allow-list's models, pulled or not (REG-1.5): `{items: [{name, display, role, uses, stops, repo_id, revision, licence, purpose, catalog_bytes, weights_bytes, files, pulled, pulled_at, disk_bytes, folder, pull_command}], disk_bytes}`. `pulled` means verified (the stamp file); `disk_bytes` over 0 with `pulled` false is a pull that stopped | `200` |
+
+- **The plan** is `{datasets, versions, jobs, lineages, model_versions, pretrained, blocked, counts, bytes_to_free, blob_bytes_estimate, sweep, token}`. Each version says `why` it goes: `selected`, `in <dataset>`, or `a later version of <id>`. Each `blocked` item is `{kind, id, label, reason, by}`, `by` the IDs that cause it (models, studies, jobs, a later version kept).
+- **What goes with what.** A version takes its later versions. A dataset goes whole, or not at all. A lineage takes every version, the base included. A job's history is its row, stages, transitions, events, samples and folder; what it made stays, its link nulled. A downloaded model's files only, its catalog entry stays.
+- **What is refused**: a version a model or study used (delete those first), or an unfinished job reads or writes, and every selected version above a refused one; unfinished jobs, and finished trials of a running study; a model version loaded for inference, a fine-tune's parent in another lineage, a lineage a run trains into, a base on its own; a downloaded model a running stage loads.
+- **The run** deletes rows in one transaction, then files, then sweeps the blob store; it is reported in the job's events, one line per kind deleted, then `Freed N MB`, and its stage metrics (`datasets_deleted`, …, `bytes_freed`).
 
 ### 3.8 Host script
 

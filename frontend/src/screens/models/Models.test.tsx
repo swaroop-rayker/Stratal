@@ -182,3 +182,166 @@ describe("SCR-11 frame D", () => {
     expect(confirms("delete 2 versions ", "delete 2 versions")).toBe(false);
   });
 });
+
+const EMPTY_PLAN = {
+  datasets: [], versions: [], jobs: [], lineages: [], model_versions: [], pretrained: [], blocked: [],
+  counts: { datasets: 0, versions: 0, jobs: 0, lineages: 0, model_versions: 0, pretrained: 0, blocked: 0 },
+  bytes_to_free: 0, blob_bytes_estimate: 0, sweep: false, token: "tok-aaaaaaaaaaaa",
+};
+
+function pretrained(name: string, role: string, extra: Record<string, unknown> = {}) {
+  return {
+    name, display: name.toUpperCase(), role, uses: `Used by ${role} (LABEL-1.1)`, stops: `${role} stages`,
+    repo_id: `org/${name}`, revision: "353689b859fc0000", licence: "MIT", purpose: "", catalog_bytes: 1_879_963_278,
+    weights_bytes: 1_879_963_278, files: 7, pulled: true, pulled_at: "2026-11-15T12:54:32Z", disk_bytes: 1_879_963_610,
+    folder: `models/${name}`, pull_command: `docker compose run --rm dev python -m stratal.cli models pull ${name}`, ...extra,
+  };
+}
+
+const PRETRAINED = {
+  items: [
+    pretrained("blip-large", "captioner"),
+    pretrained("florence-2-base", "captioner", { disk_bytes: 468_554_580 }),
+    pretrained("bge-small-en-v1.5", "embedding", { pulled: false, pulled_at: null, disk_bytes: 0, catalog_bytes: 134_411_157 }),
+    pretrained("clip-vit-b-32-laion2b", "clip", { pulled: false, pulled_at: null, disk_bytes: 600_000_000 }),
+  ],
+  disk_bytes: 0,
+};
+
+function modelsRoutes(extra: Record<string, unknown> = {}) {
+  return stubApi({
+    "/api/v1/models": { items: [{ ...LINEAGE, versions: undefined }], next_cursor: null },
+    "/api/v1/pretrained-models": PRETRAINED,
+    "/api/v1/jobs": { items: [], next_cursor: null, counts: {} },
+    ...extra,
+  });
+}
+
+describe("SCR-11 v6 (M12c)", () => {
+  test("test_REG_1_5_downloaded_models_are_listed_with_their_state", async () => {
+    modelsRoutes();
+    renderAt("/models");
+    expect(await screen.findByText("BLIP-LARGE")).toBeInTheDocument();
+    const row = (name: string) => screen.getByText(name).closest("tr") as HTMLElement;
+    expect(row("BLIP-LARGE")).toHaveTextContent("Verified");
+    expect(row("BLIP-LARGE")).toHaveTextContent("353689b · MIT");
+    expect(row("BLIP-LARGE")).toHaveTextContent("1.8 GB");
+    expect(row("BGE-SMALL-EN-V1.5")).toHaveTextContent("Not pulled · 128 MB to download");
+    expect(row("CLIP-VIT-B-32-LAION2B")).toHaveTextContent("Files incomplete");
+    expect(within(row("CLIP-VIT-B-32-LAION2B")).getByRole("button", { name: /Remove CLIP/ })).toBeEnabled();
+  });
+
+  test("test_REG_1_5_not_pulled_offers_the_pull_command", async () => {
+    const write = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
+    modelsRoutes();
+    renderAt("/models");
+    fireEvent.click(await screen.findByRole("button", { name: "Copy the command that pulls BGE-SMALL-EN-V1.5" }));
+    expect(write).toHaveBeenCalledWith("docker compose run --rm dev python -m stratal.cli models pull bge-small-en-v1.5");
+  });
+
+  test("test_REG_1_5_in_use_disables_remove", async () => {
+    const labelling = {
+      id: "job_0166", kind: "pipeline", state: "running", desired_state: null, attempt: 1, dataset: "coco10k", current_stage: "label",
+      output_version_id: null, error: null, summary: null, created_at: "2026-11-29T08:00:00Z", started_at: "2026-11-29T08:00:00Z",
+      finished_at: null, stages: [{ idx: 0, name: "label", queue: "gpu", status: "running" }],
+    };
+    modelsRoutes({ "/api/v1/jobs": { items: [labelling], next_cursor: null, counts: {} } });
+    renderAt("/models");
+    const remove = await screen.findByRole("button", { name: "Remove FLORENCE-2-BASE's files" });
+    await vi.waitFor(() => { expect(remove).toBeDisabled(); });
+    expect(remove.closest("tr")).toHaveTextContent("in use by job_0166 · label");
+  });
+
+  test("test_REG_1_5_removing_names_what_stops_working", async () => {
+    const calls = modelsRoutes({
+      "/api/v1/purge/plan": {
+        ...EMPTY_PLAN,
+        pretrained: [{ name: "blip-large", display: "BLIP-large", role: "captioner", bytes: 1_879_963_610, stops: "label stages that caption with it" }],
+        counts: { ...EMPTY_PLAN.counts, pretrained: 1 }, bytes_to_free: 1_879_963_610,
+      },
+    });
+    renderAt("/models");
+    fireEvent.click(await screen.findByRole("button", { name: "Remove BLIP-LARGE's files" }));
+    expect(await screen.findByText("Label stages that caption with it.")).toBeInTheDocument();
+    expect(screen.getAllByText("docker compose run --rm dev python -m stratal.cli models pull blip-large").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Keep it" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: /Remove 1.8 GB/ })).toBeEnabled();
+    expect(calls.find((c) => c.url.pathname === "/api/v1/purge/plan")?.body).toEqual({ pretrained: ["blip-large"] });
+  });
+
+  test("test_REG_3_1_an_esc_the_warning_took_keeps_the_selection", async () => {
+    modelsRoutes();
+    renderAt("/models");
+    fireEvent.click(await screen.findByRole("checkbox", { name: `Select ${LINEAGE.name}` }));
+    // A browser unmounts the warning before the selection hears the key; jsdom does not, so
+    // what it leaves behind, a prevented event, is made here.
+    const taken = (event: Event) => { event.preventDefault(); };
+    document.addEventListener("keydown", taken, { capture: true });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    document.removeEventListener("keydown", taken, { capture: true });
+    expect(screen.getByText("1 model selected")).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByText("1 model selected")).not.toBeInTheDocument();
+  });
+
+  test("test_REG_3_1_lineages_can_be_selected_and_deleted", async () => {
+    const calls = modelsRoutes({
+      "/api/v1/purge/plan": {
+        ...EMPTY_PLAN,
+        lineages: [{ id: LINEAGE.id, name: LINEAGE.name, versions: 4, bytes: 2_327_782 }],
+        counts: { ...EMPTY_PLAN.counts, lineages: 1, model_versions: 4 }, bytes_to_free: 2_327_782,
+      },
+    });
+    renderAt("/models");
+    fireEvent.click(await screen.findByRole("checkbox", { name: `Select ${LINEAGE.name}` }));
+    fireEvent.click(screen.getByRole("button", { name: /Delete…/ }));
+    expect(await screen.findByText("delete 4 versions")).toBeInTheDocument();
+    const confirm = screen.getByRole("button", { name: /Delete the model/ });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: "delete 4 versions" } });
+    expect(confirm).toBeEnabled();
+    expect(calls.find((c) => c.url.pathname === "/api/v1/purge/plan")?.body).toEqual({ lineages: [LINEAGE.id] });
+  });
+
+  test("test_REG_1_5_disk_summary_sums_the_sections", async () => {
+    modelsRoutes();
+    renderAt("/models");
+    const summary = await screen.findByLabelText("Disk use");
+    await vi.waitFor(() => { expect(summary).toHaveTextContent("Downloaded2.7 GB2 of 4 pulled · verified"); });
+    expect(summary).toHaveTextContent("Trained here2.2 MB1 models · 4 versions");
+    expect(summary).toHaveTextContent("Checkpoints9.3 MB");
+  });
+
+  test("test_REG_3_1_the_base_cannot_be_selected", async () => {
+    stubApi({
+      [`/api/v1/models/${LINEAGE.id}`]: LINEAGE,
+      [`/api/v1/models/${LINEAGE.id}/disk`]: DISK,
+      "/api/v1/settings": { sections: [] },
+    });
+    renderAt(`/models/${LINEAGE.id}`);
+    expect(await screen.findByRole("checkbox", { name: "The base goes with the whole model: Delete model…" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select mv_c52659b5bd12" }));
+    expect(screen.getByText("1 version selected")).toBeInTheDocument();
+  });
+
+  test("test_REG_3_1_deleting_the_model_needs_the_phrase", async () => {
+    const calls = stubApi({
+      [`/api/v1/models/${LINEAGE.id}`]: LINEAGE,
+      [`/api/v1/models/${LINEAGE.id}/disk`]: DISK,
+      "/api/v1/settings": { sections: [] },
+      "/api/v1/models": { items: [], next_cursor: null },
+      "/api/v1/purge/plan": {
+        ...EMPTY_PLAN,
+        lineages: [{ id: LINEAGE.id, name: LINEAGE.name, versions: 4, bytes: 2_327_782 }],
+        counts: { ...EMPTY_PLAN.counts, lineages: 1, model_versions: 4 },
+      },
+    });
+    renderAt(`/models/${LINEAGE.id}`);
+    fireEvent.click(await screen.findByRole("button", { name: /Delete model…/ }));
+    expect(await screen.findByText(/the whole model: 4 versions/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Delete the model/ })).toBeDisabled();
+    expect(calls.find((c) => c.url.pathname === "/api/v1/purge/plan")?.body).toEqual({ lineages: [LINEAGE.id] });
+  });
+});
+

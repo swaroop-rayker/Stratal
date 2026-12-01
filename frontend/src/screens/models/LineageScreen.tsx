@@ -1,8 +1,9 @@
 // SCR-11 frame B: one lineage. Its versions (REG-1.2: states shown and filterable), pins
 // (REG-2.5), disk use (REG-2.11), retention (REG-2.3, REG-2.4, REG-2.9) and Try it
-// (REG-1.4). ?version= opens a version's drawer (frame C).
-import { useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+// (REG-1.4). ?version= opens a version's drawer (frame C). v6 (M12c, REG-3.1): versions
+// selected and deleted, or the whole model (sheet M12c-controls_v1, G2 2026-11-29).
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import {
   type ModelVersion,
@@ -12,8 +13,10 @@ import {
   useRegistryLive,
   type VersionState,
 } from "../../api/registry";
+import { requestOf, type PurgeRequest } from "../../api/purge";
+import { BulkBar, Check, PurgeDialog, usePurgeJob, useSelection } from "../../components/purge";
 import { ErrorState } from "../../components/states";
-import { Icon, Skeleton } from "../../components/ui";
+import { Button, Icon, Skeleton } from "../../components/ui";
 import { bytes, clock } from "../../lib/format";
 import { useCrumbs } from "../../shell/hooks";
 import { DiskCard } from "./DiskCard";
@@ -59,6 +62,15 @@ export function LineageScreen() {
   const [queued, setQueued] = useState<string | null>(null);
   const [tryId, setTryId] = useState<string | null>(null);
   const [tab, setTab] = useState<"versions" | "disk" | "try">("versions");
+  const navigate = useNavigate();
+  const sel = useSelection();
+  const purge = usePurgeJob();
+  const [deletion, setDeletion] = useState<{ request: PurgeRequest; title: string; whole: boolean } | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  // The whole model was deleted: once its page no longer loads, go back to the list.
+  useEffect(() => {
+    if (leaving && lineage.isError) void navigate("/models", { replace: true });
+  }, [leaving, lineage.isError, navigate]);
   const state = (params.get("state") as VersionState | null) ?? null;
   const weights = (params.get("weights") as "present" | "deleted" | null) ?? null;
   const open = params.get("version");
@@ -97,6 +109,19 @@ export function LineageScreen() {
   };
   const tryVersion = usable(tryId) ?? usable(data.latest_version_id);
   const tryDataset = all.find((v) => v.id === tryVersion)?.dataset_version_id ?? null;
+  const selectedBytes = all
+    .filter((v) => sel.has(v.id) && v.weights_status === "present")
+    .reduce((sum, v) => sum + (v.weights_bytes ?? 0), 0);
+  const deleteVersions = () => {
+    setDeletion({
+      request: requestOf({ model_versions: [...sel.ids] }),
+      title: `Delete ${String(sel.size)} ${sel.size === 1 ? "version" : "versions"} of ${data.name} permanently?`,
+      whole: false,
+    });
+  };
+  const deleteModel = () => {
+    setDeletion({ request: requestOf({ lineages: [data.id] }), title: `Delete the model ${data.name} permanently?`, whole: true });
+  };
 
   return (
     <div className="scr11 page">
@@ -121,6 +146,10 @@ export function LineageScreen() {
             </button>
           );
         })()}
+        <Button variant="danger" onClick={deleteModel}>
+          <Icon name="ban" />
+          Delete model…
+        </Button>
       </div>
       {data.founded_from ? (
         // RUN-1.10 (SCR-11 v2 frame E): a lineage whose base is a fine-tune's starting weights.
@@ -179,11 +208,14 @@ export function LineageScreen() {
               <option value="present">Weights: on disk</option>
               <option value="deleted">Weights: deleted</option>
             </select>
+            <span className="spacer" />
+            <BulkBar count={sel.size} noun={["version", "versions"]} size={selectedBytes} busyJob={purge.jobId} onClear={sel.clear} onDelete={deleteVersions} />
           </div>
           <div className="table-wrap">
             <table className="t">
               <thead>
                 <tr>
+                  <th className="k-c"><span className="sr-only">Select</span></th>
                   <th>Version</th>
                   <th>State</th>
                   <th>Weights</th>
@@ -194,11 +226,12 @@ export function LineageScreen() {
               </thead>
               <tbody>
                 {shown.length === 0 ? (
-                  <tr><td colSpan={6} style={{ color: "var(--text-secondary)" }}>No version matches these filters.</td></tr>
+                  <tr><td colSpan={7} style={{ color: "var(--text-secondary)" }}>No version matches these filters.</td></tr>
                 ) : (
                   shown.map((v) => (
                     <tr
                       key={v.id}
+                      className={sel.has(v.id) ? "is-checked" : undefined}
                       data-version={v.id}
                       tabIndex={0}
                       style={{ cursor: "pointer" }}
@@ -207,6 +240,15 @@ export function LineageScreen() {
                       onClick={() => { set("version", v.id); }}
                       onKeyDown={(event) => { if (event.key === "Enter") set("version", v.id); }}
                     >
+                      <td className="k-c">
+                        <Check
+                          checked={sel.has(v.id)}
+                          disabled={v.state === "base"}
+                          label={`Select ${v.id}`}
+                          reason="The base goes with the whole model: Delete model…"
+                          onChange={(on) => { sel.toggle(v.id, on); }}
+                        />
+                      </td>
                       <td className="id">{v.id}</td>
                       <td>
                         <VersionLabel state={v.state} />
@@ -246,6 +288,33 @@ export function LineageScreen() {
           <TryIt key={tryVersion ?? "none"} versionId={tryVersion} datasetVersion={tryDataset} />
         </div>
       </div>
+      <PurgeDialog
+        open={deletion !== null}
+        onOpenChange={(next) => { if (!next) setDeletion(null); }}
+        request={deletion?.request ?? null}
+        title={deletion?.title ?? ""}
+        intro={(plan) =>
+          deletion?.whole ? (
+            <>
+              This deletes <b className="em">the whole model: {plan.counts.model_versions} versions, their pins, its retention setting and its checkpoints</b>,
+              with the registry folder. The dataset it was trained on stays.
+            </>
+          ) : (
+            <>
+              This deletes <b className="em">{plan.counts.model_versions} {plan.counts.model_versions === 1 ? "version" : "versions"}: rows, metrics and files</b>.
+              A version trained from one is re-linked to its own parent. Unlike retention, it cannot be re-trained from here.
+            </>
+          )
+        }
+        confirmLabel={(plan) =>
+          deletion?.whole ? "Delete the model" : `Delete ${String(plan.counts.model_versions)} ${plan.counts.model_versions === 1 ? "version" : "versions"}`
+        }
+        onQueued={(job) => {
+          if (deletion?.whole) setLeaving(true);
+          sel.clear();
+          purge.start(job);
+        }}
+      />
       <VersionDrawer
         versionId={open}
         onClose={() => { set("version", null); }}

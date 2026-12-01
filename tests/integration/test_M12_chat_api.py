@@ -6,20 +6,22 @@ context each mode sends, refusals and a stopped answer.
 """
 
 import json
+import shutil
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from stratal.api import chat as chat_api
 from stratal.api.app import create_app
 from stratal.core.bus import Bus
 from stratal.core.errors import GpuBusy
-from stratal.core.settings import Settings
+from stratal.core.settings import Settings, get_settings
 from stratal.db.engine import get_engine
 from stratal.db.models import ChatMessage, InferenceRequest
 from stratal.inference.app import create_inference_app
@@ -168,3 +170,84 @@ def test_NFR_6_deleting_a_conversation_keeps_its_timings(chat: Chat) -> None:
         assert session.scalar(select(func.count()).select_from(ChatMessage)) == 0
         row = session.scalars(select(InferenceRequest)).one()
         assert row.session_id is None and row.status == "ok"
+
+
+@pytest.fixture
+def pulled_llm() -> Iterator[None]:
+    """The LLM pulled in the API's own data folder, where GET /chat/sources looks."""
+    entry = get_model("qwen3-1.7b-q4km")
+    folder = model_dir(get_settings().data_dir / "models", entry)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / STAMP).write_text("{}", encoding="utf-8")
+    yield
+    shutil.rmtree(get_settings().data_dir / "models" / entry.name, ignore_errors=True)
+
+
+def test_UI_1_1_sources_offer_the_pulled_llms(chat: Chat, pulled_llm: None) -> None:
+    llms = chat.client.get("/api/v1/chat/sources").json()["llms"]
+    assert [(m["name"], m["default"]) for m in llms] == [("qwen3-1.7b-q4km", True)]
+    assert llms[0]["display"] and llms[0]["revision"]
+
+
+def test_UI_1_1_the_llm_picked_answers(chat: Chat, pulled_llm: None) -> None:
+    events = chat.ask("Hello", model="qwen3-1.7b-q4km")
+    assert events[1][1]["model"] == "qwen3-1.7b-q4km" and events[-1][0] == "done"
+
+
+def test_UI_1_1_an_llm_not_offered_is_refused_before_anything_is_stored(chat: Chat) -> None:
+    for model in ("qwen3-1.7b-q4km", "llama-9-huge"):  # not pulled here; not on the list
+        response = chat.client.post(
+            "/api/v1/chat", json={"mode": "llm", "message": "Hi", "model": model}
+        )
+        assert response.status_code == 422, response.text
+        assert response.json()["errors"][0]["loc"] == ["body", "model"]
+    bad = chat.client.post("/api/v1/chat", json={"mode": "llm", "message": "Hi", "model": "A B"})
+    assert bad.status_code == 422
+    with Session(get_engine()) as session:
+        assert session.scalar(select(func.count()).select_from(ChatMessage)) == 0
+
+
+def test_UI_1_1_a_deleted_version_is_refused_before_anything_is_stored(chat: Chat) -> None:
+    response = chat.client.post(
+        "/api/v1/chat",
+        json={"mode": "rag", "message": "Hi", "index_version_id": "ds_0123456789ab"},
+    )
+    assert response.status_code == 404 and response.json()["code"] == "not_found"
+
+
+def _aged(session_id: str, hours: float) -> None:
+    with get_engine().begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE chat_sessions SET updated_at = now() - make_interval(secs => :s) "
+                "WHERE id = :id"
+            ),
+            {"s": hours * 3600, "id": session_id},
+        )
+
+
+def test_LLM_1_2_conversations_go_by_id_and_by_period(chat: Chat) -> None:
+    ids = [chat.ask(f"Question {i}")[0][1]["session_id"] for i in range(4)]
+    for session_id, hours in zip(ids, (1, 30, 40, 24 * 10), strict=True):
+        _aged(session_id, hours)
+    now = datetime.now(UTC)
+    yesterday = {
+        "updated_from": (now - timedelta(hours=48)).isoformat(),
+        "updated_to": (now - timedelta(hours=24)).isoformat(),
+    }
+
+    by_period = chat.client.post("/api/v1/chat/sessions/delete", json=yesterday).json()
+    assert by_period == {"deleted": 2, "ids": sorted(ids[1:3])}
+    by_id = chat.client.post("/api/v1/chat/sessions/delete", json={"ids": [ids[3], "cs_gone"]})
+    assert by_id.json() == {"deleted": 1, "ids": [ids[3]]}
+    left = [s["id"] for s in chat.client.get("/api/v1/chat/sessions").json()["items"]]
+    assert left == [ids[0]]
+    with Session(get_engine()) as session:  # NFR-6: every answer's timings stay
+        assert session.scalar(select(func.count()).select_from(InferenceRequest)) == 4
+        assert session.scalar(select(func.count()).select_from(ChatMessage)) == 2
+
+    half = chat.client.post(
+        "/api/v1/chat/sessions/delete", json={"updated_from": yesterday["updated_from"]}
+    )
+    assert half.status_code == 422
+    assert chat.client.post("/api/v1/chat/sessions/delete", json={}).status_code == 422

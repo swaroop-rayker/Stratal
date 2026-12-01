@@ -929,3 +929,55 @@ def _run_retention(run: StageRun) -> StageResult:
 
 
 register(StageDef("retention", "cpu", RetentionConfig, _run_retention))
+
+
+class PurgeConfig(BaseModel):
+    """A purge (ADR-0024): what to delete, and the token of the plan the owner confirmed."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    request: dict[str, Any] = Field(description="A PurgeRequest: what to delete.")
+    token: str = Field(min_length=8, max_length=64, description="The confirmed plan's token.")
+
+
+def _run_purge(run: StageRun) -> StageResult:
+    """The purge stage (DATA-3.6, RUN-1.11, REG-3.1, REG-1.5). Torch-free; CPU queue."""
+    from functools import partial
+
+    from stratal.core.bus import Bus
+    from stratal.core.settings import get_settings
+    from stratal.mon.events import utc_now
+    from stratal.purge import run as purge
+    from stratal.purge.plan import request_of
+    from stratal.purge.release import release_http
+    from stratal.registry import retention
+
+    config = PurgeConfig.model_validate(run.config)
+    settings = get_settings()
+    bus = Bus(settings.redis_url, timeout_s=2.0)
+    started = utc_now()
+
+    def emit(**fields: Any) -> None:
+        run.ctx.emit(stage="purge", **fields)
+
+    def use(session: Any) -> retention.InUse:
+        loaded, ok = retention.loaded_from(bus.get_inference_loaded)
+        return retention.in_use(session, loaded, redis_ok=ok)
+
+    try:
+        metrics = purge.run(
+            run.engine,
+            run.data_dir,
+            emit,
+            request=request_of(config.request),
+            token=config.token,
+            use=use,
+            release=partial(release_http, settings.inference_url, timeout_s=30.0),
+            started=started,
+        )
+    finally:
+        bus.close()
+    return StageResult(metrics=metrics)
+
+
+register(StageDef("purge", "cpu", PurgeConfig, _run_purge))

@@ -11,6 +11,7 @@ export type SessionOut = Schemas["SessionOut"];
 export type MessageOut = Schemas["MessageOut"];
 export type RequestTimings = Schemas["RequestTimings"];
 export type ChatSources = Schemas["ChatSources"];
+export type LlmChoice = Schemas["LlmChoice"];
 
 export interface Source {
   n: number;
@@ -53,6 +54,8 @@ export interface ChatRequest {
   message: string;
   index_version_id?: string;
   labelled_version_id?: string;
+  /** The LLM that answers, by catalog name (UI-1.1); the default when left out. */
+  model?: string;
 }
 
 export type ChatEvent =
@@ -101,6 +104,15 @@ export async function deleteSession(id: string): Promise<void> {
   await call(() =>
     api.DELETE("/api/v1/chat/sessions/{session_id}", { params: { path: { session_id: id } } }),
   );
+}
+
+/** Delete several conversations (LLM-1.2): by ID, or every one last active in a period. */
+export async function deleteSessions(body: {
+  ids?: string[];
+  updated_from?: string;
+  updated_to?: string;
+}): Promise<Schemas["DeletedSessions"]> {
+  return call(() => api.POST("/api/v1/chat/sessions/delete", { body }));
 }
 
 /** Parse SSE text into events; returns the events and the unfinished remainder. */

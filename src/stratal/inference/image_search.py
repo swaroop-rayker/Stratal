@@ -14,7 +14,7 @@ of 512 floats is 20 MB).
 
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -77,6 +77,17 @@ class ImageSearch:
         self._text: Any = None
         self._cached: _Images | None = None
         self._lock = threading.Lock()
+
+    def release(self) -> None:
+        """Drop CLIP's text tower: its files are being removed (ADR-0024 rule 6)."""
+        with self._lock:
+            self._text = None
+
+    def forget(self, versions: Sequence[str]) -> None:
+        """Drop the cached vectors of a deleted version (ADR-0024 rule 6)."""
+        with self._lock:
+            if self._cached is not None and self._cached.version_id in versions:
+                self._cached = None
 
     def _load(self, version_id: str) -> _Images:
         cached = self._cached

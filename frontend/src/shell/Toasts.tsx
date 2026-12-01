@@ -6,7 +6,7 @@ import { useNavigate } from "react-router";
 import type { Job } from "../api/client";
 import { useFeedMessage } from "../api/stream";
 import { Button, Icon } from "../components/ui";
-import { duration } from "../lib/format";
+import { bytes, duration } from "../lib/format";
 
 interface Toast {
   key: string;
@@ -20,6 +20,24 @@ const AUTO_CLOSE_MS = 6000;
 function seconds(job: Job): number | null {
   if (!job.started_at || !job.finished_at) return null;
   return (new Date(job.finished_at).getTime() - new Date(job.started_at).getTime()) / 1000;
+}
+
+/** What a finished purge removed, from its stage's metrics (ADR-0024). */
+export function purgeSummary(job: Job): string {
+  const m = (job.stages[0]?.metrics ?? {}) as Record<string, unknown>;
+  const n = (key: string) => (typeof m[key] === "number" ? m[key] : 0);
+  const parts = [
+    ["datasets_deleted", "dataset", "datasets"],
+    ["versions_deleted", "version", "versions"],
+    ["jobs_deleted", "job", "jobs"],
+    ["lineages_deleted", "model", "models"],
+    ["model_versions_deleted", "model version", "model versions"],
+    ["pretrained_removed", "downloaded model", "downloaded models"],
+  ]
+    .filter(([key]) => n(key as string) > 0)
+    .map(([key, one, many]) => `${String(n(key as string))} ${n(key as string) === 1 ? one : many}`);
+  const what = parts.length > 0 ? `Deleted ${parts.join(", ")}` : "Nothing was deleted";
+  return `${what} · freed ${bytes(n("bytes_freed"))}`;
 }
 
 function failedStage(job: Job): string | null {
@@ -36,15 +54,19 @@ export function Toasts() {
   }, []);
 
   const onJob = useCallback((job: Job) => {
-    if (!SHOWN.has(job.state)) return;
+    const purging = job.kind === "purge" && job.state === "running";
+    if (!SHOWN.has(job.state) && !purging) return;
     const key = `${job.id}:${job.state}:${String(job.attempt)}`;
     if (seen.current.has(key)) return;
     seen.current.add(key);
-    setToasts((list) => [...list, { key, job }].slice(-4));
+    // A purge's result replaces its "Deleting…".
+    const replaced = (t: Toast) => job.kind === "purge" && t.job.id === job.id;
+    setToasts((list) => [...list.filter((t) => !replaced(t)), { key, job }].slice(-4));
   }, []);
   useFeedMessage("job", onJob);
 
   useEffect(() => {
+    // A purge's "Deleting…" closes when its result arrives, or after the usual time.
     const quiet = toasts.filter((t) => !LOUD.has(t.job.state));
     const timers = quiet.map((t) => window.setTimeout(() => { dismiss(t.key); }, AUTO_CLOSE_MS));
     return () => {
@@ -59,6 +81,21 @@ export function Toasts() {
         const loud = LOUD.has(job.state);
         const color = job.state === "completed" ? "var(--success)" : job.state === "stalled" ? "var(--state-stalled)" : "var(--danger)";
         const style = { "--c": color } as React.CSSProperties;
+        if (job.kind === "purge" && !loud) {
+          const done = job.state === "completed";
+          return (
+            <div key={key} className="toast" role="status" style={{ "--c": done ? "var(--success)" : "var(--info)" } as React.CSSProperties}>
+              <Icon name={done ? "check" : "clock"} />
+              <div>
+                <b>{done ? purgeSummary(job) : "Deleting…"}</b>
+                <span><span className="mono">{job.id}</span> · purge{done ? "" : " · running"}</span>
+              </div>
+              <button type="button" className="btn ghost sm x" aria-label="Dismiss" onClick={() => { dismiss(key); }}>
+                <Icon name="x" />
+              </button>
+            </div>
+          );
+        }
         if (!loud) {
           return (
             <div key={key} className="toast" role="status" style={style}>

@@ -199,3 +199,21 @@ class NoImageEmbeddings(StratalError):
     code = "no_image_embeddings"
     title = "No image vectors to search"
     http_status = 409
+
+
+class PlanChanged(StratalError):
+    """A purge confirmed for one plan meets another: what it would delete changed in
+    between (ADR-0024 rule 1)."""
+
+    code = "plan_changed"
+    title = "The deletion plan changed"
+    http_status = 409
+
+
+class ModelBusy(StratalError):
+    """A downloaded model inference is answering with cannot be removed now (ADR-0024
+    rule 6)."""
+
+    code = "model_busy"
+    title = "Model busy"
+    http_status = 409

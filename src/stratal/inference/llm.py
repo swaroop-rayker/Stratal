@@ -29,11 +29,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from stratal.core.errors import LlmBusy, LlmUnavailable, VramInsufficient
+from stratal.core.errors import LlmBusy, LlmUnavailable, ModelNotAllowed, VramInsufficient
 from stratal.core.logging import get_logger
 from stratal.core.settings import Settings
 from stratal.mon.sink import EventSink, LogSink
-from stratal.pretrained.catalog import get_model, local_path
+from stratal.pretrained.catalog import PretrainedModel, get_model, local_path
 
 log = get_logger("stratal.inference.llm")
 Json = dict[str, Any]
@@ -57,7 +57,13 @@ class OllamaApi(Protocol):
     def load(self, name: str) -> Json: ...
     def ps(self) -> list[Json]: ...
     def unload(self, name: str) -> None: ...
+    def delete(self, name: str) -> None: ...
     def chat(self, body: Json) -> ChatStream: ...
+
+
+def ollama_name(entry: PretrainedModel) -> str:
+    """The model's name inside Ollama: built from the verified file, named by revision."""
+    return f"stratal-{entry.name.removesuffix('-q4km')}:{entry.revision[:12]}"
 
 
 class _LineStream:
@@ -161,6 +167,9 @@ class OllamaHttp:
 
     def unload(self, name: str) -> None:
         self._json("POST", "/api/generate", {"model": name, "keep_alive": 0})
+
+    def delete(self, name: str) -> None:
+        self._json("DELETE", "/api/delete", {"model": name})
 
     def chat(self, body: Json) -> ChatStream:
         return _LineStream(self._open("POST", "/api/chat", body))
@@ -277,7 +286,7 @@ class LlmAdapter:
         entry = get_model(settings.llm_model)
         self._entry = entry
         self._file = entry.files[0]
-        self.name = f"stratal-{entry.name.removesuffix('-q4km')}:{entry.revision[:12]}"
+        self.name = ollama_name(entry)
         self.display = entry.display
         self._state = threading.Lock()
         self._model_lock = threading.Lock()
@@ -297,11 +306,62 @@ class LlmAdapter:
     def status(self) -> Json:
         return {
             "model": self.name,
+            "catalog_name": self._entry.name,
             "loaded": self.loaded,
             "busy": self.busy,
             "waiting": self._waiting,
             "ready": self._ready,
         }
+
+    # ------------------------------------------------------------------ which LLM (UI-1.1)
+    def _switch(self, name: str) -> None:
+        """Answer with ``name`` from now on (UI-1.1, ADR-0024 rule 11). Called holding the
+        answer slot, so no answer is running: the current model is unloaded back to the
+        card's baseline first, then the next one is built and loaded as any first load."""
+        if name == self._entry.name:
+            return
+        entry = get_model(name)
+        if entry.role != "llm":
+            raise ModelNotAllowed(
+                f"{name!r} is not a language model.",
+                suggested_action="Pick an LLM from GET /chat/sources.",
+            )
+        local_path(self._settings.data_dir / "models", name)  # pulled and verified, or refused
+        if self.loaded and not self.unload(f"switching to {entry.display}"):
+            raise VramInsufficient(
+                f"{self.display} did not give the card back, so {entry.display} cannot load.",
+                suggested_action="Restart the ollama service: docker compose restart ollama",
+            )
+        with self._model_lock:
+            self._entry = entry
+            self._file = entry.files[0]
+            self.name = ollama_name(entry)
+            self.display = entry.display
+            self._ready = False
+
+    def release(self, name: str) -> bool:
+        """Let go of the LLM ``name`` before its files are removed (ADR-0024 rule 6): unload
+        it if it is loaded, and delete Ollama's copy. ``False`` while an answer is running."""
+        entry = get_model(name)
+        if not self._slot.acquire(blocking=False):
+            return False
+        try:
+            current = entry.name == self._entry.name
+            if current and self.loaded and not self.unload("its files are being removed"):
+                return False
+            target = ollama_name(entry)
+            if target in self.api.models():
+                self.api.delete(target)
+                self._sink.emit(
+                    stage="inference",
+                    message=f"Deleted {target} from the LLM service: its files are being removed",
+                )
+            if current:
+                with self._model_lock:
+                    self._ready = False
+            return True
+        finally:
+            self._slot.release()
 
     # ------------------------------------------------------------------ the model in Ollama
     def ensure_model(self) -> None:
@@ -359,11 +419,16 @@ class LlmAdapter:
 
     # ------------------------------------------------------------------ one answer
     def start(
-        self, messages: Sequence[Json], *, route: str = "llm", extra: Json | None = None
+        self,
+        messages: Sequence[Json],
+        *,
+        route: str = "llm",
+        extra: Json | None = None,
+        model: str | None = None,
     ) -> Generation:
-        """Queue, take the GPU, load the model if needed; then the answer streams from
-        :meth:`Generation.events`. Raises before anything is streamed, so the API can
-        answer with a problem document."""
+        """Queue, take the GPU, load the model if needed (switching to ``model`` first when
+        one is named, UI-1.1); then the answer streams from :meth:`Generation.events`.
+        Raises before anything is streamed, so the API can answer with a problem document."""
         with self._state:
             if self._waiting >= self._settings.llm_max_waiting:
                 raise LlmBusy(
@@ -379,6 +444,8 @@ class LlmAdapter:
                 self._waiting -= 1
         try:
             started = time.monotonic()
+            if model is not None:
+                self._switch(model)
             self.ensure_model()
             self._owner.claim_gpu_for_llm()
             with self._state:

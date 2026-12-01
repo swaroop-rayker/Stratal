@@ -24,13 +24,14 @@ import urllib.request
 from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Any, Literal, Protocol
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from stratal.api.streams import sse
@@ -38,6 +39,7 @@ from stratal.core.errors import DependencyUnavailable, NotFound, ValidationFaile
 from stratal.core.settings import get_settings
 from stratal.db.engine import get_engine
 from stratal.db.models import ChatMessage, ChatSession, Dataset, DatasetVersion, InferenceRequest
+from stratal.pretrained.status import states as pretrained_states
 
 router = APIRouter(tags=["chat"])
 Json = dict[str, Any]
@@ -127,6 +129,12 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8_000)
     index_version_id: str | None = Field(default=None, pattern=r"^ds_[0-9a-f]{12}$")
     labelled_version_id: str | None = Field(default=None, pattern=r"^ds_[0-9a-f]{12}$")
+    model: str | None = Field(
+        default=None,
+        pattern=r"^[a-z0-9][a-z0-9.\-]{1,63}$",
+        description="The LLM that answers (UI-1.1): a pulled allow-list model of role llm, "
+        "as GET /chat/sources lists them; null for the default.",
+    )
 
 
 @dataclass
@@ -265,18 +273,62 @@ def _store(turn: _Turn) -> None:
             chat.updated_at = func.now()  # type: ignore[assignment]
 
 
+def llm_choices(data_dir: Path) -> list[Json]:
+    """The LLMs chat can answer with: allow-list models of role ``llm`` that are pulled
+    (UI-1.1). The default is the one the inference service is configured with."""
+    default = get_settings().llm_model
+    return [
+        {
+            "name": state.model.name,
+            "display": state.model.display,
+            "revision": state.model.revision,
+            "bytes": state.disk_bytes,
+            "default": state.model.name == default,
+        }
+        for state in pretrained_states(data_dir)
+        if state.model.role == "llm" and state.pulled
+    ]
+
+
+def _check(body: ChatRequest) -> None:
+    """Refuse what ``inference`` would refuse later, while the answer can still be a
+    problem document: an LLM not offered, a version that is gone (ADR-0024)."""
+    if body.model is not None:
+        names = [c["name"] for c in llm_choices(get_settings().data_dir)]
+        if body.model not in names:
+            raise ValidationFailed(
+                f"{body.model!r} is not a pulled LLM on the allow-list.",
+                suggested_action="Pick one of GET /chat/sources' llms.",
+                errors=[{"loc": ["body", "model"], "msg": "not offered", "code": "invalid"}],
+            )
+    wanted = body.index_version_id if body.mode == "rag" else body.labelled_version_id
+    if body.mode in ("rag", "images") and wanted is not None:
+        with Session(get_engine()) as session:
+            if session.get(DatasetVersion, wanted) is None:
+                raise NotFound(
+                    f"Version {wanted} was deleted or never existed.",
+                    suggested_action="Pick another version in the composer.",
+                )
+
+
 def _payload(body: ChatRequest, messages: list[Json]) -> Json:
     """What ``inference`` is sent: the conversation for *LLM*, the question alone for *RAG*
-    (open point 8b), so a RAG answer's sources are its own."""
+    (open point 8b), so a RAG answer's sources are its own; and the LLM picked (UI-1.1)."""
+    chosen: Json = {"model": body.model} if body.model is not None else {}
     if body.mode == "rag":
-        return {"mode": "rag", "question": body.message, "index_version_id": body.index_version_id}
+        return {
+            "mode": "rag",
+            "question": body.message,
+            "index_version_id": body.index_version_id,
+            **chosen,
+        }
     if body.mode == "images":
         return {
             "mode": "images",
             "question": body.message,
             "labelled_version_id": body.labelled_version_id,
         }
-    return {"mode": "llm", "messages": messages}
+    return {"mode": "llm", "messages": messages, **chosen}
 
 
 async def _relay(
@@ -349,6 +401,7 @@ async def chat(
                 {"loc": ["body", "index_version_id"], "msg": "required for rag", "code": "missing"}
             ],
         )
+    await run_in_threadpool(_check, body)
     prepared = await run_in_threadpool(_prepare, body)
     return StreamingResponse(
         _relay(request, forward, body, prepared),
@@ -376,9 +429,20 @@ class ImageChoice(BaseModel):
     created_at: datetime
 
 
+class LlmChoice(BaseModel):
+    name: str
+    display: str
+    revision: str
+    bytes: int
+    default: bool
+    """The one answering when the request names none."""
+
+
 class ChatSources(BaseModel):
     indexes: list[IndexChoice]
     images: list[ImageChoice]
+    llms: list[LlmChoice]
+    """The LLMs the composer offers (UI-1.1): pulled allow-list models of role llm."""
 
 
 IMAGE_STAGES = ("label", "filter", "split")
@@ -441,7 +505,11 @@ def chat_sources() -> Json:
                     "created_at": version.created_at,
                 }
             )
-    return {"indexes": indexes, "images": images}
+    return {
+        "indexes": indexes,
+        "images": images,
+        "llms": llm_choices(get_settings().data_dir),
+    }
 
 
 # ---------------------------------------------------------------------------- conversations
@@ -573,3 +641,48 @@ def delete_session(session_id: str) -> Response:
             raise NotFound(f"Conversation {session_id} was deleted or never existed.")
         session.delete(chat)
     return Response(status_code=204)
+
+
+class DeleteSessions(BaseModel):
+    """Conversations to delete (LLM-1.2): by ID, or every one last updated in a range (a
+    time period's group on SCR-12), or both."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[str] = Field(default_factory=lambda: list[str](), max_length=5_000)
+    updated_from: datetime | None = None
+    updated_to: datetime | None = None
+
+
+class DeletedSessions(BaseModel):
+    deleted: int
+    ids: list[str]
+
+
+@router.post("/chat/sessions/delete", response_model=DeletedSessions)
+def delete_sessions(body: DeleteSessions) -> Json:
+    """Delete several conversations at once, with their messages; their requests' timings
+    stay (NFR-6, ADR-0024 rule 10). A range needs both ends."""
+    ranged = body.updated_from is not None or body.updated_to is not None
+    if ranged and (body.updated_from is None or body.updated_to is None):
+        raise ValidationFailed(
+            "A range needs both updated_from and updated_to.",
+            errors=[{"loc": ["body", "updated_to"], "msg": "both ends", "code": "missing"}],
+        )
+    if not body.ids and not ranged:
+        raise ValidationFailed("Name the conversations to delete, by ID or by a range.")
+    with Session(get_engine()) as session, session.begin():
+        chosen = set(session.scalars(select(ChatSession.id).where(ChatSession.id.in_(body.ids))))
+        if body.updated_from is not None and body.updated_to is not None:
+            chosen |= set(
+                session.scalars(
+                    select(ChatSession.id).where(
+                        ChatSession.updated_at >= body.updated_from,
+                        ChatSession.updated_at < body.updated_to,
+                    )
+                )
+            )
+        ids = sorted(chosen)
+        if ids:
+            session.execute(delete(ChatSession).where(ChatSession.id.in_(ids)))
+    return {"deleted": len(ids), "ids": ids}

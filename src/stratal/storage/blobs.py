@@ -5,6 +5,7 @@ modified after it is written. Writes go to ``tmp/`` first and are renamed into
 place, so a crash leaves either no blob or a complete one.
 """
 
+import contextlib
 import hashlib
 import os
 import uuid
@@ -12,6 +13,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 _CHUNK = 1 << 20
+
+
+def _touch(path: Path) -> None:
+    """Mark a reused blob as in use now: the purge sweep never deletes a file newer than
+    its cutoff (ADR-0024 rule 9). Its bytes are untouched; a store that refuses (read-only,
+    another owner) only loses that protection, so it is not an error."""
+    with contextlib.suppress(OSError):
+        os.utime(path)
 
 
 @dataclass(frozen=True)
@@ -52,6 +61,7 @@ class BlobStore:
             sha256 = digest.hexdigest()
             final = self.path_for(sha256)
             if final.exists():
+                _touch(final)
                 return StoredBlob(sha256, size, created=False)
             final.parent.mkdir(parents=True, exist_ok=True)
             os.replace(staging, final)
@@ -65,6 +75,7 @@ class BlobStore:
         sha256 = hashlib.sha256(data).hexdigest()
         final = self.path_for(sha256)
         if final.exists():
+            _touch(final)
             return StoredBlob(sha256, len(data), created=False)
         self._tmp.mkdir(parents=True, exist_ok=True)
         staging = self._tmp / f"blob-{uuid.uuid4().hex}"

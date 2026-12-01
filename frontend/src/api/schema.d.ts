@@ -1392,6 +1392,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/chat/sessions/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete Sessions
+         * @description Delete several conversations at once, with their messages; their requests' timings
+         *     stay (NFR-6, ADR-0024 rule 10). A range needs both ends.
+         */
+        post: operations["delete_sessions_api_v1_chat_sessions_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/model-specs/schema": {
         parameters: {
             query?: never;
@@ -1590,6 +1611,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/purge/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Purge Plan
+         * @description The dry run (DATA-3.6, RUN-1.11, REG-3.1, REG-1.5): changes nothing.
+         */
+        post: operations["purge_plan_api_v1_purge_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/purge/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Purge Run
+         * @description Queue the purge for a confirmed plan. Refused with ``plan_changed`` (and the new
+         *     plan) if what it would delete changed since the plan was shown.
+         */
+        post: operations["purge_run_api_v1_purge_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pretrained-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pretrained Models
+         * @description The downloaded models (REG-1.5): every allow-list entry, pulled or not, with what
+         *     uses it and the bytes it holds.
+         */
+        get: operations["pretrained_models_api_v1_pretrained_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1734,6 +1817,11 @@ export interface components {
             index_version_id?: string | null;
             /** Labelled Version Id */
             labelled_version_id?: string | null;
+            /**
+             * Model
+             * @description The LLM that answers (UI-1.1): a pulled allow-list model of role llm, as GET /chat/sources lists them; null for the default.
+             */
+            model?: string | null;
         };
         /** ChatSources */
         ChatSources: {
@@ -1741,6 +1829,8 @@ export interface components {
             indexes: components["schemas"]["IndexChoice"][];
             /** Images */
             images: components["schemas"]["ImageChoice"][];
+            /** Llms */
+            llms: components["schemas"]["LlmChoice"][];
         };
         /** ClassCounts */
         ClassCounts: {
@@ -2150,6 +2240,26 @@ export interface components {
             decision: "accept" | "reject";
             /** Note */
             note?: string | null;
+        };
+        /**
+         * DeleteSessions
+         * @description Conversations to delete (LLM-1.2): by ID, or every one last updated in a range (a
+         *     time period's group on SCR-12), or both.
+         */
+        DeleteSessions: {
+            /** Ids */
+            ids?: string[];
+            /** Updated From */
+            updated_from?: string | null;
+            /** Updated To */
+            updated_to?: string | null;
+        };
+        /** DeletedSessions */
+        DeletedSessions: {
+            /** Deleted */
+            deleted: number;
+            /** Ids */
+            ids: string[];
         };
         /** DiagnosisText */
         DiagnosisText: {
@@ -2866,6 +2976,22 @@ export interface components {
             a: components["schemas"]["OverlaySide"];
             b: components["schemas"]["OverlaySide"];
         };
+        /**
+         * JobRange
+         * @description Every job created in ``[created_from, created_to)``: one time period's group.
+         */
+        JobRange: {
+            /**
+             * Created From
+             * Format: date-time
+             */
+            created_from: string;
+            /**
+             * Created To
+             * Format: date-time
+             */
+            created_to: string;
+        };
         /** JobStage */
         JobStage: {
             /** Idx */
@@ -3085,6 +3211,19 @@ export interface components {
              * @description Input features. Leave empty to take them from the input; a value that disagrees with the input is an error (BUILD-1.4).
              */
             in_features?: number | null;
+        };
+        /** LlmChoice */
+        LlmChoice: {
+            /** Name */
+            name: string;
+            /** Display */
+            display: string;
+            /** Revision */
+            revision: string;
+            /** Bytes */
+            bytes: number;
+            /** Default */
+            default: boolean;
         };
         /**
          * Marker
@@ -3552,6 +3691,19 @@ export interface components {
              */
             dataset_type?: ("image_caption" | "labelled_images" | "tabular" | "labelled_text" | "text_corpus" | "instruction_pairs") | null;
         };
+        /** PlanBlocked */
+        PlanBlocked: {
+            /** Kind */
+            kind: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Reason */
+            reason: string;
+            /** By */
+            by: string[];
+        };
         /** PlanCheckpoint */
         PlanCheckpoint: {
             /** Job Id */
@@ -3560,6 +3712,32 @@ export interface components {
             bytes: number;
             /** Reason */
             reason: string;
+        };
+        /** PlanCounts */
+        PlanCounts: {
+            /** Datasets */
+            datasets: number;
+            /** Versions */
+            versions: number;
+            /** Jobs */
+            jobs: number;
+            /** Lineages */
+            lineages: number;
+            /** Model Versions */
+            model_versions: number;
+            /** Pretrained */
+            pretrained: number;
+            /** Blocked */
+            blocked: number;
+        };
+        /** PlanDataset */
+        PlanDataset: {
+            /** Slug */
+            slug: string;
+            /** Versions */
+            versions: number;
+            /** Bytes */
+            bytes: number;
         };
         /** PlanDecision */
         PlanDecision: {
@@ -3574,6 +3752,61 @@ export interface components {
             /** Created At */
             created_at: string | null;
         };
+        /** PlanJob */
+        PlanJob: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** State */
+            state: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Bytes */
+            bytes: number;
+        };
+        /** PlanLineage */
+        PlanLineage: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Versions */
+            versions: number;
+            /** Bytes */
+            bytes: number;
+        };
+        /** PlanModelVersion */
+        PlanModelVersion: {
+            /** Id */
+            id: string;
+            /** Lineage Id */
+            lineage_id: string;
+            /** Lineage */
+            lineage: string;
+            /** State */
+            state: string;
+            /** Weights Status */
+            weights_status: string;
+            /** Bytes */
+            bytes: number;
+        };
+        /** PlanPretrained */
+        PlanPretrained: {
+            /** Name */
+            name: string;
+            /** Display */
+            display: string;
+            /** Role */
+            role: string;
+            /** Bytes */
+            bytes: number;
+            /** Stops */
+            stops: string;
+        };
         /** PlanRequest */
         PlanRequest: {
             /**
@@ -3583,6 +3816,26 @@ export interface components {
             lineage_id?: string | null;
             /** @description Settings to plan with instead of the saved ones. */
             values?: components["schemas"]["RetentionValues"] | null;
+        };
+        /** PlanVersion */
+        PlanVersion: {
+            /** Version Id */
+            version_id: string;
+            /** Dataset */
+            dataset: string;
+            /** Stage */
+            stage: string;
+            /** Rows */
+            rows: number;
+            /** Bytes */
+            bytes: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Why */
+            why: string;
         };
         /**
          * PositionalEncoding
@@ -3685,6 +3938,50 @@ export interface components {
             /** Total Ms */
             total_ms: number;
         };
+        /** PretrainedList */
+        PretrainedList: {
+            /** Items */
+            items: components["schemas"]["PretrainedModel"][];
+            /** Disk Bytes */
+            disk_bytes: number;
+        };
+        /** PretrainedModel */
+        PretrainedModel: {
+            /** Name */
+            name: string;
+            /** Display */
+            display: string;
+            /** Role */
+            role: string;
+            /** Uses */
+            uses: string;
+            /** Stops */
+            stops: string;
+            /** Repo Id */
+            repo_id: string;
+            /** Revision */
+            revision: string;
+            /** Licence */
+            licence: string;
+            /** Purpose */
+            purpose: string;
+            /** Catalog Bytes */
+            catalog_bytes: number;
+            /** Weights Bytes */
+            weights_bytes: number;
+            /** Files */
+            files: number;
+            /** Pulled */
+            pulled: boolean;
+            /** Pulled At */
+            pulled_at: string | null;
+            /** Disk Bytes */
+            disk_bytes: number;
+            /** Folder */
+            folder: string;
+            /** Pull Command */
+            pull_command: string;
+        };
         /** PreviewRequest */
         PreviewRequest: {
             /**
@@ -3768,6 +4065,70 @@ export interface components {
             torch_max_allocated_mb: number | null;
             /** Cpu Cores */
             cpu_cores?: number | null;
+        };
+        /** PurgePlan */
+        PurgePlan: {
+            /** Datasets */
+            datasets: components["schemas"]["PlanDataset"][];
+            /** Versions */
+            versions: components["schemas"]["PlanVersion"][];
+            /** Jobs */
+            jobs: components["schemas"]["PlanJob"][];
+            /** Lineages */
+            lineages: components["schemas"]["PlanLineage"][];
+            /** Model Versions */
+            model_versions: components["schemas"]["PlanModelVersion"][];
+            /** Pretrained */
+            pretrained: components["schemas"]["PlanPretrained"][];
+            /** Blocked */
+            blocked: components["schemas"]["PlanBlocked"][];
+            counts: components["schemas"]["PlanCounts"];
+            /** Bytes To Free */
+            bytes_to_free: number;
+            /** Blob Bytes Estimate */
+            blob_bytes_estimate: number;
+            /** Sweep */
+            sweep: boolean;
+            /** Token */
+            token: string;
+        };
+        /**
+         * PurgeRequest
+         * @description What to delete (ADR-0024 rule 1). Any mix; at least one target.
+         */
+        PurgeRequest: {
+            /**
+             * Datasets
+             * @description Dataset slugs: each with every version, or not at all.
+             */
+            datasets?: string[];
+            /**
+             * Versions
+             * @description Dataset version IDs: each with its later versions.
+             */
+            versions?: string[];
+            /**
+             * Jobs
+             * @description Job IDs: finished jobs only.
+             */
+            jobs?: string[];
+            /** @description Every finished job created in this range: a period's group. */
+            job_range?: components["schemas"]["JobRange"] | null;
+            /**
+             * Lineages
+             * @description Model lineage IDs: each with every version, its base included.
+             */
+            lineages?: string[];
+            /**
+             * Model Versions
+             * @description Model version IDs: not a base on its own.
+             */
+            model_versions?: string[];
+            /**
+             * Pretrained
+             * @description Catalog names of downloaded models: their files only.
+             */
+            pretrained?: string[];
         };
         /** RNN */
         RNN: {
@@ -4362,6 +4723,12 @@ export interface components {
             matched: number;
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** RunBody */
+        RunBody: {
+            request: components["schemas"]["PurgeRequest"];
+            /** Token */
+            token: string;
         };
         /** RunRequest */
         RunRequest: {
@@ -7808,6 +8175,39 @@ export interface operations {
             };
         };
     };
+    delete_sessions_api_v1_chat_sessions_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteSessions"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedSessions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     spec_schema_api_v1_model_specs_schema_get: {
         parameters: {
             query?: never;
@@ -8186,6 +8586,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    purge_plan_api_v1_purge_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurgeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurgePlan"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    purge_run_api_v1_purge_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description plan_changed: confirm the new plan, in `plan` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pretrained_models_api_v1_pretrained_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PretrainedList"];
                 };
             };
         };

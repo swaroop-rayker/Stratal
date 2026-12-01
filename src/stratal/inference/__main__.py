@@ -54,8 +54,9 @@ def main() -> int:
         sink=StreamSink(events),
     )
     holder.attach_llm(llm)
+    retriever = Retriever(engine=get_engine(), data_dir=settings.data_dir)
     rag = RagService(
-        retriever=Retriever(engine=get_engine(), data_dir=settings.data_dir),
+        retriever=retriever,
         llm=llm,
         engine=get_engine(),
         sink=StreamSink(events),
@@ -78,6 +79,7 @@ def main() -> int:
         llm,
         rag,
         ImageSearch(engine=get_engine(), data_dir=settings.data_dir),
+        retriever,
     )
     log.info("inference_started", port=settings.inference_port, status=holder.status())
     uvicorn.run(app, host="0.0.0.0", port=settings.inference_port, log_config=None)

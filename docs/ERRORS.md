@@ -35,6 +35,15 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-029 — The first live purge dropped every cached CLIP score
+- **Date:** 2026-11-29
+- **Seen:** The M12c G3 check deleted a temporary 20-image dataset (`m12c-temp`, `job_0165`). The sweep reported `derivations_dropped: 21351`; afterwards `derivations` held no `clip_score` row at all, though no image it scored was gone.
+- **Where:** M12c, the purge's blob sweep (`stratal.purge.sweep`), DATA-3.6, ADR-0024 rule 8
+- **Cause:** The sweep drops a cached derivation of an image kind when no remaining manifest names its input hash. `clip_score` was in that list, but it is keyed by `pair_key(image, caption)`, a hash of the image–caption pair, which no manifest names, so every score looked orphaned. The integration test planted only `phash` rows, keyed by a file's hash.
+- **Fix:** `IMAGE_KINDS` holds only the kinds keyed by a file's hash (`phash`, `preprocess`, `caption`, `clip_image_embedding`); `clip_score` is kept. No version lost data: each label manifest holds its own captions and scores. What was lost is the cache: the next label run over those images computes their CLIP scores again on the GPU. They can be rebuilt from the label manifests (`derived_sha256`, `caption`, `clip_score`), if the owner wants.
+- **Guard:** `test_DATA_3_6_cached_facts_about_gone_images_are_dropped` plants a pair-keyed `clip_score` and requires it kept; run against the old rule on 2026-12-01, it fails.
+- **Status:** verified. The cache was rebuilt on 2026-12-01 from the nine label manifests, with the owner's OK: 21,351 pairs, one per cached caption, no disagreement between versions, under the parameter hash the label stage computes (its sibling hashes reproduce the surviving rows'). Their values are the manifests' 32-bit ones
+
 ### E-028 — A classical model on the 2-million-row table was killed for memory
 
 - **Date:** 2026-11-28
@@ -52,6 +61,7 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 - **Date:** 2026-11-29
 - **Seen:** The new scale test (`tests/acceptance/test_NFR_2_scale.py`) ingested, cleaned and split a synthetic 2,000,000-row table shaped like the household power data. The pipeline (`job_0145`) completed, but its process peaked at 1,879 MiB of `worker-cpu`'s 1,900 (1,884 MiB on the first run, `job_0143`). Ingest stayed near 870 MiB; the split stage held 1.6 to 1.88 GB for about five minutes while it logged "Grouping 1,976,058 accepted records into 1,976,058 groups · stratified by target quintile".
+- **Seen again, 2026-12-01:** a fresh run of the same build (`job_0168`, after M12c deleted scale-2m) peaked at 1,934 MiB in the split (ingest 726, clean 995), above the 1,900 the scale test allows any job, so its setup failed; the kernel recorded 34,011 hits of the memory ceiling and no OOM kill. M12c changes no split code, image or dependency; `main` was not run for comparison. Process figures count shared pages, so they can pass the container's limit. A rerun reuses the split and passes, which does not measure it.
 - **Where:** M10's split for records (DATA-4.1 to DATA-4.4, 👤 the owner's), on a tabular version; NFR-2.
 - **Cause:** Not yet investigated in detail. The split holds every accepted row's group, stratum and assignment in memory at once, as Python objects; 1.98 million single-row groups make that about a gigabyte.
 - **Fix:** Not decided. It is the owner's unit. A slightly larger table would be killed.

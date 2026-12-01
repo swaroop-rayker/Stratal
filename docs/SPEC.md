@@ -97,6 +97,11 @@ This document is the source of truth for what Stratal must do. It restates every
   - `DATA-3.4.AC1` a new version adds only manifest bytes plus any new files.
 - **DATA-3.5** `[P2][2]` The system shall show a diff between two versions (rows added/removed/changed).
   - `DATA-3.5.AC1` diff report lists the changes correctly.
+- **DATA-3.6** `[P1][2]` `⚑ CL-19` The user shall be able to delete datasets and dataset versions permanently, after a dry run that lists what goes. A version's later versions go with it; a version any model or study was trained or tuned on is refused, with those listed, until they are deleted first; files no remaining version, index or vocabulary uses are removed, and the bytes freed are reported ([ADR-0024](decisions/ADR-0024-deleting-data.md)).
+  - `DATA-3.6.AC1` after a purge, INV-02, INV-03 and INV-04 hold, a blob another dataset still uses is kept, and the plan's bytes are freed.
+  - `DATA-3.6.AC2` a version a model was trained on is refused, and so is every selected version above it.
+- **DATA-3.7** `[P2][2]` `⚑ CL-19` SCR-02 shall group a dataset's versions by the run (job) that made them, so one ingest → clean → … cycle reads as one group.
+  - `DATA-3.7.AC1` versions made by one pipeline job share a group, whose header names the job and its stages.
 
 #### DATA-4 Train/Val/Test Splits
 
@@ -202,6 +207,8 @@ This document is the source of truth for what Stratal must do. It restates every
   - `RUN-1.10.AC1` a run started from a version begins with that version's exact weights (its first validation loss equals the parent's on the same data) and registers with it as parent.
   - `RUN-1.10.AC2` frozen layers' weights are unchanged after the run; the other layers' are changed.
   - `RUN-1.10.AC3` a version whose output size or input shape differs from the new dataset's is refused before the run with the mismatch named, unless the head is reset (`reset_head: true`), which re-initialises only the locked head.
+- **RUN-1.11** `[P1][2]` `⚑ CL-19` The user shall be able to delete finished jobs' history (the job, its stages, transitions, events, process samples and folder): one job, a selection, or every job of a time period. Queued, running, paused and stalled jobs are refused. What a job made stays, its "made by" link shown as a deleted job ([ADR-0024](decisions/ADR-0024-deleting-data.md)).
+  - `RUN-1.11.AC1` deleting a period's jobs removes exactly the finished jobs created in it, including ones not loaded on the page, and nulls every reference to them.
 
 > **Added at the owner's request on 2026-11-19** ("add it as a requirement"), for M11: fine-tuning models built in the builder, which the plan otherwise covers only for SD 1.5, the LLM and MarianMT (IMG-1.2, LLM-5.1, TRANS-1.2). Full-weight continuation, not adapters; REG-1.3's adapters stay with those three.
 
@@ -264,6 +271,8 @@ This document is the source of truth for what Stratal must do. It restates every
   - `REG-1.3.AC1` a fine-tune version is MBs, not GBs.
 - **REG-1.4** `[P0][2]` The system shall expose inference via FastAPI endpoints for each registered model.
   - `REG-1.4.AC1` /predict returns results for a sample input.
+- **REG-1.5** `[P1][2]` `⚑ CL-19` The registry screen shall list the pretrained models on the allow-list: role and use, revision, licence, size, and whether each is pulled and verified; and remove a pulled model's files after a warning that names what stops working until it is pulled again. Refused while a running job uses it or inference is answering with it; pulling again is a download, shown as its command.
+  - `REG-1.5.AC1` the list matches the catalog and the stamp files; a removal frees the folder and refuses a model in use.
 
 #### REG-2 Weight Retention Policy
 
@@ -297,6 +306,13 @@ Everything in between is deleted unless the user opts to keep it.
 - **REG-2.11** `[P1][2]` The registry UI shall show disk usage per lineage (base / latest / intermediate / pinned / checkpoints).
   - `REG-2.11.AC1` totals match actual bytes on disk.
 
+#### REG-3 Deleting models `⚑ CL-19`
+
+Retention (REG-2) deletes weights and keeps every version's metadata. REG-3 is the owner's own, permanent deletion ([ADR-0024](decisions/ADR-0024-deleting-data.md)).
+
+- **REG-3.1** `[P1][2]` The user shall be able to delete model lineages, or chosen versions, permanently (weights and metadata), after a warning that lists them and the space freed. REG-2.8's guards apply (loaded for inference, an active run starts from it, a fine-tune's parent); a lineage's base goes only with the whole lineage; a deleted version's successors are re-linked to its parent.
+  - `REG-3.1.AC1` a deleted lineage leaves no row, pin, override, checkpoint link or registry folder; a guarded version is refused with its reason.
+
 Config example (`configs/retention.yaml`):
 
 ```yaml
@@ -323,6 +339,8 @@ retention:
 
 - **LLM-1.1** `[P0][3]` The system shall serve a 1–3B LLM locally (4-bit, via Ollama/llama.cpp).
   - `LLM-1.1.AC1` chat responses within latency NFR.
+- **LLM-1.2** `[P2][3]` `⚑ CL-19` SCR-12 shall group conversations by time period (Today, Yesterday, Previous 7 days, Previous 30 days, Older), and let the user select and delete them, or delete every conversation of a period.
+  - `LLM-1.2.AC1` deleting a period removes exactly its conversations and their messages; their requests' timings stay (NFR-6).
 - **LLM-2.1** `[P0][3]` RAG: ingest a text corpus, chunk it, embed it, index it (FAISS), retrieve top-k, generate an answer with citations.
   - `LLM-2.1.AC1` answers cite the correct source chunks.
 - **LLM-2.2** `[P0][3]` RAG retrieval shall be evaluated with hit@k on a hand-labeled question set.
@@ -362,6 +380,7 @@ retention:
 
 - **UI-1.1** `[P0][5]` Chat UI with manual model selection and auto (router) mode.
   - `UI-1.1.AC1` both modes work for all model types.
+  - `⚑ CL-19` Its manual LLM choice is pulled forward to M12c: `UI-1.1.AC2` the chat lists the pulled LLMs on the allow-list, and an answer comes from the one picked, named in its footer.
 - **UI-2.1** `[P0][2]` Engineer dashboard: datasets and versions, lineage graph, jobs with live metrics.
   - `UI-2.1.AC1` all three views render real data.
 - **UI-2.2** `[P1][2]` Raw vs cleaned data analysis: distributions and rejection reasons per stage.
@@ -831,6 +850,7 @@ Every difference from the input. All entries were approved by the owner on 2026-
 | CL-16 | Section numbers | Section 8 absent; "UI/UX workflow" and "GATE 0" unnumbered | Numbered §8, §9.2 and §9.3 | So every part can be cited |
 | CL-17 | DATA-2 | (unstated) | "Remove" means mark and keep, with duplicate-group IDs | Needed for leakage-safe splits in DATA-4 |
 | CL-18 | NFR-2 | (no acceptance criterion for training) | `NFR-2.AC2` to `AC4`: the train stage streams tables and texts (owner-implemented) | Accepted 2026-11-28. A 2-million-row table could not be trained: the stage loaded and encoded every row first. E-024 to E-026 fixed the same flaw elsewhere. [ADR-0023](decisions/ADR-0023-streaming-training.md) |
+| CL-19 | DATA-3, RUN-1, REG-1, REG-3 (new), LLM-1, UI-1.1 | (no way to delete data; versions listed flat; chats in Today and Earlier; one LLM, not choosable; downloaded models not shown) | DATA-3.6, DATA-3.7, RUN-1.11, REG-1.5, REG-3.1, LLM-1.2 added; UI-1.1's manual LLM choice pulled forward | Accepted 2026-11-29 with the M12c plan: the owner asked to delete datasets, versions, jobs, models and chats, to group versions by run and chats by period, to pick the LLM, and to see the downloaded models. [ADR-0024](decisions/ADR-0024-deleting-data.md) |
 
 ## Appendix B — Open clarifications (not yet approved)
 

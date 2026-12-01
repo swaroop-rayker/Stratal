@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **v5 approved by the owner on 2026-11-27** (phase 3, M12: SCR-12's phase-3 slice, corpora and indexes on SCR-02 and SCR-03, the retrieval report on SCR-06, Flow 5 in steps, Flow 7; open point 8). **v4, amended on 2026-11-24 at the owner's request, the amendment approved the same day**: the *Start pipeline* drawer, type first (DATA-1.4, DATA-5.2, DATA-7.1; M11b scope, commit `3c9e48e`; open point 7). **v4 approved by the owner on 2026-11-24** (tabular transforms, M11b, DATA-7.1–7.5: SCR-15 the transform editor, SCR-03's *Columns* tab and *Transform…* action, Flow 6; open point 6). **v3, approved by the owner on 2026-11-20** (Gate 1 revision: choosing the model kind after the split — the *Train a model* drawer, SCR-03, SCR-08, SCR-09, SCR-11, Flow 4 steps 1–3; open point 5). v2 approved by the owner on 2026-11-17 (phase-2 screens detailed in §3a, Flow 4 in steps, Flow 3's phase-2 part). v1 approved 2026-11-15. Changes from here on are new versions and need approval |
+| Status | **v6 approved by the owner on 2026-11-29**: M12c, housekeeping and model choice (DATA-3.6, DATA-3.7, RUN-1.11, REG-3.1, REG-1.5, LLM-1.2, a slice of UI-1.1; ADR-0024): §3c, open point 9. **v5 approved by the owner on 2026-11-27** (phase 3, M12: SCR-12's phase-3 slice, corpora and indexes on SCR-02 and SCR-03, the retrieval report on SCR-06, Flow 5 in steps, Flow 7; open point 8). **v4, amended on 2026-11-24 at the owner's request, the amendment approved the same day**: the *Start pipeline* drawer, type first (DATA-1.4, DATA-5.2, DATA-7.1; M11b scope, commit `3c9e48e`; open point 7). **v4 approved by the owner on 2026-11-24** (tabular transforms, M11b, DATA-7.1–7.5: SCR-15 the transform editor, SCR-03's *Columns* tab and *Transform…* action, Flow 6; open point 6). **v3, approved by the owner on 2026-11-20** (Gate 1 revision: choosing the model kind after the split — the *Train a model* drawer, SCR-03, SCR-08, SCR-09, SCR-11, Flow 4 steps 1–3; open point 5). v2 approved by the owner on 2026-11-17 (phase-2 screens detailed in §3a, Flow 4 in steps, Flow 3's phase-2 part). v1 approved 2026-11-15. Changes from here on are new versions and need approval |
 | Builds on | [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) v1 (Gate 0, approved 2026-11-15) |
 | Data sources | Endpoints are from [API.md](API.md). Phase-2 screens name the endpoints their milestone adds (*planned*). Phase-3 to phase-5 interfaces are not specified yet, so those screens are outlines and are detailed at their phase kickoff |
 | Approvals | Logged in [design/APPROVALS.md](design/APPROVALS.md) |
@@ -23,17 +23,17 @@ This file lists every screen with its purpose, the requirements it serves, the d
 | ID | Screen | Route | Phase | Requirements | Built in |
 |---|---|---|---|---|---|
 | SCR-01 | App shell and navigation | (wraps all) | 1 | all; UI-2.1 slice, MON-1.4, MON-2.1 | M6 |
-| SCR-02 | Datasets and versions | `/datasets`, `/datasets/:slug` | 1 | DATA-3.1, DATA-3.2, DATA-3.4, UI-2.1; DATA-1.4, DATA-5.2 (*Start pipeline* drawer, v4); DATA-5.3, LLM-2.1 (corpora, v5) | M6; drawer type first in M11b; corpus types in M12 |
+| SCR-02 | Datasets and versions | `/datasets`, `/datasets/:slug` | 1 | DATA-3.1, DATA-3.2, DATA-3.4, UI-2.1; DATA-1.4, DATA-5.2 (*Start pipeline* drawer, v4); DATA-5.3, LLM-2.1 (corpora, v5); DATA-3.6, DATA-3.7 (deleting, versions by run, v6) | M6; drawer type first in M11b; corpus types in M12; deleting and runs in M12c |
 | SCR-03 | Version detail and lineage | `/versions/:version_id` | 1 (UI-2.2 part in 2) | DATA-3.3, DATA-2.1, DATA-2.2, DATA-6.1, DATA-5.1, UI-2.1, UI-2.2; DATA-3.5, DATA-2.3; DATA-7.5 (*Columns*); DATA-5.3, LLM-2.1 (documents, chunks, indexes, v5) | M6; v2 additions in M11; *Columns* tab in M11b; corpora in M12 |
 | SCR-04 | Live job view | `/jobs/:job_id` | 1 | MON-4.1, MON-4.2, MON-4.3, MON-1.1–1.5, MON-2.1, 2.3, 2.4, 2.5, MON-3.1; RUN-1.1/1.2 slice | M6 |
 | SCR-05 | Labeling review | `/reviews/:review_id` | 1 | LABEL-1.5 | M6 |
 | SCR-06 | Eval report | `/versions/:version_id/report` | 1 (EVAL-1.2 in 2; retrieval in 3) | EVAL-1.1, EVAL-1.2; LLM-2.2, LLM-2.3 (the retrieval report, v5) | M6; retrieval report in M12 |
-| SCR-07 | Jobs list and queue control | `/jobs` | phase-1 slice, completed in 2 ([open point 1](#6-open-points-for-the-owner)) | RUN-1.1, RUN-1.2 | slice in M6; pause, resume and queue control in M8 |
+| SCR-07 | Jobs list and queue control | `/jobs` | phase-1 slice, completed in 2 ([open point 1](#6-open-points-for-the-owner)) | RUN-1.1, RUN-1.2; RUN-1.11 (deleting history by period, v6) | slice in M6; pause, resume and queue control in M8; deleting in M12c |
 | SCR-08 | Model builder canvas | `/models/build` | 2 | BUILD-1.1–1.9, UI-2.3, DATA-5.5 | M9 |
 | SCR-09 | Training config and HPO setup | `/runs/new` | 2 | BUILD-1.2, BUILD-1.3, HPO-1.1–1.4, ML-1.1, ML-1.4, RUN-1.9, UI-2.3 | M9–M10 |
 | SCR-10 | HPO results | `/studies/:study_id` | 2 | HPO-1.3, HPO-1.4, HPO-1.5 | M10 |
-| SCR-11 | Model registry and comparison | `/models`, `/models/:lineage` | 2 (adapters in 4) | REG-1.1–1.4, REG-2.1–2.11, EVAL-1.2, EVAL-1.3, EVAL-1.4 | M8, M11 |
-| SCR-12 | Chat (manual and auto mode) | `/chat`, `/chat/:session_id` | 3 (a slice, v5), completed in 5 | UI-1.1, LLM-1.1, LLM-2.1, LLM-2.3, LLM-2.4, LLM-3.1, LLM-3.2, IMG-1.1, TRANS-1.1, NFR-6 | manual mode (*LLM*, *RAG*, *Images*) in M12; *Auto* in M13; the rest in M14–M15 |
+| SCR-11 | Model registry and comparison | `/models`, `/models/:lineage` | 2 (adapters in 4) | REG-1.1–1.4, REG-2.1–2.11, EVAL-1.2, EVAL-1.3, EVAL-1.4; REG-3.1, REG-1.5 (deleting, the downloaded models; `/models` redesigned, v6) | M8, M11; M12c |
+| SCR-12 | Chat (manual and auto mode) | `/chat`, `/chat/:session_id` | 3 (a slice, v5), completed in 5 | UI-1.1, LLM-1.1, LLM-2.1, LLM-2.3, LLM-2.4, LLM-3.1, LLM-3.2, IMG-1.1, TRANS-1.1, NFR-6; LLM-1.2 (sessions by period, v6) | manual mode (*LLM*, *RAG*, *Images*) in M12; the LLM picker and sessions by period in M12c; *Auto* in M13; the rest in M14–M15 |
 | SCR-13 | System monitor | `/system` | 2 | MON-2.1–2.7, MON-3.2, MON-3.3, MON-4.4, MON-4.5, RUN-1.6 | M11 |
 | SCR-14 | Settings | `/settings` | 2 | UI-2.3; thresholds for MON-2.2, MON-2.6, RUN-1.6, RUN-1.7; REG-2.3, REG-2.4; LLM-2.3 (the abstention threshold, v5) | M8–M11; retrieval section in M12 |
 | SCR-15 | Transform editor (v4) | `/versions/:version_id/transform` | 2 | DATA-7.1–7.5, UI-2.3 | M11b |
@@ -431,7 +431,7 @@ From [ADR-0021](decisions/ADR-0021-llm-serving.md) (LLM serving) and [ADR-0022](
 - *Refused or failed:* the answer bubble shows the problem's `code`, `detail` and `suggested_action` (ADR-0011) with *Retry*: `gpu_busy` naming the job (link), `llm_busy` ("Two answers are ahead of this one"), `llm_unavailable`, `vram_insufficient`, `no_image_embeddings`. The person's message stays, so *Retry* resends it.
 - *Stream lost:* "Reconnecting…", then the answer is fetched from the session when it has finished.
 
-**Not on this screen in M12.** *Auto* and the router's fallback messages (M13); the assistant's tools (LLM-4.1, M13); image generation and translation (phases 4 and 5); a choice of LLM (one model, decision 1); editing or regenerating an answer.
+**Not on this screen in M12.** *Auto* and the router's fallback messages (M13); the assistant's tools (LLM-4.1, M13); image generation and translation (phases 4 and 5); a choice of LLM (one model, decision 1; added in M12c, v6 §3c); editing or regenerating an answer.
 
 ### SCR-02 and the *Start pipeline* drawer: corpora (v5, M12)
 
@@ -483,6 +483,47 @@ One section, generated from its schema like the others: the abstention threshold
 ### Other screens touched by v5, with no new region
 
 SCR-04's timeline shows `chunk`, `index` and `retrieval_eval` like any other stage; `index` reports progress per batch of embedded chunks and how many vectors came from the cache. SCR-13's load and unload events (MON-3.3) include the LLM's, with NVML's figures and "no PyTorch figure for Ollama" (ADR-0021 rule 6).
+
+## 3c. Housekeeping and model choice (v6, M12c)
+
+M12c adds deleting, grouping and the LLM picker to screens that exist, with **no redesign of those screens** (the owner's instruction, 2026-11-29): only checkboxes, group headers, buttons, one dialog and their states. The one redesign is SCR-11's `/models` page, which gains the downloaded models. Everything follows ADR-0024 (deleting) and the design system v1; nothing new is coloured outside its tokens.
+
+### Shared parts
+
+| Part | What it is | States |
+|---|---|---|
+| Row checkbox | A native checkbox in the accent colour, as on SCR-11's compare picker (approved M11), in its own first column. Clicking it selects; clicking the row still opens it | unchecked, checked, focus, disabled with its reason as a tooltip and in the accessible name ("job_0164 is running: finish or cancel it first") |
+| Group header | A section row (SCR-07's section row, approved M8) with a checkbox for the whole group, the group's name and count, and *Delete all…* on the right | unchecked, partly selected (indeterminate), checked; *Delete all…* disabled when nothing in the group can go |
+| Bulk bar | Replaces the toolbar's right side while anything is selected: "3 selected · 1.2 GB", *Clear*, *Delete…* (danger). `Esc` clears | hidden (nothing selected), shown, busy (a purge is queued: *Delete…* disabled, "Deleting… job_0164") |
+| Deletion warning | The approved `ConfirmDeletion` (SCR-11, REG-2.10), generalised: the title names what goes; **What goes** lists it, each with why ("selected", "a later version of ds_7cd1…", "in scale-2m"); **Kept** lists each refusal with its reason and the IDs causing it, as links; **Space** gives the bytes freed now and "up to N more" from the blob sweep; whole datasets and whole models need the name typed; focus starts on *Keep them* | loading (the plan), ready, nothing to delete (everything refused: *Delete permanently* disabled), plan changed (409 `plan_changed`: the new plan replaces the old under a warning line, to confirm again), error with *Retry* |
+| Toasts | Queued ("Deleting scale-2m… job_0164", a link to SCR-04), done ("Deleted scale-2m: 6 versions; freed 2.1 GB"), refused (`model_busy`, or `plan_changed` after the dialog closed) | info, success, danger |
+| Periods | Today, Yesterday, Previous 7 days, Previous 30 days, Older, in local time, computed in the browser; *Delete all…* sends the period's exact start and end, so it covers rows not loaded yet | a period with nothing in it is not shown |
+
+### Per screen
+
+| Screen | Adds | Endpoints |
+|---|---|---|
+| SCR-02 dataset list | A checkbox per dataset and the bulk bar (*Delete…* takes whole datasets). A dataset models were trained on is refused in the warning, which names the models as links. One selection at a time per screen: checking a dataset clears a version selection, and back | `POST /purge/plan`, `POST /purge/run` |
+| SCR-02 versions | **Group by run** (DATA-3.7), on by default: one group per creating job, newest first, its header "job_0145 · pipeline · completed · ingest → clean_table → split · 3 versions · 895 MB", linking to SCR-04; versions with no job recorded (made before M2, or their job deleted) under "No run recorded". A switch turns grouping off (today's flat list). A checkbox per version; checking one checks its later versions too, shown checked and disabled with "goes with ds_7cd1…" | `GET /datasets/{slug}/versions` (`created_by_job_id`), as today |
+| SCR-07 | Rows grouped by period under group headers with *Delete all…*; a checkbox per row, disabled on queued, running, paused and stalled jobs; the bulk bar. What a job made stays: SCR-02 and SCR-11 show its link as "deleted job" | `POST /purge/plan` with `jobs` or `job_range` |
+| SCR-11 lineage page | *Delete model…* (danger) beside *Train again…*; a checkbox per version (the base's disabled: "The base goes with the whole model"); the bulk bar | `POST /purge/plan` with `lineages` or `model_versions` |
+| SCR-11 `/models` | Redesigned (below) | |
+| SCR-12 sessions | Sessions grouped by period, each header with its checkbox and *Delete all…*; *Select* at the top of the list turns the checkboxes on (a click then selects instead of opening); the bulk bar at the list's foot. Deleting one session stays as it is | `POST /chat/sessions/delete` (`ids`, or `updated_from` and `updated_to`) |
+| SCR-12 composer | **Model** select beside the mode control, in *LLM* and *RAG* (hidden in *Images*, which uses CLIP): the pulled LLMs, the default marked; with one LLM it shows that one and "1 pulled". A model removed since is refused with its reason (422 on `model`) | `GET /chat/sources` (`llms`), `POST /chat` (`model`) |
+
+### SCR-11 `/models`, redesigned (REG-3.1, REG-1.5)
+
+**Purpose.** Everything that holds model weights on this laptop: what was trained here and what was downloaded, and what each costs on disk.
+
+| Region | Shows | Source | Live |
+|---|---|---|---|
+| Disk summary | Three tiles: trained weights (lineages, versions), checkpoints, downloaded models (pulled of the allow-list); one bar of the three against each other | `GET /models`, `GET /pretrained-models` | after a purge or a retention run |
+| Trained here | Today's lineage table (filters, search, open a lineage), with a checkbox per lineage and the bulk bar; a lineage that cannot go now says why (loaded for inference, a run training into it) | `GET /models` | as today |
+| Downloaded | One row per allow-list model: display name and catalog name, role, what uses it, revision, licence, size on disk, when pulled, state (*Verified*, *Not pulled*, *In use by job_…*); *Remove files…* on each pulled row; *Pull command* (copy) on each row not pulled, since a pull is a download the owner runs | `GET /pretrained-models` | |
+
+**Actions.** *Remove files…* opens the deletion warning, which names what stops working until the model is pulled again ("chat answers (LLM and RAG)") and gives the pull command. *Delete…* for lineages as above. *Compare…* and *Train a model…* as today.
+
+**States.** Loading (each section's skeleton); nothing trained ("No models trained yet", *Train a model…*); nothing pulled ("No downloaded models", with the pull command); an error per section with *Retry*; a removal queued (the row reads "Removing… job_0165").
 
 ## 4. Later screens (outline)
 
@@ -646,6 +687,15 @@ The M11b demo on the wine table (MILESTONES.md, M11b *Done when*), from its raw 
 
    **Decided 2026-11-27 by the owner: the recommended option in each of (a) to (g)** ("Approved"). Sessions kept and listed, deletable with a confirmation; *LLM* sends the last turns up to 1,000 tokens, *RAG* and *Images* the message only; `[n]` links with the sources under the answer; *Images* a third mode; the threshold set from SCR-06 with a confirmation, and on SCR-14; *Stop* keeps the partial answer, marked "stopped"; Gate 2 in the order SCR-12, SCR-03 for corpora, SCR-06's retrieval report.
 
+9. **M12c's controls (v6, open for Gate 1).**
+   - **(a) Selecting a version selects its later versions.** *Recommended:* yes, shown checked and disabled, since they go with it anyway (INV-03); the warning lists them again. The alternative leaves them unchecked and lists them only in the warning.
+   - **(b) Versions grouped by run by default.** *Recommended:* on, with a switch back to the flat list. The alternative is off by default.
+   - **(c) Selecting chats.** *Recommended:* a *Select* button turns the checkboxes on, so a click still opens a conversation. The alternative shows the checkboxes always, in a narrow list.
+   - **(d) Typing a phrase.** *Recommended:* only for whole datasets and whole models, like retention's typed phrase today, in the form `delete 2 datasets` or `delete 8 versions` (a model's name holds a " · ", awkward to type); versions, jobs, chats and downloaded models (which can be pulled again) are confirmed with the button. The alternative types a phrase for every deletion.
+   - **(e) Gate 2.** One hi-fi sheet of the controls in place on each screen (`M12c-controls_v1.html`) and the `/models` hi-fi (`SCR-11models_v1.html`), no low-fi (the owner's choice, 2026-11-29).
+
+   **Decided 2026-11-29 by the owner: the recommended option in each of (a) to (d)**, and (e) as chosen ("Approved"). Later versions selected with a version, shown checked and disabled; grouped by run by default; *Select* for chats; a typed phrase only for whole datasets and models.
+
 ## Revision history
 
 | Version | Date | Changes |
@@ -654,4 +704,5 @@ The M11b demo on the wine table (MILESTONES.md, M11b *Done when*), from its raw 
 | v2 | 2026-11-17 | Phase-2 kickoff: §3a details SCR-04 v2 (training runs), SCR-07 v2 (pause, resume), SCR-08 to SCR-11, SCR-13, SCR-14 and SCR-03's M11 additions, from the approved phase-2 plan and ADR-0014 to ADR-0016; Flow 4 in steps; Flow 3's phase-2 part. Approved by the owner the same day |
 | v3 | 2026-11-20 | Choosing the model kind after the split (ML-1.1, BUILD-1.3, UI-2.1; the owner's request of 2026-11-20): the *Train a model* drawer (step 1 the split version with its type and task, step 2 the kinds it allows, *Classical* greyed with its reason off tables); SCR-03 and SCR-11 open it, replacing *Build a model…*; SCR-08's dataset selects filled from step 1; SCR-09 receives the chosen kind with *Change…* and entry rules, its empty state reworded; *Train again…*, SCR-10's and SCR-04's starts unchanged; Flow 4's summary and steps 1–3 rewritten, with a table variant; open point 5. Approved by the owner the same day, with the recommended option in each of point 5's choices. Corrected with the approval of the entry's low-fi wireframe (same day): step 1 and SCR-03's button take `tokenize` versions for labelled text as well as `split` versions |
 | v5 | 2026-11-27 | Phase 3, M12 (LLM-1.1, LLM-2.1–2.4, DATA-5.3, NFR-6; ADR-0021 and ADR-0022, M12 decisions 7–9): §3b details SCR-12's phase-3 slice (manual mode *LLM*, *RAG*, *Images*; sessions, streaming answers, sources and citations, abstention, image results, the answer footer, the GPU line, its states; *Auto* hidden until M13), the *Start pipeline* drawer's two corpus types, SCR-03 for documents, chunks, indexes and instruction pairs, SCR-06's retrieval report (hit@k, other index versions, relevance against the threshold, missed questions), SCR-14's retrieval section; the inventory and navigation map; §4's *Not yet placed* updated; Flow 5's manual mode in steps; Flow 7, the retrieval demo; open point 8 (a)–(g). Approved by the owner the same day, with the recommended option in each of point 8's choices |
+| v6 | 2026-11-29 | M12c, housekeeping and model choice (DATA-3.6, DATA-3.7, RUN-1.11, REG-3.1, REG-1.5, LLM-1.2, UI-1.1's slice; ADR-0024): §3c with the shared parts (row checkbox, group header, bulk bar, the generalised deletion warning, toasts, periods), the controls per screen (SCR-02, SCR-07, SCR-11's lineage page, SCR-12's sessions and composer) and SCR-11 `/models` redesigned with *Downloaded*; the inventory rows of SCR-02, SCR-07, SCR-11 and SCR-12; open point 9 (a)–(e). Approved by the owner the same day, with the recommended option in each of point 9's choices |
 | v4 | 2026-11-24 | Tabular transforms (M11b, DATA-7.1–7.5; kickoff K8, ADR-0019 Addendum B rules 32–33): SCR-15, the transform editor at `/versions/:version_id/transform` (operations list generated from the stage's schema, column fields per step, the resulting schema, a 50-row preview from the stage's own code, *Run*), with its states; SCR-03's *Columns* tab for any tabular version (kind, role, encoding, missing, distinct, distribution) and its *Transform…* / *Edit the transform…* action, always opening on the raw version; the inventory row and navigation map; the screens the new stage touches without a new region; Flow 6, the wine demo; open point 6 (a)–(e). Approved by the owner the same day, with the recommended option in each of point 6's choices. **Amended the same day** at the owner's request (MILESTONES.md M11b scope, `3c9e48e`): the *Start pipeline* drawer, type first (the type before the stages, only its stages in its order, the stop, `transform` reachable, `dataset_type` always sent); the inventory's SCR-02 row; Flow 1 step 1; open point 7 (a)–(d). The amendment approved by the owner the same day, with the recommended option in each of point 7's choices |
