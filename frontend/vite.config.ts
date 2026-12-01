@@ -25,5 +25,8 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["src/test/setup.ts"],
     css: false,
+    // Longer than setup.ts's asyncUtilTimeout, so a slow machine fails on the wait, which says
+    // what was missing, and not on the test.
+    testTimeout: 30_000,
   },
 });
