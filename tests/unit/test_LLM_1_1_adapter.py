@@ -68,17 +68,24 @@ def test_LLM_1_1_model_is_built_from_the_pinned_blob(setup: Any) -> None:
 
 
 def test_LLM_1_1_a_restarted_service_unloads_what_ollama_still_holds(setup: Any) -> None:
-    """inference restarted, ollama did not: the LLM is on the card without the lease."""
-    adapter, api, card, _, sink = setup
+    """inference restarted, ollama did not: the LLM is on the card without the lease. It goes
+    once the lease is held, so the first load finds the true baseline; building the model at
+    start-up touches nothing, since the LLM may be a running refine job's (ADR-0025 rule 18)."""
+    adapter, api, card, owner, sink = setup
     api.created.append(adapter.name)
     api.loaded = True
     card.used = card.base + 1657
     adapter.ensure_model()
-    assert ("unload", adapter.name) in api.calls
-    assert card.used == card.base
-    left = [e for e in sink.events if e.get("type") == "model_unloaded"]
-    assert left and "from before inference started" in left[0]["message"]
+    assert ("unload", adapter.name) not in api.calls and api.loaded
+    owner.busy_with = "job_0181/refine"
+    with pytest.raises(GpuBusy):
+        _answer(adapter)
+    assert api.loaded, "a running job keeps its LLM"
+    owner.busy_with = None
     events = _answer(adapter)
+    assert ("unload", adapter.name) in api.calls
+    left = [e for e in sink.events if e.get("type") == "model_unloaded"]
+    assert left and "left on the GPU with nobody using it" in left[0]["message"]
     assert events[0]["cold_start"] is True
     loaded = next(e for e in sink.events if e.get("type") == "model_loaded")
     assert loaded["metrics"]["card_used_mb_before"] == card.base  # the true baseline

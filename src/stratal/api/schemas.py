@@ -317,6 +317,16 @@ class Row(BaseModel):
     chat_format: str | None = None
     """M12: an instruction pair as the model will see it (the pairs' adapter, ADR-0022 rule 2).
     Not in the manifest; made from ``record`` when the rows are read."""
+    refined_subject: str | None = None
+    """M13 (LABEL-1.6): the LLM's structured caption; the raw one stays in ``caption``."""
+    refined_attributes: list[str] | None = None
+    refined_setting: str | None = None
+    refined_style: str | None = None
+    refined_caption: str | None = None
+    refine_model: str | None = None
+    refine_model_revision: str | None = None
+    refine_reason: str | None = None
+    """M13: why an accepted row has no refined caption."""
 
 
 class RowPage(_Model):

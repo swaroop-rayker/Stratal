@@ -114,3 +114,38 @@ def test_LLM_1_1_gpu_busy_names_the_job(service: Any) -> None:
         assert not any(c[0] == "load" for c in api.calls)
     finally:
         job.release()
+
+
+def test_BUG6_an_llm_left_on_the_card_by_a_killed_job_is_cleared(service: Any) -> None:
+    """A killed refine job frees its lease and leaves the LLM in Ollama (ADR-0025 rule 18)."""
+    holder, llm, api, card = service
+    api.created.append(llm.name)
+    api.loaded = True
+    card.used = card.base + 1657
+    holder.tick()
+    assert not api.loaded and card.used == card.base
+    assert holder.status()["lease_held"] is False
+
+
+def test_BUG6_a_running_jobs_llm_is_never_touched(service: Any) -> None:
+    """inference restarts while a refine job runs: the LLM on the card is the job's."""
+    holder, llm, api, _ = service
+    api.created.append(llm.name)
+    api.loaded = True
+    job = HeldLease(get_engine(), holder="job_0181/refine")
+    assert job.try_acquire()
+    try:
+        holder.tick()
+        llm.ensure_model()
+        assert api.loaded and not any(c[0] == "unload" for c in api.calls)
+    finally:
+        job.release()
+
+
+def test_BUG6_looking_for_leftovers_is_not_done_every_second(service: Any) -> None:
+    holder, _, api, _ = service
+    holder.tick()
+    api.loaded = True
+    api.created.append("stratal-x:1")
+    holder.tick()
+    assert api.loaded, "looked at again only after llm_leftover_check_s"

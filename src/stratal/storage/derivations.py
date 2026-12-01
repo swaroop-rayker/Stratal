@@ -26,6 +26,9 @@ KIND_CAPTION = "caption"
 KIND_CLIP_SCORE = "clip_score"
 KIND_CLIP_IMAGE = "clip_image_embedding"
 """An image's CLIP vector as float16 base64, for semantic clusters (DATA-2.3, ADR-0013 rule 2)."""
+KIND_REFINED_CAPTION = "refined_caption"
+"""An LLM's structured caption (LABEL-1.6), keyed by the raw caption's text, not by a file: the
+purge's sweep must never treat it as an image's (E-029)."""
 
 
 def params_hash(params: Mapping[str, Any]) -> str:

@@ -46,6 +46,7 @@ _EXPECTED: dict[str, tuple[Resource, ...]] = {
     "filter": ("cpu",),
     "evaluate": ("cpu",),
     "label": ("gpu",),
+    "refine": ("gpu",),
     "train_classical": ("cpu",),
     "retention": ("disk",),
 }

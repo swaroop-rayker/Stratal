@@ -584,7 +584,7 @@ class ChatSources(BaseModel):
     """The LLMs the composer offers (UI-1.1): pulled allow-list models of role llm."""
 
 
-IMAGE_STAGES = ("label", "filter", "split")
+IMAGE_STAGES = ("label", "filter", "refine", "split")
 """Versions of image–caption datasets the label stage has run on, so they have CLIP vectors."""
 
 

@@ -29,6 +29,7 @@ class FakeOllama:
         self.blobs: set[str] = set()
         self.created: list[str] = []
         self.loaded = False
+        self.keep_alive: int | str | None = None
         self.offload_all = True
         self.parts: list[dict[str, Any]] = [
             {"message": {"content": "Hello"}, "done": False},
@@ -53,8 +54,9 @@ class FakeOllama:
         self.calls.append(("create", (name, filename, digest, num_ctx)))
         self.created.append(name)
 
-    def load(self, name: str) -> dict[str, Any]:
+    def load(self, name: str, keep_alive: int | str = -1) -> dict[str, Any]:
         self.calls.append(("load", name))
+        self.keep_alive = keep_alive
         self.loaded = True
         if self.card is not None:
             self.card.used += 1657

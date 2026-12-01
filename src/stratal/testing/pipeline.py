@@ -17,6 +17,8 @@ from stratal.data.split_stage import SplitConfig
 from stratal.eval.report import OWNER_STATS, EvaluateConfig
 from stratal.label.filter_stage import FilterConfig
 from stratal.label.filtering import filter_decisions
+from stratal.label.refine_stage import RefineConfig
+from stratal.label.refining import refine_items
 from stratal.label.stage import OWNER_UNITS as LABEL_UNITS
 from stratal.label.stage import LabelConfig
 from stratal.runtime import jobs as job_service
@@ -27,6 +29,7 @@ FAKE_MODULES = (
     "stratal.testing.stages",
     "stratal.testing.fake_clean",
     "stratal.testing.fake_label",
+    "stratal.testing.fake_refine_stage",
     "stratal.testing.fake_split",
     "stratal.testing.fake_eval",
 )
@@ -45,6 +48,14 @@ def restore_real_units() -> None:
     )
     register(
         StageDef("filter", "cpu", FilterConfig, stage_registry.make_filter_runner(filter_decisions))
+    )
+    register(
+        StageDef(
+            "refine",
+            "gpu",
+            RefineConfig,
+            stage_registry.make_refine_runner(stage_registry.real_refiner, refine_items),
+        )
     )
     register(StageDef("split", "cpu", SplitConfig, stage_registry.make_split_runner(SPLIT_UNITS)))
     register(

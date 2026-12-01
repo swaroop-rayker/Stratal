@@ -55,6 +55,7 @@ from stratal.core.errors import (
     Conflict,
     CudaUnavailable,
     GpuBusy,
+    LlmUnavailable,
     NotFound,
     ValidationFailed,
     VramInsufficient,
@@ -243,6 +244,7 @@ class ModelHolder:
         self._loaded: _Loaded | None = None
         self._manager: VramManager | None = None
         self._last_gpu_use = 0.0
+        self._last_sweep = float("-inf")
         self._close_written: bool | None = None
         self._llm: Any = None  # stratal.inference.llm.LlmAdapter, once attached (ADR-0021)
 
@@ -731,6 +733,7 @@ class ModelHolder:
         Returns why it released, or ``None``."""
         with self._lock:
             if not self._lease.held:
+                self._sweep_leftovers()
                 return None
             wanted: str | None = None
             with contextlib.suppress(Exception):
@@ -751,6 +754,23 @@ class ModelHolder:
             self._lease.release()
             self._sink.emit(stage="inference", message=f"Released the GPU lease: {reason}")
             return reason
+
+    def _sweep_leftovers(self) -> None:
+        """Unload an LLM Ollama holds while nobody holds the lease: left by a restart of this
+        service or by a job that was killed (ADR-0025 rule 18). The lease is taken first, so
+        a running job's model is never touched."""
+        if self._llm is None:
+            return
+        now = time.monotonic()
+        if now - self._last_sweep < self._settings.llm_leftover_check_s:
+            return
+        self._last_sweep = now
+        with contextlib.suppress(LlmUnavailable):  # Ollama is down: nothing is loaded
+            if self._llm.leftovers() and self._lease.try_acquire():
+                try:
+                    self._llm.clear_leftovers()
+                finally:
+                    self._lease.release()
 
     def run_checks(self, stop: threading.Event) -> None:
         """The background loop: :meth:`tick` every ``inference_check_interval_s``."""

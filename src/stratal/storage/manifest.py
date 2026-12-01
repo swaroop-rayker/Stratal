@@ -89,6 +89,16 @@ _FIELDS: list[tuple[str, pa.DataType]] = [
     ("section", pa.string()),
     ("char_start", pa.int32()),
     ("char_end", pa.int32()),
+    # M13 (LABEL-1.6, ADR-0025 rule 15): the LLM's structured caption, or why there is none.
+    # Nullable and appended, as above. The raw caption stays in ``caption``.
+    ("refined_subject", pa.string()),
+    ("refined_attributes", pa.string()),
+    ("refined_setting", pa.string()),
+    ("refined_style", pa.string()),
+    ("refined_caption", pa.string()),
+    ("refine_model", pa.string()),
+    ("refine_model_revision", pa.string()),
+    ("refine_reason", pa.string()),
 ]
 SCHEMA: pa.Schema = pa.schema(
     [pa.field(name, kind, nullable=name != "row_key") for name, kind in _FIELDS]

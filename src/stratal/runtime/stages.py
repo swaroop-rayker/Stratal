@@ -9,6 +9,7 @@ import dataclasses
 import importlib
 import os
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -45,10 +46,13 @@ from stratal.eval.report import OWNER_STATS, EvaluateConfig, ReportStats, assemb
 from stratal.label import review as reviews
 from stratal.label.filter_stage import FilterConfig, FilterRule, run_filter
 from stratal.label.filtering import filter_decisions
+from stratal.label.refine_stage import OpenRefiner, RefineConfig, RefineLoop, run_refine
+from stratal.label.refining import Refiner, refine_items
 from stratal.label.stage import OWNER_UNITS as LABEL_UNITS
 from stratal.label.stage import LabelConfig, LabelModels, LabelUnits, run_label
 from stratal.ml.params import ClassicalConfig
 from stratal.mon.events import MetricValue
+from stratal.mon.sink import EventSink
 from stratal.runtime.context import JobContext
 from stratal.runtime.gpu_lease import gpu_lease
 from stratal.storage.derivations import PgDerivationCache
@@ -57,7 +61,16 @@ from stratal.train.config import TrainConfig
 Queue = Literal["cpu", "gpu"]
 
 # Order of the phase-1 pipeline (ARCHITECTURE.md §3). Only registered stages run.
-PIPELINE_ORDER = ("ingest", "clean", "preprocess", "label", "filter", "split", "evaluate")
+PIPELINE_ORDER = (
+    "ingest",
+    "clean",
+    "preprocess",
+    "label",
+    "filter",
+    "refine",  # only when the request configures it (LABEL-1.6, ADR-0025 rule 13)
+    "split",
+    "evaluate",
+)
 
 IMAGE_CAPTION = "image_caption"
 PIPELINE_ORDERS: dict[str, tuple[str, ...]] = {
@@ -503,7 +516,7 @@ def _run_transform(run: StageRun) -> StageResult:
 
 
 register(StageDef("transform", "cpu", TransformConfig, _run_transform))
-OPTIONAL_STAGES = frozenset({"transform"})
+OPTIONAL_STAGES = frozenset({"transform", "refine"})
 """Stages a pipeline runs only when the request configures them (rule 25)."""
 
 
@@ -592,6 +605,49 @@ def make_filter_runner(rule: FilterRule) -> Callable[[StageRun], StageResult]:
 
 register(StageDef("label", "gpu", LabelConfig, make_label_runner(real_label_models, LABEL_UNITS)))
 register(StageDef("filter", "cpu", FilterConfig, make_filter_runner(filter_decisions)))
+
+
+def real_refiner(config: RefineConfig, sink: EventSink) -> AbstractContextManager[Refiner]:
+    """The LLM behind Ollama, in the GPU worker."""
+    from stratal.core.settings import get_settings
+    from stratal.label.ollama_refiner import open_ollama_refiner
+
+    return open_ollama_refiner(get_settings(), config, sink)
+
+
+def make_refine_runner(
+    open_refiner: OpenRefiner, loop: RefineLoop
+) -> Callable[[StageRun], StageResult]:
+    """The refine stage's runner. Tests register one built with a fake LLM and loop."""
+
+    def _run_refine(run: StageRun) -> StageResult:
+        def body(given: DerivedInput) -> DerivedOutput:
+            try:
+                result = run_refine(
+                    parent_manifest=given.manifest,
+                    parent_version_id=given.version_id,
+                    data_dir=run.data_dir,
+                    config=RefineConfig.model_validate(given.config),
+                    derive=derive_version_identity,
+                    sink=run.ctx,
+                    cache=PgDerivationCache(run.engine, job_id=run.ctx.job_id),
+                    open_refiner=open_refiner,
+                    loop=loop,
+                    lease=lambda: gpu_lease(
+                        run.engine, holder=f"{run.ctx.job_id}/refine", wait_s=60
+                    ),
+                    checkpoint=run.ctx.raise_if_cancelled,
+                )
+            except NotImplementedError as exc:
+                raise _owner_unit_missing("refine", exc) from None
+            return DerivedOutput(result.record, 0, result.metrics)
+
+        return run_derived_stage(run, stage="refine", config_model=RefineConfig, body=body)
+
+    return _run_refine
+
+
+register(StageDef("refine", "gpu", RefineConfig, make_refine_runner(real_refiner, refine_items)))
 
 
 def make_split_runner(units: SplitUnits) -> Callable[[StageRun], StageResult]:

@@ -5,7 +5,7 @@
 | Mockup | [`screens/SCR-12auto_v1.html`](../screens/SCR-12auto_v1.html), G2 approved 2026-12-01 |
 | Built | `frontend/src/screens/chat/auto.tsx`, `ChatScreen.tsx`, `frontend/src/api/chat.ts`, `frontend/src/styles/scr12.css`; the API and the router behind them (ADR-0025) |
 | Checked | 2026-12-01, live at 1280 × 800 and 1024 × 700, with the real router, Qwen3-1.7B, Florence-2 and coco10k's CLIP vectors |
-| Status | **Waiting for the owner** |
+| Status | **Approved by the owner, 2026-12-01** |
 | Not in this gate | The assistant's look-ups (mockup frame B): its backend is not built yet, so neither is its part of the screen |
 
 ## Seen live

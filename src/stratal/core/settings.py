@@ -77,6 +77,8 @@ class Settings(BaseSettings):
     """Free VRAM needed before loading: the model and a 4,096-token cache (S-11: 1,657 MiB)."""
     llm_unload_wait_s: float = 10.0
     llm_baseline_margin_mb: float = 64.0
+    llm_leftover_check_s: float = 10.0
+    """How often inference looks for an LLM left on the card with nobody using it."""
     llm_max_waiting: int = 4
     llm_num_ctx: int = 4096
     llm_max_tokens: int = 512

@@ -239,6 +239,7 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
+    networks: [default, llm]  # ADR-0025 rule 17: the refine stage drives ollama under its lease
     mem_limit: 2750m  # M12 (ADR-0021 rule 11): peaks 2.08 GiB (phase-2 acceptance), 2.2 GB labelling
 
   inference:
@@ -270,10 +271,10 @@ services:
               capabilities: [gpu]
     mem_limit: 1350m  # M12 (ADR-0021 rule 11): bge-small and CLIP's text tower on the CPU; the sum stays 9,024 MiB
     restart: unless-stopped
-    networks: [default, llm]  # ADR-0021 rule 1: the only service that reaches ollama
+    networks: [default, llm]  # ADR-0021 rule 1: reaches ollama, as worker-gpu does
 
   ollama:
-    # LLM-1.1, ADR-0021: serves the LLM to `inference` only. Pinned by digest; on the
+    # LLM-1.1, ADR-0021: serves the LLM to `inference` and, for refine, to `worker-gpu`. Pinned by digest; on the
     # internal `llm` network, which has no gateway, so it cannot reach any registry
     # (NFR-7). Its model is built by `inference` from the allow-list's verified GGUF file
     # (rule 2); it never pulls. `inference` decides when it loads and unloads (rule 5).

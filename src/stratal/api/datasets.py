@@ -118,6 +118,12 @@ def version_lineage(version_id: str, session: Db) -> Json:
     return browse.lineage_view(session, version_id)
 
 
+def _refined(row: Json) -> None:
+    """The refined attributes as a list: the manifest holds them as JSON text (LABEL-1.6)."""
+    if row.get("refined_attributes") is not None:
+        row["refined_attributes"] = json.loads(row["refined_attributes"])
+
+
 def _pair(record: object) -> Json | None:
     """An instruction pair's record (JSON text in the manifest), or None for anything else."""
     if not isinstance(record, str) or '"instruction"' not in record:
@@ -178,6 +184,7 @@ def version_rows(
         pair = _pair(row.get("record"))
         if pair is not None:
             row["chat_format"] = qwen_chat_format(chat_messages(pair))
+        _refined(row)
     return {
         "items": page.rows,
         "matched": page.matched,
@@ -488,6 +495,8 @@ def semantic_cluster(version_id: str, cluster_id: str, session: Db) -> Json:
     and their split (DATA-2.3, DATA-4.8; SCR-03 v2 frame C)."""
     _, path = registry.manifest_for(session, get_settings().data_dir, version_id)
     page = select_rows(path, equals={"semantic_cluster_id": cluster_id}, limit=200)
+    for row in page.rows:
+        _refined(row)
     if not page.rows:
         raise NotFound(f"No semantic cluster {cluster_id!r} in {version_id}.")
     vectors = _vectors(

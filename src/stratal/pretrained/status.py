@@ -25,7 +25,7 @@ USES: dict[Role, str] = {
 STOPS: dict[Role, str] = {
     "captioner": "label stages that caption with it",
     "clip": "label stages, and image search in chat",
-    "llm": "chat answers (LLM and RAG)",
+    "llm": "chat answers (LLM and RAG), and refining captions",
     "embedding": "building RAG indexes, and RAG questions in chat",
 }
 """What stops working while a model's files are gone."""
@@ -33,7 +33,7 @@ STOPS: dict[Role, str] = {
 ROLE_STAGES: dict[Role, tuple[str, ...]] = {
     "captioner": ("label",),
     "clip": ("label", "filter"),
-    "llm": (),
+    "llm": ("refine",),
     "embedding": ("chunk", "index"),
 }
 """Pipeline stages that load a model of each role: an active job with one of them uses it."""
