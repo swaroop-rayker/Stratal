@@ -59,7 +59,9 @@ export function Toasts() {
     const key = `${job.id}:${job.state}:${String(job.attempt)}`;
     if (seen.current.has(key)) return;
     seen.current.add(key);
-    setToasts((list) => [...list, { key, job }].slice(-4));
+    // A purge's result replaces its "Deleting…".
+    const replaced = (t: Toast) => job.kind === "purge" && t.job.id === job.id;
+    setToasts((list) => [...list.filter((t) => !replaced(t)), { key, job }].slice(-4));
   }, []);
   useFeedMessage("job", onJob);
 
