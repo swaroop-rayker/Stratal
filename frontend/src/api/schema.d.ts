@@ -2137,7 +2137,7 @@ export interface components {
              * @default phase1_dataset
              * @enum {string}
              */
-            kind: "phase1_dataset" | "retrieval";
+            kind: "phase1_dataset" | "retrieval" | "caption_compare";
             /**
              * Question Set
              * @description retrieval: the frozen question set (default: the current one).
@@ -7480,7 +7480,7 @@ export interface operations {
     latest_report_api_v1_versions__version_id__reports_latest_get: {
         parameters: {
             query?: {
-                kind?: "phase1_dataset" | "retrieval";
+                kind?: "phase1_dataset" | "retrieval" | "caption_compare";
             };
             header?: never;
             path: {

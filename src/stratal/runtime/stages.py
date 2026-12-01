@@ -8,14 +8,14 @@ stages register themselves here as their milestones arrive.
 import dataclasses
 import importlib
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from stratal.core.errors import StratalError, ValidationFailed
@@ -41,13 +41,23 @@ from stratal.data.tokenize import TokenizeConfig, run_tokenize
 from stratal.data.transform import TransformConfig
 from stratal.data.transform_stage import run_transform
 from stratal.data.versioning import derive_version_identity
-from stratal.db.models import Dataset, EvalReport
+from stratal.db.models import Dataset, Derivation, EvalReport
+from stratal.eval.caption_compare import compare_captions
+from stratal.eval.caption_report import (
+    CaptionCompareConfig,
+    Compare,
+    ImageVectors,
+    TextEncoder,
+    assemble_caption_report,
+)
 from stratal.eval.report import OWNER_STATS, EvaluateConfig, ReportStats, assemble_phase1_report
 from stratal.label import review as reviews
 from stratal.label.filter_stage import FilterConfig, FilterRule, run_filter
 from stratal.label.filtering import filter_decisions
+from stratal.label.models import Vector
 from stratal.label.refine_stage import OpenRefiner, RefineConfig, RefineLoop, run_refine
 from stratal.label.refining import Refiner, refine_items
+from stratal.label.semantic import unpack_vector
 from stratal.label.stage import OWNER_UNITS as LABEL_UNITS
 from stratal.label.stage import LabelConfig, LabelModels, LabelUnits, run_label
 from stratal.ml.params import ClassicalConfig
@@ -55,7 +65,7 @@ from stratal.mon.events import MetricValue
 from stratal.mon.sink import EventSink
 from stratal.runtime.context import JobContext
 from stratal.runtime.gpu_lease import gpu_lease
-from stratal.storage.derivations import PgDerivationCache
+from stratal.storage.derivations import KIND_CLIP_IMAGE, PgDerivationCache
 from stratal.train.config import TrainConfig
 
 Queue = Literal["cpu", "gpu"]
@@ -873,6 +883,96 @@ def _retrieval_eval_config() -> type[BaseModel]:
 
 
 register(StageDef("retrieval_eval", "cpu", _retrieval_eval_config(), _run_retrieval_eval))
+
+
+def clip_text(data_dir: Path) -> TextEncoder:
+    """CLIP's text tower on the CPU. PyTorch is in the worker images only."""
+    from stratal.inference.image_search import ClipText
+
+    return ClipText(data_dir / "models")
+
+
+def _clip_image_vectors(engine: Engine) -> ImageVectors:
+    """The ``label`` stage's stored vectors. An image labelled under several settings has
+    several; the same one is always taken."""
+
+    def read(shas: Sequence[str]) -> dict[str, Vector]:
+        found: dict[str, Vector] = {}
+        with Session(engine) as session:
+            for sha, value in session.execute(
+                select(Derivation.input_hash, Derivation.value)
+                .where(Derivation.kind == KIND_CLIP_IMAGE, Derivation.input_hash.in_(shas))
+                .order_by(Derivation.params_hash)
+            ):
+                found.setdefault(str(sha), unpack_vector(str(value)))
+        return found
+
+    return read
+
+
+def make_caption_compare_runner(
+    compare: Compare, open_encoder: Callable[[Path], TextEncoder]
+) -> Callable[[StageRun], StageResult]:
+    """The caption comparison's runner (LABEL-1.7). Like ``evaluate`` it writes no version:
+    it stores a report and passes its input on."""
+
+    def _run_caption_compare(run: StageRun) -> StageResult:
+        if run.input_version_id is None:
+            raise StratalError(
+                "Stage caption_compare needs a refine version and was given none.",
+                suggested_action="Build it on a refine version (POST /versions/{id}/reports).",
+            )
+        config = CaptionCompareConfig.model_validate(run.config)
+        with Session(run.engine) as session:
+            version, manifest = registry.manifest_for(session, run.data_dir, run.input_version_id)
+            version_id = version.version_id
+        try:
+            report = assemble_caption_report(
+                manifest=manifest,
+                version_id=version_id,
+                config=config,
+                compare=compare,
+                open_encoder=lambda: open_encoder(run.data_dir),
+                image_vectors=_clip_image_vectors(run.engine),
+                cache=PgDerivationCache(run.engine, job_id=run.ctx.job_id),
+                sink=run.ctx,
+                checkpoint=run.ctx.raise_if_cancelled,
+            )
+        except NotImplementedError as exc:
+            raise _owner_unit_missing("caption_compare", exc) from None
+        with Session(run.engine) as session, session.begin():
+            row = EvalReport(
+                version_id=version_id, kind=config.kind, report=report, job_id=run.ctx.job_id
+            )
+            session.add(row)
+            session.flush()
+            report_id = row.id
+        difference = float(report["comparison"]["difference"]["estimate"])
+        metrics: dict[str, MetricValue] = {
+            "report_id": report_id,
+            "rows_compared": int(report["rows"]["compared"]),
+            "mean_raw": round(float(report["comparison"]["mean_raw"]), 4),
+            "mean_refined": round(float(report["comparison"]["mean_refined"]), 4),
+        }
+        run.ctx.emit(
+            stage="caption_compare",
+            message=f"Stored caption comparison {report_id} for {version_id}: refined minus raw "
+            f"{difference:+.4f} over {report['rows']['compared']:,} rows",
+            metrics=metrics,
+        )
+        return StageResult(output_version_id=version_id, metrics=metrics)
+
+    return _run_caption_compare
+
+
+register(
+    StageDef(
+        "caption_compare",
+        "cpu",
+        CaptionCompareConfig,
+        make_caption_compare_runner(compare_captions, clip_text),
+    )
+)
 
 
 def _run_train(run: StageRun) -> StageResult:

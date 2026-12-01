@@ -49,6 +49,8 @@ LOWER_IS_BETTER = frozenset(
     {"loss", "log_loss", "mse", "rmse", "mae", "davies_bouldin", "perplexity"}
 )
 SPLITS = ("test", "val", "train")
+LINK_ONLY = frozenset({"lineage"})
+"""Columns the page needs to link a row, which the model is not shown."""
 
 
 @dataclass(frozen=True)
@@ -66,9 +68,14 @@ class ToolResult:
     def count(self) -> int:
         return len(self.rows) if self.found is None else self.found
 
+    @property
+    def columns(self) -> list[str]:
+        """The rows' keys in the order the look-up gave them: JSONB does not keep it."""
+        return list(dict.fromkeys(key for row in self.rows for key in row))
+
     def for_model(self) -> str:
         """The result as the model reads it: whole rows, as many as fit."""
-        rows = list(self.rows)
+        rows = [{k: v for k, v in row.items() if k not in LINK_ONLY} for row in self.rows]
         while True:
             body: Json = {"count": self.count, "rows": rows}
             if self.note:
@@ -353,6 +360,7 @@ class SuiteTools:
                 {
                     "model": name,
                     "model_version": model.id,
+                    "lineage": model.lineage_id,
                     "dataset": slug,
                     "dataset_version": model.dataset_version_id,
                     key: round(value, 4),

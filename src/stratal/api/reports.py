@@ -20,7 +20,7 @@ Json = dict[str, Any]
 class CreateReport(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["phase1_dataset", "retrieval"] = "phase1_dataset"
+    kind: Literal["phase1_dataset", "retrieval", "caption_compare"] = "phase1_dataset"
     question_set: str | None = Field(
         default=None, description="retrieval: the frozen question set (default: the current one)."
     )
@@ -61,7 +61,7 @@ def create_report(
 def latest_report(
     version_id: str,
     session: Db,
-    kind: Literal["phase1_dataset", "retrieval"] = "phase1_dataset",
+    kind: Literal["phase1_dataset", "retrieval", "caption_compare"] = "phase1_dataset",
 ) -> Json:
     registry.get_version(session, version_id)
     query = (

@@ -201,6 +201,7 @@ class Assistant:
             "event": "tool",
             "name": name,
             "arguments": arguments,
+            "columns": result.columns,
             "rows": result.rows,
             "note": result.note,
             "found": result.count,

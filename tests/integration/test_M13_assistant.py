@@ -279,6 +279,8 @@ def test_LLM_4_1_a_result_is_bounded_in_rows_and_in_size(world: World) -> None:
     assert len(result.rows) == MAX_ROWS and result.found == MAX_ROWS + 5
     told = json.loads(result.for_model())
     assert told["more_not_shown"] is True and told["count"] == MAX_ROWS + 5
+    linked = json.loads(ToolResult([{"a": 1, "lineage": "ml_1"}]).for_model())
+    assert linked["rows"] == [{"a": 1}], "the lineage is for the page's link only"
     long = ToolResult([{"a": "x" * 1000} for _ in range(20)])
     assert len(long.for_model()) <= MAX_CHARS and json.loads(long.for_model())["rows"]
 
@@ -403,6 +405,8 @@ def test_LLM_4_1_the_answer_shows_its_look_ups_and_is_checked(
     meta, tool, _, checked, done = events
     assert meta["route"] == "assistant"
     assert tool["name"] == "best_model" and tool["rows"][0]["model_version"] == best
+    assert tool["columns"][:3] == ["model", "model_version", "lineage"], "JSONB keeps no order"
+    assert tool["rows"][0]["lineage"].startswith("ml_"), "to link the row"
     assert checked == {"event": "checked", "unverified": ["2"], "look_ups": 1}
     assert done["output_tokens"] == 20 and done["prompt_tokens"] == 100
     asked, told = (c[1] for c in answers.ollama.calls if c[0] == "chat")

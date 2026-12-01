@@ -32,7 +32,7 @@ STOPS: dict[Role, str] = {
 
 ROLE_STAGES: dict[Role, tuple[str, ...]] = {
     "captioner": ("label",),
-    "clip": ("label", "filter"),
+    "clip": ("label", "filter", "caption_compare"),
     "llm": ("refine",),
     "embedding": ("chunk", "index"),
 }

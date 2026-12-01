@@ -14,6 +14,8 @@ from stratal.data.clean import OWNER_UNITS as DEDUPE_UNITS
 from stratal.data.clean import CleanConfig
 from stratal.data.split_stage import OWNER_UNITS as SPLIT_UNITS
 from stratal.data.split_stage import SplitConfig
+from stratal.eval.caption_compare import compare_captions
+from stratal.eval.caption_report import CaptionCompareConfig
 from stratal.eval.report import OWNER_STATS, EvaluateConfig
 from stratal.label.filter_stage import FilterConfig
 from stratal.label.filtering import filter_decisions
@@ -32,6 +34,7 @@ FAKE_MODULES = (
     "stratal.testing.fake_refine_stage",
     "stratal.testing.fake_split",
     "stratal.testing.fake_eval",
+    "stratal.testing.fake_caption_compare",
 )
 
 
@@ -55,6 +58,14 @@ def restore_real_units() -> None:
             "gpu",
             RefineConfig,
             stage_registry.make_refine_runner(stage_registry.real_refiner, refine_items),
+        )
+    )
+    register(
+        StageDef(
+            "caption_compare",
+            "cpu",
+            CaptionCompareConfig,
+            stage_registry.make_caption_compare_runner(compare_captions, stage_registry.clip_text),
         )
     )
     register(StageDef("split", "cpu", SplitConfig, stage_registry.make_split_runner(SPLIT_UNITS)))
