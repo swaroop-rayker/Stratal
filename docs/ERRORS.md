@@ -44,7 +44,7 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 - **Damage:** none. The locks come before the rows, so nothing was deleted: 19 lineages and 60 versions were there afterwards.
 - **Fix:** `store.holding_lineages` holds all the locks on one connection, in sorted order, and releases them with `pg_advisory_unlock_all`, also when taking one fails half-way. `holding_lineage` uses it.
 - **Guard:** `test_REG_3_1_more_lineages_than_the_connection_pool_go_at_once` (20 lineages, a pool of 2; on the old code it fails with the same error) and `test_REG_3_1_every_lineage_is_locked_and_released_whatever_happens` (fails without the release)
-- **Status:** fixed; the guards pass
+- **Status:** verified. `job_0177` retried on 2026-12-01 with the owner's OK, after a backup: 18 lineages, 58 versions, 39.0 MB in 0.2 s; `lstm_text · coco10k-captions` kept, no orphaned parent, no lock left
 
 ### E-029 — The first live purge dropped every cached CLIP score
 - **Date:** 2026-11-29
