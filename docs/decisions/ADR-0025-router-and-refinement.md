@@ -108,6 +108,8 @@ LangGraph 1.2.22 with 24 packages it needs, 10.0 MB in all, resolved to releases
 - **The answer queue.** An image is described while holding the LLM's answer slot (`LlmAdapter.holding_slot`), so the two never load together.
 - **`refine` (2026-12-01).** Live: 40 of 40 captions valid on S-11's prompt, then 60 of 60 on the one used, 0.35 s a caption (coco10k in about an hour, estimate). S-11's prompt gave every caption a style and 59 of 60 a word it does not have; one with an example gives 10 and 11. The prompt's version is in the config, so memoization never reuses a version made with another.
 - **Leftovers.** `inference` looks every 10 s for an LLM in Ollama while nobody holds the lease, and before each load. Live: a job killed with SIGKILL while refining; the card was back at 0 MiB within 9 s.
+- **The assistant (2026-12-01).** Live, with Qwen3-1.7B: the best F1 on a dataset, a config's learning rate, a run's state, versions and rows were answered from the right look-up in 0.5–0.8 s warm. Seen and handled: a look-up written as text instead of called, a version put in the dataset's place, an answer given without any look-up (it is told once to look). A dataset that is not clear is asked for word for word, not by the model. Seen and not handled: it sometimes picks the wrong look-up ("top accuracy on wine" listed the versions).
+- **Rule 12, for texts.** A text's models are trained on the tokenized version made from its split, so "v1" of a text dataset includes them.
 - **The pixel limit.** An attached image is also refused above 16 megapixels: a small file can decode to more memory than `api` has (rule 9 gave only the 8 MB).
 
 ## Alternatives

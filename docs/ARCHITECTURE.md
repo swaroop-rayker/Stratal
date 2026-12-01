@@ -131,6 +131,10 @@ As built in M3, memoization applies to every stage that consumes a version (`run
 
 **The router (M13, [ADR-0025](decisions/ADR-0025-router-and-refinement.md)).** In *Auto*, `inference` runs a LangGraph graph: `classify` (an attached image goes to the captioner; otherwise nearest centroid over bge vectors of the dev set, on the CPU, about 20 ms), a node per route that *starts* that route's service, and `fallback`. The graph leaves behind the service's event iterator, streamed as in manual mode, so *Stop* closes the same chain. Only `stratal.inference.router` imports LangGraph; `api` does not have it.
 
+**Caption refinement (M13, ADR-0025).** An optional `refine` stage between `filter` and `split`, on the GPU queue. Each distinct caption goes once through the LLM, its output constrained to a schema and checked, cached by the caption's text. The job holds the GPU lease and drives Ollama itself (`worker-gpu` is on the `llm` network); Ollama is told to unload after 30 s without a call, and `inference` clears what a killed job leaves.
+
+**The assistant (M13, LLM-4.1).** The LLM with six fixed, read-only look-ups (`stratal.inference.tools`), each one `READ ONLY` transaction with a 2 s timeout, at most three per answer, in one answer slot. The answer's numbers and IDs are checked against the look-ups.
+
 ## 4. Running a job
 
 ```mermaid

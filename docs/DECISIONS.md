@@ -969,6 +969,11 @@ Newest entries go at the bottom of their section. All entries below date from th
 - **How:** A LangGraph graph in `inference`; nearest centroid over bge vectors (S-13); the graph starts a service and hands its event iterator on, never the tokens.
 - **Why:** SPEC names LangGraph; every model is reached from `inference`; the classifier needs no GPU, so routing works while a job trains. `api` had no memory for it.
 
+**Caption refinement and the assistant** — [ADR-0025](decisions/ADR-0025-router-and-refinement.md) (LABEL-1.6, LLM-4.1; M13)
+- **What:** Captions rewritten into subject, attributes, setting and style; questions about the owner's own records answered from look-ups.
+- **How:** An optional stage under the job's lease, cached by caption text; six read-only queries the model may choose from, its answer checked against them.
+- **Why:** A small model is useful when its output is constrained and checked, and never trusted: a schema for one, look-ups and a check for the other.
+
 **Working model** — [ADR-0012](decisions/ADR-0012-working-model-and-git-workflow.md)
 - **What:** The owner implements the core logic; the agent builds the plumbing, supplies stubs and tests, and reviews.
 - **How:** Typed stubs with strict expected-failure tests named by requirement ID; fakes so plumbing is never blocked.

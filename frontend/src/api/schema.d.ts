@@ -4723,6 +4723,22 @@ export interface components {
             char_end?: number | null;
             /** Chat Format */
             chat_format?: string | null;
+            /** Refined Subject */
+            refined_subject?: string | null;
+            /** Refined Attributes */
+            refined_attributes?: string[] | null;
+            /** Refined Setting */
+            refined_setting?: string | null;
+            /** Refined Style */
+            refined_style?: string | null;
+            /** Refined Caption */
+            refined_caption?: string | null;
+            /** Refine Model */
+            refine_model?: string | null;
+            /** Refine Model Revision */
+            refine_model_revision?: string | null;
+            /** Refine Reason */
+            refine_reason?: string | null;
         } & {
             [key: string]: unknown;
         };
