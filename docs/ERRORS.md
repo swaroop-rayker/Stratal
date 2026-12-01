@@ -61,6 +61,7 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 - **Date:** 2026-11-29
 - **Seen:** The new scale test (`tests/acceptance/test_NFR_2_scale.py`) ingested, cleaned and split a synthetic 2,000,000-row table shaped like the household power data. The pipeline (`job_0145`) completed, but its process peaked at 1,879 MiB of `worker-cpu`'s 1,900 (1,884 MiB on the first run, `job_0143`). Ingest stayed near 870 MiB; the split stage held 1.6 to 1.88 GB for about five minutes while it logged "Grouping 1,976,058 accepted records into 1,976,058 groups · stratified by target quintile".
+- **Seen again, 2026-12-01:** a fresh run of the same build (`job_0168`, after M12c deleted scale-2m) peaked at 1,934 MiB in the split (ingest 726, clean 995), above the 1,900 the scale test allows any job, so its setup failed; the kernel recorded 34,011 hits of the memory ceiling and no OOM kill. M12c changes no split code, image or dependency; `main` was not run for comparison. Process figures count shared pages, so they can pass the container's limit. A rerun reuses the split and passes, which does not measure it.
 - **Where:** M10's split for records (DATA-4.1 to DATA-4.4, 👤 the owner's), on a tabular version; NFR-2.
 - **Cause:** Not yet investigated in detail. The split holds every accepted row's group, stratum and assignment in memory at once, as Python objects; 1.98 million single-row groups make that about a gigabyte.
 - **Fix:** Not decided. It is the owner's unit. A slightly larger table would be killed.
