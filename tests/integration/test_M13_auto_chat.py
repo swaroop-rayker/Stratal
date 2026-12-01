@@ -16,6 +16,8 @@ from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+pytest.importorskip("langgraph")  # in dev and worker-gpu; not in worker-cpu
+
 from stratal.api import chat as chat_api
 from stratal.api.app import create_app
 from stratal.core.bus import Bus
