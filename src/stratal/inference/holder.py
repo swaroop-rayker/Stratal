@@ -57,6 +57,7 @@ from stratal.core.errors import (
     GpuBusy,
     NotFound,
     ValidationFailed,
+    VramInsufficient,
     WeightsDeleted,
     WrongInput,
 )
@@ -66,10 +67,12 @@ from stratal.data import registry
 from stratal.data.records import META_TABLE_SCHEMA
 from stratal.data.tokenize import Vocabulary, vocab_of
 from stratal.inference import inputs
-from stratal.label.models import GpuBackend, ModelInfo
+from stratal.inference.captions import WORKING_MB
+from stratal.label.models import Captioner, GpuBackend, ModelInfo
 from stratal.label.vram import VramManager
 from stratal.mon.events import utc_now
 from stratal.mon.sink import EventSink, LogSink
+from stratal.pretrained.catalog import get_model
 from stratal.registry import store
 from stratal.runtime.gpu_lease import HeldLease, current_holder
 from stratal.storage.blobs import BlobStore
@@ -89,6 +92,7 @@ VRAM_FRACTION = 0.85
 """The per-process cap (ADR-0006 rule 8)."""
 MB = 2**20
 TOP_K = 5
+CAPTIONER = "florence-2-base"
 
 
 class GpuSide(Protocol):
@@ -223,10 +227,13 @@ class ModelHolder:
         state_cls: type[TrainingState] = TrainingState,
         on_leak: Callable[[], None] = _exit_for_restart,
         sink: EventSink | None = None,
+        load_captioner: Callable[[], Captioner] | None = None,
     ) -> None:
         self._engine = engine
         self._settings = settings
         self._bus = bus
+        self._load_captioner = load_captioner
+        self._captioner: Captioner | None = None
         self._gpu: GpuSide = gpu or TorchGpuSide()
         self._state_cls = state_cls
         self._on_leak = on_leak
@@ -262,7 +269,73 @@ class ModelHolder:
                 )
             if self._loaded is not None and self._loaded.device == "gpu":
                 self._unload()
+            self._unload_captioner()
             self._last_gpu_use = time.monotonic()
+
+    # ------------------------------------------------------------------ the captioner
+    def caption(self, image: Image.Image) -> tuple[str, ModelInfo, float | None]:
+        """Describe one image with Florence-2, the service's one GPU model while it is loaded
+        (ADR-0025 rule 8): the LLM or a ``/predict`` model is unloaded first. Its caller holds
+        the LLM's answer slot, so no answer is running. Never on the CPU."""
+        with self._lock:
+            if self._load_captioner is None or not self._gpu.available():
+                raise CudaUnavailable(
+                    "This container has no CUDA device, and images are described on the GPU only.",
+                    suggested_action="See ERRORS.md E-012: restart Docker Desktop's GPU support.",
+                )
+            if not self._lease.try_acquire():
+                holder = current_holder(self._engine) or "another process"
+                raise GpuBusy(
+                    f"The GPU is in use by {holder}. Images are described on the GPU only.",
+                    suggested_action="Try again when the job finishes, or pause it.",
+                )
+            load_ms: float | None = None
+            if self._captioner is None:
+                load_ms = self._place_captioner(self._load_captioner)
+            captioner = self._captioner
+            assert captioner is not None
+            try:
+                [text] = captioner.caption([image])
+            finally:
+                info = captioner.info
+                del captioner  # the manager holds the only reference (RUN-1.4)
+                self._last_gpu_use = time.monotonic()
+            return text, info, load_ms
+
+    def _place_captioner(self, load: Callable[[], Captioner]) -> float:
+        started = time.monotonic()
+        if not self._llm_off_gpu("an image is to be described"):
+            raise VramInsufficient(
+                "The LLM did not give the GPU back, so the captioner cannot load.",
+                suggested_action="Restart the ollama service: docker compose restart ollama",
+            )
+        if self._loaded is not None and self._loaded.device == "gpu":
+            self._unload()
+        self._gpu.prepare()
+        if self._manager is None:
+            self._manager = VramManager(self._gpu.backend(), sink=self._sink, stage="inference")
+        entry = get_model(CAPTIONER)
+        try:
+            self._captioner = self._manager.load(
+                load, name=entry.display, estimate_mb=entry.weights_bytes / MB + WORKING_MB
+            )
+        except BaseException:
+            self._lease.release()  # nothing is on the card: give it back at once
+            raise
+        return round(1000 * (time.monotonic() - started), 1)
+
+    def _unload_captioner(self) -> None:
+        if self._captioner is None:
+            return
+        self._captioner = None
+        assert self._manager is not None
+        if not self._manager.unload().returned_to_baseline:
+            self._on_leak()
+
+    def release_captioner(self) -> None:
+        """Let go of the captioner before its files are removed (ADR-0024 rule 6)."""
+        with self._lock:
+            self._unload_captioner()
 
     def note_gpu_use(self) -> None:
         self._last_gpu_use = time.monotonic()
@@ -501,6 +574,7 @@ class ModelHolder:
         if unavailable is None and self._lease.held:
             started = time.monotonic()
             self._unload()
+            self._unload_captioner()
             try:
                 self._loaded = self._load(version, lineage, "gpu")
             except BaseException:
@@ -671,6 +745,7 @@ class ModelHolder:
             reason = f"{wanted} is waiting for the GPU" if wanted else "idle"
             if self._loaded is not None and self._loaded.device == "gpu":
                 self._unload()
+            self._unload_captioner()
             if not self._llm_off_gpu(reason):
                 return None  # VRAM not given back: keep the lease (rule 5); the event says so
             self._lease.release()
@@ -689,4 +764,6 @@ class ModelHolder:
         with self._lock:
             with contextlib.suppress(Exception):
                 self._unload()
+            with contextlib.suppress(Exception):
+                self._unload_captioner()
             self._lease.release()

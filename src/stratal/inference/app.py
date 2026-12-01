@@ -7,7 +7,7 @@ them through unchanged.
 """
 
 import json
-from collections.abc import AsyncGenerator, Generator, Iterator, Sequence
+from collections.abc import AsyncGenerator, Callable, Generator, Iterator, Sequence
 from typing import Any, Literal, Protocol
 
 from fastapi import FastAPI
@@ -224,6 +224,7 @@ def create_inference_app(
     images: Images | None = None,
     retriever: Cache | None = None,
     auto: Auto | None = None,
+    release_captioner: Callable[[], None] | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Stratal inference", docs_url=None, redoc_url=None)
     install_error_handlers(app)
@@ -297,6 +298,8 @@ def create_inference_app(
                 retriever.release()
             elif role == "clip" and images is not None:
                 images.release()
+            elif role == "captioner" and release_captioner is not None:
+                release_captioner()
             released.append(name)
         if body.versions:
             for cache in (retriever, images):

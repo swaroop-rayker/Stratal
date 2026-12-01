@@ -24,7 +24,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -418,17 +418,8 @@ class LlmAdapter:
         )
 
     # ------------------------------------------------------------------ one answer
-    def start(
-        self,
-        messages: Sequence[Json],
-        *,
-        route: str = "llm",
-        extra: Json | None = None,
-        model: str | None = None,
-    ) -> Generation:
-        """Queue, take the GPU, load the model if needed (switching to ``model`` first when
-        one is named, UI-1.1); then the answer streams from :meth:`Generation.events`.
-        Raises before anything is streamed, so the API can answer with a problem document."""
+    def _take_slot(self) -> None:
+        """Wait in the queue for the one answer slot, or refuse with ``llm_busy`` (rule 8)."""
         with self._state:
             if self._waiting >= self._settings.llm_max_waiting:
                 raise LlmBusy(
@@ -442,6 +433,29 @@ class LlmAdapter:
         finally:
             with self._state:
                 self._waiting -= 1
+
+    @contextlib.contextmanager
+    def holding_slot(self) -> Generator[None]:
+        """The answer slot for something that is not the LLM: describing an image (ADR-0025
+        rule 8). While it is held the LLM cannot start, so the two never load together."""
+        self._take_slot()
+        try:
+            yield
+        finally:
+            self._slot.release()
+
+    def start(
+        self,
+        messages: Sequence[Json],
+        *,
+        route: str = "llm",
+        extra: Json | None = None,
+        model: str | None = None,
+    ) -> Generation:
+        """Queue, take the GPU, load the model if needed (switching to ``model`` first when
+        one is named, UI-1.1); then the answer streams from :meth:`Generation.events`.
+        Raises before anything is streamed, so the API can answer with a problem document."""
+        self._take_slot()
         try:
             started = time.monotonic()
             if model is not None:

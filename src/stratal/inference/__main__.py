@@ -20,12 +20,14 @@ from stratal.core.settings import get_settings
 from stratal.db.engine import get_engine
 from stratal.inference.app import create_inference_app
 from stratal.inference.auto import AutoRequest, Events
+from stratal.inference.captions import MAX_NEW_TOKENS, TASK, ImageDescriber
 from stratal.inference.classify import CentroidClassifier
-from stratal.inference.holder import ModelHolder, decode_image
+from stratal.inference.holder import CAPTIONER, ModelHolder, decode_image
 from stratal.inference.image_search import ImageSearch
 from stratal.inference.llm import LlmAdapter, NvmlCard, OllamaHttp
 from stratal.inference.rag import RagService, Retriever
 from stratal.inference.router import AutoRouter, Handlers
+from stratal.label.hf import load_captioner
 from stratal.mon.emitter import StreamEmitter
 from stratal.mon.sink import StreamSink
 
@@ -39,7 +41,9 @@ def _prepare_llm(llm: LlmAdapter, log: Any) -> None:
         log.warning("llm_prepare_failed", reason=str(exc))
 
 
-def auto_handlers(llm: LlmAdapter, rag: RagService, images: ImageSearch) -> Handlers:
+def auto_handlers(
+    llm: LlmAdapter, rag: RagService, images: ImageSearch, describer: ImageDescriber
+) -> Handlers:
     """How each route starts (ADR-0025 rule 2). A route left out is ``route_unavailable``."""
 
     def ask_llm(request: AutoRequest) -> Events:
@@ -67,8 +71,16 @@ def auto_handlers(llm: LlmAdapter, rag: RagService, images: ImageSearch) -> Hand
     def sources_only(request: AutoRequest, error: StratalError) -> Events:
         return rag.sources_only(request.question, _index(request), error)
 
+    def describe(request: AutoRequest) -> Events:
+        return describer.start(request.image)
+
     return Handlers(
-        routes={"llm": ask_llm, "rag": ask_rag, "images": search_images},
+        routes={
+            "llm": ask_llm,
+            "rag": ask_rag,
+            "images": search_images,
+            "captioner": describe,
+        },
         sources_only=sources_only,
     )
 
@@ -91,7 +103,20 @@ def main() -> int:
     events = StreamEmitter(
         redis_url=settings.redis_url, spool_path=None, maxlen=settings.event_stream_maxlen
     )
-    holder = ModelHolder(engine=get_engine(), settings=settings, bus=bus, sink=StreamSink(events))
+    holder = ModelHolder(
+        engine=get_engine(),
+        settings=settings,
+        bus=bus,
+        sink=StreamSink(events),
+        load_captioner=functools.partial(
+            load_captioner,
+            CAPTIONER,
+            settings.data_dir / "models",
+            dtype="fp16",
+            task=TASK,
+            max_new_tokens=MAX_NEW_TOKENS,
+        ),
+    )
     bus.set_inference_loaded(None)  # whatever a previous process held is gone with it
     llm = LlmAdapter(
         api=OllamaHttp(settings.ollama_url, settings.llm_timeout_s),
@@ -112,7 +137,7 @@ def main() -> int:
     classifier = CentroidClassifier(retriever.embed_many)
     auto = AutoRouter(
         classifier=classifier,
-        handlers=auto_handlers(llm, rag, images),
+        handlers=auto_handlers(llm, rag, images, ImageDescriber(holder=holder, llm=llm)),
         sink=StreamSink(events),
     )
     threading.Thread(target=_prepare_llm, args=(llm, log), daemon=True).start()
@@ -136,6 +161,7 @@ def main() -> int:
         images,
         retriever,
         auto,
+        holder.release_captioner,
     )
     log.info("inference_started", port=settings.inference_port, status=holder.status())
     uvicorn.run(app, host="0.0.0.0", port=settings.inference_port, log_config=None)
