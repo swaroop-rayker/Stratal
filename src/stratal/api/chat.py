@@ -186,6 +186,10 @@ class _Turn:
             self.meta = data
         elif name in ("route", "fallback"):
             self.details[name] = data
+        elif name == "tool":
+            self.details.setdefault("tools", []).append(data)
+        elif name == "checked":
+            self.details["unverified"] = list(data.get("unverified") or [])
         elif name == "token":
             self.text.append(str(data.get("text", "")))
         elif name == "citations":

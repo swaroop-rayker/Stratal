@@ -19,6 +19,7 @@ from stratal.core.logging import configure_logging, get_logger
 from stratal.core.settings import get_settings
 from stratal.db.engine import get_engine
 from stratal.inference.app import create_inference_app
+from stratal.inference.assistant import Assistant
 from stratal.inference.auto import AutoRequest, Events
 from stratal.inference.captions import MAX_NEW_TOKENS, TASK, ImageDescriber
 from stratal.inference.classify import CentroidClassifier
@@ -27,6 +28,7 @@ from stratal.inference.image_search import ImageSearch
 from stratal.inference.llm import LlmAdapter, NvmlCard, OllamaHttp
 from stratal.inference.rag import RagService, Retriever
 from stratal.inference.router import AutoRouter, Handlers
+from stratal.inference.tools import SuiteTools
 from stratal.label.hf import load_captioner
 from stratal.mon.emitter import StreamEmitter
 from stratal.mon.sink import StreamSink
@@ -42,7 +44,11 @@ def _prepare_llm(llm: LlmAdapter, log: Any) -> None:
 
 
 def auto_handlers(
-    llm: LlmAdapter, rag: RagService, images: ImageSearch, describer: ImageDescriber
+    llm: LlmAdapter,
+    rag: RagService,
+    images: ImageSearch,
+    describer: ImageDescriber,
+    assistant: Assistant,
 ) -> Handlers:
     """How each route starts (ADR-0025 rule 2). A route left out is ``route_unavailable``."""
 
@@ -74,12 +80,16 @@ def auto_handlers(
     def describe(request: AutoRequest) -> Events:
         return describer.start(request.image)
 
+    def look_up(request: AutoRequest) -> Events:
+        return assistant.start(request.question, model=request.model)
+
     return Handlers(
         routes={
             "llm": ask_llm,
             "rag": ask_rag,
             "images": search_images,
             "captioner": describe,
+            "assistant": look_up,
         },
         sources_only=sources_only,
     )
@@ -134,10 +144,11 @@ def main() -> int:
         sink=StreamSink(events),
     )
     images = ImageSearch(engine=get_engine(), data_dir=settings.data_dir)
+    assistant = Assistant(llm=llm, tools=SuiteTools(get_engine()))
     classifier = CentroidClassifier(retriever.embed_many)
     auto = AutoRouter(
         classifier=classifier,
-        handlers=auto_handlers(llm, rag, images, ImageDescriber(holder=holder, llm=llm)),
+        handlers=auto_handlers(llm, rag, images, ImageDescriber(holder=holder, llm=llm), assistant),
         sink=StreamSink(events),
     )
     threading.Thread(target=_prepare_llm, args=(llm, log), daemon=True).start()
