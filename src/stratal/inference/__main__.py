@@ -14,14 +14,18 @@ from typing import Any
 import uvicorn
 
 from stratal.core.bus import Bus
+from stratal.core.errors import NoImageEmbeddings, NotFound, StratalError
 from stratal.core.logging import configure_logging, get_logger
 from stratal.core.settings import get_settings
 from stratal.db.engine import get_engine
 from stratal.inference.app import create_inference_app
+from stratal.inference.auto import AutoRequest, Events
+from stratal.inference.classify import CentroidClassifier
 from stratal.inference.holder import ModelHolder, decode_image
 from stratal.inference.image_search import ImageSearch
 from stratal.inference.llm import LlmAdapter, NvmlCard, OllamaHttp
 from stratal.inference.rag import RagService, Retriever
+from stratal.inference.router import AutoRouter, Handlers
 from stratal.mon.emitter import StreamEmitter
 from stratal.mon.sink import StreamSink
 
@@ -33,6 +37,49 @@ def _prepare_llm(llm: LlmAdapter, log: Any) -> None:
         llm.ensure_model()
     except Exception as exc:
         log.warning("llm_prepare_failed", reason=str(exc))
+
+
+def auto_handlers(llm: LlmAdapter, rag: RagService, images: ImageSearch) -> Handlers:
+    """How each route starts (ADR-0025 rule 2). A route left out is ``route_unavailable``."""
+
+    def ask_llm(request: AutoRequest) -> Events:
+        return llm.start(request.messages, model=request.model).events()
+
+    def _index(request: AutoRequest) -> str:
+        if request.index_version_id is None:
+            raise NotFound(
+                "There is no index version to answer from.",
+                suggested_action="Ingest a corpus and run it to index (Datasets).",
+            )
+        return request.index_version_id
+
+    def ask_rag(request: AutoRequest) -> Events:
+        return rag.start(request.question, _index(request), model=request.model)
+
+    def search_images(request: AutoRequest) -> Events:
+        if request.labelled_version_id is None:
+            raise NoImageEmbeddings(
+                "There is no labelled version with CLIP vectors to search.",
+                suggested_action="Run an image dataset's label stage first.",
+            )
+        return images.search(request.question, request.labelled_version_id)
+
+    def sources_only(request: AutoRequest, error: StratalError) -> Events:
+        return rag.sources_only(request.question, _index(request), error)
+
+    return Handlers(
+        routes={"llm": ask_llm, "rag": ask_rag, "images": search_images},
+        sources_only=sources_only,
+    )
+
+
+def _prepare_router(classifier: CentroidClassifier, log: Any) -> None:
+    """Embed the router's examples at start-up, so the first *Auto* message does not wait. A
+    failure is retried by that message."""
+    try:
+        classifier.prepare()
+    except Exception as exc:
+        log.warning("router_prepare_failed", reason=str(exc))
 
 
 def main() -> int:
@@ -61,7 +108,15 @@ def main() -> int:
         engine=get_engine(),
         sink=StreamSink(events),
     )
+    images = ImageSearch(engine=get_engine(), data_dir=settings.data_dir)
+    classifier = CentroidClassifier(retriever.embed_many)
+    auto = AutoRouter(
+        classifier=classifier,
+        handlers=auto_handlers(llm, rag, images),
+        sink=StreamSink(events),
+    )
     threading.Thread(target=_prepare_llm, args=(llm, log), daemon=True).start()
+    threading.Thread(target=_prepare_router, args=(classifier, log), daemon=True).start()
     stop = threading.Event()
     checks = threading.Thread(target=holder.run_checks, args=(stop,), daemon=True)
     checks.start()
@@ -78,8 +133,9 @@ def main() -> int:
         functools.partial(decode_image, data_dir=settings.data_dir),
         llm,
         rag,
-        ImageSearch(engine=get_engine(), data_dir=settings.data_dir),
+        images,
         retriever,
+        auto,
     )
     log.info("inference_started", port=settings.inference_port, status=holder.status())
     uvicorn.run(app, host="0.0.0.0", port=settings.inference_port, log_config=None)

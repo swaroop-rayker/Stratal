@@ -28,7 +28,7 @@ import numpy as np
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from stratal.core.errors import NotFound, ValidationFailed
+from stratal.core.errors import NotFound, StratalError, ValidationFailed
 from stratal.data import registry
 from stratal.data.rag_index import BgeEmbedder, bge_token_counter, index_of, load_index
 from stratal.data.retrieval_settings import read_retrieval
@@ -114,6 +114,14 @@ class Retriever:
             if self._embedder is None:
                 self._embedder = self._embedder_factory(self._models())
             return self._embedder.embed([text])
+
+    def embed_many(self, texts: Sequence[str]) -> list[list[float]]:
+        """Several texts' vectors as plain lists: the router's examples and requests
+        (ADR-0025 rule 4)."""
+        with self._lock:
+            if self._embedder is None:
+                self._embedder = self._embedder_factory(self._models())
+            return [list(map(float, v)) for v in self._embedder.embed(list(texts))]
 
     def count(self, text: str) -> int:
         if self._count is None:
@@ -263,6 +271,59 @@ class RagService:
             messages, route="rag", extra={**base, "retrieval_ms": retrieval_ms}, model=model
         )
         return self._answer(generation, given, threshold)
+
+    def sources_only(
+        self, question: str, index_version_id: str, error: StratalError, k: int | None = None
+    ) -> Iterator[Json]:
+        """The passages with no written answer, when the LLM cannot give one (LLM-3.2,
+        ADR-0025 rule 7). Retrieval is on the CPU, so it works while a job holds the GPU."""
+        started = time.monotonic()
+        with Session(self._engine) as session:
+            settings = read_retrieval(session)
+        k = k or settings.default_k
+        _, hits = self._retriever.search(index_version_id, question, k)
+        retrieval_ms = round(1000 * (time.monotonic() - started), 1)
+        base = {
+            "route": "rag",
+            "index_version_id": index_version_id,
+            "k": k,
+            "top_relevance": round(hits[0].relevance, 4) if hits else 0.0,
+        }
+        return self._passages(base, hits, settings.abstention_threshold, error, retrieval_ms)
+
+    def _passages(
+        self,
+        base: Json,
+        hits: list[Hit],
+        threshold: float | None,
+        error: StratalError,
+        retrieval_ms: float,
+    ) -> Iterator[Json]:
+        yield {
+            "event": "meta",
+            **base,
+            "device": "cpu",
+            "cold_start": False,
+            "retrieval_ms": retrieval_ms,
+        }
+        yield {
+            "event": "citations",
+            "citations": [],
+            "sources": [h.view(cited=False) for h in hits],
+            "removed": [],
+            "uncited": False,
+            "abstained": False,
+            "unanswered": {"code": error.code, "detail": str(error)},
+            "threshold": threshold,
+        }
+        yield {
+            "event": "done",
+            "ttft_ms": None,
+            "total_ms": retrieval_ms,
+            "prompt_tokens": None,
+            "output_tokens": 0,
+            "tokens_per_s": None,
+        }
 
     def _abstain(
         self,

@@ -17,6 +17,9 @@ x-stratal-env: &stratal-env
   # 'python -m stratal.cli models pull', which does not use these libraries.
   HF_HUB_OFFLINE: "1"
   TRANSFORMERS_OFFLINE: "1"
+  # NFR-7 (ADR-0025 rule 22): LangGraph brings langsmith, which can send traces; never.
+  LANGSMITH_TRACING: "false"
+  LANGCHAIN_TRACING_V2: "false"
 
 # The api, monitor and beat services run the same image (worker-cpu adds PyTorch CPU).
 x-stratal-build: &stratal-build

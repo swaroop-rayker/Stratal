@@ -4,6 +4,8 @@
 ``inference`` service, and relays its answer as server-sent events:
 
 * ``session`` first, with the conversation's ID (new or given) and the message's;
+* in *Auto* mode, ``route`` (what the router chose) and ``fallback`` when the route failed
+  and another answered (LLM-3.1, LLM-3.2, ADR-0025);
 * then what ``inference`` streams: ``meta`` (route, model, device, cold start),
   ``token`` events, ``citations`` (RAG), ``done`` with the timings;
 * or ``error``, a problem document (ADR-0011), when the request is refused or fails.
@@ -13,14 +15,20 @@ When the answer ends, stops (the client went away) or fails, the answer and one
 library and no HTTP client dependency: it uses the standard library's.
 
 Context (open point 8b): *LLM* sends the conversation's last turns, up to about
-1,000 tokens; *RAG* and *Images* send the message only.
+1,000 tokens; *RAG* and *Images* send the message only. *Auto* sends both, and the route
+it takes decides which is used. An attached image is sent on and not stored: the message
+keeps a thumbnail (ADR-0025 rule 9).
 """
 
+import base64
+import binascii
+import io
 import json
 import secrets
 import time
 import urllib.error
 import urllib.request
+import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -30,6 +38,7 @@ from typing import Annotated, Any, Literal, Protocol
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
+from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -51,8 +60,21 @@ SYSTEM_PROMPT = (
 HISTORY_CHARS = 4_000
 """About 1,000 tokens of earlier turns in *LLM* mode (open point 8b; ~4 characters a token)."""
 REFUSALS = frozenset(
-    {"gpu_busy", "llm_busy", "vram_insufficient", "cuda_unavailable", "no_image_embeddings"}
+    {
+        "gpu_busy",
+        "llm_busy",
+        "vram_insufficient",
+        "cuda_unavailable",
+        "no_image_embeddings",
+        "route_unavailable",
+        "image_required",
+    }
 )
+MAX_IMAGE_BYTES = 8 * 2**20
+MAX_IMAGE_PIXELS = 16_000_000
+"""Decoding is bounded too: a small file can hold a huge picture, and the API has 400 MiB."""
+THUMBNAIL = 256
+IMAGE_FORMATS = ("JPEG", "PNG", "WEBP")
 
 
 # ---------------------------------------------------------------------------- to inference
@@ -122,9 +144,10 @@ class ChatRequest(BaseModel):
     session_id: str | None = Field(
         default=None, pattern=r"^cs_[0-9a-f]{12}$", description="Continue this conversation."
     )
-    mode: Literal["llm", "rag", "images"] = Field(
-        description="LLM answers from the model alone; RAG from an index version, with "
-        "citations; Images searches a labelled version (SCR-12, SCREENS.md v5)."
+    mode: Literal["auto", "llm", "rag", "images"] = Field(
+        description="Auto lets the router pick (LLM-3.1); LLM answers from the model alone; "
+        "RAG from an index version, with citations; Images searches a labelled version "
+        "(SCR-12, SCREENS.md v5 and v7)."
     )
     message: str = Field(min_length=1, max_length=8_000)
     index_version_id: str | None = Field(default=None, pattern=r"^ds_[0-9a-f]{12}$")
@@ -135,6 +158,12 @@ class ChatRequest(BaseModel):
         description="The LLM that answers (UI-1.1): a pulled allow-list model of role llm, "
         "as GET /chat/sources lists them; null for the default.",
     )
+    image_b64: str | None = Field(
+        default=None,
+        max_length=12_000_000,
+        description="In Auto: an image to describe, a JPEG, PNG or WebP file of at most 8 MB, "
+        "base64-encoded. It is not stored; the message keeps a thumbnail (ADR-0025 rule 9).",
+    )
 
 
 @dataclass
@@ -143,6 +172,7 @@ class _Turn:
 
     session_id: str
     mode: str
+    request_id: uuid.UUID = field(default_factory=uuid.uuid4)
     meta: Json = field(default_factory=lambda: Json())
     done: Json | None = None
     error: Json | None = None
@@ -154,6 +184,8 @@ class _Turn:
     def see(self, name: str, data: Json) -> None:
         if name == "meta":
             self.meta = data
+        elif name in ("route", "fallback"):
+            self.details[name] = data
         elif name == "token":
             self.text.append(str(data.get("text", "")))
         elif name == "citations":
@@ -183,7 +215,61 @@ def _new_session_id() -> str:
     return f"cs_{secrets.token_hex(6)}"
 
 
-def _prepare(body: ChatRequest) -> tuple[str, int, list[Json]]:
+def _read_image(image_b64: str) -> Json:
+    """What the message keeps of an attached image: its size and a thumbnail. Refuses what
+    is not a picture, or too large a one, before anything is stored or sent on."""
+
+    def refuse(msg: str, code: str) -> ValidationFailed:
+        return ValidationFailed(
+            f"The image cannot be used: {msg}.",
+            suggested_action="Attach a JPEG, PNG or WebP image of at most 8 MB and 16 megapixels.",
+            errors=[{"loc": ["body", "image_b64"], "msg": msg, "code": code}],
+        )
+
+    try:
+        raw = base64.b64decode(image_b64, validate=True)
+    except (binascii.Error, ValueError):
+        raise refuse("it is not valid base64", "invalid") from None
+    if len(raw) > MAX_IMAGE_BYTES:
+        raise refuse(f"it is {len(raw) / 2**20:.1f} MB", "too_large")
+    try:
+        with Image.open(io.BytesIO(raw), formats=IMAGE_FORMATS) as image:
+            width, height = image.size
+            if width * height > MAX_IMAGE_PIXELS:
+                raise refuse(f"it is {width} × {height} pixels", "too_large")
+            image.thumbnail((THUMBNAIL, THUMBNAIL))
+            small = image.convert("RGB")
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError):
+        raise refuse("it could not be decoded", "invalid") from None
+    out = io.BytesIO()
+    small.save(out, "JPEG", quality=80)
+    return {
+        "width": width,
+        "height": height,
+        "thumbnail": base64.b64encode(out.getvalue()).decode(),
+    }
+
+
+def _llm_turns(messages: list[tuple[ChatMessage, str | None]]) -> list[ChatMessage]:
+    """The messages the LLM is shown, oldest first: those of *LLM* mode, and in *Auto* the
+    answers the LLM route gave with the question before each. ``messages`` are oldest first,
+    each with the route of the request behind it."""
+    kept: list[ChatMessage] = []
+    for index, (message, route) in enumerate(messages):
+        if message.mode == "auto":
+            if message.role == "user":
+                after = messages[index + 1] if index + 1 < len(messages) else None
+                route = after[1] if after is not None and after[0].role == "assistant" else None
+            if route != "llm":
+                continue
+        elif message.mode != "llm":
+            continue
+        if message.content.strip():
+            kept.append(message)
+    return kept
+
+
+def _prepare(body: ChatRequest, image: Json | None = None) -> tuple[str, int, list[Json]]:
     """Store the person's message; return the conversation, its ID and the messages
     ``inference`` gets."""
     with Session(get_engine()) as session, session.begin():
@@ -199,22 +285,27 @@ def _prepare(body: ChatRequest) -> tuple[str, int, list[Json]]:
             session.add(chat)
             session.flush()
         history: list[Json] = []
-        if body.mode == "llm":
-            earlier = session.scalars(
-                select(ChatMessage)
+        if body.mode in ("llm", "auto"):
+            earlier = session.execute(
+                select(ChatMessage, InferenceRequest.route)
+                .outerjoin(InferenceRequest, InferenceRequest.id == ChatMessage.request_id)
                 .where(ChatMessage.session_id == chat.id)
                 .order_by(ChatMessage.id.desc())
                 .limit(40)
             ).all()
             used = 0
-            for message in earlier:
-                if not message.content.strip() or message.mode != "llm":
-                    continue
+            for message in reversed(_llm_turns([(m, r) for m, r in reversed(earlier)])):
                 used += len(message.content)
                 if used > HISTORY_CHARS:
                     break
                 history.insert(0, {"role": message.role, "content": message.content})
-        message = ChatMessage(session_id=chat.id, role="user", mode=body.mode, content=body.message)
+        message = ChatMessage(
+            session_id=chat.id,
+            role="user",
+            mode=body.mode,
+            content=body.message,
+            details=None if image is None else {"image": image},
+        )
         session.add(message)
         chat.updated_at = func.now()  # type: ignore[assignment]
         session.flush()
@@ -230,11 +321,14 @@ def _store(turn: _Turn) -> None:
     # A stopped answer never gets inference's ``done``; its total is the API's own clock.
     timings = turn.done or {"total_ms": round((time.monotonic() - turn.started) * 1000)}
     error_code = None if turn.error is None else str(turn.error.get("code"))
+    chosen: Json = turn.details.get("route") or {}
+    fallback: Json = turn.details.get("fallback") or {}
     with Session(get_engine()) as session, session.begin():
         row = InferenceRequest(
+            id=turn.request_id,
             kind=turn.mode,
             session_id=turn.session_id,
-            route=str(turn.meta.get("route") or turn.mode),
+            route=str(turn.meta.get("route") or chosen.get("route") or turn.mode),
             model=turn.meta.get("model"),
             revision=turn.meta.get("revision"),
             device=turn.meta.get("device"),
@@ -249,6 +343,9 @@ def _store(turn: _Turn) -> None:
             tokens_per_s=timings.get("tokens_per_s"),
             status=turn.status,
             error_code=error_code,
+            routed_by=chosen.get("by"),
+            fallback_from=fallback.get("from"),
+            fallback_reason=fallback.get("code"),
         )
         session.add(row)
         session.flush()
@@ -301,20 +398,50 @@ def _check(body: ChatRequest) -> None:
                 suggested_action="Pick one of GET /chat/sources' llms.",
                 errors=[{"loc": ["body", "model"], "msg": "not offered", "code": "invalid"}],
             )
-    wanted = body.index_version_id if body.mode == "rag" else body.labelled_version_id
-    if body.mode in ("rag", "images") and wanted is not None:
-        with Session(get_engine()) as session:
-            if session.get(DatasetVersion, wanted) is None:
+    used = {"rag": [body.index_version_id], "images": [body.labelled_version_id]}
+    used["auto"] = [body.index_version_id, body.labelled_version_id]
+    with Session(get_engine()) as session:
+        for wanted in used.get(body.mode, []):
+            if wanted is not None and session.get(DatasetVersion, wanted) is None:
                 raise NotFound(
                     f"Version {wanted} was deleted or never existed.",
                     suggested_action="Pick another version in the composer.",
                 )
 
 
-def _payload(body: ChatRequest, messages: list[Json]) -> Json:
+def _with_latest(body: ChatRequest) -> ChatRequest:
+    """*Auto* with no version picked uses the latest of each, as the composer preselects
+    (SCREENS.md v7); with none at all, the route that needs one falls back or refuses."""
+    if body.mode != "auto" or (body.index_version_id and body.labelled_version_id):
+        return body
+    sources = chat_sources()
+
+    def latest(kind: str) -> str | None:
+        return next((str(c["version_id"]) for c in sources[kind]), None)
+
+    return body.model_copy(
+        update={
+            "index_version_id": body.index_version_id or latest("indexes"),
+            "labelled_version_id": body.labelled_version_id or latest("images"),
+        }
+    )
+
+
+def _payload(body: ChatRequest, messages: list[Json], request_id: uuid.UUID) -> Json:
     """What ``inference`` is sent: the conversation for *LLM*, the question alone for *RAG*
     (open point 8b), so a RAG answer's sources are its own; and the LLM picked (UI-1.1)."""
     chosen: Json = {"model": body.model} if body.model is not None else {}
+    if body.mode == "auto":
+        return {
+            "mode": "auto",
+            "question": body.message,
+            "messages": messages,
+            "index_version_id": body.index_version_id,
+            "labelled_version_id": body.labelled_version_id,
+            "request_id": f"r_{request_id.hex[:8]}",
+            **({"image_b64": body.image_b64} if body.image_b64 is not None else {}),
+            **chosen,
+        }
     if body.mode == "rag":
         return {
             "mode": "rag",
@@ -340,7 +467,7 @@ async def _relay(
     try:
         yield sse("session", {"session_id": session_id, "message_id": message_id})
         try:
-            upstream = await run_in_threadpool(forward, _payload(body, messages))
+            upstream = await run_in_threadpool(forward, _payload(body, messages, turn.request_id))
         except DependencyUnavailable as exc:
             problem = {
                 "code": exc.code,
@@ -401,8 +528,20 @@ async def chat(
                 {"loc": ["body", "index_version_id"], "msg": "required for rag", "code": "missing"}
             ],
         )
+    image: Json | None = None
+    if body.image_b64 is not None:
+        if body.mode != "auto":
+            raise ValidationFailed(
+                "Only Auto takes an image: the router gives it to the captioner.",
+                suggested_action="Send the message in Auto.",
+                errors=[
+                    {"loc": ["body", "image_b64"], "msg": "only in auto mode", "code": "invalid"}
+                ],
+            )
+        image = await run_in_threadpool(_read_image, body.image_b64)
     await run_in_threadpool(_check, body)
-    prepared = await run_in_threadpool(_prepare, body)
+    body = await run_in_threadpool(_with_latest, body)
+    prepared = await run_in_threadpool(_prepare, body, image)
     return StreamingResponse(
         _relay(request, forward, body, prepared),
         media_type="text/event-stream",
@@ -542,6 +681,9 @@ class RequestTimings(BaseModel):
     tokens_per_s: float | None
     status: str
     error_code: str | None
+    routed_by: str | None
+    fallback_from: str | None
+    fallback_reason: str | None
 
 
 class MessageOut(BaseModel):
