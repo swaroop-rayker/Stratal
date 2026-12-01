@@ -41,8 +41,8 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 - **Where:** M12c, the purge's blob sweep (`stratal.purge.sweep`), DATA-3.6, ADR-0024 rule 8
 - **Cause:** The sweep drops a cached derivation of an image kind when no remaining manifest names its input hash. `clip_score` was in that list, but it is keyed by `pair_key(image, caption)`, a hash of the image–caption pair, which no manifest names, so every score looked orphaned. The integration test planted only `phash` rows, keyed by a file's hash.
 - **Fix:** `IMAGE_KINDS` holds only the kinds keyed by a file's hash (`phash`, `preprocess`, `caption`, `clip_image_embedding`); `clip_score` is kept. No version lost data: each label manifest holds its own captions and scores. What was lost is the cache: the next label run over those images computes their CLIP scores again on the GPU. They can be rebuilt from the label manifests (`derived_sha256`, `caption`, `clip_score`), if the owner wants.
-- **Guard:** `test_DATA_3_6_cached_facts_about_gone_images_are_dropped` plants a pair-keyed `clip_score` and requires it kept.
-- **Status:** fixed (cache not rebuilt)
+- **Guard:** `test_DATA_3_6_cached_facts_about_gone_images_are_dropped` plants a pair-keyed `clip_score` and requires it kept; run against the old rule on 2026-12-01, it fails.
+- **Status:** verified (cache not rebuilt). That all 21,351 dropped rows were CLIP scores is inferred: the count equals the captions' and no `clip_score` is left; kinds were not counted before
 
 ### E-028 — A classical model on the 2-million-row table was killed for memory
 
