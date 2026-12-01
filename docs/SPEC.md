@@ -47,6 +47,12 @@ This document is the source of truth for what Stratal must do. It restates every
 | RUN-1.4, RUN-1.5 | Model load/unload with a baseline check, and OOM handling, for the labeling path only |
 | UI-2.1 | App shell, dataset and version list, lineage view, live job view (SCR-01 to SCR-04) |
 
+**Phase-3 slice of phase-5 items** `⚑ CL-20`. Phase 3 is done when chat answers are grounded and cited and the router picks the model, so it delivers a slice of the chat UI. The tags are unchanged, and UI-1.1's test is still owed in phase 5.
+
+| Tagged phase 5 | Slice delivered in phase 3 |
+|---|---|
+| UI-1.1 | SCR-12 in manual mode (LLM, RAG, image search) and *Auto* mode (the router) |
+
 ## 3. Functional requirements
 
 ### Module DATA — Data Operations
@@ -851,6 +857,7 @@ Every difference from the input. All entries were approved by the owner on 2026-
 | CL-17 | DATA-2 | (unstated) | "Remove" means mark and keep, with duplicate-group IDs | Needed for leakage-safe splits in DATA-4 |
 | CL-18 | NFR-2 | (no acceptance criterion for training) | `NFR-2.AC2` to `AC4`: the train stage streams tables and texts (owner-implemented) | Accepted 2026-11-28. A 2-million-row table could not be trained: the stage loaded and encoded every row first. E-024 to E-026 fixed the same flaw elsewhere. [ADR-0023](decisions/ADR-0023-streaming-training.md) |
 | CL-19 | DATA-3, RUN-1, REG-1, REG-3 (new), LLM-1, UI-1.1 | (no way to delete data; versions listed flat; chats in Today and Earlier; one LLM, not choosable; downloaded models not shown) | DATA-3.6, DATA-3.7, RUN-1.11, REG-1.5, REG-3.1, LLM-1.2 added; UI-1.1's manual LLM choice pulled forward | Accepted 2026-11-29 with the M12c plan: the owner asked to delete datasets, versions, jobs, models and chats, to group versions by run and chats by period, to pick the LLM, and to see the downloaded models. [ADR-0024](decisions/ADR-0024-deleting-data.md) |
+| CL-20 | §2 | (no phase-3 slice of phase-5 items) | §2 *Phase-3 slice of phase-5 items* added: SCR-12 in manual and *Auto* mode | Accepted with M12's decision 9 on 2026-11-27 but not entered then (MILESTONES.md and SCREENS.md cited CL-18 for it); entered 2026-12-01 with [ADR-0025](decisions/ADR-0025-router-and-refinement.md) |
 
 ## Appendix B — Open clarifications (not yet approved)
 
@@ -870,6 +877,12 @@ These are the agent's interpretations. They do not change any requirement text, 
 | OC-5 | Thresholds owned by the owner | pHash distance (DATA-2.2) and CLIP cut-off (LABEL-1.4) are chosen by the owner from measured distributions. **pHash part resolved 2026-11-15:** 8 of 64 bits, chosen by the owner (measurements in DECISIONS.md). **CLIP part resolved 2026-11-15:** 0.2 on the plain-cosine scale, chosen by the owner from the M4 demo's distribution. **Small images, 2026-11-18:** labelled-images pipelines use 4 bits for near duplicates and 6 for split groups, chosen by the owner from CIFAR-10 measurements (DECISIONS.md, M8) **Semantic duplicates (DATA-2.3, DATA-4.8), 2026-11-21:** a CLIP image similarity of 0.90, chosen by the owner from spike S-10's measurement on coco10k (78 % of 80 % crops grouped, clusters of at most 22 rows); a run that removes them should use 0.95 or more | M3 done / M4 done |
 | OC-11 | NFR-4's "metrics within tolerance" for training | **Resolved 2026-11-20, accepted by the owner (M11 kickoff, K12):** two training runs with the same data, config and seed, cuDNN's deterministic mode off (ADR-0014), give test accuracy within 1 percentage point of each other | M11 done |
 | OC-12 | MON-3.2's "CPU at 100 %" | **Resolved 2026-11-20, accepted by the owner (M11 kickoff, K5):** the job process's own CPU, in cores, against what it can use, not the whole machine's share (on 16 logical CPUs a saturated loader core is about 6 % of the machine) | M11 done |
+| OC-13 | NFR-6's "measured on 20 queries" | **Resolved 2026-11-27, accepted by the owner (M12 decision 11; entered 2026-12-01):** with the GPU free and the model loaded, 19 of 20 queries meet each target: the first token in under 2 s for 10 chat queries, the whole answer in under 8 s for 10 RAG queries. The first query after a load is reported apart. While a job holds the GPU, chat is refused, so NFR-6 does not apply | M12 done |
+| OC-14 | LLM-2.1's "correct source chunks" | **Resolved 2026-11-27, accepted by the owner (M12 decision 11; entered 2026-12-01):** on the question set, at least 90 % of the answers whose retrieval found the labelled section cite a chunk of it, and no answer cites a chunk it was not given | M12 done |
+| OC-15 | LLM-2.4's "relevant images" | **Resolved 2026-11-27, accepted by the owner (M12 decision 11; entered 2026-12-01):** the owner's judgement of the top 10 for "dogs at night" on coco10k, beside an automated test on planted images | M12 |
+| OC-16 | LLM-4.1.AC1's "best F1 on dataset v3" | **Resolved 2026-12-01, accepted by the owner (ADR-0025):** "dataset" stands for a dataset's name; "v3" is its third split version by creation time; "F1" is `test_macro_f1` | M13 |
+| OC-17 | LLM-3.1.AC1's "50 requests" | **Resolved 2026-12-01, accepted by the owner (ADR-0025):** 10 for each of SPEC's five routes; image search and the assistant are measured apart | M13 |
+| OC-18 | The `phase-3` tag and LLM-5.1 (P2) | **Resolved 2026-12-01, accepted by the owner (ADR-0025):** the tag may come before LLM-5.1, which M13b delivers | M13 |
 
 ## Appendix C — Requirement counts
 

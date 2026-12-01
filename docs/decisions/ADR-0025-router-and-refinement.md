@@ -1,6 +1,6 @@
 # ADR-0025 — Router, fallbacks, tools and caption refinement
 
-**Status:** Proposed 2026-12-01 (M13). Nothing it covers is built until the owner approves it. It applies the M13 kickoff decisions K1 to K9 ("Approve all", 2026-12-01). QLoRA (K10) is M13b's and gets ADR-0014 Addendum B. The phase-3 plan called this ADR-0023; that number went to streaming training. Builds on [ADR-0006](ADR-0006-gpu-ownership-and-vram-policy.md), [ADR-0016](ADR-0016-inference-service.md), [ADR-0021](ADR-0021-llm-serving.md) and [ADR-0022](ADR-0022-corpora-and-retrieval.md); amends ADR-0021 rules 1, 2 and 5.
+**Status:** Accepted by the owner on 2026-12-01, as proposed, with its SPEC rows and the LangGraph download ("Approved, all three"; M13). It applies the M13 kickoff decisions K1 to K9 ("Approve all", 2026-12-01). QLoRA (K10) is M13b's and gets ADR-0014 Addendum B. The phase-3 plan called this ADR-0023; that number went to streaming training. Builds on [ADR-0006](ADR-0006-gpu-ownership-and-vram-policy.md), [ADR-0016](ADR-0016-inference-service.md), [ADR-0021](ADR-0021-llm-serving.md) and [ADR-0022](ADR-0022-corpora-and-retrieval.md); amends ADR-0021 rules 1, 2 and 5.
 
 ## Context
 
@@ -86,7 +86,7 @@
 
 Everything else is the agent's. Stubs, strict expected-failure tests and fakes come first.
 
-## Proposed SPEC changes (not made yet)
+## SPEC changes (made 2026-12-01)
 
 | Row | Text |
 |---|---|

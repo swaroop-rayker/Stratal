@@ -6,7 +6,7 @@
 | Run | 2026-12-01, RTX 4050 Laptop, driver 621.40, Ollama 0.40.16, Qwen3-1.7B Q4_K_M, bge-small-en-v1.5 |
 | Scripts | `scripts/spikes/s13_router.ps1`, `s13_router.py` |
 | Data | `src/stratal/eval/router/requests-dev-v1.jsonl` (written by the agent); results in `S-13-results.json` |
-| Status | **Proposed: the embedding classifier, by nearest centroid** (the owner decides with ADR-0025) |
+| Status | **Decided 2026-12-01: the embedding classifier, by nearest centroid** (the owner, with ADR-0025) |
 
 ## How it was run
 

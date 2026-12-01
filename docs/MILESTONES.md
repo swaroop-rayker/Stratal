@@ -33,7 +33,7 @@
 | M12 | LLM serving and RAG | 3 | L | Merged 2026-11-27; the owner's threshold and "dogs at night" verdict still open |
 | M12b | Streaming training | – | M | Done 2026-11-28 |
 | M12c | Housekeeping and model choice | – | M | Done 2026-12-01 |
-| M13 | Router, tools, caption refinement | 3 | L | In progress (kickoff approved 2026-12-01; ADR-0025 and G1 v7 proposed) |
+| M13 | Router, tools, caption refinement | 3 | L | In progress (kickoff, ADR-0025 and G1 v7 approved 2026-12-01) |
 | M13b | QLoRA | 3 | M | Split from M13 2026-12-01 |
 | M14 | Text→image and LoRA | 4 | L | Outline |
 | M15 | Translation, chat UI, polish | 5 | L | Outline |
@@ -773,7 +773,7 @@ Each has a recommendation; none is taken until the owner decides. Decision 1 is 
    - Lineage traces a citation back to its source file, and corpora and indexes appear on SCR-02 and SCR-03 without a new screen. This replaces DATA_MODEL §9's outline tables `corpora` and `rag_indexes`.
    - Alternative: those tables, and a screen of their own (SCR-16; SCR-15 is proposed for M11b).
 8. **Reports on screen (LLM-2.2, LABEL-1.7).** *Recommended:* hit@k is a report kind on SCR-06, per index version (hit@1, hit@5 and the questions missed), and M13's raw-against-refined caption comparison is another. That places what SCREENS.md §4 lists as "not yet placed".
-9. **Chat on screen before phase 5.** UI-1.1 (the chat UI) is phase 5, but phase 3 is done when chat answers are grounded and cited. *Recommended:* a phase-3 slice of SCR-12, as CL-04 gave phase 1 a slice of phase 2. M12 builds manual mode with *LLM* and *RAG*: citations, abstentions, image-search results, and each answer's route, latency and speed. M13 adds *Auto* (the router) and its fallback messages. UI-1.1's test stays owed in phase 5, when every model type exists; SPEC §2 gains the slice in a change-log entry (CL-18). Alternative: no chat screen before phase 5, with phase 3 shown through the API.
+9. **Chat on screen before phase 5.** UI-1.1 (the chat UI) is phase 5, but phase 3 is done when chat answers are grounded and cited. *Recommended:* a phase-3 slice of SCR-12, as CL-04 gave phase 1 a slice of phase 2. M12 builds manual mode with *LLM* and *RAG*: citations, abstentions, image-search results, and each answer's route, latency and speed. M13 adds *Auto* (the router) and its fallback messages. UI-1.1's test stays owed in phase 5, when every model type exists; SPEC §2 gains the slice in a change-log entry (CL-20, entered late on 2026-12-01). Alternative: no chat screen before phase 5, with phase 3 shown through the API.
 10. **Memory (NFR-2, ADR-0007).** The running set's limits sum to 9,024 MiB, NFR-2's 9 GB. `ollama` needs a limit, and `inference` grows by the embedding model and CLIP's text tower. The measured peaks are well inside today's limits (`worker-gpu` at 2.08 GiB against its 3.25 GB limit in phase 2's acceptance; the VM's whole use 4.26 GB). *Recommended:* S-11 measures `ollama` and `inference` under load, and ADR-0021 rebalances the limits from those figures, keeping the 9 GB sum. If they do not fit, changing NFR-2 comes back to you as a requirement change.
 11. **Readings to confirm (proposed OC-13 to OC-15).**
     - **NFR-6:** with the GPU free and the model loaded, 19 of 20 queries meet each target: the first token in under 2 s for 10 chat queries, the whole answer in under 8 s for 10 RAG queries. The first query after a load (a cold start of a few seconds) is reported separately. While a job holds the GPU, chat is refused (decision 3), so NFR-6 does not apply.
@@ -974,7 +974,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 
 **Done when**
 
-- [ ] M13's open points decided (K1 to K10, "Approve all", 2026-12-01); ADR-0025 approved
+- [x] M13's open points decided (K1 to K10, "Approve all", 2026-12-01); ADR-0025 and SCREENS.md v7 approved ("Approved, all three", 2026-12-01)
 - [ ] `test_LLM_3_1_*`: at least 45 of the 50 labelled requests routed correctly
 - [ ] `test_LLM_3_2_*`: each simulated model failure gives its fallback or a clear error
 - [ ] `test_LLM_4_1_*` (P2): "best F1 on dataset v3?" answered from metadata, matching the registry
