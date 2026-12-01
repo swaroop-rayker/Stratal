@@ -34,7 +34,7 @@ function timings(extra: Partial<RequestTimings> = {}): RequestTimings {
   return {
     route: "rag", model: "qwen3-1.7b-q4km", revision: "d7f544eead69a1b2", device: "gpu", index_version_id: INDEX,
     cold_start: true, load_ms: 6700, ttft_ms: 7100, total_ms: 7800, prompt_tokens: 900, output_tokens: 80,
-    tokens_per_s: 103, status: "ok", error_code: null, ...extra,
+    tokens_per_s: 103, status: "ok", error_code: null, routed_by: null, fallback_from: null, fallback_reason: null, ...extra,
   };
 }
 
@@ -107,6 +107,11 @@ function routes(stored: SessionOut | null, extra: Record<string, unknown> = {}):
     }),
   );
   return chat;
+}
+
+/** A new chat starts in Auto (v7): these tests are of the manual modes. */
+async function manual(mode = "LLM") {
+  fireEvent.click(await screen.findByRole("button", { name: mode }));
 }
 
 function renderChat(path = `/chat/${SESSION}`) {
@@ -204,6 +209,7 @@ describe("SCR-12", () => {
       ["token", { text: " in 1970" }],
     ];
     renderChat("/chat");
+    await manual();
     const box = await screen.findByRole("textbox", { name: "Message" });
     fireEvent.change(box, { target: { value: "Write about B-trees." } });
     fireEvent.keyDown(box, { key: "Enter" });
@@ -240,6 +246,7 @@ describe("SCR-12", () => {
       ["error", { code: "gpu_busy", detail: "The GPU is in use by job_0131 (train).", suggested_action: "Wait for it to finish, or pause it." }],
     ];
     renderChat("/chat");
+    await manual();
     const banner = await screen.findByText(/LLM and RAG answers/);
     expect(banner).toHaveTextContent("The GPU is in use by job_0131 (train).");
     expect(within(banner).getByRole("link", { name: "job_0131" })).toHaveAttribute("href", "/jobs/job_0131");
@@ -272,6 +279,7 @@ describe("SCR-12", () => {
     const chat = routes(null);
     chat.events = [["session", { session_id: SESSION, message_id: 1 }], ["done", {}]];
     renderChat("/chat");
+    await manual();
     const select = await screen.findByRole("combobox", { name: "Model" });
     await vi.waitFor(() => { expect(select).toHaveValue("qwen3-1.7b-q4km"); });
     expect(select).toHaveTextContent("Qwen3-1.7B (Q4_K_M) · default");
@@ -285,6 +293,7 @@ describe("SCR-12", () => {
   test("test_UI_1_1_images_mode_has_no_model", async () => {
     routes(null);
     renderChat("/chat");
+    await manual();
     await screen.findByRole("combobox", { name: "Model" });
     fireEvent.click(screen.getByRole("button", { name: "Images" }));
     expect(screen.queryByRole("combobox", { name: "Model" })).not.toBeInTheDocument();
@@ -297,6 +306,7 @@ describe("SCR-12", () => {
       "/api/v1/jobs": { items: [], next_cursor: null, counts: {} },
     });
     renderChat("/chat");
+    await manual();
     expect(await screen.findByText(/need a pulled LLM/)).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Model" })).toBeDisabled();
     fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Hello" } });

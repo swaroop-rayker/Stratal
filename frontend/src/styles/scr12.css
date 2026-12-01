@@ -61,6 +61,7 @@
 .scr12 .ch-box { flex: 1; min-height: 56px; max-height: 200px; resize: vertical; border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-sunken); padding: var(--sp-2) var(--sp-3); color: var(--text-primary); font: var(--fs-13)/1.5 var(--font-ui); }
 .scr12 .ch-box::placeholder { color: var(--text-muted); }
 .scr12 .ch-send { align-self: flex-end; }
+.scr12 .btn[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--text-primary); position: relative; z-index: 1; }
 .scr12 .ch-mode .btn { height: 28px; font-size: var(--fs-12); gap: 6px; }
 .scr12 .ch-gpu { width: 760px; max-width: calc(100% - 2 * var(--sp-5)); display: flex; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--warning-soft); border: var(--bw) solid color-mix(in srgb, var(--warning) 45%, transparent); font-size: var(--fs-12); }
 .scr12 .ch-gpu svg.i { color: var(--warning); }
@@ -88,3 +89,35 @@
   .scr12 .ch-sess.open > .btn { width: auto; padding: 0 var(--sp-2); justify-content: flex-start; }
   .scr12 .ch-sess.open > .btn .lbl { display: inline; }
 }
+
+/* Auto mode (M13), copied from docs/design/screens/SCR-12auto_v1.html (G2 approved 2026-12-01). */
+.scr12 .au-route { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); margin-bottom: calc(-1 * var(--sp-2)); }
+.scr12 .au-route svg.i { width: 13px; height: 13px; color: var(--text-secondary); }
+.scr12 .au-route b { font-weight: var(--fw-semibold); color: var(--text-primary); }
+.scr12 .au-route .why { color: var(--text-muted); }
+.scr12 .au-fall { display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); font-size: var(--fs-12); background: var(--warning-soft); border: var(--bw) solid color-mix(in srgb, var(--warning) 45%, transparent); color: var(--text-primary); }
+.scr12 .au-fall > svg.i { color: var(--warning); margin-top: 2px; }
+.scr12 .au-fall.bad { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 50%, transparent); } .scr12 .au-fall.bad > svg.i { color: var(--danger); }
+.scr12 .au-fall.bad .code { color: var(--text-primary); }
+[data-theme="light"] .scr12 .au-fall > svg.i { color: color-mix(in srgb, var(--warning) 85%, var(--text-primary)); }
+[data-theme="light"] .scr12 .au-fall.bad > svg.i { color: var(--danger); }
+.scr12 .au-thumb { display: block; width: 168px; height: auto; max-height: 200px; object-fit: cover; border-radius: var(--r-sm); border: var(--bw) solid var(--border); margin-bottom: var(--sp-2); }
+.scr12 .au-with { margin-left: auto; font-family: var(--font-ui); }
+.scr12 .au-inf { width: 12px; height: 12px; vertical-align: -2px; }
+.scr12 .ch-a .pulse { display: inline-block; margin-right: var(--sp-2); }
+.scr12 .au-att { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-1); border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface-raised); font-size: var(--fs-12); color: var(--text-secondary); }
+.scr12 .au-att img { width: 44px; height: 33px; object-fit: cover; border-radius: var(--r-xs); border: var(--bw) solid var(--border); }
+.scr12 .au-att b { font-weight: var(--fw-medium); color: var(--text-primary); overflow-wrap: anywhere; }
+.scr12 .au-att.err { border-color: color-mix(in srgb, var(--danger) 50%, transparent); background: var(--danger-soft); color: var(--text-primary); } .scr12 .au-att.err > svg.i { color: var(--danger); margin-left: var(--sp-1); }
+.scr12 .au-drop { display: flex; border-style: dashed; border-color: var(--accent); background: var(--accent-soft); color: var(--text-primary); align-items: center; justify-content: center; gap: var(--sp-2); }
+.scr12 .au-sources { position: relative; }
+/* live: above its button, since the composer is at the bottom of the window. */
+.scr12 .au-pop { position: absolute; left: 0; bottom: calc(100% + var(--sp-1)); z-index: var(--z-drawer); width: 400px; background: var(--surface-raised); border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow-2); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); }
+.scr12 .au-pop label { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-secondary); }
+.scr12 .au-pop select { width: 100%; max-width: none; height: var(--h-md); }
+.scr12 .au-start { display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); }
+.scr12 .au-start .state { border: 0; background: none; padding: 0; min-height: 0; }
+.scr12 .au-empty { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--sp-2); text-align: left; width: 560px; max-width: 100%; }
+.scr12 .au-empty div { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface); font-size: var(--fs-12); color: var(--text-secondary); }
+.scr12 .au-empty b { color: var(--text-primary); }
+.scr12 .au-empty svg.i { margin-top: 2px; color: var(--text-secondary); }

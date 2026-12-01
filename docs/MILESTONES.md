@@ -975,6 +975,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 **Done when**
 
 - [x] M13's open points decided (K1 to K10, "Approve all", 2026-12-01); ADR-0025 and SCREENS.md v7 approved ("Approved, all three", 2026-12-01)
+- Built so far (branch, 2026-12-01): the owner stubs, tests and fakes; the router, its fallbacks and Auto in the API; the captioner in chat; SCR-12 Auto (G3 waiting, `design/g3/SCR-12auto.md`)
 - [ ] `test_LLM_3_1_*`: at least 45 of the 50 labelled requests routed correctly
 - [ ] `test_LLM_3_2_*`: each simulated model failure gives its fallback or a clear error
 - [ ] `test_LLM_4_1_*` (P2): "best F1 on dataset v3?" answered from metadata, matching the registry

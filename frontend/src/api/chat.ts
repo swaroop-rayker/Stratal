@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { ApiError, api, call, unreachable, type Problem, type Schemas } from "./client";
 
-export type ChatMode = "llm" | "rag" | "images";
+export type ChatMode = "auto" | "llm" | "rag" | "images";
 export type SessionSummary = Schemas["SessionSummary"];
 export type SessionOut = Schemas["SessionOut"];
 export type MessageOut = Schemas["MessageOut"];
@@ -32,6 +32,24 @@ export interface ImageHit {
   similarity: number;
 }
 
+/** What the router chose (LLM-3.1). */
+export interface RouteChoice {
+  route: string;
+  by: "rule" | "classifier" | "unavailable";
+  score: number | null;
+  runner_up: string | null;
+  runner_up_score: number | null;
+  choose_ms: number;
+}
+
+/** An image attached to a question: while live its data, stored only its size and thumbnail. */
+export interface AttachedImage {
+  width: number;
+  height: number;
+  thumbnail?: string;
+  url?: string;
+}
+
 /** What one answer carries besides its text, from its events (live) or its stored message. */
 export interface AnswerDetails {
   citations?: Source[];
@@ -46,6 +64,11 @@ export interface AnswerDetails {
   version_id?: string;
   stopped?: boolean;
   error?: Problem;
+  /** Auto: what the router chose, and what answered instead when that failed (LLM-3.2). */
+  route?: RouteChoice;
+  fallback?: { from: string; to: string; code: string; detail: string };
+  /** RAG's passages with no written answer: why the LLM could not write one. */
+  unanswered?: { code: string; detail: string };
 }
 
 export interface ChatRequest {
@@ -56,10 +79,14 @@ export interface ChatRequest {
   labelled_version_id?: string;
   /** The LLM that answers, by catalog name (UI-1.1); the default when left out. */
   model?: string;
+  /** Auto: an image to describe, base64. */
+  image_b64?: string;
 }
 
 export type ChatEvent =
   | { name: "session"; data: { session_id: string; message_id: number } }
+  | { name: "route"; data: RouteChoice }
+  | { name: "fallback"; data: NonNullable<AnswerDetails["fallback"]> }
   | { name: "meta"; data: Partial<RequestTimings> & { display?: string } }
   | { name: "token"; data: { text: string } }
   | { name: "citations"; data: AnswerDetails }
