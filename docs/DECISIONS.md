@@ -964,6 +964,11 @@ Newest entries go at the bottom of their section. All entries below date from th
 - **How:** IDs in commit scopes and test names; a meta-test checks done P0s have tests.
 - **Why:** The input's own conventions already use them, and NFR-9 needs to be checkable.
 
+**Router** — [ADR-0025](decisions/ADR-0025-router-and-refinement.md) (LLM-3.1, LLM-3.2; M13)
+- **What:** In *Auto*, a request is classified and sent to the model that should answer; a failure before the first token gives its fallback or a clear error.
+- **How:** A LangGraph graph in `inference`; nearest centroid over bge vectors (S-13); the graph starts a service and hands its event iterator on, never the tokens.
+- **Why:** SPEC names LangGraph; every model is reached from `inference`; the classifier needs no GPU, so routing works while a job trains. `api` had no memory for it.
+
 **Working model** — [ADR-0012](decisions/ADR-0012-working-model-and-git-workflow.md)
 - **What:** The owner implements the core logic; the agent builds the plumbing, supplies stubs and tests, and reviews.
 - **How:** Typed stubs with strict expected-failure tests named by requirement ID; fakes so plumbing is never blocked.

@@ -37,3 +37,10 @@ def test_NFR_7_ollama_is_only_on_the_internal_llm_network() -> None:
         if re.search(r"^\s+networks: \[[^\]]*\bllm\b", _block(text, f"{name}:", 2), re.M)
     ]
     assert sorted(set(joined)) == ["inference", "ollama"]
+
+
+def test_NFR_7_langsmith_tracing_is_off_in_every_container() -> None:
+    """LangGraph brings langsmith, which can send traces (ADR-0025 rule 22)."""
+    shared = _block(COMPOSE.read_text(encoding="utf-8"), "x-stratal-env: &stratal-env", 0)
+    assert 'LANGSMITH_TRACING: "false"' in shared
+    assert 'LANGCHAIN_TRACING_V2: "false"' in shared

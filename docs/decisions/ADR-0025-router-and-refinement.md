@@ -100,6 +100,12 @@ Everything else is the agent's. Stubs, strict expected-failure tests and fakes c
 
 LangGraph 1.2.22 with 24 packages it needs, 10.0 MB in all, resolved to releases no newer than 2026-11-17: certifi 2026.10.23, charset-normalizer 3.5.2, distro 1.9.0, httpcore 1.0.9, httpx 0.28.1, jsonpatch 1.47, jsonpointer 3.12, langchain-core 1.8.2, langchain-protocol 0.0.21, langgraph-checkpoint 4.3.2, langgraph-prebuilt 1.1.2, langgraph-sdk 0.4.14, langsmith 0.15.0, orjson 3.13.0, ormsgpack 1.13.1, requests 2.34.2, requests-toolbelt 1.0.0, sniffio 1.3.1, tenacity 9.2.1, urllib3 2.8.0, uuid-utils 0.19.0, websockets 17.4, xxhash 4.1.0, zstandard 0.25.0. Licences MIT, BSD, Apache-2.0; certifi and orjson MPL-2.0. From PyPI, no account.
 
+## As built (in progress)
+
+- **2026-12-01, the router.** Importing LangGraph adds 27 MiB to `inference` (rule 23). Live, choosing took 16–23 ms. The packages are pinned in `pyproject.toml` to the releases approved.
+- **`AutoRequest` is in `stratal.inference.auto`**, apart from the graph, so the HTTP app does not import LangGraph.
+- **The pixel limit.** An attached image is also refused above 16 megapixels: a small file can decode to more memory than `api` has (rule 9 gave only the 8 MB).
+
 ## Alternatives
 
 | Option | Why not |

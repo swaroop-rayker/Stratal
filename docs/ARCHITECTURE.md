@@ -129,6 +129,8 @@ As built in M3, memoization applies to every stage that consumes a version (`run
 
 **Corpora (M12, [ADR-0022](decisions/ADR-0022-corpora-and-retrieval.md)).** A `text_corpus` (a folder of Markdown and text) runs `ingest → clean_text → chunk → index` on the CPU worker: one row per document, then one per chunk cut at headings and then by size with overlap, then a version whose manifest names a FAISS index blob of the chunks' bge-small vectors (each vector a `text_embedding` derivation, so re-indexing reuses them). An `instruction_pairs` source (JSONL) runs `ingest → clean_text → split`; M13's fine-tuning reads it through the pairs' adapter. `retrieval_eval` scores an index version on a frozen question set (hit@k) and writes a `retrieval` report, with no LLM call. RAG and image search read these versions from `inference`; chat is `api`'s `POST /chat`, streamed over SSE from `inference` and Ollama.
 
+**The router (M13, [ADR-0025](decisions/ADR-0025-router-and-refinement.md)).** In *Auto*, `inference` runs a LangGraph graph: `classify` (an attached image goes to the captioner; otherwise nearest centroid over bge vectors of the dev set, on the CPU, about 20 ms), a node per route that *starts* that route's service, and `fallback`. The graph leaves behind the service's event iterator, streamed as in manual mode, so *Stop* closes the same chain. Only `stratal.inference.router` imports LangGraph; `api` does not have it.
+
 ## 4. Running a job
 
 ```mermaid

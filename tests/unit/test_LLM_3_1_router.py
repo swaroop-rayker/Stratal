@@ -3,6 +3,7 @@ of K7's table, with fake services. The classifier's real vectors are tested in t
 images; the owner's 50 requests in the acceptance run.
 """
 
+import socket
 import time
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any
@@ -279,3 +280,36 @@ def test_NFR_6_the_timings_count_from_the_request() -> None:
     done = setup.ask("llm")[-1]
     assert done["ttft_ms"] >= 50 and done["total_ms"] >= done["ttft_ms"]
     assert done["output_tokens"] == 3
+
+
+def test_NFR_6_an_answer_without_tokens_keeps_its_time_to_the_first_result() -> None:
+    """Image results arrive at once (a time); passages with no answer have no first token."""
+
+    def events(ttft: float | None) -> Iterator[Json]:
+        yield {"event": "meta", "route": "images"}
+        yield {"event": "done", "ttft_ms": ttft, "total_ms": 1.0}
+
+    for given in (1.0, None):
+        router = AutoRouter(
+            classifier=CentroidClassifier(_embed, EXAMPLES),
+            handlers=Handlers(
+                routes={"images": lambda _r, g=given: events(g)},
+                sources_only=lambda _r, _e: events(None),
+            ),
+        )
+        done = list(router.start(AutoRequest(question="images", messages=[])))[-1]
+        assert (done["ttft_ms"] is None) == (given is None)
+        assert given is None or done["ttft_ms"] == done["total_ms"]
+
+
+def test_NFR_7_a_routed_request_opens_no_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    attempts: list[Any] = []
+
+    def refuse(*args: Any, **_: Any) -> Any:
+        attempts.append(args)
+        raise OSError("outbound connections are refused (NFR-7)")
+
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    assert _names(Setup().ask("llm"))[-1] == "done"
+    assert attempts == []

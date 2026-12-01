@@ -269,6 +269,10 @@ class AutoRouter:
         if event["event"] == "token" and run.first_token is None:
             run.first_token = time.monotonic()
         if event["event"] == "done":
-            ttft = None if run.first_token is None else run.ms(run.first_token)
-            return {**event, "ttft_ms": ttft, "total_ms": run.ms()}
+            total = run.ms()
+            if run.first_token is not None:
+                ttft = run.ms(run.first_token)
+            else:  # image results have no tokens: they arrive all at once, or not at all
+                ttft = None if event.get("ttft_ms") is None else total
+            return {**event, "ttft_ms": ttft, "total_ms": total}
         return event
