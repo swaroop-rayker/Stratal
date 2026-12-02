@@ -5,7 +5,7 @@
 | Mockups | [`screens/M13-sheets_v1.html`](../screens/M13-sheets_v1.html) (SCR-03, SCR-06), G2 approved 2026-12-01; [`screens/SCR-12auto_v1.html`](../screens/SCR-12auto_v1.html) frame B (the assistant), G2 approved 2026-12-01; SCREENS.md v7 §3d (SCR-02's switch, no mockup of its own) |
 | Built | `frontend/src/screens/version/Refined.tsx`, `report/CaptionReport.tsx`, `datasets/StartPipelineDrawer.tsx`, `chat/assistant.tsx`, `styles/refined.css`, `styles/scr12.css`; behind them `stratal.eval.caption_report` |
 | Checked | 2026-12-01, live, in headless Edge at 1440 × 900 and 1024 × 768, every capture at full size |
-| Status | **Waiting for the owner** |
+| Status | **Approved by the owner, 2026-12-02** |
 
 **What was real and what was not.** The images, the captions (Florence-2), the refined captions (Qwen3-1.7B), the CLIP scores, both means and the distributions are real: 120 images copied from coco1k into a check dataset, `m13-check`. `refine_items` and `compare_captions` are not written, so the workers ran for an hour with stand-ins: a loop without retries that also marked every 40th caption as failed, and a comparison whose **interval and higher/same/lower counts are placeholders**. The workers are back to normal: building a comparison now fails and names the missing unit.
 

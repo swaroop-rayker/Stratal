@@ -975,7 +975,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 **Done when**
 
 - [x] M13's open points decided (K1 to K10, "Approve all", 2026-12-01); ADR-0025 and SCREENS.md v7 approved ("Approved, all three", 2026-12-01)
-- Built so far (branch, 2026-12-01): the owner stubs, tests and fakes; the router, its fallbacks and Auto in the API; the captioner in chat; SCR-12 Auto (G3 approved 2026-12-01, `design/g3/SCR-12auto.md`); the `refine` stage around `refine_items`; the assistant; the comparison report around `compare_captions`; the SCR-02 switch, SCR-03, SCR-06 and the assistant on SCR-12 (Gate 3 waiting, `design/g3/M13-refined.md`)
+- Built so far (branch, 2026-12-01): the owner stubs, tests and fakes; the router, its fallbacks and Auto in the API; the captioner in chat; SCR-12 Auto (G3 approved 2026-12-01, `design/g3/SCR-12auto.md`); the `refine` stage around `refine_items`; the assistant; the comparison report around `compare_captions`; the SCR-02 switch, SCR-03, SCR-06 and the assistant on SCR-12 (G3 approved 2026-12-02, `design/g3/M13-refined.md`)
 - [ ] `test_LLM_3_1_*`: at least 45 of the 50 labelled requests routed correctly
 - [ ] `test_LLM_3_2_*`: each simulated model failure gives its fallback or a clear error
 - [ ] `test_LLM_4_1_*` (P2): "best F1 on dataset v3?" answered from metadata, matching the registry
@@ -984,7 +984,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 - [ ] `test_MON_3_1_*` extended: a routed request emits MON-3's Inference messages ("Request r_918 → router → captioner")
 - [ ] Phase-3 acceptance (`tests/acceptance`): on the live stack, the question set answered with citations (decision 11) and the 50 requests routed (LLM-3.1); NFR-1, NFR-2 and NFR-6 measured during chat and refinement; README section
 - [ ] Meta-test green: every phase-3 P0 (4) has a passing ID-named test
-- [ ] G3 for M13's screens
+- [x] G3 for M13's screens (SCR-12 Auto 2026-12-01; SCR-02, SCR-03, SCR-06 and the assistant on SCR-12 2026-12-02; what was not seen live is listed in each report)
 - [ ] Demo: in Auto mode, a corpus question, a general one, an image to caption and a translation (`route_unavailable`); Ollama stopped, and its fallback; refine coco1k's captions and read the comparison; ask the assistant for the best F1 on a dataset
 - [ ] Docs updated (learning notes)
 - [ ] M14 detailed and approved by the owner
