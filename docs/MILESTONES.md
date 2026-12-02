@@ -986,7 +986,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 - [x] Meta-test green: every phase-3 P0 (4) has a passing ID-named test (2026-12-02: `test_NFR_9_every_phase_3_p0_requirement_has_a_named_test`, LLM-1.1, LLM-2.1, LLM-2.2, LLM-3.1)
 - [x] G3 for M13's screens (SCR-12 Auto 2026-12-01; SCR-02, SCR-03, SCR-06 and the assistant on SCR-12 2026-12-02; what was not seen live is listed in each report)
 - [x] Demo: in Auto mode, a corpus question, a general one, an image to caption and a translation (`route_unavailable`); Ollama stopped, and its fallback; refine coco1k's captions and read the comparison; ask the assistant for the best F1 on a dataset (2026-12-02, through the API with the real models: the corpus question to RAG with a citation, the general one to the LLM in 0.4 s, a coco1k photo captioned by Florence-2 by rule, the translation `route_unavailable`, "dogs at night" over coco10k's 9,838 images, the assistant's 0.3106 with nothing unverified; Ollama stopped: RAG gave its passages with no answer, the LLM `llm_unavailable`, after E-032 was found and fixed; coco1k refined and compared, `job_0190`, `job_0191`)
-- [ ] Docs updated (learning notes)
+- [x] Docs updated (learning notes) (2026-12-02: `Decisions.md` §33, `sys-design.md` §5r; not in git). The full gate in one run passed the same day after E-032 and E-033: format, lint, types, unit 790, ml 92, frontend 253, integration 283, integration (ml) 15, PyTorch 126
 - [ ] M14 detailed and approved by the owner
 - [ ] Owner's OK to merge; tag `phase-3`
 
