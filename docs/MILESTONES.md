@@ -959,7 +959,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 | K6 | `worker-gpu` joins Ollama's internal network for `refine` |
 | K7 to K9 | Fallbacks, read-only tools and the `refine` stage as in ADR-0025 |
 | K10 | QLoRA split off as M13b, behind spike S-12 with a stop rule |
-| Owner units 👤 | `refine_items` (LABEL-1.6), `routing_report` (LLM-3.1; written by the agent at the owner's request, 2026-12-02), `compare_captions` (LABEL-1.7); in M13b the held-out loss and VRAM handling. The owner writes the 50 test requests; the agent writes the dev set |
+| Owner units 👤 | `refine_items` (LABEL-1.6), `routing_report` (LLM-3.1), `compare_captions` (LABEL-1.7), all three written by the agent at the owner's request on 2026-12-02; in M13b the held-out loss and VRAM handling. The owner writes the 50 test requests; the agent writes the dev set |
 | Screens | Straight to hi-fi, no low-fi |
 
 **Scope**
@@ -975,12 +975,12 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 **Done when**
 
 - [x] M13's open points decided (K1 to K10, "Approve all", 2026-12-01); ADR-0025 and SCREENS.md v7 approved ("Approved, all three", 2026-12-01)
-- Built so far (branch, 2026-12-01): the owner stubs, tests and fakes; the router, its fallbacks and Auto in the API; the captioner in chat; SCR-12 Auto (G3 approved 2026-12-01, `design/g3/SCR-12auto.md`); the `refine` stage around `refine_items`; the assistant; the comparison report around `compare_captions`; the SCR-02 switch, SCR-03, SCR-06 and the assistant on SCR-12 (G3 approved 2026-12-02, `design/g3/M13-refined.md`); the router tuned on the dev set and frozen (three centroids per route, `requests-dev-v2.jsonl`, 2026-12-02), its test set run once: 47 of 50
+- Built so far (branch, 2026-12-01): the owner stubs, tests and fakes; the router, its fallbacks and Auto in the API; the captioner in chat; SCR-12 Auto (G3 approved 2026-12-01, `design/g3/SCR-12auto.md`); the `refine` stage around `refine_items`; the assistant; the comparison report around `compare_captions`; the SCR-02 switch, SCR-03, SCR-06 and the assistant on SCR-12 (G3 approved 2026-12-02, `design/g3/M13-refined.md`); the router tuned on the dev set and frozen (three centroids per route, `requests-dev-v2.jsonl`, 2026-12-02), its test set run once: 47 of 50; the datasets deleted on 2026-12-01 rebuilt from `sources/` (coco1k with refine, coco10k, stratal-docs with its 256- and 128-token indexes, the latter back as `ds_710b60b40962`)
 - [x] `test_LLM_3_1_*`: at least 45 of the 50 labelled requests routed correctly (47 of 50, 2026-12-02, `test_LLM_3_1_AC1_*` in worker-cpu; the set written by the agent at the owner's request, see ADR-0025 *As built*)
 - [ ] `test_LLM_3_2_*`: each simulated model failure gives its fallback or a clear error
 - [ ] `test_LLM_4_1_*` (P2): "best F1 on dataset v3?" answered from metadata, matching the registry
-- [ ] `test_LABEL_1_6_*`: every refined caption validates against the schema, and the raw caption is kept
-- [ ] `test_LABEL_1_7_*` (P2): the comparison report is generated
+- [x] `test_LABEL_1_6_*`: every refined caption validates against the schema, and the raw caption is kept (2026-12-02: `refine_items` written by the agent at the owner's request; live on coco1k, `job_0190`, 985 of 985 rows refined, none invalid)
+- [x] `test_LABEL_1_7_*` (P2): the comparison report is generated (2026-12-02: `compare_captions` written by the agent at the owner's request; live on coco1k, `job_0191`: refined 0.302 against raw 0.314, paired difference −0.012, 95 % −0.014 to −0.010)
 - [ ] `test_MON_3_1_*` extended: a routed request emits MON-3's Inference messages ("Request r_918 → router → captioner")
 - [ ] Phase-3 acceptance (`tests/acceptance`): on the live stack, the question set answered with citations (decision 11) and the 50 requests routed (LLM-3.1); NFR-1, NFR-2 and NFR-6 measured during chat and refinement; README section
 - [ ] Meta-test green: every phase-3 P0 (4) has a passing ID-named test
