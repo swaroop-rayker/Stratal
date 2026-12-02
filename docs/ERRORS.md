@@ -35,6 +35,12 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-033 — The assistant's check took a date's parts for numbers
+
+- **Seen:** 2026-12-02, `test_LLM_4_1_the_answer_shows_its_look_ups_and_is_checked` failed, having passed the day before: the answer's invented "2 points" was no longer marked unverified.
+- **Cause:** the look-up's rows carry the training date, that day `2026-12-02`. The check read numbers anywhere in the results, so the `02` of the date verified any 2 in the answer, and the `12` any 12. The test failed only on dates whose parts held its number.
+- **Fix:** a date (`YYYY-MM-DD`) is one fact: taken out of the results before numbers are read, and checked whole when the answer names one. Cases in `test_LLM_4_1_a_number_in_no_result_is_unverified`, with a fixed date.
+
 ### E-032 — With Ollama stopped, a RAG question in Auto got an error instead of its passages
 
 - **Seen:** 2026-12-02, the M13 demo: Ollama stopped, "How does Stratal keep a dataset version ID stable?" in *Auto* went to RAG and ended with `llm_unavailable`. K7 (ADR-0025 rule 7) gives the passages found with no written answer.

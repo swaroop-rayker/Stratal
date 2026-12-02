@@ -30,6 +30,8 @@ SYSTEM = (
 NUDGE = "Do not answer yet. Call one of the tools now to look it up."
 """Said once when the model answers, or describes a tool, without having looked anything up."""
 _ID = re.compile(r"\b(?:ds|mv|ml|job|st|rev)_[0-9a-z]+\b")
+_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+"""A date is one fact, not three numbers: ``2026-12-02`` must not verify a 2 (E-033)."""
 _NUMBER = re.compile(r"(?<![\w.])-?\d+(?:,\d{3})*(?:\.\d+)?\s?%?")
 
 
@@ -46,8 +48,11 @@ def _value(token: str) -> tuple[float, int, bool]:
 
 
 def _known(texts: Sequence[str]) -> tuple[list[float], set[str]]:
-    numbers = [_value(m)[0] for t in texts for m in _NUMBER.findall(t)]
-    return numbers, {i for t in texts for i in _ID.findall(t)}
+    """The numbers, and the IDs and dates, that the texts hold."""
+    plain = [_DATE.sub(" ", t) for t in texts]
+    numbers = [_value(m)[0] for t in plain for m in _NUMBER.findall(t)]
+    words = {i for t in texts for i in (*_ID.findall(t), *_DATE.findall(t))}
+    return numbers, words
 
 
 def unverified(answer: str, results: Sequence[str], question: str) -> list[str]:
@@ -56,9 +61,10 @@ def unverified(answer: str, results: Sequence[str], question: str) -> list[str]:
     A number is verified when some known number, rounded to as many decimals as it is written
     with, equals it; a percentage also when the known number is the share (0.839 → 84 %).
     """
-    numbers, ids = _known([*results, question])
-    missing = [i for i in dict.fromkeys(_ID.findall(answer)) if i not in ids]
-    without_ids = _ID.sub(" ", answer)
+    numbers, words = _known([*results, question])
+    named = [*_ID.findall(answer), *_DATE.findall(answer)]
+    missing = [w for w in dict.fromkeys(named) if w not in words]
+    without_ids = _DATE.sub(" ", _ID.sub(" ", answer))
     for token in dict.fromkeys(m.strip() for m in _NUMBER.findall(without_ids)):
         value, decimals, percent = _value(token)
         known = [*numbers, *(100 * n for n in numbers)] if percent else numbers

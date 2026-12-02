@@ -316,7 +316,10 @@ def test_LLM_4_1_metric_names(said: str, key: str) -> None:
 # ------------------------------------------------------------------ the check
 
 
-RESULT = '{"rows": [{"model_version": "mv_a4a0fb846812", "test_macro_f1": 0.8391, "rows": 58538}]}'
+RESULT = (
+    '{"rows": [{"model_version": "mv_a4a0fb846812", "test_macro_f1": 0.8391, "rows": 58538, '
+    '"trained": "2026-12-02"}]}'
+)
 
 
 @pytest.mark.parametrize(
@@ -330,6 +333,10 @@ RESULT = '{"rows": [{"model_version": "mv_a4a0fb846812", "test_macro_f1": 0.8391
         ("On v3 it is 0.8391.", []),
         ("You asked for the top 5.", []),
         ("There is none.", []),
+        # E-033: a date is one fact. Its parts verify nothing, and it is checked whole.
+        ("Trained on 2026-12-02, 2 points up.", ["2"]),
+        ("Trained on 2026-12-03.", ["2026-12-03"]),
+        ("It has 12 versions.", ["12"]),
     ],
 )
 def test_LLM_4_1_a_number_in_no_result_is_unverified(answer: str, missing: list[str]) -> None:
