@@ -21,7 +21,14 @@ from stratal.core.errors import (
     VramInsufficient,
 )
 from stratal.eval.routing import ROUTES, LabelledRequest
-from stratal.inference.classify import CentroidClassifier, dev_examples
+from stratal.inference.classify import (
+    DEV_SET,
+    DEV_SET_SHA256,
+    PER_ROUTE,
+    CentroidClassifier,
+    dev_examples,
+    group_means,
+)
 from stratal.inference.router import AutoRequest, AutoRouter, Handlers, fallback_for
 from stratal.testing.fakes import ListSink
 
@@ -129,6 +136,71 @@ def test_LLM_3_1_the_examples_are_the_dev_set_embedded_once() -> None:
     classifier.choose("a")
     classifier.choose("b")
     assert asked == [len(dev_examples()), 1, 1]
+
+
+def _table(texts: dict[str, tuple[float, float, float]]) -> Callable[..., Any]:
+    def embed(asked: Sequence[str]) -> list[list[float]]:
+        return [list(texts[t]) for t in asked]
+
+    return embed
+
+
+# Two kinds of llm request far apart, rag between them: one mean per route sends a request of
+# either kind to rag, several do not (S-13, addendum).
+WIDE = {
+    "poem": (1.0, 0.0, 0.0),
+    "poem 2": (0.98, 0.0, 0.2),
+    "fact": (0.0, 1.0, 0.0),
+    "fact 2": (0.0, 0.98, 0.2),
+    "docs": (0.66, 0.66, 0.36),
+    "docs 2": (0.65, 0.67, 0.36),
+    "a new poem": (0.9, 0.0, 0.44),
+}
+WIDE_EXAMPLES = [
+    LabelledRequest(id=t, text=t, route="rag" if t.startswith("docs") else "llm")
+    for t in ("poem", "poem 2", "fact", "fact 2", "docs", "docs 2")
+]
+
+
+def test_LLM_3_1_a_wide_route_is_held_by_several_centroids() -> None:
+    embed = _table(WIDE)
+    assert CentroidClassifier(embed, WIDE_EXAMPLES).choose("a new poem").route == "llm"
+    one = CentroidClassifier(embed, WIDE_EXAMPLES, per_route=1).choose("a new poem")
+    assert one.route == "rag", "one mean per route gets this wrong: the test means something"
+
+
+def test_LLM_3_1_an_examples_length_does_not_count() -> None:
+    # bge's vectors come normalised; another embedder's might not. Only direction counts.
+    scale = {"poem": 9.0, "fact": 0.1, "docs 2": 25.0, "fact 2": 3.0}
+    longer = {t: tuple(x * scale.get(t, 1.0) for x in v) for t, v in WIDE.items()}
+    for text in ("a new poem", "docs", "fact 2"):
+        plain = CentroidClassifier(_table(WIDE), WIDE_EXAMPLES).choose(text)
+        scaled = CentroidClassifier(_table(longer), WIDE_EXAMPLES).choose(text)  # type: ignore[arg-type]
+        assert scaled == plain
+
+
+def test_LLM_3_1_centroids_are_the_same_every_time_and_at_most_k() -> None:
+    vectors = [list(v) for v in WIDE.values()]
+    vectors = [[x / sum(y * y for y in v) ** 0.5 for x in v] for v in vectors]
+    first = group_means(vectors, 3)
+    assert first == group_means(vectors, 3) and len(first) == 3
+    assert len(group_means(vectors[:2], 3)) == 2, "never more centroids than examples"
+    [one] = group_means(vectors, 1)
+    mean = [sum(column) for column in zip(*vectors, strict=True)]
+    length = sum(m * m for m in mean) ** 0.5
+    assert one == pytest.approx([m / length for m in mean]), "k = 1 is the plain mean"
+    with pytest.raises(ValueError):
+        group_means([], 3)
+
+
+def test_LLM_3_1_the_dev_set_and_the_rule_are_frozen() -> None:
+    import hashlib
+    from importlib import resources
+
+    raw = resources.files("stratal.eval").joinpath(DEV_SET).read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == DEV_SET_SHA256, "a change is a new version (rule 6)"
+    assert DEV_SET.endswith("-v2.jsonl") and PER_ROUTE == 3
+    assert len(dev_examples()) == 182
 
 
 def test_MON_3_1_a_routed_request_says_where_it_went() -> None:

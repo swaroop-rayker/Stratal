@@ -966,7 +966,7 @@ Newest entries go at the bottom of their section. All entries below date from th
 
 **Router** — [ADR-0025](decisions/ADR-0025-router-and-refinement.md) (LLM-3.1, LLM-3.2; M13)
 - **What:** In *Auto*, a request is classified and sent to the model that should answer; a failure before the first token gives its fallback or a clear error.
-- **How:** A LangGraph graph in `inference`; nearest centroid over bge vectors (S-13); the graph starts a service and hands its event iterator on, never the tokens.
+- **How:** A LangGraph graph in `inference`; the nearest of three centroids per route over bge vectors (S-13, amended 2026-12-02); the graph starts a service and hands its event iterator on, never the tokens.
 - **Why:** SPEC names LangGraph; every model is reached from `inference`; the classifier needs no GPU, so routing works while a job trains. `api` had no memory for it.
 
 **Caption refinement and the assistant** — [ADR-0025](decisions/ADR-0025-router-and-refinement.md) (LABEL-1.6, LLM-4.1; M13)
