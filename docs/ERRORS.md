@@ -35,6 +35,13 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-031 — A job waiting between stages for the GPU was failed as lost
+
+- **Seen:** 2026-12-02, `job_0188` (coco10k): its CPU stages finished at 10:20:15 while `job_0187` held the GPU; at 10:20:43 it failed with `worker_lost`, "No heartbeat from worker … for more than 30 s".
+- **Cause:** when a stage ends, the supervisor queues the next one and the job stays `running`, with no process to heartbeat it until a worker of that queue claims the stage. The watchdog took any running job with a stale heartbeat and no running stage for a lost one, and failed it. In since M2; it needs a job's next stage to wait more than 30 s, so it first showed with two image pipelines queued together.
+- **Fix:** the watchdog leaves alone a running job with a stage queued, as it leaves a queued job: it is waiting, not lost. `test_BUG4_a_job_waiting_between_stages_is_not_lost`.
+- **Left:** a queue message lost while a job waits between stages is not sent again; the same was already true of a queued job.
+
 ### E-030 — Deleting more than 14 models at once failed on the connection pool
 
 - **Date:** 2026-12-01

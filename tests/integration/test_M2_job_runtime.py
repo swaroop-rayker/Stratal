@@ -378,6 +378,37 @@ def test_BUG4_a_frozen_worker_is_recovered_and_the_job_completes(runner: Runner)
     assert warning["metrics"]["code"] == "worker_lost" and warning["suggested_action"]
 
 
+def test_BUG4_a_job_waiting_between_stages_is_not_lost(runner: Runner) -> None:
+    """E-031: its first stage done, its second queued behind another job's on the GPU. The job
+    stays running with nobody heartbeating it; the watchdog failed it after 30 s."""
+    watchdog = Watchdog(get_engine(), enqueue=lambda _item: None, stale_after_s=1.0)
+    job_id = runner.create([("synthetic", FAST), ("synthetic", FAST)])
+    with get_engine().begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE jobs SET state = 'running', attempt = 1, current_stage_idx = 1, "
+                "heartbeat_at = now() - interval '5 minutes' WHERE id = :j"
+            ),
+            {"j": job_id},
+        )
+        connection.execute(
+            text("UPDATE job_stages SET status = 'completed' WHERE job_id = :j AND idx = 0"),
+            {"j": job_id},
+        )
+        connection.execute(  # as the supervisor leaves it when a stage hands over
+            text("UPDATE job_stages SET status = 'queued' WHERE job_id = :j AND idx = 1"),
+            {"j": job_id},
+        )
+    assert watchdog.run_once() == []
+    job = runner.job(job_id)
+    assert job["state"] == "running" and job["stages"][1]["status"] == "queued"
+    with get_engine().begin() as connection:  # no stage queued or running: that is lost
+        connection.execute(
+            text("UPDATE job_stages SET status = 'completed' WHERE job_id = :j"), {"j": job_id}
+        )
+    assert watchdog.run_once() == [job_id]
+
+
 def test_BUG4_a_detected_suspend_is_not_mistaken_for_a_dead_worker(runner: Runner) -> None:
     clock = {"wall": 1000.0, "mono": 50.0}
     watchdog = Watchdog(

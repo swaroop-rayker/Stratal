@@ -135,6 +135,19 @@ class Watchdog:
                 ).first()
                 if stage is None and job.kind == "hpo_study":
                     continue  # between steps: checked through its trial (check 4)
+                if (
+                    stage is None
+                    and session.scalar(
+                        select(JobStage.idx).where(
+                            JobStage.job_id == job.id, JobStage.status == "queued"
+                        )
+                    )
+                    is not None
+                ):
+                    # Between stages, its next one waiting for a worker of its queue (a GPU
+                    # stage behind another job's): nobody owes a heartbeat, as for a queued
+                    # job, which this check does not watch either (E-031).
+                    continue
                 acted.append(job.id)
                 reason = (
                     f"No heartbeat from worker {job.worker} for more than "
