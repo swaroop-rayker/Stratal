@@ -27,6 +27,7 @@ STOPS: dict[Role, str] = {
     "clip": "label stages, and image search in chat",
     "llm": "chat answers (LLM and RAG), and refining captions",
     "embedding": "building RAG indexes, and RAG questions in chat",
+    "llm_base": "QLoRA fine-tuning of the LLM (LLM-5.1)",
 }
 """What stops working while a model's files are gone."""
 
@@ -35,6 +36,7 @@ ROLE_STAGES: dict[Role, tuple[str, ...]] = {
     "clip": ("label", "filter", "caption_compare"),
     "llm": ("refine",),
     "embedding": ("chunk", "index"),
+    "llm_base": (),  # M13b's QLoRA stage joins with ADR-0014 Addendum B
 }
 """Pipeline stages that load a model of each role: an active job with one of them uses it."""
 

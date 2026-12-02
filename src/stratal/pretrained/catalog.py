@@ -22,7 +22,7 @@ from typing import Literal
 
 from stratal.core.errors import ModelNotAllowed, ModelNotPulled
 
-Role = Literal["captioner", "clip", "llm", "embedding"]
+Role = Literal["captioner", "clip", "llm", "embedding", "llm_base"]
 WEIGHT_SUFFIXES = (".safetensors", ".gguf")
 """The weight formats allowed: neither can carry code (NFR-8)."""
 STAMP = "stratal-model.json"
@@ -191,6 +191,50 @@ CATALOG = _catalog(
                 1107409472,
                 sha256="b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897",
             ),
+        ),
+    ),
+    PretrainedModel(
+        name="qwen3-1.7b",
+        repo_id="Qwen/Qwen3-1.7B",
+        revision="70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+        role="llm_base",
+        display="Qwen3-1.7B (bf16 safetensors)",
+        licence="Apache-2.0",
+        purpose=(
+            "The base QLoRA fine-tunes in 4-bit (LLM-5.1, M13b, approved 2026-12-02): the"
+            " weights the served GGUF was made from. A GGUF file cannot be trained"
+        ),
+        files=(
+            ModelFile("LICENSE", 11343, git_oid="6634c8cc3133b3848ec74b9f275acaaa1ea618ab"),
+            ModelFile("config.json", 726, git_oid="044a86ecf7cb32238f3fae4184e55d354787edec"),
+            ModelFile(
+                "generation_config.json", 239, git_oid="20a8a9156fc8c3f25295ca067f61fdf120d517c5"
+            ),
+            ModelFile("merges.txt", 1671853, git_oid="31349551d90c7606f325fe0f11bbb8bd5fa0d7c7"),
+            ModelFile(
+                "model-00001-of-00002.safetensors",
+                3441185608,
+                sha256="169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5",
+            ),
+            ModelFile(
+                "model-00002-of-00002.safetensors",
+                622329984,
+                sha256="912becff8d60672aa8628ef08c05898d9adf17c2ad4ae3caf99b065622fdeff9",
+            ),
+            ModelFile(
+                "model.safetensors.index.json",
+                25605,
+                git_oid="986d7db875b47d21f68530f6baac038f1b297b39",
+            ),
+            ModelFile(
+                "tokenizer.json",
+                11422654,
+                sha256="aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+            ),
+            ModelFile(
+                "tokenizer_config.json", 9732, git_oid="417d038a63fa3de29cfde265caedae14d1a58d92"
+            ),
+            ModelFile("vocab.json", 2776833, git_oid="4783fe10ac3adce15ac8f358ef5462739852c569"),
         ),
     ),
     PretrainedModel(
