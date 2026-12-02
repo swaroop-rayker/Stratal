@@ -17,6 +17,9 @@ x-stratal-env: &stratal-env
   # 'python -m stratal.cli models pull', which does not use these libraries.
   HF_HUB_OFFLINE: "1"
   TRANSFORMERS_OFFLINE: "1"
+  # NFR-7 (ADR-0025 rule 22): LangGraph brings langsmith, which can send traces; never.
+  LANGSMITH_TRACING: "false"
+  LANGCHAIN_TRACING_V2: "false"
 
 # The api, monitor and beat services run the same image (worker-cpu adds PyTorch CPU).
 x-stratal-build: &stratal-build
@@ -56,7 +59,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-    mem_limit: 256m
+    mem_limit: 156m  # M13 (ADR-0025 rule 23): 100 MiB to inference; peaked at 86 MiB
     restart: unless-stopped
 
   api:
@@ -236,7 +239,8 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
-    mem_limit: 2750m  # M12 (ADR-0021 rule 11): peaks 2.08 GiB (phase-2 acceptance), 2.2 GB labelling
+    networks: [default, llm]  # ADR-0025 rule 17: the refine stage drives ollama under its lease
+    mem_limit: 2650m  # M13 (ADR-0025 rule 23): 100 MiB to inference; peaks 2.08 GiB (phase-2 acceptance), 2.2 GB labelling
 
   inference:
     # REG-1.4, ADR-0016: holds at most one model and serves the API's /predict. The
@@ -265,12 +269,12 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
-    mem_limit: 1350m  # M12 (ADR-0021 rule 11): bge-small and CLIP's text tower on the CPU; the sum stays 9,024 MiB
+    mem_limit: 1550m  # M13 (ADR-0025 rule 23): 1,257 MiB with Florence-2, image search and RAG used; the sum stays 9,024 MiB
     restart: unless-stopped
-    networks: [default, llm]  # ADR-0021 rule 1: the only service that reaches ollama
+    networks: [default, llm]  # ADR-0021 rule 1: reaches ollama, as worker-gpu does
 
   ollama:
-    # LLM-1.1, ADR-0021: serves the LLM to `inference` only. Pinned by digest; on the
+    # LLM-1.1, ADR-0021: serves the LLM to `inference` and, for refine, to `worker-gpu`. Pinned by digest; on the
     # internal `llm` network, which has no gateway, so it cannot reach any registry
     # (NFR-7). Its model is built by `inference` from the allow-list's verified GGUF file
     # (rule 2); it never pulls. `inference` decides when it loads and unloads (rule 5).

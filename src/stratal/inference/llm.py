@@ -24,7 +24,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -37,6 +37,8 @@ from stratal.pretrained.catalog import PretrainedModel, get_model, local_path
 
 log = get_logger("stratal.inference.llm")
 Json = dict[str, Any]
+KeepAlive = int | str
+"""How long Ollama keeps the model after a call: -1 for ever, or a duration like "30s"."""
 
 
 # ---------------------------------------------------------------------------- Ollama's API
@@ -54,7 +56,7 @@ class OllamaApi(Protocol):
     def has_blob(self, digest: str) -> bool: ...
     def push_blob(self, digest: str, path: Path) -> None: ...
     def create(self, name: str, filename: str, digest: str, num_ctx: int) -> None: ...
-    def load(self, name: str) -> Json: ...
+    def load(self, name: str, keep_alive: KeepAlive = -1) -> Json: ...
     def ps(self) -> list[Json]: ...
     def unload(self, name: str) -> None: ...
     def delete(self, name: str) -> None: ...
@@ -159,11 +161,12 @@ class OllamaHttp:
         }
         self._json("POST", "/api/create", body, timeout=600)
 
-    def load(self, name: str) -> Json:
-        return self._json("POST", "/api/generate", {"model": name, "keep_alive": -1}, timeout=300)
+    def load(self, name: str, keep_alive: KeepAlive = -1) -> Json:
+        body = {"model": name, "keep_alive": keep_alive}
+        return self._json("POST", "/api/generate", body, timeout=300)
 
     def ps(self) -> list[Json]:
-        return list(self._json("GET", "/api/ps").get("models", []))
+        return list(self._json("GET", "/api/ps", timeout=5).get("models", []))
 
     def unload(self, name: str) -> None:
         self._json("POST", "/api/generate", {"model": name, "keep_alive": 0})
@@ -277,7 +280,11 @@ class LlmAdapter:
         settings: Settings,
         card: Card,
         sink: EventSink | None = None,
+        stage: str = "inference",
+        keep_alive: KeepAlive = -1,
     ) -> None:
+        self._stage = stage
+        self._keep_alive = keep_alive
         self.api = api
         self._owner = owner
         self._settings = settings
@@ -353,7 +360,7 @@ class LlmAdapter:
             if target in self.api.models():
                 self.api.delete(target)
                 self._sink.emit(
-                    stage="inference",
+                    stage=self._stage,
                     message=f"Deleted {target} from the LLM service: its files are being removed",
                 )
             if current:
@@ -369,7 +376,6 @@ class LlmAdapter:
         with self._model_lock:
             if self._ready:
                 return
-            self._unload_leftovers()
             if self.name in self.api.models():
                 self._ready = True
                 return
@@ -378,27 +384,34 @@ class LlmAdapter:
             digest = f"sha256:{self._file.sha256}"
             if not self.api.has_blob(digest):
                 self._sink.emit(
-                    stage="inference",
+                    stage=self._stage,
                     message=f"Copying {self._file.path} ({path.stat().st_size / 2**30:.1f} GB) "
                     "to the LLM service; Ollama checks its SHA-256",
                 )
                 self.api.push_blob(digest, path)
             self.api.create(self.name, self._file.path, digest, self._settings.llm_num_ctx)
             self._sink.emit(
-                stage="inference",
+                stage=self._stage,
                 message=f"Created the LLM {self.name} from the verified file {self._file.path}",
             )
             self._ready = True
 
-    def _unload_leftovers(self) -> None:
-        """Unload what Ollama still holds from before this process started (rule 5).
+    def leftovers(self) -> list[str]:
+        """What Ollama holds that this adapter did not load: left from before this process
+        started, or by a job that was killed (ADR-0025 rule 18)."""
+        if self.loaded or self._busy:
+            return []
+        return [name for m in self.api.ps() if (name := str(m.get("name") or ""))]
+
+    def clear_leftovers(self) -> None:
+        """Unload :meth:`leftovers`. **Called holding the GPU lease only**: without it the
+        model may be a running job's, not a leftover (ADR-0025 rule 18).
 
         When ``inference`` restarts and ``ollama`` does not, the LLM stays on the card
         without the GPU lease, and the first load would take that card as its baseline
         (found in the M12 live check, 2026-11-27: "card 1.8 → 1.8 GB"), so the idle unload
         would never bring the card back to where it was."""
-        held = [str(m.get("name") or "") for m in self.api.ps()]
-        held = [name for name in held if name]
+        held = self.leftovers()
         if not held:
             return
         before = self._card.used_mb()
@@ -410,25 +423,16 @@ class LlmAdapter:
             time.sleep(0.2)
         after = self._card.used_mb()
         self._sink.emit(
-            stage="inference",
-            message=f"Unloaded {', '.join(held)}, left on the GPU from before inference "
-            f"started: {_card_text(before, after)}",
+            stage=self._stage,
+            message=f"Unloaded {', '.join(held)}, left on the GPU with nobody using it: "
+            f"{_card_text(before, after)}",
             metrics=_card_metrics(before, after),
             event_type="model_unloaded",
         )
 
     # ------------------------------------------------------------------ one answer
-    def start(
-        self,
-        messages: Sequence[Json],
-        *,
-        route: str = "llm",
-        extra: Json | None = None,
-        model: str | None = None,
-    ) -> Generation:
-        """Queue, take the GPU, load the model if needed (switching to ``model`` first when
-        one is named, UI-1.1); then the answer streams from :meth:`Generation.events`.
-        Raises before anything is streamed, so the API can answer with a problem document."""
+    def _take_slot(self) -> None:
+        """Wait in the queue for the one answer slot, or refuse with ``llm_busy`` (rule 8)."""
         with self._state:
             if self._waiting >= self._settings.llm_max_waiting:
                 raise LlmBusy(
@@ -442,6 +446,29 @@ class LlmAdapter:
         finally:
             with self._state:
                 self._waiting -= 1
+
+    @contextlib.contextmanager
+    def holding_slot(self) -> Generator[None]:
+        """The answer slot for something that is not the LLM: describing an image (ADR-0025
+        rule 8). While it is held the LLM cannot start, so the two never load together."""
+        self._take_slot()
+        try:
+            yield
+        finally:
+            self._slot.release()
+
+    def start(
+        self,
+        messages: Sequence[Json],
+        *,
+        route: str = "llm",
+        extra: Json | None = None,
+        model: str | None = None,
+    ) -> Generation:
+        """Queue, take the GPU, load the model if needed (switching to ``model`` first when
+        one is named, UI-1.1); then the answer streams from :meth:`Generation.events`.
+        Raises before anything is streamed, so the API can answer with a problem document."""
+        self._take_slot()
         try:
             started = time.monotonic()
             if model is not None:
@@ -449,7 +476,9 @@ class LlmAdapter:
             self.ensure_model()
             self._owner.claim_gpu_for_llm()
             with self._state:
-                cold_ms = None if self.loaded else self._load()
+                if self.loaded and not self._still_loaded():
+                    self.loaded = False
+                cold_ms = None if self.loaded else self._load_clean()
                 self._busy += 1
         except BaseException:
             self._slot.release()
@@ -459,7 +488,7 @@ class LlmAdapter:
             "messages": list(messages),
             "stream": True,
             "think": False,
-            "keep_alive": -1,
+            "keep_alive": self._keep_alive,
             "options": {
                 "temperature": self._settings.llm_temperature,
                 "num_predict": self._settings.llm_max_tokens,
@@ -478,6 +507,49 @@ class LlmAdapter:
         }
         return Generation(adapter=self, body=body, meta=meta, started=started)
 
+    def _still_loaded(self) -> bool:
+        """Whether Ollama still holds the model this adapter loaded. Asked before each answer,
+        so a stopped Ollama is a refusal before anything streams, and the router's fallback can
+        answer (LLM-3.2, E-032); a restarted one gets the model loaded again. Raises
+        :class:`LlmUnavailable` when Ollama does not answer."""
+        return any(m.get("name") == self.name for m in self.api.ps())
+
+    # ------------------------------------------------------------------ for a job (LABEL-1.6)
+    def open(self) -> None:
+        """Build and load the model for a caller that holds the lease itself."""
+        self.ensure_model()
+        self._owner.claim_gpu_for_llm()
+        with self._state:
+            if not self.loaded:
+                self._load_clean()
+
+    def complete(
+        self, messages: Sequence[Json], *, schema: Json, max_tokens: int, temperature: float
+    ) -> str:
+        """One whole answer constrained to ``schema``. Not queued: a job's calls are its own."""
+        body: Json = {
+            "model": self.name,
+            "messages": list(messages),
+            "stream": True,
+            "think": False,
+            "keep_alive": self._keep_alive,
+            "format": schema,
+            "options": {
+                "temperature": temperature,
+                "num_predict": max_tokens,
+                "num_ctx": self._settings.llm_num_ctx,
+            },
+        }
+        stream = self.api.chat(body)
+        try:
+            text: list[str] = []
+            for part in stream:
+                message: Json = part.get("message") or {}
+                text.append(str(message.get("content") or ""))
+            return "".join(text)
+        finally:
+            stream.close()
+
     def finish(self) -> None:
         with self._state:
             self._busy = max(0, self._busy - 1)
@@ -486,6 +558,11 @@ class LlmAdapter:
         self._slot.release()
 
     # ------------------------------------------------------------------ load and unload
+    def _load_clean(self) -> float:
+        """Load onto a card with nothing of Ollama's left on it. The lease is held."""
+        self.clear_leftovers()
+        return self._load()
+
     def _load(self) -> float:
         before = self._card.used_mb()
         total = self._card.total_mb()
@@ -498,12 +575,12 @@ class LlmAdapter:
                     suggested_action="Something else is using the card: check SCR-13.",
                 )
         self._sink.emit(
-            stage="inference",
+            stage=self._stage,
             message=f"Loading LLM {self.display} to GPU "
             f"({self._settings.llm_vram_estimate_mb / 1024:.1f} GB with its cache)",
         )
         started = time.monotonic()
-        self.api.load(self.name)
+        self.api.load(self.name, self._keep_alive)
         seconds = time.monotonic() - started
         placed = next((m for m in self.api.ps() if m.get("name") == self.name), None)
         if placed is None or int(placed.get("size_vram") or 0) < int(placed.get("size") or 1):
@@ -516,7 +593,7 @@ class LlmAdapter:
         self._baseline = before
         self.loaded = True
         self._sink.emit(
-            stage="inference",
+            stage=self._stage,
             message=f"Loaded LLM {self.display} to GPU (cold start {seconds:.1f} s): "
             f"{_card_text(before, after)}; no PyTorch figure, Ollama manages its own memory",
             metrics=_card_metrics(before, after, load_s=round(seconds, 2)),
@@ -542,7 +619,7 @@ class LlmAdapter:
             else:
                 after = self._card.used_mb()
                 self._sink.emit(
-                    stage="inference",
+                    stage=self._stage,
                     level="ERROR",
                     message=f"Unloaded LLM {self.display}, but the card did not give the memory "
                     f"back: {_card_text(before, after)}",
@@ -556,7 +633,7 @@ class LlmAdapter:
             after = self._card.used_mb()
             self.loaded = False
             self._sink.emit(
-                stage="inference",
+                stage=self._stage,
                 message=f"Unloaded LLM {self.display} ({reason}): {_card_text(before, after)}; "
                 "the card is back at its baseline",
                 metrics=_card_metrics(before, after),

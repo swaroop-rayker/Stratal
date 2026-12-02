@@ -7,6 +7,7 @@ import { Drawer } from "../../components/Drawer";
 import { Button, Icon, Kbd, StatePill } from "../../components/ui";
 import { bytes } from "../../lib/format";
 import { dims, hexDiff, imageHash, phashDistance, type Row } from "./rows";
+import { RefinedCaptions } from "./Refined";
 import { RowStatus } from "./RowsPanel";
 
 function Hash({ hex, other }: { hex: string; other: string | null | undefined }) {
@@ -203,6 +204,7 @@ export function RowDrawer({ versionId, row, threshold, onClose, onMove, onOpenRo
           <Photo row={row} />
         </div>
       )}
+      <RefinedCaptions row={row} />
       <div className="kv">
         <span>Status · decided at</span>
         <span>
@@ -234,7 +236,7 @@ export function RowDrawer({ versionId, row, threshold, onClose, onMove, onOpenRo
             <span className="mono">{row.phash}</span>
           </>
         ) : null}
-        {row.caption ? (
+        {row.caption && !row.refined_caption && !row.refine_reason ? (
           <>
             <span>Caption</span>
             <span>{row.caption}</span>

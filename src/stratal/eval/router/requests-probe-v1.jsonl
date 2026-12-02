@@ -1,0 +1,43 @@
+{"id":"p-llm-01","part":"probe","text":"why is the sky blue","image":false,"route":"llm"}
+{"id":"p-llm-02","part":"probe","text":"Write a Python function that reverses a string.","image":false,"route":"llm"}
+{"id":"p-llm-03","part":"probe","text":"What's a good way to stay focused while studying?","image":false,"route":"llm"}
+{"id":"p-llm-04","part":"probe","text":"summarise the plot of Hamlet in three lines","image":false,"route":"llm"}
+{"id":"p-llm-05","part":"probe","text":"What is a confusion matrix?","image":false,"route":"llm"}
+{"id":"p-llm-06","part":"probe","text":"How does gradient descent work?","image":false,"route":"llm"}
+{"id":"p-llm-07","part":"probe","text":"convert 72 fahrenheit to celsius","image":false,"route":"llm"}
+{"id":"p-llm-08","part":"probe","text":"What is the capital of Australia?","image":false,"route":"llm"}
+{"id":"p-rag-01","part":"probe","text":"What does ADR-0006 decide about VRAM?","image":false,"route":"rag"}
+{"id":"p-rag-02","part":"probe","text":"how does stratal keep a dataset version id stable","image":false,"route":"rag"}
+{"id":"p-rag-03","part":"probe","text":"According to the spec, what must happen when a job runs out of memory?","image":false,"route":"rag"}
+{"id":"p-rag-04","part":"probe","text":"which milestone added the model registry","image":false,"route":"rag"}
+{"id":"p-rag-05","part":"probe","text":"Why are owner units written by the owner and not the agent?","image":false,"route":"rag"}
+{"id":"p-rag-06","part":"probe","text":"what is the design system's rule for status colours","image":false,"route":"rag"}
+{"id":"p-rag-07","part":"probe","text":"How does the label stage avoid captioning the same image twice?","image":false,"route":"rag"}
+{"id":"p-rag-08","part":"probe","text":"what is E-029 about","image":false,"route":"rag"}
+{"id":"p-gen-01","part":"probe","text":"can you generate a logo for a coffee shop","image":false,"route":"image_gen"}
+{"id":"p-gen-02","part":"probe","text":"paint me a sunset over the sea in watercolour","image":false,"route":"image_gen"}
+{"id":"p-gen-03","part":"probe","text":"I want an illustration of a robot reading a book","image":false,"route":"image_gen"}
+{"id":"p-gen-04","part":"probe","text":"create a cartoon of a cat riding a bike","image":false,"route":"image_gen"}
+{"id":"p-gen-05","part":"probe","text":"render a 3D-looking cube made of glass","image":false,"route":"image_gen"}
+{"id":"p-cap-01","part":"probe","text":"what am I looking at here?","image":false,"route":"captioner"}
+{"id":"p-cap-02","part":"probe","text":"write a caption for my photo","image":false,"route":"captioner"}
+{"id":"p-cap-03","part":"probe","text":"Is there a dog in the picture I uploaded?","image":false,"route":"captioner"}
+{"id":"p-cap-04","part":"probe","text":"describe this","image":false,"route":"captioner"}
+{"id":"p-cap-05","part":"probe","text":"what's happening in the attached image","image":false,"route":"captioner"}
+{"id":"p-tr-01","part":"probe","text":"how do I say thank you in Japanese","image":false,"route":"translator"}
+{"id":"p-tr-02","part":"probe","text":"translate 'where is the station' to Italian","image":false,"route":"translator"}
+{"id":"p-tr-03","part":"probe","text":"what does 'obrigado' mean in English?","image":false,"route":"translator"}
+{"id":"p-tr-04","part":"probe","text":"put this into Spanish: the shop opens at nine","image":false,"route":"translator"}
+{"id":"p-tr-05","part":"probe","text":"Kannada word for book?","image":false,"route":"translator"}
+{"id":"p-img-01","part":"probe","text":"photos of people skiing","image":false,"route":"images"}
+{"id":"p-img-02","part":"probe","text":"find images of a red bus","image":false,"route":"images"}
+{"id":"p-img-03","part":"probe","text":"are there any pictures of boats in my dataset","image":false,"route":"images"}
+{"id":"p-img-04","part":"probe","text":"show a kitchen with a sink","image":false,"route":"images"}
+{"id":"p-img-05","part":"probe","text":"search for birds on a wire","image":false,"route":"images"}
+{"id":"p-asst-01","part":"probe","text":"Which settings did job_0179 use?","image":false,"route":"assistant"}
+{"id":"p-asst-02","part":"probe","text":"Which studies do I have?","image":false,"route":"assistant"}
+{"id":"p-asst-03","part":"probe","text":"what learning rate did my last run use","image":false,"route":"assistant"}
+{"id":"p-asst-04","part":"probe","text":"how many versions does coco10k have","image":false,"route":"assistant"}
+{"id":"p-asst-05","part":"probe","text":"top accuracy on wine","image":false,"route":"assistant"}
+{"id":"p-asst-06","part":"probe","text":"how long did the last pipeline take","image":false,"route":"assistant"}
+{"id":"p-asst-07","part":"probe","text":"what datasets do I have","image":false,"route":"assistant"}

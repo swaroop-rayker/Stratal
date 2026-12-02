@@ -1,0 +1,681 @@
+{
+ "dev_set": {
+  "examples/llm": 12,
+  "examples/rag": 12,
+  "examples/image_gen": 12,
+  "examples/captioner": 12,
+  "examples/translator": 12,
+  "examples/images": 12,
+  "examples/assistant": 12,
+  "check/llm": 10,
+  "check/rag": 10,
+  "check/image_gen": 10,
+  "check/captioner": 10,
+  "check/translator": 10,
+  "check/images": 10,
+  "check/assistant": 10
+ },
+ "embed": {
+  "centroid": {
+   "all_routes": "65/70",
+   "spec_routes": "46/50",
+   "per_route": {
+    "llm": "8/10",
+    "rag": "8/10",
+    "image_gen": "10/10",
+    "captioner": "10/10",
+    "translator": "10/10",
+    "images": "9/10",
+    "assistant": "10/10"
+   },
+   "wrong": [
+    {
+     "text": "explain overfitting like I'm five",
+     "route": "llm",
+     "got": "rag"
+    },
+    {
+     "text": "What does SQL stand for?",
+     "route": "llm",
+     "got": "rag"
+    },
+    {
+     "text": "What did spike S-11 find about cold starts?",
+     "route": "rag",
+     "got": "llm"
+    },
+    {
+     "text": "how are citations checked in RAG answers",
+     "route": "rag",
+     "got": "llm"
+    },
+    {
+     "text": "pictures of a man with a tie",
+     "route": "images",
+     "got": "captioner"
+    }
+   ],
+   "ms_median": 18.1,
+   "ms_max": 43.8
+  },
+  "nearest_1": {
+   "all_routes": "53/70",
+   "spec_routes": "35/50",
+   "per_route": {
+    "llm": "2/10",
+    "rag": "8/10",
+    "image_gen": "7/10",
+    "captioner": "10/10",
+    "translator": "8/10",
+    "images": "8/10",
+    "assistant": "10/10"
+   },
+   "wrong": [
+    {
+     "text": "give me a joke",
+     "route": "llm",
+     "got": "captioner"
+    },
+    {
+     "text": "how long do i boil an egg",
+     "route": "llm",
+     "got": "image_gen"
+    },
+    {
+     "text": "what's 17 times 23",
+     "route": "llm",
+     "got": "captioner"
+    },
+    {
+     "text": "Is it better to learn Rust or Go first?",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "explain overfitting like I'm five",
+     "route": "llm",
+     "got": "captioner"
+    },
+    {
+     "text": "List the planets in order.",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "Rewrite this more formally: gotta bounce, see ya.",
+     "route": "llm",
+     "got": "captioner"
+    },
+    {
+     "text": "What does SQL stand for?",
+     "route": "llm",
+     "got": "rag"
+    },
+    {
+     "text": "what is INV-15",
+     "route": "rag",
+     "got": "translator"
+    },
+    {
+     "text": "how are citations checked in RAG answers",
+     "route": "rag",
+     "got": "assistant"
+    },
+    {
+     "text": "a picture of a whale in the clouds, please make one",
+     "route": "image_gen",
+     "got": "images"
+    },
+    {
+     "text": "draw me something spooky",
+     "route": "image_gen",
+     "got": "captioner"
+    },
+    {
+     "text": "Generate a portrait of an old sailor.",
+     "route": "image_gen",
+     "got": "captioner"
+    },
+    {
+     "text": "What's 'water' in Tamil?",
+     "route": "translator",
+     "got": "captioner"
+    },
+    {
+     "text": "Render 'peace' in Arabic.",
+     "route": "translator",
+     "got": "captioner"
+    },
+    {
+     "text": "show images of food on a table",
+     "route": "images",
+     "got": "captioner"
+    },
+    {
+     "text": "pictures of a man with a tie",
+     "route": "images",
+     "got": "captioner"
+    }
+   ],
+   "ms_median": 18.1,
+   "ms_max": 43.8
+  },
+  "nearest_5": {
+   "all_routes": "55/70",
+   "spec_routes": "39/50",
+   "per_route": {
+    "llm": "1/10",
+    "rag": "10/10",
+    "image_gen": "9/10",
+    "captioner": "10/10",
+    "translator": "9/10",
+    "images": "8/10",
+    "assistant": "8/10"
+   },
+   "wrong": [
+    {
+     "text": "give me a joke",
+     "route": "llm",
+     "got": "captioner"
+    },
+    {
+     "text": "how long do i boil an egg",
+     "route": "llm",
+     "got": "captioner"
+    },
+    {
+     "text": "what's 17 times 23",
+     "route": "llm",
+     "got": "captioner"
+    },
+    {
+     "text": "Compose a short poem for my sister's wedding.",
+     "route": "llm",
+     "got": "captioner"
+    },
+    {
+     "text": "Is it better to learn Rust or Go first?",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "explain overfitting like I'm five",
+     "route": "llm",
+     "got": "captioner"
+    },
+    {
+     "text": "List the planets in order.",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "Rewrite this more formally: gotta bounce, see ya.",
+     "route": "llm",
+     "got": "captioner"
+    },
+    {
+     "text": "What does SQL stand for?",
+     "route": "llm",
+     "got": "rag"
+    },
+    {
+     "text": "a picture of a whale in the clouds, please make one",
+     "route": "image_gen",
+     "got": "images"
+    },
+    {
+     "text": "Render 'peace' in Arabic.",
+     "route": "translator",
+     "got": "captioner"
+    },
+    {
+     "text": "dogs at night",
+     "route": "images",
+     "got": "image_gen"
+    },
+    {
+     "text": "pictures of a man with a tie",
+     "route": "images",
+     "got": "captioner"
+    },
+    {
+     "text": "what's the status of job_0168",
+     "route": "assistant",
+     "got": "captioner"
+    },
+    {
+     "text": "list versions of coco1k",
+     "route": "assistant",
+     "got": "images"
+    }
+   ],
+   "ms_median": 18.1,
+   "ms_max": 43.8
+  },
+  "logistic_C1": {
+   "all_routes": "63/70",
+   "spec_routes": "44/50",
+   "per_route": {
+    "llm": "5/10",
+    "rag": "9/10",
+    "image_gen": "10/10",
+    "captioner": "10/10",
+    "translator": "10/10",
+    "images": "9/10",
+    "assistant": "10/10"
+   },
+   "wrong": [
+    {
+     "text": "Compose a short poem for my sister's wedding.",
+     "route": "llm",
+     "got": "translator"
+    },
+    {
+     "text": "Is it better to learn Rust or Go first?",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "explain overfitting like I'm five",
+     "route": "llm",
+     "got": "rag"
+    },
+    {
+     "text": "List the planets in order.",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "What does SQL stand for?",
+     "route": "llm",
+     "got": "rag"
+    },
+    {
+     "text": "What did spike S-11 find about cold starts?",
+     "route": "rag",
+     "got": "llm"
+    },
+    {
+     "text": "pictures of a man with a tie",
+     "route": "images",
+     "got": "captioner"
+    }
+   ],
+   "ms_median": 18.1,
+   "ms_max": 43.8
+  },
+  "logistic_C10": {
+   "all_routes": "66/70",
+   "spec_routes": "46/50",
+   "per_route": {
+    "llm": "8/10",
+    "rag": "8/10",
+    "image_gen": "10/10",
+    "captioner": "10/10",
+    "translator": "10/10",
+    "images": "10/10",
+    "assistant": "10/10"
+   },
+   "wrong": [
+    {
+     "text": "List the planets in order.",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "What does SQL stand for?",
+     "route": "llm",
+     "got": "rag"
+    },
+    {
+     "text": "What did spike S-11 find about cold starts?",
+     "route": "rag",
+     "got": "llm"
+    },
+    {
+     "text": "how are citations checked in RAG answers",
+     "route": "rag",
+     "got": "llm"
+    }
+   ],
+   "ms_median": 18.1,
+   "ms_max": 43.8
+  },
+  "logistic_C100": {
+   "all_routes": "65/70",
+   "spec_routes": "45/50",
+   "per_route": {
+    "llm": "8/10",
+    "rag": "7/10",
+    "image_gen": "10/10",
+    "captioner": "10/10",
+    "translator": "10/10",
+    "images": "10/10",
+    "assistant": "10/10"
+   },
+   "wrong": [
+    {
+     "text": "List the planets in order.",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "What does SQL stand for?",
+     "route": "llm",
+     "got": "rag"
+    },
+    {
+     "text": "What did spike S-11 find about cold starts?",
+     "route": "rag",
+     "got": "llm"
+    },
+    {
+     "text": "what's the rule for choosing the split seed in our docs",
+     "route": "rag",
+     "got": "llm"
+    },
+    {
+     "text": "how are citations checked in RAG answers",
+     "route": "rag",
+     "got": "llm"
+    }
+   ],
+   "ms_median": 18.1,
+   "ms_max": 43.8
+  }
+ },
+ "llm": {
+  "first_request_s": 67.4,
+  "bare": {
+   "all_routes": "41/70",
+   "spec_routes": "27/50",
+   "per_route": {
+    "llm": "2/10",
+    "rag": "3/10",
+    "image_gen": "8/10",
+    "captioner": "9/10",
+    "translator": "5/10",
+    "images": "5/10",
+    "assistant": "9/10"
+   },
+   "wrong": [
+    {
+     "text": "give me a joke",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "what's 17 times 23",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "Compose a short poem for my sister's wedding.",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "Is it better to learn Rust or Go first?",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "explain overfitting like I'm five",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "List the planets in order.",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "Rewrite this more formally: gotta bounce, see ya.",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "What should I cook with chickpeas and spinach?",
+     "route": "llm",
+     "got": "rag"
+    },
+    {
+     "text": "how does chat give the GPU back when a job is waiting",
+     "route": "rag",
+     "got": "assistant"
+    },
+    {
+     "text": "why doesn't Stratal use websockets",
+     "route": "rag",
+     "got": "assistant"
+    },
+    {
+     "text": "Where does the project say models may be downloaded from?",
+     "route": "rag",
+     "got": "assistant"
+    },
+    {
+     "text": "Reason the owner picked Qwen3 over SmolLM3?",
+     "route": "rag",
+     "got": "assistant"
+    },
+    {
+     "text": "what is INV-15",
+     "route": "rag",
+     "got": "assistant"
+    },
+    {
+     "text": "Does the design allow two jobs on the GPU at the same time?",
+     "route": "rag",
+     "got": "assistant"
+    },
+    {
+     "text": "What is the purge plan token for?",
+     "route": "rag",
+     "got": "assistant"
+    },
+    {
+     "text": "imagine a garden on Mars and show me the result as art",
+     "route": "image_gen",
+     "got": "captioner"
+    },
+    {
+     "text": "sketch of two astronauts playing chess",
+     "route": "image_gen",
+     "got": "captioner"
+    },
+    {
+     "text": "How many people are in this picture?",
+     "route": "captioner",
+     "got": "assistant"
+    },
+    {
+     "text": "bonjour in english?",
+     "route": "translator",
+     "got": "llm"
+    },
+    {
+     "text": "What's 'water' in Tamil?",
+     "route": "translator",
+     "got": "rag"
+    },
+    {
+     "text": "I need this in French: the meeting has moved to Friday.",
+     "route": "translator",
+     "got": "llm"
+    },
+    {
+     "text": "Render 'peace' in Arabic.",
+     "route": "translator",
+     "got": "llm"
+    },
+    {
+     "text": "give me the Hindi for mother",
+     "route": "translator",
+     "got": "assistant"
+    },
+    {
+     "text": "any photos of giraffes?",
+     "route": "images",
+     "got": "assistant"
+    },
+    {
+     "text": "dogs at night",
+     "route": "images",
+     "got": "captioner"
+    },
+    {
+     "text": "search my labelled images for surfers",
+     "route": "images",
+     "got": "assistant"
+    },
+    {
+     "text": "pictures of a man with a tie",
+     "route": "images",
+     "got": "captioner"
+    },
+    {
+     "text": "which photos contain a fire hydrant",
+     "route": "images",
+     "got": "captioner"
+    },
+    {
+     "text": "list versions of coco1k",
+     "route": "assistant",
+     "got": "rag"
+    }
+   ],
+   "ms_median": 82.9,
+   "ms_max": 9183.6
+  },
+  "defined": {
+   "all_routes": "62/70",
+   "spec_routes": "47/50",
+   "per_route": {
+    "llm": "7/10",
+    "rag": "10/10",
+    "image_gen": "10/10",
+    "captioner": "10/10",
+    "translator": "10/10",
+    "images": "8/10",
+    "assistant": "7/10"
+   },
+   "wrong": [
+    {
+     "text": "Compose a short poem for my sister's wedding.",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "explain overfitting like I'm five",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "Rewrite this more formally: gotta bounce, see ya.",
+     "route": "llm",
+     "got": "assistant"
+    },
+    {
+     "text": "dogs at night",
+     "route": "images",
+     "got": "assistant"
+    },
+    {
+     "text": "pictures of a man with a tie",
+     "route": "images",
+     "got": "image_gen"
+    },
+    {
+     "text": "best f1 on dataset v3?",
+     "route": "assistant",
+     "got": "rag"
+    },
+    {
+     "text": "what hyperparameters did the best wine model use",
+     "route": "assistant",
+     "got": "rag"
+    },
+    {
+     "text": "accuracy of small_cnn on cifar10",
+     "route": "assistant",
+     "got": "rag"
+    }
+   ],
+   "ms_median": 80.3,
+   "ms_max": 122.0
+  },
+  "defined_shots": {
+   "all_routes": "59/70",
+   "spec_routes": "44/50",
+   "per_route": {
+    "llm": "10/10",
+    "rag": "6/10",
+    "image_gen": "9/10",
+    "captioner": "10/10",
+    "translator": "9/10",
+    "images": "8/10",
+    "assistant": "7/10"
+   },
+   "wrong": [
+    {
+     "text": "how does chat give the GPU back when a job is waiting",
+     "route": "rag",
+     "got": "llm"
+    },
+    {
+     "text": "Reason the owner picked Qwen3 over SmolLM3?",
+     "route": "rag",
+     "got": "llm"
+    },
+    {
+     "text": "what is INV-15",
+     "route": "rag",
+     "got": "llm"
+    },
+    {
+     "text": "What is the purge plan token for?",
+     "route": "rag",
+     "got": "llm"
+    },
+    {
+     "text": "Generate a portrait of an old sailor.",
+     "route": "image_gen",
+     "got": "llm"
+    },
+    {
+     "text": "I need this in French: the meeting has moved to Friday.",
+     "route": "translator",
+     "got": "llm"
+    },
+    {
+     "text": "dogs at night",
+     "route": "images",
+     "got": "captioner"
+    },
+    {
+     "text": "pictures of a man with a tie",
+     "route": "images",
+     "got": "image_gen"
+    },
+    {
+     "text": "accuracy of small_cnn on cifar10",
+     "route": "assistant",
+     "got": "llm"
+    },
+    {
+     "text": "list versions of coco1k",
+     "route": "assistant",
+     "got": "rag"
+    },
+    {
+     "text": "top 3 trials by score in the latest study",
+     "route": "assistant",
+     "got": "rag"
+    }
+   ],
+   "ms_median": 102.9,
+   "ms_max": 175.0
+  }
+ }
+}

@@ -263,6 +263,8 @@ Values as built in M3 (`params_hash` is SHA-256 of the canonical JSON of the par
 | `caption` | preprocessed copy's `sha256` | captioner name and revision, task, `max_new_tokens`, `num_beams`, dtype, the caption loop's `ALGORITHM_VERSION`, torch, transformers and Pillow versions | the caption text |
 | `clip_score` | SHA-256 of the copy's `sha256`, a newline and the caption | CLIP model and revision, dtype, the similarity's `ALGORITHM_VERSION`, library versions | the score, a number |
 | `text_embedding` (M12) | the chunk text's SHA-256 | the embedding model and revision, and the sentence-transformers version | the normalised bge vector, float32 base64; re-indexing a chunk already embedded costs nothing (ADR-0022 rule 4) |
+| `refined_caption` (M13) | the raw caption's SHA-256 | the LLM and revision, the prompt, the schema, `max_tokens`, the loop's `ALGORITHM_VERSION` | `{"fields"}` or `{"reason"}` (ADR-0025 rule 16); keyed by text, so the sweep never drops it |
+| `clip_text_embedding` (M13) | the caption's SHA-256 | CLIP model and revision, `cpu`, `fp32`, torch and transformers versions | the caption's CLIP text vector, float16 base64 (ADR-0025 rule 19); keyed by text |
 
 ### 4.10 `review_sessions` and `review_items` (LABEL-1.5)
 
@@ -272,7 +274,7 @@ Values as built in M3 (`params_hash` is SHA-256 of the canonical JSON of the par
 
 ### 4.11 `eval_reports` (EVAL-1.1)
 
-`id` (bigint identity, PK), `version_id` (FK), `kind` (`phase1_dataset`; `retrieval` since M12, a check constraint), `report` (jsonb), `review_session_id` (FK, nullable), `job_id` (FK, nullable), `created_at`. Index: `(version_id, created_at desc)`. Built in M5 (2026-11-16). The `report` document is described in [API.md §3.6](API.md#36-evaluation-eval-11).
+`id` (bigint identity, PK), `version_id` (FK), `kind` (`phase1_dataset`; `retrieval` since M12, `caption_compare` since M13, a check constraint), `report` (jsonb), `review_session_id` (FK, nullable), `job_id` (FK, nullable), `created_at`. Index: `(version_id, created_at desc)`. Built in M5 (2026-11-16). The `report` document is described in [API.md §3.6](API.md#36-evaluation-eval-11).
 
 ### 4.12 Model registry (M8, REG-1.1, REG-1.2, [ADR-0015](decisions/ADR-0015-model-registry-and-retention.md))
 
@@ -345,9 +347,9 @@ A network trial's weights live in its job's folder until its study's next step: 
 
 `chat_sessions`: `id` (text PK, `cs_` plus 12 random hex), `title` (the first question, at most 80 characters), `created_at`, `updated_at` (the last message). Index `(updated_at desc)`. Kept until the owner deletes it (SCREENS.md v5, open point 8a).
 
-`chat_messages`: `id` (bigint identity PK), `session_id` (FK, cascades on delete), `role` (`user`, `assistant`), `mode` (`llm`, `rag`, `images`), `content`, `citations` (jsonb: each `{n, row_key, document, section, char_start, char_end, relevance, snippet, cited}`, RAG only), `details` (jsonb: a RAG answer's `sources`, `removed`, `uncited`, `abstained`, `nearest`, `threshold`; image results `images`, `searched`, `version_id`; `stopped`; a refusal's `error`), `request_id` (FK → `inference_requests`, set null on delete), `created_at`. Index `(session_id, id)`.
+`chat_messages`: `id` (bigint identity PK), `session_id` (FK, cascades on delete), `role` (`user`, `assistant`), `mode` (`auto` since M13, `llm`, `rag`, `images`), `content`, `citations` (jsonb: each `{n, row_key, document, section, char_start, char_end, relevance, snippet, cited}`, RAG only), `details` (jsonb: a RAG answer's `sources`, `removed`, `uncited`, `abstained`, `nearest`, `threshold`; image results `images`, `searched`, `version_id`; `stopped`; a refusal's `error`; in *Auto*, `route` and `fallback` as streamed, `tools` (each look-up, with its rows) and `unverified` (LLM-4.1), and on a question with an attached image `image`: `{width, height, thumbnail}`, a JPEG of at most 256 px, the image itself not being kept), `request_id` (FK → `inference_requests`, set null on delete), `created_at`. Index `(session_id, id)`.
 
-`inference_requests`: one row per answer, the NFR-6 record. `id` (uuid PK), `kind` (`llm`, `rag`, `images`), `session_id` (FK, set null when its conversation is deleted, so the timings stay), `route`, `model`, `revision`, `device` (`gpu`, `cpu`), `index_version_id` (an index, or the labelled version searched), `cold_start`, `load_ms`, `ttft_ms`, `total_ms` (a stopped answer's is `api`'s own clock), `prompt_tokens`, `output_tokens`, `tokens_per_s`, `status` (`ok`, `refused`, `failed`, `stopped`), `error_code`, `created_at`. Index `(created_at desc)`.
+`inference_requests`: one row per answer, the NFR-6 record. `id` (uuid PK), `kind` (`auto` since M13, `llm`, `rag`, `images`), `session_id` (FK, set null when its conversation is deleted, so the timings stay), `route`, `model`, `revision`, `device` (`gpu`, `cpu`), `index_version_id` (an index, or the labelled version searched), `cold_start`, `load_ms`, `ttft_ms`, `total_ms` (a stopped answer's is `api`'s own clock), `prompt_tokens`, `output_tokens`, `tokens_per_s`, `status` (`ok`, `refused`, `failed`, `stopped`), `error_code`, `routed_by`, `fallback_from`, `fallback_reason` (*Auto* only, M13), `created_at`. `id` is made before the answer starts; its first eight hex digits name the request in events (`r_1a2b3c4d`). Index `(created_at desc)`.
 
 ## 5. Manifest schema
 
@@ -406,6 +408,8 @@ All six are nullable and appended, so no earlier version's ID changed.
 | `document` | string | chunk | the document a chunk comes from: its path in the source folder, the document row's `row_key` |
 | `section` | string | chunk | the chunk's heading path, `Title › Section › Subsection` |
 | `char_start`, `char_end` | int32 | chunk | the chunk's offsets in the cleaned document; `text` is exactly `document_text[char_start:char_end]` |
+| `refined_subject`, `refined_attributes`, `refined_setting`, `refined_style`, `refined_caption` | string | refine (M13) | The LLM's structured caption (LABEL-1.6); the attributes as a JSON list; the raw `caption` is kept |
+| `refine_model`, `refine_model_revision`, `refine_reason` | string | refine (M13) | What refined it, or why an accepted row has no refined caption |
 
 A `text_corpus` has one row per document at ingest and `clean_text` (`row_key` the relative path), then one per chunk (`<document>#<chunk number, 4 digits>`, `token_count` counted with the embedding model's tokenizer). An `instruction_pairs` row holds the pair in `record` (`{instruction, input, output}`) and the whole pair as one text in `text`, so `clean_text` and the duplicate check apply to it. M12 reasons: `not_utf8` and `unsupported_format` (corpus ingest), `missing_field`, `empty_output`, `not_json` (pairs).
 

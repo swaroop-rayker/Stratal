@@ -201,6 +201,22 @@ class NoImageEmbeddings(StratalError):
     http_status = 409
 
 
+class RouteUnavailable(StratalError):
+    """The router's route has no model yet, or none that can answer (LLM-3.2, ADR-0025)."""
+
+    code = "route_unavailable"
+    title = "Route unavailable"
+    http_status = 501
+
+
+class ImageRequired(StratalError):
+    """A request to describe an image came without one (LLM-3.2, ADR-0025)."""
+
+    code = "image_required"
+    title = "Image required"
+    http_status = 422
+
+
 class PlanChanged(StratalError):
     """A purge confirmed for one plan meets another: what it would delete changed in
     between (ADR-0024 rule 1)."""

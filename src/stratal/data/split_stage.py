@@ -77,6 +77,8 @@ from stratal.storage.manifest import (
 
 STAGE = "split"
 PARENT_STAGE = "filter"
+OPTIONAL_PARENT_STAGE = "refine"
+"""Runs between filter and split when a request asks for it (LABEL-1.6): it keeps the rows."""
 PARENT_STAGES: dict[str, str] = {
     "image_caption": PARENT_STAGE,
     "labelled_images": "preprocess",
@@ -570,7 +572,7 @@ def run_split(
     started = time.monotonic()
     made_by = read_metadata(parent_manifest).get("stratal.stage")
     wanted = PARENT_STAGES.get(dtype or "image_caption", PARENT_STAGE)
-    if made_by != wanted:
+    if made_by != wanted and not (wanted == PARENT_STAGE and made_by == OPTIONAL_PARENT_STAGE):
         raise StratalError(
             f"The split runs on a version made by {wanted!r}; {parent_version_id} was made "
             f"by {made_by!r}.",

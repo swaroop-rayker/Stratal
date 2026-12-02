@@ -7,7 +7,7 @@ them through unchanged.
 """
 
 import json
-from collections.abc import AsyncGenerator, Generator, Iterator, Sequence
+from collections.abc import AsyncGenerator, Callable, Generator, Iterator, Sequence
 from typing import Any, Literal, Protocol
 
 from fastapi import FastAPI
@@ -17,7 +17,8 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from stratal.api.problem import install_error_handlers
-from stratal.core.errors import LlmUnavailable, StratalError
+from stratal.core.errors import LlmUnavailable, RouteUnavailable, StratalError
+from stratal.inference.auto import AutoRequest
 from stratal.pretrained.catalog import get_model
 
 
@@ -60,7 +61,7 @@ class ChatBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    mode: Literal["llm", "rag", "images"] = "llm"
+    mode: Literal["auto", "llm", "rag", "images"] = "llm"
     messages: list[ChatMessage] = Field(default_factory=lambda: list[ChatMessage](), max_length=64)
     question: str | None = Field(default=None, max_length=8_000)
     index_version_id: str | None = Field(default=None, pattern=r"^ds_[0-9a-f]{12}$")
@@ -68,11 +69,16 @@ class ChatBody(BaseModel):
     k: int | None = Field(default=None, ge=1, le=20)
     model: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9.\-]{1,63}$")
     """The LLM that answers, by catalog name (UI-1.1); the current one when left out."""
+    image_b64: str | None = Field(default=None, max_length=12_000_000)
+    """An attached image, in *auto* mode (ADR-0025 rule 9)."""
+    request_id: str = Field(default="r_unknown", pattern=r"^r_[0-9a-z]{1,32}$")
 
     @model_validator(mode="after")
     def _complete(self) -> "ChatBody":
         if self.mode == "llm" and not self.messages:
             raise ValueError("llm mode needs messages")
+        if self.mode == "auto" and (not self.question or not self.messages):
+            raise ValueError("auto mode needs a question and messages")
         if self.mode == "rag" and (not self.question or not self.index_version_id):
             raise ValueError("rag mode needs a question and an index_version_id")
         if self.mode == "images" and (not self.question or not self.labelled_version_id):
@@ -99,6 +105,12 @@ class Rag(Protocol):
         *,
         model: str | None = None,
     ) -> Iterator[dict[str, Any]]: ...
+
+
+class Auto(Protocol):
+    """What the app needs from :class:`stratal.inference.router.AutoRouter` (ADR-0025)."""
+
+    def start(self, request: AutoRequest) -> Iterator[dict[str, Any]]: ...
 
 
 class Cache(Protocol):
@@ -211,6 +223,8 @@ def create_inference_app(
     rag: Rag | None = None,
     images: Images | None = None,
     retriever: Cache | None = None,
+    auto: Auto | None = None,
+    release_captioner: Callable[[], None] | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Stratal inference", docs_url=None, redoc_url=None)
     install_error_handlers(app)
@@ -233,7 +247,23 @@ def create_inference_app(
     @app.post("/chat")
     def chat(body: ChatBody) -> StreamingResponse:
         """Stream one answer from the LLM (LLM-1.1). Queueing, the lease and the load happen
-        before the response starts, so a refusal is an ordinary problem document."""
+        before the response starts, so a refusal is an ordinary problem document. In *auto*
+        mode the router's choice streams first, so a later refusal is an ``error`` event."""
+        if body.mode == "auto":
+            if auto is None:
+                raise RouteUnavailable("This inference service runs without the router.")
+            assert body.question is not None
+            image = None if body.image_b64 is None else decode(image_b64=body.image_b64, blob=None)
+            request = AutoRequest(
+                question=body.question,
+                messages=[m.model_dump() for m in body.messages],
+                index_version_id=body.index_version_id,
+                labelled_version_id=body.labelled_version_id,
+                model=body.model,
+                image=image,
+                request_id=body.request_id,
+            )
+            return _ndjson_response(auto.start(request))
         if body.mode == "images":
             if images is None:
                 raise LlmUnavailable("This inference service runs without image search.")
@@ -268,6 +298,8 @@ def create_inference_app(
                 retriever.release()
             elif role == "clip" and images is not None:
                 images.release()
+            elif role == "captioner" and release_captioner is not None:
+                release_captioner()
             released.append(name)
         if body.versions:
             for cache in (retriever, images):

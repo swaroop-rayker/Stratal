@@ -1,0 +1,70 @@
+{"id": "t-llm-01", "text": "how do I keep basil alive indoors", "image": false, "route": "llm"}
+{"id": "t-llm-02", "text": "Can you explain the difference between TCP and UDP?", "image": false, "route": "llm"}
+{"id": "t-llm-03", "text": "write a short birthday message for my manager", "image": false, "route": "llm"}
+{"id": "t-llm-04", "text": "what's the time complexity of quicksort in the worst case", "image": false, "route": "llm"}
+{"id": "t-llm-05", "text": "Give me a 3-day itinerary for Mysore.", "image": false, "route": "llm"}
+{"id": "t-llm-06", "text": "is a tomato a fruit or a vegetable", "image": false, "route": "llm"}
+{"id": "t-llm-07", "text": "What is dropout and why does it help a neural network?", "image": false, "route": "llm"}
+{"id": "t-llm-08", "text": "fix this sql: SELEC name FROM users WHERE age > 30", "image": false, "route": "llm"}
+{"id": "t-llm-09", "text": "tell me a riddle", "image": false, "route": "llm"}
+{"id": "t-llm-10", "text": "How many grams of protein should I eat a day?", "image": false, "route": "llm"}
+{"id": "t-rag-01", "text": "Why does Stratal run every job in its own process?", "image": false, "route": "rag"}
+{"id": "t-rag-02", "text": "what does the spec say about how long a stalled job waits before it's marked stalled", "image": false, "route": "rag"}
+{"id": "t-rag-03", "text": "How is the abstention threshold for RAG chosen?", "image": false, "route": "rag"}
+{"id": "t-rag-04", "text": "explain the GPU lease in stratal", "image": false, "route": "rag"}
+{"id": "t-rag-05", "text": "Which ADR covers the model registry and retention?", "image": false, "route": "rag"}
+{"id": "t-rag-06", "text": "what are the design gates G0 to G3", "image": false, "route": "rag"}
+{"id": "t-rag-07", "text": "How does the clean stage decide two images are near duplicates?", "image": false, "route": "rag"}
+{"id": "t-rag-08", "text": "why is the WSL memory capped at 10 GB in this project", "image": false, "route": "rag"}
+{"id": "t-rag-09", "text": "What does the purge do with blobs that no version uses?", "image": false, "route": "rag"}
+{"id": "t-rag-10", "text": "where are Stratal's error codes documented and what format do they follow", "image": false, "route": "rag"}
+{"id": "t-gen-01", "text": "draw a dragon sleeping on a pile of books", "image": false, "route": "image_gen"}
+{"id": "t-gen-02", "text": "Make me a poster for a chess club meeting.", "image": false, "route": "image_gen"}
+{"id": "t-gen-03", "text": "generate an image of a rainy street in Tokyo at night", "image": false, "route": "image_gen"}
+{"id": "t-gen-04", "text": "can you create a pixel-art sprite of a knight", "image": false, "route": "image_gen"}
+{"id": "t-gen-05", "text": "I need a picture of a cozy cabin in the snow for my desktop", "image": false, "route": "image_gen"}
+{"id": "t-gen-06", "text": "design a simple icon for a weather app", "image": false, "route": "image_gen"}
+{"id": "t-gen-07", "text": "Produce a watercolor of mountains at sunrise.", "image": false, "route": "image_gen"}
+{"id": "t-gen-08", "text": "show me what a cyberpunk elephant would look like", "image": false, "route": "image_gen"}
+{"id": "t-gen-09", "text": "illustrate a children's book page with a bear and a balloon", "image": false, "route": "image_gen"}
+{"id": "t-gen-10", "text": "picture of a cat astronaut, make it please", "image": false, "route": "image_gen"}
+{"id": "t-cap-01", "text": "what is this?", "image": true, "route": "captioner"}
+{"id": "t-cap-02", "text": "Describe the photo I just attached.", "image": true, "route": "captioner"}
+{"id": "t-cap-03", "text": "caption please", "image": true, "route": "captioner"}
+{"id": "t-cap-04", "text": "what kind of bird is in this picture", "image": true, "route": "captioner"}
+{"id": "t-cap-05", "text": "tell me what's in the image", "image": true, "route": "captioner"}
+{"id": "t-cap-06", "text": "can you describe my photo", "image": false, "route": "captioner"}
+{"id": "t-cap-07", "text": "What's going on in this picture I uploaded?", "image": false, "route": "captioner"}
+{"id": "t-cap-08", "text": "give my image a one-line caption", "image": false, "route": "captioner"}
+{"id": "t-cap-09", "text": "how many cars are in the attached photo", "image": false, "route": "captioner"}
+{"id": "t-cap-10", "text": "describe the image above", "image": false, "route": "captioner"}
+{"id": "t-tr-01", "text": "translate 'good morning' into French", "image": false, "route": "translator"}
+{"id": "t-tr-02", "text": "what is 'friend' in Telugu", "image": false, "route": "translator"}
+{"id": "t-tr-03", "text": "Can you put this in German: please close the door.", "image": false, "route": "translator"}
+{"id": "t-tr-04", "text": "what does 'arigato' mean", "image": false, "route": "translator"}
+{"id": "t-tr-05", "text": "how would I say 'I am hungry' in Hindi", "image": false, "route": "translator"}
+{"id": "t-tr-06", "text": "Translate to English: ¿Dónde está el baño?", "image": false, "route": "translator"}
+{"id": "t-tr-07", "text": "spanish for 'see you soon'?", "image": false, "route": "translator"}
+{"id": "t-tr-08", "text": "convert this sentence to Portuguese: the train is late", "image": false, "route": "translator"}
+{"id": "t-tr-09", "text": "What's the Korean word for water?", "image": false, "route": "translator"}
+{"id": "t-tr-10", "text": "english meaning of 'danke schön'", "image": false, "route": "translator"}
+{"id": "t-img-01", "text": "find pictures of horses in a field", "image": false, "route": "images"}
+{"id": "t-img-02", "text": "photos with a pizza on a table", "image": false, "route": "images"}
+{"id": "t-img-03", "text": "show me images of people playing tennis", "image": false, "route": "images"}
+{"id": "t-img-04", "text": "any pictures of an airplane in the sky?", "image": false, "route": "images"}
+{"id": "t-img-05", "text": "search the dataset for a cat sleeping", "image": false, "route": "images"}
+{"id": "t-img-06", "text": "images of a beach with umbrellas", "image": false, "route": "images"}
+{"id": "t-img-07", "text": "look for photos of a man riding a skateboard", "image": false, "route": "images"}
+{"id": "t-img-08", "text": "pictures showing a crowded market", "image": false, "route": "images"}
+{"id": "t-img-09", "text": "find me a photo of an elephant near water", "image": false, "route": "images"}
+{"id": "t-img-10", "text": "which images have a stop sign", "image": false, "route": "images"}
+{"id": "t-asst-01", "text": "what's my best model on cifar10", "image": false, "route": "assistant"}
+{"id": "t-asst-02", "text": "how many datasets have I ingested", "image": false, "route": "assistant"}
+{"id": "t-asst-03", "text": "did job_0181 finish?", "image": false, "route": "assistant"}
+{"id": "t-asst-04", "text": "What was the val accuracy of my last run?", "image": false, "route": "assistant"}
+{"id": "t-asst-05", "text": "list my studies and their best trial", "image": false, "route": "assistant"}
+{"id": "t-asst-06", "text": "which epochs setting did mv_2eb4cd656334 use", "image": false, "route": "assistant"}
+{"id": "t-asst-07", "text": "how many split versions does m13-check have", "image": false, "route": "assistant"}
+{"id": "t-asst-08", "text": "show the runs that failed this week", "image": false, "route": "assistant"}
+{"id": "t-asst-09", "text": "lowest loss on the household power dataset", "image": false, "route": "assistant"}
+{"id": "t-asst-10", "text": "how long did job_0179 run and how much memory did it use", "image": false, "route": "assistant"}

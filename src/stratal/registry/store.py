@@ -14,7 +14,7 @@ where they are; it never reads or writes them.
 import hashlib
 import json
 import secrets
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
@@ -93,13 +93,29 @@ def lock_lineage(session: Session, lineage_id: str) -> None:
 def holding_lineage(engine: Engine, lineage_id: str) -> Generator[None]:
     """The same lock for a whole block that commits several times: retention marks,
     deletes and records across transactions (ADR-0015 rule 5)."""
+    with holding_lineages(engine, [lineage_id]):
+        yield
+
+
+@contextmanager
+def holding_lineages(engine: Engine, lineage_ids: Iterable[str]) -> Generator[None]:
+    """Several lineages' locks for a whole block, all on **one** connection: a purge of
+    many models must not take one connection each and wait for itself when the pool runs
+    out (E-030). Always in the same order, so two holders cannot wait for each other."""
+    ordered = sorted(set(lineage_ids))
+    if not ordered:
+        yield
+        return
     connection = engine.connect().execution_options(isolation_level="AUTOCOMMIT")
     try:
-        connection.execute(text(_LOCK.format(kind="lock")), {"key": _lock_key(lineage_id)})
         try:
+            for lineage_id in ordered:
+                connection.execute(text(_LOCK.format(kind="lock")), {"key": _lock_key(lineage_id)})
             yield
         finally:
-            connection.execute(text(_LOCK.format(kind="unlock")), {"key": _lock_key(lineage_id)})
+            # Session locks outlive a connection's return to the pool. All of them go, also
+            # when taking one failed half-way; this connection holds no others.
+            connection.execute(text("SELECT pg_advisory_unlock_all()"))
     finally:
         connection.close()
 

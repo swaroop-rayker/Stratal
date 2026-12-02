@@ -6,3 +6,5 @@ node_modules
 .pytest_cache
 .ruff_cache
 docs/learning
+sources
+frontend/node_modules

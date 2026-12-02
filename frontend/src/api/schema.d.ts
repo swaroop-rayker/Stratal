@@ -1807,10 +1807,10 @@ export interface components {
             session_id?: string | null;
             /**
              * Mode
-             * @description LLM answers from the model alone; RAG from an index version, with citations; Images searches a labelled version (SCR-12, SCREENS.md v5).
+             * @description Auto lets the router pick (LLM-3.1); LLM answers from the model alone; RAG from an index version, with citations; Images searches a labelled version (SCR-12, SCREENS.md v5 and v7).
              * @enum {string}
              */
-            mode: "llm" | "rag" | "images";
+            mode: "auto" | "llm" | "rag" | "images";
             /** Message */
             message: string;
             /** Index Version Id */
@@ -1822,6 +1822,11 @@ export interface components {
              * @description The LLM that answers (UI-1.1): a pulled allow-list model of role llm, as GET /chat/sources lists them; null for the default.
              */
             model?: string | null;
+            /**
+             * Image B64
+             * @description In Auto: an image to describe, a JPEG, PNG or WebP file of at most 8 MB, base64-encoded. It is not stored; the message keeps a thumbnail (ADR-0025 rule 9).
+             */
+            image_b64?: string | null;
         };
         /** ChatSources */
         ChatSources: {
@@ -2132,7 +2137,7 @@ export interface components {
              * @default phase1_dataset
              * @enum {string}
              */
-            kind: "phase1_dataset" | "retrieval";
+            kind: "phase1_dataset" | "retrieval" | "caption_compare";
             /**
              * Question Set
              * @description retrieval: the frozen question set (default: the current one).
@@ -4369,6 +4374,12 @@ export interface components {
             status: string;
             /** Error Code */
             error_code: string | null;
+            /** Routed By */
+            routed_by: string | null;
+            /** Fallback From */
+            fallback_from: string | null;
+            /** Fallback Reason */
+            fallback_reason: string | null;
         };
         /**
          * ResourceSample
@@ -4712,6 +4723,22 @@ export interface components {
             char_end?: number | null;
             /** Chat Format */
             chat_format?: string | null;
+            /** Refined Subject */
+            refined_subject?: string | null;
+            /** Refined Attributes */
+            refined_attributes?: string[] | null;
+            /** Refined Setting */
+            refined_setting?: string | null;
+            /** Refined Style */
+            refined_style?: string | null;
+            /** Refined Caption */
+            refined_caption?: string | null;
+            /** Refine Model */
+            refine_model?: string | null;
+            /** Refine Model Revision */
+            refine_model_revision?: string | null;
+            /** Refine Reason */
+            refine_reason?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -7453,7 +7480,7 @@ export interface operations {
     latest_report_api_v1_versions__version_id__reports_latest_get: {
         parameters: {
             query?: {
-                kind?: "phase1_dataset" | "retrieval";
+                kind?: "phase1_dataset" | "retrieval" | "caption_compare";
             };
             header?: never;
             path: {

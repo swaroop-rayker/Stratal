@@ -90,6 +90,8 @@ The limits sum to 9.0 GB, which is how NFR-2 is enforced. Spike S-07 ([RISKS.md]
 
 **Revised in M12 (2026-11-27, ADR-0021 rule 11).** `ollama` takes 1.0 GB, from `worker-gpu` (−500 MiB) and `worker-cpu` (−600 MiB), and `inference` gains 100 MiB for the CPU models; the sum stays 9,024 MiB. Ollama's runner peaked at 563 MiB of anonymous memory over 60 RAG questions once its prompt cache was turned off (ERRORS E-023).
 
+**Revised in M13 (2026-12-02, ADR-0025 rule 23, the owner).** `inference` goes from 1,350 to 1,550 MiB: with Florence-2 loaded for chat it held 1,257 MiB, 93 % of its limit. The 200 MiB come from `redis` (256 to 156 MiB; it peaked at 86) and `worker-gpu` (2,750 to 2,650 MiB; 2.2 GB labelling). The sum stays 9,024 MiB.
+
 **Revised in M8 (2026-11-18, ADR-0016 rule 7).** `inference` takes 1 GB from `worker-gpu`, so the sum stays 9.0 GB. Measured from each container's cgroup (`memory.peak`): `worker-gpu` peaked at 1,631 MiB training on CIFAR-10 with 4 loader workers (job_0033, a 2-epoch MLP; the per-process RSS sum said 6.3 GB, counting shared pages once per worker), against 2.2 GB while labelling; `inference` at 397 MiB serving `small_cnn` on the CPU.
 
 ## 3. The phase-1 pipeline
@@ -128,6 +130,12 @@ As built in M3, memoization applies to every stage that consumes a version (`run
 **Expensive per-item results are cached by content.** Captions, CLIP scores, pHashes and image metadata are stored in a derivation cache keyed by the file's content hash plus the parameters that produced the result. A caption batch is committed to the cache as soon as it finishes. That is how LABEL-1.2 is met: after a kill at 60%, the restarted stage finds 60% of its work in the cache and computes only the rest.
 
 **Corpora (M12, [ADR-0022](decisions/ADR-0022-corpora-and-retrieval.md)).** A `text_corpus` (a folder of Markdown and text) runs `ingest → clean_text → chunk → index` on the CPU worker: one row per document, then one per chunk cut at headings and then by size with overlap, then a version whose manifest names a FAISS index blob of the chunks' bge-small vectors (each vector a `text_embedding` derivation, so re-indexing reuses them). An `instruction_pairs` source (JSONL) runs `ingest → clean_text → split`; M13's fine-tuning reads it through the pairs' adapter. `retrieval_eval` scores an index version on a frozen question set (hit@k) and writes a `retrieval` report, with no LLM call. RAG and image search read these versions from `inference`; chat is `api`'s `POST /chat`, streamed over SSE from `inference` and Ollama.
+
+**The router (M13, [ADR-0025](decisions/ADR-0025-router-and-refinement.md)).** In *Auto*, `inference` runs a LangGraph graph: `classify` (an attached image goes to the captioner; otherwise the nearest of three centroids per route over bge vectors of the frozen dev set, on the CPU, about 20 ms), a node per route that *starts* that route's service, and `fallback`. The graph leaves behind the service's event iterator, streamed as in manual mode, so *Stop* closes the same chain. Only `stratal.inference.router` imports LangGraph; `api` does not have it.
+
+**Caption refinement (M13, ADR-0025).** An optional `refine` stage between `filter` and `split`, on the GPU queue. Each distinct caption goes once through the LLM, its output constrained to a schema and checked, cached by the caption's text. The job holds the GPU lease and drives Ollama itself (`worker-gpu` is on the `llm` network); Ollama is told to unload after 30 s without a call, and `inference` clears what a killed job leaves.
+
+**The assistant (M13, LLM-4.1).** The LLM with six fixed, read-only look-ups (`stratal.inference.tools`), each one `READ ONLY` transaction with a 2 s timeout, at most three per answer, in one answer slot. The answer's numbers and IDs are checked against the look-ups.
 
 ## 4. Running a job
 

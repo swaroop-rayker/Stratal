@@ -35,6 +35,36 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-033 — The assistant's check took a date's parts for numbers
+
+- **Seen:** 2026-12-02, `test_LLM_4_1_the_answer_shows_its_look_ups_and_is_checked` failed, having passed the day before: the answer's invented "2 points" was no longer marked unverified.
+- **Cause:** the look-up's rows carry the training date, that day `2026-12-02`. The check read numbers anywhere in the results, so the `02` of the date verified any 2 in the answer, and the `12` any 12. The test failed only on dates whose parts held its number.
+- **Fix:** a date (`YYYY-MM-DD`) is one fact: taken out of the results before numbers are read, and checked whole when the answer names one. Cases in `test_LLM_4_1_a_number_in_no_result_is_unverified`, with a fixed date.
+
+### E-032 — With Ollama stopped, a RAG question in Auto got an error instead of its passages
+
+- **Seen:** 2026-12-02, the M13 demo: Ollama stopped, "How does Stratal keep a dataset version ID stable?" in *Auto* went to RAG and ended with `llm_unavailable`. K7 (ADR-0025 rule 7) gives the passages found with no written answer.
+- **Cause:** `LlmAdapter.start` promises to refuse before anything streams, but once the model was loaded it did not ask Ollama again. The failure came from the first chat call, after the answer had begun, where the router keeps what came and does not fall back.
+- **Fix:** `start` asks Ollama which models it holds before each answer (`GET /api/ps`, local): no answer is `llm_unavailable` before anything streams, and a model Ollama no longer holds is loaded again. `test_LLM_3_2_a_stopped_service_is_refused_before_anything_streams`, `test_LLM_1_1_a_restarted_service_gets_its_model_loaded_again`.
+
+### E-031 — A job waiting between stages for the GPU was failed as lost
+
+- **Seen:** 2026-12-02, `job_0188` (coco10k): its CPU stages finished at 10:20:15 while `job_0187` held the GPU; at 10:20:43 it failed with `worker_lost`, "No heartbeat from worker … for more than 30 s".
+- **Cause:** when a stage ends, the supervisor queues the next one and the job stays `running`, with no process to heartbeat it until a worker of that queue claims the stage. The watchdog took any running job with a stale heartbeat and no running stage for a lost one, and failed it. In since M2; it needs a job's next stage to wait more than 30 s, so it first showed with two image pipelines queued together.
+- **Fix:** the watchdog leaves alone a running job with a stage queued, as it leaves a queued job: it is waiting, not lost. `test_BUG4_a_job_waiting_between_stages_is_not_lost`.
+- **Left:** a queue message lost while a job waits between stages is not sent again; the same was already true of a queued job.
+
+### E-030 — Deleting more than 14 models at once failed on the connection pool
+
+- **Date:** 2026-12-01
+- **Seen:** The owner deleted 18 model lineages on SCR-11 (`job_0177`): "job_0177 failed in purge · stage_failed · TimeoutError: QueuePool limit of size 5 overflow 10 reached, connection timed out, timeout 30.00".
+- **Where:** M12c, `stratal.purge.run`, REG-3.1, INV-16
+- **Cause:** The purge takes every touched lineage's lock before it deletes anything, and `holding_lineage` takes one database connection per lock. The pool has 15, and the deleting transaction needs one too, so from 15 lineages on the purge waited for itself. Retention takes one lineage at a time and is not affected. No test deleted more than two lineages.
+- **Damage:** none. The locks come before the rows, so nothing was deleted: 19 lineages and 60 versions were there afterwards.
+- **Fix:** `store.holding_lineages` holds all the locks on one connection, in sorted order, and releases them with `pg_advisory_unlock_all`, also when taking one fails half-way. `holding_lineage` uses it.
+- **Guard:** `test_REG_3_1_more_lineages_than_the_connection_pool_go_at_once` (20 lineages, a pool of 2; on the old code it fails with the same error) and `test_REG_3_1_every_lineage_is_locked_and_released_whatever_happens` (fails without the release)
+- **Status:** verified. `job_0177` retried on 2026-12-01 with the owner's OK, after a backup: 18 lineages, 58 versions, 39.0 MB in 0.2 s; `lstm_text · coco10k-captions` kept, no orphaned parent, no lock left
+
 ### E-029 — The first live purge dropped every cached CLIP score
 - **Date:** 2026-11-29
 - **Seen:** The M12c G3 check deleted a temporary 20-image dataset (`m12c-temp`, `job_0165`). The sweep reported `derivations_dropped: 21351`; afterwards `derivations` held no `clip_score` row at all, though no image it scored was gone.

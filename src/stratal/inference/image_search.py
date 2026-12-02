@@ -42,18 +42,31 @@ class ClipText:
 
     def __init__(self, models_dir: Path, name: str = CLIP_MODEL) -> None:
         import torch
+        import transformers
         from transformers import CLIPTextModelWithProjection, CLIPTokenizerFast
 
         folder = str(local_path(models_dir, name))
         self._torch = torch
+        self.version = f"torch {torch.__version__}, transformers {transformers.__version__}"
         self._model = CLIPTextModelWithProjection.from_pretrained(folder).eval()
         self._tokenizer = CLIPTokenizerFast.from_pretrained(folder)
 
     def embed(self, text: str) -> np.ndarray:
-        with self._torch.no_grad():
-            inputs = self._tokenizer([text], return_tensors="pt", padding=True, truncation=True)
-            vector = self._model(**inputs).text_embeds[0].numpy().astype(np.float32)
+        vector = self._embed([text])[0]
         return vector / (np.linalg.norm(vector) or 1.0)
+
+    def embed_many(self, texts: Sequence[str]) -> list[list[float]]:
+        """One normalised vector per text (LABEL-1.7)."""
+        vectors = self._embed(texts)
+        vectors = vectors / np.linalg.norm(vectors, axis=1, keepdims=True).clip(min=1e-12)
+        return vectors.tolist()
+
+    def _embed(self, texts: Sequence[str]) -> np.ndarray:
+        with self._torch.no_grad():
+            inputs = self._tokenizer(
+                list(texts), return_tensors="pt", padding=True, truncation=True
+            )
+            return self._model(**inputs).text_embeds.numpy().astype(np.float32)
 
 
 @dataclass

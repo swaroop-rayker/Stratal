@@ -985,13 +985,16 @@ def create_report_job(
     session: Session, version_id: str, config: dict[str, Any]
 ) -> tuple[Job, Enqueue]:
     """Queue a one-stage job that reports on ``version_id`` (EVAL-1.1, API.md §3.6); a
-    ``retrieval`` report scores an index version on the question set (LLM-2.2)."""
+    ``retrieval`` report scores an index version on the question set (LLM-2.2),
+    a ``caption_compare`` one a refine version's two captions (LABEL-1.7)."""
     from stratal.eval.report import EvaluateConfig
     from stratal.label import review as reviews
 
     version = registry.get_version(session, version_id)
     if config.get("kind") == "retrieval":
         return _create_retrieval_report_job(session, version, config)
+    if config.get("kind") == "caption_compare":
+        return _create_caption_report_job(session, version, config)
     try:
         resolved = EvaluateConfig.model_validate(config)
     except ValidationError as exc:
@@ -1036,6 +1039,42 @@ def _create_retrieval_report_job(
             errors=field_problems("retrieval_eval", exc),
         ) from None
     plan = [("retrieval_eval", resolved.model_dump(mode="json"))]
+    spec: dict[str, Any] = {
+        "kind": "report",
+        "version_id": version.version_id,
+        "stages": dict(plan),
+    }
+    return create_job_from_plan(
+        session,
+        kind="report",
+        spec=spec,
+        plan=plan,
+        dataset_id=version.dataset_id,
+        input_version_id=version.version_id,
+    )
+
+
+def _create_caption_report_job(
+    session: Session, version: Any, config: dict[str, Any]
+) -> tuple[Job, Enqueue]:
+    from stratal.eval.caption_report import STAGE, STAGE_COMPARED, CaptionCompareConfig
+
+    if version.stage != STAGE_COMPARED:
+        raise ValidationFailed(
+            f"Caption comparisons are built on a refine version; {version.version_id} is a "
+            f"{version.stage} version.",
+            suggested_action="Refine the captions, then build the comparison on that version.",
+            errors=[FieldProblem(loc=["kind"], msg="needs a refine version", code="invalid")],
+        )
+    try:
+        resolved = CaptionCompareConfig.model_validate(config)
+    except ValidationError as exc:
+        raise ValidationFailed(
+            "The report request did not pass validation.",
+            suggested_action="Fix the fields listed in 'errors'.",
+            errors=field_problems(STAGE, exc),
+        ) from None
+    plan = [(STAGE, resolved.model_dump(mode="json"))]
     spec: dict[str, Any] = {
         "kind": "report",
         "version_id": version.version_id,

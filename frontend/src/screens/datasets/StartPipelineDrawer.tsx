@@ -33,6 +33,7 @@ const WHAT: Record<string, string> = {
   preprocess: "a resized copy",
   label: "captions and CLIP scores",
   filter: "drops captions with a low CLIP score",
+  refine: "captions rewritten by the LLM: subject, attributes, setting, style",
   split: "train / val / test",
   evaluate: "the phase-1 report",
   transform: "your operations on the raw table",
@@ -56,12 +57,15 @@ const KEY_FIELD: Record<string, [string, string]> = {
   preprocess: ["max_side", "max_side"],
   label: ["caption_batch_size", "batch"],
   filter: ["clip_threshold", "threshold"],
+  refine: ["model", "model"],
   split: ["seed", "seed"],
   evaluate: ["confidence", "confidence"],
   clean_text: ["max_chars", "max_chars"],
   tokenize: ["vocab_size", "vocab_size"],
   chunk: ["chunk_tokens", "chunk_tokens"],
 };
+/** Optional stages with a switch in this drawer (transform has its own editor, SCR-15). */
+const SWITCHED = new Set(["refine"]);
 /** The ingest fields each type uses; the others are not shown (their defaults apply). */
 const INGEST_FIELDS: Record<string, string[]> = {
   image_caption: ["min_size"],
@@ -96,7 +100,8 @@ export function pipelineBody({ from, dtype, chain, stop, values, defaults }: {
   const stages: Record<string, Values> = {};
   for (const name of ran) {
     const diff = changed(values[name] ?? {}, defaults[name] ?? {});
-    if (Object.keys(diff).length) stages[name] = diff;
+    // An optional stage runs because the request names it, even with nothing changed.
+    if (Object.keys(diff).length || SWITCHED.has(name)) stages[name] = diff;
   }
   return {
     kind: "pipeline" as const,
@@ -221,6 +226,7 @@ export function StartPipelineDrawer({ open, onOpenChange, from }: {
   const [chosenType, setChosenType] = useState<string | null>(null);
   const [typeFolded, setTypeFolded] = useState(false);
   const [stop, setStop] = useState<string | null>(null);
+  const [on, setOn] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<string>>(new Set(["ingest"]));
   const [values, setValues] = useState<Record<string, Values>>({});
   const [invalid, setInvalid] = useState<Set<string>>(new Set());
@@ -238,7 +244,7 @@ export function StartPipelineDrawer({ open, onOpenChange, from }: {
   const typeInfo = types.data?.find((t) => t.name === dtype);
   const stages = useMemo(() => typeInfo?.stages ?? [], [typeInfo]);
   const after = mode === "version" && version ? stages.slice(stages.findIndex((s) => s.name === version.stage) + 1) : stages;
-  const chain = after.filter((s) => !s.optional).map((s) => s.name);
+  const chain = after.filter((s) => !s.optional || on.has(s.name)).map((s) => s.name);
   const last = stop !== null && chain.includes(stop) ? stop : chain[chain.length - 1];
   const folder = sources.data?.items.find((s) => s.path === source);
   const allDefaults = (defaults.data ?? {}) as Record<string, Values | null>;
@@ -496,7 +502,8 @@ export function StartPipelineDrawer({ open, onOpenChange, from }: {
             ) : null}
             {after.map((s) => {
               const name = s.name;
-              if (s.optional) {
+              const switched = SWITCHED.has(name);
+              if (s.optional && !switched) {
                 const fromRaw = mode === "version" && version?.stage === "ingest";
                 return (
                   <div key={name} className="sp-st">
@@ -525,6 +532,41 @@ export function StartPipelineDrawer({ open, onOpenChange, from }: {
                     ) : (
                       <span className="tg"><Button size="sm" onClick={() => { setStop("ingest"); }}>Stop after ingest</Button></span>
                     )}
+                  </div>
+                );
+              }
+              const toggle = switched ? (
+                <label className="toggle" title={`${on.has(name) ? "Leave out" : "Run"} ${name}`}>
+                  <input
+                    type="checkbox"
+                    aria-label={`Run ${name}`}
+                    checked={on.has(name)}
+                    onChange={(e) => {
+                      const run = e.target.checked;
+                      setOn((set) => {
+                        const next = new Set(set);
+                        if (run) next.add(name);
+                        else next.delete(name);
+                        return next;
+                      });
+                      // The row is drawn anew around the switch: keep the keyboard on it.
+                      const label = e.target.getAttribute("aria-label") ?? "";
+                      window.setTimeout(() => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.focus(), 0);
+                      // Leaving a stage out takes what was set wrong in it along.
+                      if (!run) setInvalid((set) => new Set([...set].filter((n) => n !== name)));
+                    }}
+                  />
+                  <i />
+                </label>
+              ) : null;
+              if (switched && !on.has(name)) {
+                return (
+                  <div key={name} className="sp-st">
+                    <span />
+                    <span className="name">{name}</span>
+                    <span className="opt">optional</span>
+                    <span className="what">{WHAT[name]}</span>
+                    <span className="tg">{toggle}</span>
                   </div>
                 );
               }
@@ -563,6 +605,7 @@ export function StartPipelineDrawer({ open, onOpenChange, from }: {
                       <Icon name={isOpen ? "down" : "chevron"} />
                     </button>
                     <span className="name">{name}</span>
+                    {toggle ? <span className="opt sw">optional {toggle}</span> : null}
                     {hasError ? <Badge tone="err">fix</Badge> : null}
                     <span className="what">
                       {notRun ? "not run · " : ""}

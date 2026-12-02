@@ -4,12 +4,15 @@
 // threshold it is "I don't know" (rule 8); Images shows the nearest pictures (rule 12).
 // v6 (M12c): conversations by period, *Select* and bulk delete (LLM-1.2), the LLM picked
 // in the composer (UI-1.1's slice); sheet M12c-controls_v1, G2 2026-11-29.
+// v7 (M13): Auto mode, an attached image and fallbacks (LLM-3.1, LLM-3.2); mockup
+// SCR-12auto_v1, G2 2026-12-01. Their parts are in auto.tsx.
 import { useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import {
   type AnswerDetails,
+  type AttachedImage,
   type ChatEvent,
   type ChatMode,
   type ChatSources,
@@ -27,19 +30,31 @@ import {
 } from "../../api/chat";
 import { ApiError, type Problem } from "../../api/client";
 import { Modal } from "../../components/Modal";
-import { EmptyState, ErrorState } from "../../components/states";
+import { ErrorState } from "../../components/states";
 import { Check, type Selection, useSelection } from "../../components/purge";
-import { Button, Icon, type IconName, Kbd, Skeleton } from "../../components/ui";
+import { Button, Icon, Kbd, Skeleton } from "../../components/ui";
 import { groupByPeriod, periodBounds, type PeriodKey } from "../../lib/periods";
 import { useActiveJobs } from "../../shell/JobIndicator";
 import { useCrumbs, useShortcuts } from "../../shell/hooks";
+import {
+  AnswerWith,
+  type Attached,
+  AttachedRow,
+  EmptyChat,
+  FailedPartWay,
+  FallbackNote,
+  IMAGE_TYPES,
+  MODES,
+  RouteLine,
+  SourcesPopover,
+  Thumbnail,
+  readImage,
+  routeLabel,
+} from "./auto";
+import { CheckedText, LookUps } from "./assistant";
 
-const MODES: { mode: ChatMode; label: string; icon: IconName }[] = [
-  { mode: "llm", label: "LLM", icon: "chat" },
-  { mode: "rag", label: "RAG", icon: "db" },
-  { mode: "images", label: "Images", icon: "image" },
-];
 const PLACEHOLDER: Record<ChatMode, string> = {
+  auto: "Ask anything, or attach an image…",
   llm: "Message the model…",
   rag: "Ask about the documents…",
   images: "Describe the images to find…",
@@ -59,6 +74,10 @@ interface Answer {
   details: AnswerDetails;
   streaming: boolean;
   problem?: Problem;
+  /** The image attached to the question (Auto). */
+  image?: AttachedImage;
+  /** Live only: the image's data, to send it again. */
+  imageB64?: string;
   /** Live only: how many answers the conversation had stored when this one was sent. */
   before?: number;
 }
@@ -67,15 +86,23 @@ const seconds = (ms: number | null | undefined) =>
   ms === null || ms === undefined ? "–" : `${(ms / 1000).toFixed(ms < 1000 ? 2 : 1)} s`;
 
 function asMode(value: string | null | undefined): ChatMode {
-  return value === "rag" || value === "images" ? value : "llm";
+  return value === "auto" || value === "rag" || value === "images" ? value : "llm";
+}
+
+/** What answered: the mode, or in Auto the route taken. */
+function kindOf(a: Answer): string | undefined {
+  if (a.mode !== "auto") return a.mode;
+  return a.timings.route ?? a.details.route?.route;
 }
 
 function storedAnswers(messages: MessageOut[]): Answer[] {
   const answers: Answer[] = [];
   let question = "";
+  let image: AttachedImage | undefined;
   for (const m of messages) {
     if (m.role === "user") {
       question = m.content;
+      image = (m.details as { image?: AttachedImage } | null)?.image;
       continue;
     }
     const details = { ...(m.details ?? {}) } as AnswerDetails;
@@ -89,6 +116,7 @@ function storedAnswers(messages: MessageOut[]): Answer[] {
       details,
       streaming: false,
       problem: details.error,
+      image,
     });
   }
   return answers;
@@ -114,7 +142,7 @@ export function ChatScreen() {
   const session = useChatSession(sessionId, awaitingStore);
   const sources = useChatSources();
   const active = useActiveJobs();
-  const [mode, setMode] = useState<ChatMode>(search.get("index") ? "rag" : "llm");
+  const [mode, setMode] = useState<ChatMode>(search.get("index") ? "rag" : "auto");
   const [indexId, setIndexId] = useState<string | undefined>(search.get("index") ?? undefined);
   const [imagesId, setImagesId] = useState<string | undefined>(undefined);
   const [draft, setDraft] = useState("");
@@ -125,6 +153,10 @@ export function ChatScreen() {
   const picked = useSelection();
   const [bulk, setBulk] = useState<Bulk | null>(null);
   const [modelName, setModelName] = useState<string | undefined>(undefined);
+  const [attached, setAttached] = useState<Attached | null>(null);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [dropping, setDropping] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
   const abort = useRef<AbortController | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
@@ -157,28 +189,41 @@ export function ChatScreen() {
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
-  }, [answers.length, live?.text]);
+  }, [answers.length, live?.text, live?.details, live?.problem, live?.streaming]);
 
   const send = useCallback(
-    async (text: string, as: ChatMode) => {
+    async (text: string, as: ChatMode, image?: { image: AttachedImage; b64: string }) => {
       const message = text.trim();
       if (!message || live?.streaming) return;
       const controller = new AbortController();
       abort.current = controller;
-      const turn: Answer = { key: "live", mode: as, question: message, text: "", timings: {}, details: {}, streaming: true, before: answers.length };
+      const turn: Answer = { key: "live", mode: as, question: message, text: "", timings: {}, details: {}, streaming: true, before: answers.length, image: image?.image, imageB64: image?.b64 };
       setLive(turn);
       setDraft("");
-      const timer = window.setTimeout(() => { setLoadingModel(as !== "images"); }, LOADING_AFTER_MS);
+      setAttached(null);
+      setAttachError(null);
+      // In Auto the wait is for the model only once the router has chosen one that loads.
+      let timer = as === "auto" ? 0 : window.setTimeout(() => { setLoadingModel(as !== "images"); }, LOADING_AFTER_MS);
       let target = sessionId;
       const update = (change: (a: Answer) => Answer) => { setLive((a) => (a ? change(a) : a)); };
       const onEvent = (event: ChatEvent) => {
-        if (event.name !== "session") {
+        if (event.name === "route") {
+          if (event.data.route === "llm" || event.data.route === "rag" || event.data.route === "assistant") {
+            timer = window.setTimeout(() => { setLoadingModel(true); }, LOADING_AFTER_MS);
+          }
+        } else if (event.name !== "session") {
           window.clearTimeout(timer);
           setLoadingModel(false);
         }
         switch (event.name) {
           case "session":
             target = event.data.session_id;
+            break;
+          case "route":
+            update((a) => ({ ...a, details: { ...a.details, route: event.data } }));
+            break;
+          case "fallback":
+            update((a) => ({ ...a, details: { ...a.details, fallback: event.data } }));
             break;
           case "meta":
             update((a) => ({ ...a, timings: { ...a.timings, ...event.data } }));
@@ -189,6 +234,12 @@ export function ChatScreen() {
           case "citations":
           case "images":
             update((a) => ({ ...a, details: { ...a.details, ...event.data } }));
+            break;
+          case "tool":
+            update((a) => ({ ...a, details: { ...a.details, tools: [...(a.details.tools ?? []), event.data] } }));
+            break;
+          case "checked":
+            update((a) => ({ ...a, details: { ...a.details, unverified: event.data.unverified } }));
             break;
           case "done":
             update((a) => ({ ...a, timings: { ...a.timings, ...event.data } }));
@@ -204,9 +255,10 @@ export function ChatScreen() {
             mode: as,
             message,
             session_id: sessionId,
-            index_version_id: as === "rag" ? chosenIndex : undefined,
-            labelled_version_id: as === "images" ? chosenImages : undefined,
+            index_version_id: as === "rag" || as === "auto" ? chosenIndex : undefined,
+            labelled_version_id: as === "images" || as === "auto" ? chosenImages : undefined,
             model: as === "images" ? undefined : chosenModel,
+            image_b64: as === "auto" ? image?.b64 : undefined,
           },
           onEvent,
           controller.signal,
@@ -264,7 +316,7 @@ export function ChatScreen() {
         event.preventDefault();
         stop();
       }
-      if (event.altKey && ["1", "2", "3"].includes(event.key)) {
+      if (event.altKey && ["1", "2", "3", "4"].includes(event.key)) {
         event.preventDefault();
         const picked = MODES[Number(event.key) - 1];
         if (picked) setMode(picked.mode);
@@ -277,13 +329,51 @@ export function ChatScreen() {
   const onBoxKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      void send(draft, mode);
+      sendDraft();
     }
+  };
+
+  const sendDraft = () => {
+    void send(draft, mode, attached && mode === "auto" ? { image: attached, b64: attached.b64 } : undefined);
+  };
+
+  const attach = (file: File | null | undefined) => {
+    if (!file) return;
+    setMode("auto");
+    readImage(file).then(
+      (image) => { setAttached(image); setAttachError(null); box.current?.focus(); },
+      (error: unknown) => { setAttached(null); setAttachError(error instanceof Error ? error.message : String(error)); },
+    );
+  };
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const file = [...event.clipboardData.files].find((f) => f.type.startsWith("image/"));
+    if (!file) return;
+    event.preventDefault();
+    attach(file);
+  };
+  const onDrag = (event: DragEvent<HTMLDivElement>) => {
+    if (mode !== "auto" || !event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    setDropping(event.type === "dragover");
+    if (event.type === "drop") attach(event.dataTransfer.files[0]);
+  };
+  // An answer without its image (a stored one keeps only a thumbnail) asks for it again.
+  const askAgain = (a: Answer, as: ChatMode) => {
+    if (as === "auto" && a.image && !a.imageB64) {
+      attachFor(a.question);
+      return;
+    }
+    void send(a.question, as, as === "auto" && a.image && a.imageB64 ? { image: a.image, b64: a.imageB64 } : undefined);
+  };
+  const attachFor = (question: string) => {
+    setMode("auto");
+    setDraft(question);
+    picker.current?.click();
   };
 
   const ragMissing = mode === "rag" && indexes.length === 0;
   const imagesMissing = mode === "images" && images.length === 0;
-  const llmMissing = mode !== "images" && sources.isSuccess && llms.length === 0;
+  const llmMissing = (mode === "llm" || mode === "rag") && sources.isSuccess && llms.length === 0;
   const empty = !sessionId && !live;
   const streaming = live?.streaming ?? false;
 
@@ -336,10 +426,7 @@ export function ChatScreen() {
       <div className="ch-main">
         {empty ? (
           <div className="ch-empty">
-            <EmptyState icon="chat" title="Ask the local model, ask your documents, or find images.">
-              <b>LLM</b> answers from the model alone. <b>RAG</b> answers from an index of documents and cites them. <b>Images</b> finds
-              pictures in a labelled version from a description.
-            </EmptyState>
+            <EmptyChat />
           </div>
         ) : (
           <div className="ch-conv" role="log" aria-live="polite" aria-relevant="additions">
@@ -353,20 +440,24 @@ export function ChatScreen() {
                 <ErrorState error={session.error} title="This conversation could not be loaded" onRetry={() => void session.refetch()} />
               ) : null}
               {answers.map((a) => (
-                <Turn key={a.key} answer={a} onRetry={(q, m) => void send(q, m)} />
+                <Turn key={a.key} answer={a} onAsk={askAgain} onAttach={attachFor} />
               ))}
-              {live ? <Turn answer={live} onRetry={(q, m) => void send(q, m)} /> : null}
+              {live ? <Turn answer={live} onAsk={askAgain} onAttach={attachFor} /> : null}
               <div ref={bottom} />
             </div>
           </div>
         )}
-        <div className="ch-comp">
+        <div className="ch-comp" onDragOver={onDrag} onDragLeave={onDrag} onDrop={onDrag}>
           {gpuJob ? (
             <div className="ch-gpu" role="status">
               <Icon name="pause" />
               <span>
-                The GPU is in use by <Link className="mono" to={`/jobs/${gpuJob.id}`}>{gpuJob.id}</Link> ({gpuJob.kind}). LLM and RAG answers
-                wait for it; questions below the threshold and <i>Images</i> still work.
+                The GPU is in use by <Link className="mono" to={`/jobs/${gpuJob.id}`}>{gpuJob.id}</Link> ({gpuJob.kind}).{" "}
+                {mode === "auto" ? (
+                  <>In <i>Auto</i>, RAG gives the passages it finds and image search still works; other answers wait for it.</>
+                ) : (
+                  <>LLM and RAG answers wait for it; questions below the threshold and <i>Images</i> still work.</>
+                )}
               </span>
             </div>
           ) : loadingModel ? (
@@ -411,8 +502,34 @@ export function ChatScreen() {
                 </button>
               ))}
             </span>
+            {mode === "auto" ? (
+              <>
+                <SourcesPopover
+                  sources={sources.data}
+                  index={chosenIndex}
+                  images={chosenImages}
+                  model={chosenModel}
+                  onIndex={setIndexId}
+                  onImages={setImagesId}
+                  onModel={setModelName}
+                />
+                <Button size="sm" onClick={() => picker.current?.click()}>
+                  <Icon name="clip" />
+                  Attach image
+                </Button>
+              </>
+            ) : null}
+            <input
+              ref={picker}
+              type="file"
+              className="sr-only"
+              tabIndex={-1}
+              aria-label="Image file"
+              accept={IMAGE_TYPES.join(",")}
+              onChange={(e) => { attach(e.target.files?.[0]); e.target.value = ""; }}
+            />
             <VersionPicker mode={mode} sources={sources.data} index={chosenIndex} images={chosenImages} onIndex={setIndexId} onImages={setImagesId} />
-            {mode === "images" ? null : (
+            {mode === "images" || mode === "auto" ? null : (
               <span className="ch-model">
                 <label htmlFor="chat-model">Model</label>
                 <select id="chat-model" value={chosenModel ?? ""} disabled={llms.length === 0} onChange={(e) => { setModelName(e.target.value); }}>
@@ -428,11 +545,21 @@ export function ChatScreen() {
             )}
             <span className="hint">
               <Kbd>/</Kbd> to type · <Kbd>Alt</Kbd>
-              <Kbd>1</Kbd>–<Kbd>3</Kbd> mode
+              <Kbd>1</Kbd>–<Kbd>4</Kbd> mode
             </span>
           </div>
+          {mode === "auto" ? (
+            <AttachedRow image={attached} error={attachError} onRemove={() => { setAttached(null); setAttachError(null); }} />
+          ) : null}
           <div className="row">
+            {dropping ? (
+              <div className="ch-box au-drop">
+                <Icon name="image" />
+                Drop the image to attach it
+              </div>
+            ) : null}
             <textarea
+              hidden={dropping}
               ref={box}
               className="ch-box"
               aria-label="Message"
@@ -440,6 +567,7 @@ export function ChatScreen() {
               value={draft}
               onChange={(e) => { setDraft(e.target.value); }}
               onKeyDown={onBoxKey}
+              onPaste={onPaste}
               rows={2}
             />
             {streaming ? (
@@ -451,7 +579,7 @@ export function ChatScreen() {
               <Button
                 variant="primary"
                 className="ch-send"
-                onClick={() => void send(draft, mode)}
+                onClick={sendDraft}
                 disabled={!draft.trim() || ragMissing || imagesMissing || llmMissing}
               >
                 <Icon name="send" />
@@ -599,22 +727,39 @@ function VersionPicker({ mode, sources, index, images, onIndex, onImages }: {
   return null;
 }
 
-function Turn({ answer, onRetry }: { answer: Answer; onRetry: (question: string, mode: ChatMode) => void }) {
+type Ask = (answer: Answer, mode: ChatMode) => void;
+
+function Turn({ answer, onAsk, onAttach }: { answer: Answer; onAsk: Ask; onAttach: (question: string) => void }) {
+  const choosing = answer.mode === "auto" && answer.streaming && !answer.details.route && !answer.problem;
   return (
     <>
-      <div className="ch-q">{answer.question}</div>
-      {answer.problem ? (
-        <Refusal problem={answer.problem} onRetry={() => { onRetry(answer.question, answer.mode); }} />
+      <div className="ch-q">
+        {answer.image ? <Thumbnail image={answer.image} /> : null}
+        {answer.question}
+      </div>
+      {answer.mode === "auto" ? <RouteLine details={answer.details} streaming={answer.streaming} /> : null}
+      {choosing ? null : answer.problem && !answer.text ? (
+        <Refusal
+          problem={answer.problem}
+          onRetry={() => { onAsk(answer, answer.mode); }}
+          onLlm={() => { onAsk(answer, "llm"); }}
+          onAttach={() => { onAttach(answer.question); }}
+        />
       ) : answer.details.abstained ? (
-        <Abstention answer={answer} />
+        <Abstention answer={answer} onAsk={onAsk} />
       ) : (
-        <AnswerBubble answer={answer} />
+        <AnswerBubble answer={answer} onAsk={onAsk} />
       )}
     </>
   );
 }
 
-function Refusal({ problem, onRetry }: { problem: Problem; onRetry: () => void }) {
+function Refusal({ problem, onRetry, onLlm, onAttach }: {
+  problem: Problem;
+  onRetry: () => void;
+  onLlm: () => void;
+  onAttach: () => void;
+}) {
   const job = /job_\d+/.exec(problem.detail)?.[0];
   return (
     <div className="ch-a err" role="alert">
@@ -625,10 +770,22 @@ function Refusal({ problem, onRetry }: { problem: Problem; onRetry: () => void }
       </div>
       {problem.suggested_action ? <p className="sub">{problem.suggested_action}</p> : null}
       <div className="row">
-        <Button size="sm" onClick={onRetry}>
-          <Icon name="refresh" />
-          Retry
-        </Button>
+        {problem.code === "route_unavailable" ? (
+          <Button size="sm" onClick={onLlm}>
+            <Icon name="chat" />
+            Ask the LLM instead
+          </Button>
+        ) : problem.code === "image_required" ? (
+          <Button size="sm" onClick={onAttach}>
+            <Icon name="clip" />
+            Attach image
+          </Button>
+        ) : (
+          <Button size="sm" onClick={onRetry}>
+            <Icon name="refresh" />
+            Retry
+          </Button>
+        )}
         {job ? (
           <Link className="btn sm ghost" to={`/jobs/${job}`}>
             Open {job}
@@ -639,7 +796,7 @@ function Refusal({ problem, onRetry }: { problem: Problem; onRetry: () => void }
   );
 }
 
-function Abstention({ answer }: { answer: Answer }) {
+function Abstention({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
   const nearest = answer.details.nearest;
   const index = answer.timings.index_version_id;
   return (
@@ -668,7 +825,7 @@ function Abstention({ answer }: { answer: Answer }) {
         ) : null}{" "}
         The model was not asked.
       </p>
-      <Footer answer={answer} />
+      <Footer answer={answer} onAsk={onAsk} />
     </div>
   );
 }
@@ -681,12 +838,16 @@ function lastSections(path: string): string {
   return path.split(" › ").slice(1).join(" › ") || path;
 }
 
-function AnswerBubble({ answer }: { answer: Answer }) {
+function AnswerBubble({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
   const [open, setOpen] = useState(false);
   const [focus, setFocus] = useState<number | null>(null);
   const given = answer.details.sources ?? answer.details.citations ?? [];
-  const cited = given.filter((s) => s.cited ?? true);
-  const uncited = given.filter((s) => s.cited === false);
+  const kind = kindOf(answer);
+  // Passages with no written answer cite nothing: the nearest is shown, the rest folded.
+  const unanswered = answer.details.unanswered !== undefined;
+  const cited = unanswered ? given.slice(0, 1) : given.filter((s) => s.cited ?? true);
+  const uncited = unanswered ? given.slice(1) : given.filter((s) => s.cited === false);
+  const problem = answer.problem;
   const index = answer.timings.index_version_id;
   const sourceId = (n: number) => `${answer.key}-src-${n}`;
   const show = (n: number) => {
@@ -696,7 +857,8 @@ function AnswerBubble({ answer }: { answer: Answer }) {
   };
   return (
     <div className="ch-a">
-      {answer.mode === "images" && answer.details.images ? (
+      <FallbackNote details={answer.details} />
+      {kind === "images" && answer.details.images ? (
         <>
           <p>
             {answer.details.images.length} images in <span className="mono">{answer.details.version_id}</span> nearest to “{answer.question}”
@@ -712,25 +874,48 @@ function AnswerBubble({ answer }: { answer: Answer }) {
             ))}
           </div>
         </>
+      ) : kind === "captioner" && answer.streaming && !answer.text ? (
+        <p className="sub" role="status">
+          <i className="pulse" /> Describing the image… The first one after a pause loads Florence-2, which takes a few seconds.
+        </p>
+      ) : unanswered ? null : kind === "assistant" ? (
+        answer.text ? (
+          <p>
+            <CheckedText text={answer.text} unverified={answer.details.unverified ?? []} />
+          </p>
+        ) : answer.streaming ? (
+          <p className="sub" role="status">
+            <i className="pulse" /> Looking it up…
+          </p>
+        ) : null
       ) : (
         <p>
           <CitedText text={answer.text} onCite={show} />
           {answer.streaming ? <span className="caret" aria-hidden="true" /> : null}
         </p>
       )}
+      {answer.details.tools?.length ? <LookUps tools={answer.details.tools} /> : null}
+      {kind === "captioner" && answer.text ? (
+        <p className="sub">
+          <Icon name="info" className="au-inf" /> Florence-2 describes an image; it does not answer questions about one.
+        </p>
+      ) : null}
+      {problem ? <FailedPartWay code={problem.code} detail={problem.detail} onRetry={() => { onAsk(answer, answer.mode); }} /> : null}
       {answer.details.stopped ? (
         <span className="ch-stopped">
           <Icon name="stop" />
           {answer.text ? "Stopped" : "Stopped before the first token"}
         </span>
       ) : null}
-      {answer.mode === "rag" && !answer.streaming && given.length ? (
+      {kind === "rag" && !answer.streaming && given.length ? (
         <div className="ch-src">
           <h3>
-            Sources
-            <span>
-              {cited.length} cited of {given.length} given
-            </span>
+            {unanswered ? "Passages" : "Sources"}
+            {unanswered ? null : (
+              <span>
+                {cited.length} cited of {given.length} given
+              </span>
+            )}
           </h3>
           {cited.map((s) => (
             <SourceRow key={s.n} id={sourceId(s.n)} source={s} index={index} hot={focus === s.n} />
@@ -742,14 +927,17 @@ function AnswerBubble({ answer }: { answer: Answer }) {
               <button type="button" className="ch-more" onClick={() => { setOpen(true); }}>
                 <span className="no">{span(uncited)}</span>
                 <Icon name="chevron" style={{ width: 12, height: 12 }} />
-                {uncited.length} more {uncited.length === 1 ? "source" : "sources"} given, not cited
+                {uncited.length} more{" "}
+                {unanswered
+                  ? uncited.length === 1 ? "passage" : "passages"
+                  : `${uncited.length === 1 ? "source" : "sources"} given, not cited`}
               </button>
             )
           ) : null}
         </div>
       ) : null}
-      {answer.mode === "rag" && !answer.streaming && answer.details.uncited ? <p className="sub">No source cited.</p> : null}
-      <Footer answer={answer} />
+      {kind === "rag" && !answer.streaming && answer.details.uncited ? <p className="sub">No source cited.</p> : null}
+      <Footer answer={answer} onAsk={onAsk} />
     </div>
   );
 }
@@ -813,17 +1001,31 @@ function SourceRow({ id, source, index, hot, uncited }: { id: string; source: So
   );
 }
 
-function Footer({ answer }: { answer: Answer }) {
+function Footer({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
   const t = answer.timings;
   if (!t.route && !answer.streaming) return null;
-  const route = answer.details.abstained ? "RAG · abstained" : (MODES.find((m) => m.mode === answer.mode)?.label ?? t.route);
+  const kind = kindOf(answer);
+  const { route: choice, fallback } = answer.details;
+  const took = answer.details.abstained ? "RAG · abstained" : (routeLabel(kind) || t.route);
+  const route = answer.mode === "auto" ? `Auto · ${took ?? ""}` : took;
+  const firstToken = kind !== "images" && kind !== "captioner" && !answer.details.abstained && !answer.details.unanswered;
   return (
     <div className="ch-foot">
       <span className="route">{route}</span>
       {t.model && !answer.details.abstained ? <span>{shortModel(t)}</span> : null}
       {t.device ? <span>{t.device.toUpperCase()}</span> : null}
+      {fallback && fallback.to !== "sources" ? (
+        <span>
+          instead of {routeLabel(fallback.from)} · {fallback.code}
+        </span>
+      ) : null}
+      {choice?.by === "classifier" ? (
+        <span>
+          chose in <b>{Math.round(choice.choose_ms)} ms</b>
+        </span>
+      ) : null}
       {t.cold_start && t.load_ms ? <span className="cold">cold start {seconds(t.load_ms)}</span> : null}
-      {answer.mode !== "images" && !answer.details.abstained ? (
+      {firstToken ? (
         <span>
           first token <b>{seconds(t.ttft_ms)}</b>
         </span>
@@ -840,12 +1042,24 @@ function Footer({ answer }: { answer: Answer }) {
           <b>{Math.round(t.tokens_per_s)}</b> tok/s
         </span>
       ) : null}
-      {answer.mode === "images" && answer.details.searched ? (
+      {kind === "images" && answer.details.searched ? (
         <span>
           <b>{answer.details.searched.toLocaleString()}</b> images searched
         </span>
       ) : null}
-      {answer.mode === "rag" && t.index_version_id ? <span>index {t.index_version_id}</span> : null}
+      {answer.details.tools?.length ? (
+        <span>
+          <b>{answer.details.tools.length}</b> {answer.details.tools.length === 1 ? "look-up" : "look-ups"}
+        </span>
+      ) : null}
+      {kind === "rag" && t.index_version_id ? <span>index {t.index_version_id}</span> : null}
+      {answer.details.unanswered ? (
+        <Button size="sm" onClick={() => { onAsk(answer, answer.mode); }}>
+          <Icon name="refresh" />
+          Retry
+        </Button>
+      ) : null}
+      {answer.mode === "auto" && !answer.streaming ? <AnswerWith onPick={(mode) => { onAsk(answer, mode); }} /> : null}
     </div>
   );
 }

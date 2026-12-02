@@ -61,6 +61,7 @@
 .scr12 .ch-box { flex: 1; min-height: 56px; max-height: 200px; resize: vertical; border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-sunken); padding: var(--sp-2) var(--sp-3); color: var(--text-primary); font: var(--fs-13)/1.5 var(--font-ui); }
 .scr12 .ch-box::placeholder { color: var(--text-muted); }
 .scr12 .ch-send { align-self: flex-end; }
+.scr12 .btn[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--text-primary); position: relative; z-index: 1; }
 .scr12 .ch-mode .btn { height: 28px; font-size: var(--fs-12); gap: 6px; }
 .scr12 .ch-gpu { width: 760px; max-width: calc(100% - 2 * var(--sp-5)); display: flex; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--warning-soft); border: var(--bw) solid color-mix(in srgb, var(--warning) 45%, transparent); font-size: var(--fs-12); }
 .scr12 .ch-gpu svg.i { color: var(--warning); }
@@ -88,3 +89,58 @@
   .scr12 .ch-sess.open > .btn { width: auto; padding: 0 var(--sp-2); justify-content: flex-start; }
   .scr12 .ch-sess.open > .btn .lbl { display: inline; }
 }
+
+/* Auto mode (M13), copied from docs/design/screens/SCR-12auto_v1.html (G2 approved 2026-12-01). */
+.scr12 .au-route { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); margin-bottom: calc(-1 * var(--sp-2)); }
+.scr12 .au-route svg.i { width: 13px; height: 13px; color: var(--text-secondary); }
+.scr12 .au-route b { font-weight: var(--fw-semibold); color: var(--text-primary); }
+.scr12 .au-route .why { color: var(--text-muted); }
+.scr12 .au-fall { display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); font-size: var(--fs-12); background: var(--warning-soft); border: var(--bw) solid color-mix(in srgb, var(--warning) 45%, transparent); color: var(--text-primary); }
+.scr12 .au-fall > svg.i { color: var(--warning); margin-top: 2px; }
+.scr12 .au-fall.bad { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 50%, transparent); } .scr12 .au-fall.bad > svg.i { color: var(--danger); }
+.scr12 .au-fall.bad .code { color: var(--text-primary); }
+[data-theme="light"] .scr12 .au-fall > svg.i { color: color-mix(in srgb, var(--warning) 85%, var(--text-primary)); }
+[data-theme="light"] .scr12 .au-fall.bad > svg.i { color: var(--danger); }
+.scr12 .au-thumb { display: block; width: 168px; height: auto; max-height: 200px; object-fit: cover; border-radius: var(--r-sm); border: var(--bw) solid var(--border); margin-bottom: var(--sp-2); }
+.scr12 .au-with { margin-left: auto; font-family: var(--font-ui); }
+.scr12 .au-inf { width: 12px; height: 12px; vertical-align: -2px; }
+.scr12 .ch-a .pulse { display: inline-block; margin-right: var(--sp-2); }
+.scr12 .au-att { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-1); border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface-raised); font-size: var(--fs-12); color: var(--text-secondary); }
+.scr12 .au-att img { width: 44px; height: 33px; object-fit: cover; border-radius: var(--r-xs); border: var(--bw) solid var(--border); }
+.scr12 .au-att b { font-weight: var(--fw-medium); color: var(--text-primary); overflow-wrap: anywhere; }
+.scr12 .au-att.err { border-color: color-mix(in srgb, var(--danger) 50%, transparent); background: var(--danger-soft); color: var(--text-primary); } .scr12 .au-att.err > svg.i { color: var(--danger); margin-left: var(--sp-1); }
+.scr12 .au-drop { display: flex; border-style: dashed; border-color: var(--accent); background: var(--accent-soft); color: var(--text-primary); align-items: center; justify-content: center; gap: var(--sp-2); }
+.scr12 .au-sources { position: relative; }
+/* live: above its button, since the composer is at the bottom of the window. */
+.scr12 .au-pop { position: absolute; left: 0; bottom: calc(100% + var(--sp-1)); z-index: var(--z-drawer); width: 400px; background: var(--surface-raised); border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow-2); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); }
+.scr12 .au-pop label { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-secondary); }
+.scr12 .au-pop select { width: 100%; max-width: none; height: var(--h-md); }
+.scr12 .au-start { display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); }
+.scr12 .au-start .state { border: 0; background: none; padding: 0; min-height: 0; }
+.scr12 .au-empty { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--sp-2); text-align: left; width: 560px; max-width: 100%; }
+.scr12 .au-empty div { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface); font-size: var(--fs-12); color: var(--text-secondary); }
+.scr12 .au-empty b { color: var(--text-primary); }
+.scr12 .au-empty svg.i { margin-top: 2px; color: var(--text-secondary); }
+
+/* The assistant's look-ups (SCR-12auto_v1 frame B). live: the fold is a button. */
+.scr12 .au-unv { display: inline-flex; align-items: center; gap: 3px; padding: 0 4px; border-radius: var(--r-xs); border: var(--bw) dashed var(--warning); font-size: var(--fs-12); color: var(--text-primary); }
+.scr12 .au-unv svg.i { width: 11px; height: 11px; color: var(--warning); }
+[data-theme="light"] .scr12 .au-unv svg.i { color: color-mix(in srgb, var(--warning) 85%, var(--text-primary)); }
+.scr12 .au-tools { display: flex; flex-direction: column; gap: var(--sp-1); border-top: var(--bw) solid var(--border); padding-top: var(--sp-2); }
+.scr12 .au-tools h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); }
+.scr12 .au-tool { border: var(--bw) solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+.scr12 .au-tool > .h { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 30px; padding: 0 var(--sp-2); border: 0; text-align: left; cursor: pointer; font: var(--fs-12) var(--font-mono); color: var(--text-secondary); background: var(--surface-raised); }
+.scr12 .au-tool > .h:hover { color: var(--text-primary); }
+.scr12 .au-tool > .h:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -2px; border-radius: var(--r-md); }
+.scr12 .au-tool > .h svg.i { width: 12px; height: 12px; flex: none; }
+.scr12 .au-tool > .h b { font-weight: var(--fw-medium); color: var(--text-primary); }
+.scr12 .au-tool > .h .args { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.scr12 .au-tool > .h .rows { margin-left: auto; color: var(--text-secondary); font-family: var(--font-ui); white-space: nowrap; }
+.scr12 .au-tool p.sub { margin: var(--sp-2); font-size: var(--fs-12); }
+.scr12 .au-tool .table-wrap { border: 0; border-radius: 0; overflow: auto; max-height: 280px; }
+.scr12 .au-tool .t { width: 100%; border-collapse: collapse; font-size: var(--fs-12); }
+.scr12 .au-tool .t th { background: transparent; text-align: left; font-size: var(--fs-11); font-weight: var(--fw-semibold); color: var(--text-secondary); padding: var(--sp-1) var(--sp-2); border-bottom: var(--bw) solid var(--border); white-space: nowrap; }
+.scr12 .au-tool .t td { height: 30px; padding: 0 var(--sp-2); border-bottom: var(--bw) solid var(--border); white-space: nowrap; }
+.scr12 .au-tool .t tr:last-child td { border-bottom: 0; }
+.scr12 .au-tool .t th.r, .scr12 .au-tool .t td.r { text-align: right; } .scr12 .au-tool .t td.r { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.scr12 .au-tool .t td.wrap { white-space: normal; min-width: 220px; overflow-wrap: anywhere; } .scr12 .au-tool .t td.muted { color: var(--text-muted); }

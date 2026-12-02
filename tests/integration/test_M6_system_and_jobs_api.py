@@ -41,7 +41,8 @@ def test_UI_2_1_config_schemas_and_defaults_cover_every_stage(runner: Runner) ->
     client = PipelineApi(runner).client
 
     names = [s["name"] for s in client.get(f"{V1}/config/schemas").json()["items"]]
-    assert names[:7] == ["ingest", "clean", "preprocess", "label", "filter", "split", "evaluate"]
+    chain = ["ingest", "clean", "preprocess", "label", "filter", "refine", "split", "evaluate"]
+    assert names[:8] == chain
 
     schema = client.get(f"{V1}/config/schemas/preprocess").json()
     assert schema["type"] == "object" and "max_side" in schema["properties"]

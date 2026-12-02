@@ -1,5 +1,6 @@
 """NFR-7 for the LLM (ADR-0021 rule 1): ``ollama`` sits on the internal ``llm`` network only,
-which has no gateway, and only ``inference`` joins it. Read from ``compose.yaml`` as text
+which has no gateway, and only ``inference`` and ``worker-gpu`` (the refine stage, ADR-0025
+rule 17) join it. Read from ``compose.yaml`` as text
 (no YAML library in the dev image); checked live in M12 with ``ollama`` reaching neither
 1.1.1.1, the Ollama registry nor ``api``."""
 
@@ -36,4 +37,11 @@ def test_NFR_7_ollama_is_only_on_the_internal_llm_network() -> None:
         for name in re.findall(r"^  ([a-z][a-z0-9-]*):$", text, re.M)
         if re.search(r"^\s+networks: \[[^\]]*\bllm\b", _block(text, f"{name}:", 2), re.M)
     ]
-    assert sorted(set(joined)) == ["inference", "ollama"]
+    assert sorted(set(joined)) == ["inference", "ollama", "worker-gpu"]
+
+
+def test_NFR_7_langsmith_tracing_is_off_in_every_container() -> None:
+    """LangGraph brings langsmith, which can send traces (ADR-0025 rule 22)."""
+    shared = _block(COMPOSE.read_text(encoding="utf-8"), "x-stratal-env: &stratal-env", 0)
+    assert 'LANGSMITH_TRACING: "false"' in shared
+    assert 'LANGCHAIN_TRACING_V2: "false"' in shared

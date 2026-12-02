@@ -11,6 +11,7 @@ import { bytes } from "../../lib/format";
 import { useShortcuts } from "../../shell/hooks";
 import { type CorpusKind, CorpusCells, corpusColumns } from "./Corpus";
 import { dims, imageHash, type Row, STATUS_CLASS, type Status, thumbUrl } from "./rows";
+import { RefinedCell } from "./Refined";
 import { clusterName } from "./RowDrawer";
 
 export const STATUSES: Status[] = ["accepted", "rejected", "duplicate", "filtered"];
@@ -33,7 +34,7 @@ function Thumb({ row }: { row: Row }) {
 
 const dash = <span className="muted">–</span>;
 
-function Cells({ row, labelled, split, details }: { row: Row; labelled: boolean; split: boolean; details: boolean }) {
+function Cells({ row, labelled, refined, split, details }: { row: Row; labelled: boolean; refined: boolean; split: boolean; details: boolean }) {
   const reason = row.reason_code ? (
     <td className="reason">
       {row.reason_code}
@@ -49,6 +50,7 @@ function Cells({ row, labelled, split, details }: { row: Row; labelled: boolean;
         <td className="caption" title={row.caption ?? undefined}>
           {row.caption ?? dash}
         </td>
+        {refined ? <RefinedCell row={row} /> : null}
         <td className="r">{row.clip_score === null || row.clip_score === undefined ? dash : row.clip_score.toFixed(3)}</td>
         {split ? <td>{row.split ?? dash}</td> : null}
       </>
@@ -66,13 +68,15 @@ function Cells({ row, labelled, split, details }: { row: Row; labelled: boolean;
   );
 }
 
-export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labelled, view, selected, onSelect, onOpen, corpus = null, documents = [], drawerOpen = false }: {
+export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labelled, refined = false, view, selected, onSelect, onOpen, corpus = null, documents = [], drawerOpen = false }: {
   versionId: string;
   filters: RowFilters;
   setFilter: (patch: Partial<Record<"status" | "reason" | "split" | "q" | "view" | "document" | "text", string | null>>) => void;
   reasons: string[];
   splits: string[];
   labelled: boolean;
+  /** Made by the refine stage or after it: the refined caption is a column (LABEL-1.6). */
+  refined?: boolean;
   view: "table" | "grid";
   selected: number;
   onSelect: (index: number) => void;
@@ -139,7 +143,7 @@ export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labe
   const columns = corpus
     ? corpusColumns(corpus, withDocument).map((c) => c.name)
     : labelled
-      ? ["", "Row key", "Status", "Reason", "Caption", "CLIP", ...(split ? ["Split"] : [])]
+      ? ["", "Row key", "Status", "Reason", "Caption", ...(refined ? ["Refined caption"] : []), "CLIP", ...(split ? ["Split"] : [])]
       : ["", "Row key", "Status", "Reason", "Size", "Original", "Copy", "Duplicate of", "pHash"];
   const right = new Set(["Size", "Original", "Copy", "pHash", "CLIP", "Tokens", "Characters"]);
   const shownView = corpus ? "table" : view;
@@ -356,7 +360,7 @@ export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labe
                         <td>
                           <RowStatus status={row.status} />
                         </td>
-                        <Cells row={row} labelled={labelled} split={split} details={status === "rejected"} />
+                        <Cells row={row} labelled={labelled} refined={refined} split={split} details={status === "rejected"} />
                       </>
                     )}
                   </tr>

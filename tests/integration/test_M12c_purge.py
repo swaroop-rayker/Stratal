@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import Engine, create_engine, func, select, text
 from sqlalchemy.orm import Session
 
 from stratal.api.app import create_app
@@ -507,6 +507,51 @@ def test_REG_3_1_a_lineage_goes_with_its_folder(world: World) -> None:
     assert world.count(ModelLineage) == 0 and world.count(ModelVersion) == 0
     assert not (world.data / store.REGISTRY_DIR / "ml_one").exists()
     assert world.count(Dataset) == 1  # what it was trained on stays
+
+
+def test_REG_3_1_more_lineages_than_the_connection_pool_go_at_once(world: World) -> None:
+    """E-030: the purge held one connection per lineage, so from 15 on (the pool's 5 and its
+    overflow of 10) it waited for itself until the pool timed out, and nothing was deleted."""
+    raw = world.ingest("set-a", make_image_folder(world.tmp / "a", valid=4, seed=2).root)
+    names = [f"ml_many{n:02d}" for n in range(20)]
+    for n, name in enumerate(names):
+        world.lineage(name, "set-a")
+        world.model(f"mv_many{n:08d}", name, on=raw)
+    url = world.engine.url
+    small = create_engine(url, pool_size=1, max_overflow=1, pool_timeout=2)
+    world.engine = small
+    try:
+        metrics, _ = world.purge(lineages=names)
+        assert small.pool.checkedout() == 0  # type: ignore[attr-defined]
+    finally:
+        small.dispose()
+        world.engine = get_engine()
+    assert metrics["lineages_deleted"] == 20 and metrics["model_versions_deleted"] == 20
+    assert world.count(ModelLineage) == 0
+    assert list((world.data / store.REGISTRY_DIR).iterdir()) == []
+
+
+def _free(engine: Engine, lineage_id: str) -> bool:
+    """Whether another process could take the lineage's lock now."""
+    with engine.connect() as other:
+        key = {"key": f"stratal:lineage:{lineage_id}"}
+        call = "SELECT pg_try_advisory_{}(hashtextextended(:key, 0))"
+        return bool(other.execute(text(call.format("xact_lock")), key).scalar_one())
+
+
+def test_REG_3_1_every_lineage_is_locked_and_released_whatever_happens(world: World) -> None:
+    """INV-16 with one connection: all the locks are held for the block, and none is left on
+    the pooled connection afterwards, also when the block fails."""
+    names = [f"ml_lock{n:02d}" for n in range(20)]
+    with store.holding_lineages(world.engine, [*reversed(names), names[0]]):
+        assert not any(_free(world.engine, name) for name in names)
+        assert _free(world.engine, "ml_other")
+    assert all(_free(world.engine, name) for name in names)
+    with pytest.raises(RuntimeError), store.holding_lineages(world.engine, names):
+        raise RuntimeError("the block failed")
+    assert all(_free(world.engine, name) for name in names)
+    with store.holding_lineages(world.engine, []):
+        pass
 
 
 def test_REG_3_1_a_version_goes_and_its_successor_is_relinked(world: World) -> None:

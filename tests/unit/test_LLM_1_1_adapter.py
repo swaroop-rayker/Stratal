@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from stratal.core.errors import GpuBusy, LlmBusy, VramInsufficient
+from stratal.core.errors import GpuBusy, LlmBusy, LlmUnavailable, VramInsufficient
 from stratal.core.settings import Settings
 from stratal.inference.llm import LlmAdapter
 from stratal.pretrained.catalog import STAMP, get_model, model_dir
@@ -68,17 +68,24 @@ def test_LLM_1_1_model_is_built_from_the_pinned_blob(setup: Any) -> None:
 
 
 def test_LLM_1_1_a_restarted_service_unloads_what_ollama_still_holds(setup: Any) -> None:
-    """inference restarted, ollama did not: the LLM is on the card without the lease."""
-    adapter, api, card, _, sink = setup
+    """inference restarted, ollama did not: the LLM is on the card without the lease. It goes
+    once the lease is held, so the first load finds the true baseline; building the model at
+    start-up touches nothing, since the LLM may be a running refine job's (ADR-0025 rule 18)."""
+    adapter, api, card, owner, sink = setup
     api.created.append(adapter.name)
     api.loaded = True
     card.used = card.base + 1657
     adapter.ensure_model()
-    assert ("unload", adapter.name) in api.calls
-    assert card.used == card.base
-    left = [e for e in sink.events if e.get("type") == "model_unloaded"]
-    assert left and "from before inference started" in left[0]["message"]
+    assert ("unload", adapter.name) not in api.calls and api.loaded
+    owner.busy_with = "job_0181/refine"
+    with pytest.raises(GpuBusy):
+        _answer(adapter)
+    assert api.loaded, "a running job keeps its LLM"
+    owner.busy_with = None
     events = _answer(adapter)
+    assert ("unload", adapter.name) in api.calls
+    left = [e for e in sink.events if e.get("type") == "model_unloaded"]
+    assert left and "left on the GPU with nobody using it" in left[0]["message"]
     assert events[0]["cold_start"] is True
     loaded = next(e for e in sink.events if e.get("type") == "model_loaded")
     assert loaded["metrics"]["card_used_mb_before"] == card.base  # the true baseline
@@ -102,6 +109,27 @@ def test_LLM_1_1_an_answer_streams_meta_tokens_and_timings(setup: Any) -> None:
     assert loaded and "no PyTorch figure" in loaded[0]["message"]
     assert loaded[0]["metrics"]["card_used_mb_after"] == 1957.0
     assert _answer(adapter)[0]["cold_start"] is False  # loaded once
+
+
+def test_LLM_3_2_a_stopped_service_is_refused_before_anything_streams(setup: Any) -> None:
+    """E-032: once loaded, the adapter did not ask Ollama again, so a stopped Ollama failed
+    after the answer had begun, too late for the router's fallback."""
+    adapter, api, _, _, _ = setup
+    _answer(adapter)
+    api.down = True
+    with pytest.raises(LlmUnavailable):
+        adapter.start([{"role": "user", "content": "Hi"}])
+    api.down = False
+    assert _answer(adapter)[-1]["event"] == "done"  # the slot was given back
+
+
+def test_LLM_1_1_a_restarted_service_gets_its_model_loaded_again(setup: Any) -> None:
+    adapter, api, _, _, _ = setup
+    _answer(adapter)
+    api.loaded = False  # Ollama restarted: it holds nothing
+    events = _answer(adapter)
+    assert events[0]["cold_start"] is True and events[-1]["event"] == "done"
+    assert [c[0] for c in api.calls].count("load") == 2
 
 
 def test_LLM_1_1_gpu_busy_before_anything_streams(setup: Any) -> None:

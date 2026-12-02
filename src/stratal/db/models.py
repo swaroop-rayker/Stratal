@@ -375,7 +375,7 @@ class ReviewItem(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-REPORT_KINDS = ("phase1_dataset", "retrieval")
+REPORT_KINDS = ("phase1_dataset", "retrieval", "caption_compare")
 
 
 class EvalReport(Base):
@@ -647,7 +647,7 @@ class ModelTemplate(Base):
 # -- chat (M12, ADR-0021 rule 9, DATA_MODEL §4.16) ------------------------------------
 
 CHAT_ROLES = ("user", "assistant")
-CHAT_MODES = ("llm", "rag", "images")
+CHAT_MODES = ("auto", "llm", "rag", "images")
 REQUEST_STATUSES = ("ok", "refused", "failed", "stopped")
 
 
@@ -693,6 +693,11 @@ class InferenceRequest(Base):
     tokens_per_s: Mapped[float | None] = mapped_column(Float)
     status: Mapped[str] = mapped_column(Text)
     error_code: Mapped[str | None] = mapped_column(Text)
+    routed_by: Mapped[str | None] = mapped_column(Text)
+    """In *Auto*: what chose the route, ``rule``, ``classifier`` or ``unavailable`` (LLM-3.1)."""
+    fallback_from: Mapped[str | None] = mapped_column(Text)
+    """The route that failed, when another answered (LLM-3.2)."""
+    fallback_reason: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
