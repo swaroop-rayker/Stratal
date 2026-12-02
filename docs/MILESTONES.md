@@ -959,7 +959,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 | K6 | `worker-gpu` joins Ollama's internal network for `refine` |
 | K7 to K9 | Fallbacks, read-only tools and the `refine` stage as in ADR-0025 |
 | K10 | QLoRA split off as M13b, behind spike S-12 with a stop rule |
-| Owner units 👤 | `refine_items` (LABEL-1.6), `routing_report` (LLM-3.1), `compare_captions` (LABEL-1.7); in M13b the held-out loss and VRAM handling. The owner writes the 50 test requests; the agent writes the dev set |
+| Owner units 👤 | `refine_items` (LABEL-1.6), `routing_report` (LLM-3.1; written by the agent at the owner's request, 2026-12-02), `compare_captions` (LABEL-1.7); in M13b the held-out loss and VRAM handling. The owner writes the 50 test requests; the agent writes the dev set |
 | Screens | Straight to hi-fi, no low-fi |
 
 **Scope**
@@ -975,8 +975,8 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 **Done when**
 
 - [x] M13's open points decided (K1 to K10, "Approve all", 2026-12-01); ADR-0025 and SCREENS.md v7 approved ("Approved, all three", 2026-12-01)
-- Built so far (branch, 2026-12-01): the owner stubs, tests and fakes; the router, its fallbacks and Auto in the API; the captioner in chat; SCR-12 Auto (G3 approved 2026-12-01, `design/g3/SCR-12auto.md`); the `refine` stage around `refine_items`; the assistant; the comparison report around `compare_captions`; the SCR-02 switch, SCR-03, SCR-06 and the assistant on SCR-12 (G3 approved 2026-12-02, `design/g3/M13-refined.md`); the router tuned on the dev set and frozen (three centroids per route, `requests-dev-v2.jsonl`, 2026-12-02), waiting for the owner's 50 requests
-- [ ] `test_LLM_3_1_*`: at least 45 of the 50 labelled requests routed correctly
+- Built so far (branch, 2026-12-01): the owner stubs, tests and fakes; the router, its fallbacks and Auto in the API; the captioner in chat; SCR-12 Auto (G3 approved 2026-12-01, `design/g3/SCR-12auto.md`); the `refine` stage around `refine_items`; the assistant; the comparison report around `compare_captions`; the SCR-02 switch, SCR-03, SCR-06 and the assistant on SCR-12 (G3 approved 2026-12-02, `design/g3/M13-refined.md`); the router tuned on the dev set and frozen (three centroids per route, `requests-dev-v2.jsonl`, 2026-12-02), its test set run once: 47 of 50
+- [x] `test_LLM_3_1_*`: at least 45 of the 50 labelled requests routed correctly (47 of 50, 2026-12-02, `test_LLM_3_1_AC1_*` in worker-cpu; the set written by the agent at the owner's request, see ADR-0025 *As built*)
 - [ ] `test_LLM_3_2_*`: each simulated model failure gives its fallback or a clear error
 - [ ] `test_LLM_4_1_*` (P2): "best F1 on dataset v3?" answered from metadata, matching the registry
 - [ ] `test_LABEL_1_6_*`: every refined caption validates against the schema, and the raw caption is kept

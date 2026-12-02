@@ -1,0 +1,1034 @@
+{
+ "file": "router-test-v1.jsonl",
+ "sha256": "adb094c457df5ec84a93b45caf4ec3f32884a2732ed1ed92dfc59bed689154ee",
+ "router": {
+  "dev_set": "router/requests-dev-v2.jsonl",
+  "dev_set_sha256": "268f0990b9bc22475d1cf6a3b8a03d9b775dd055ddfb29f6fc18de1dac0207c2",
+  "per_route": 3
+ },
+ "spec_routes": {
+  "total": 50,
+  "correct": 47,
+  "accuracy": {
+   "estimate": 0.94,
+   "low": 0.8378290831116182,
+   "high": 0.979385029651026,
+   "confidence": 0.95
+  },
+  "per_route": {
+   "llm": {
+    "total": 10,
+    "correct": 9
+   },
+   "rag": {
+    "total": 10,
+    "correct": 10
+   },
+   "image_gen": {
+    "total": 10,
+    "correct": 8
+   },
+   "captioner": {
+    "total": 10,
+    "correct": 10
+   },
+   "translator": {
+    "total": 10,
+    "correct": 10
+   }
+  },
+  "confusion": {
+   "llm": {
+    "llm": 9,
+    "translator": 1
+   },
+   "rag": {
+    "rag": 10
+   },
+   "image_gen": {
+    "image_gen": 8,
+    "images": 2
+   },
+   "captioner": {
+    "captioner": 10
+   },
+   "translator": {
+    "translator": 10
+   }
+  },
+  "missed": [
+   {
+    "id": "t-llm-03",
+    "text": "write a short birthday message for my manager",
+    "image": false,
+    "expected": "llm",
+    "got": "translator",
+    "by": "classifier",
+    "score": 0.726,
+    "runner_up": "llm",
+    "ms": 16.9
+   },
+   {
+    "id": "t-gen-03",
+    "text": "generate an image of a rainy street in Tokyo at night",
+    "image": false,
+    "expected": "image_gen",
+    "got": "images",
+    "by": "classifier",
+    "score": 0.7674,
+    "runner_up": "image_gen",
+    "ms": 18.8
+   },
+   {
+    "id": "t-gen-05",
+    "text": "I need a picture of a cozy cabin in the snow for my desktop",
+    "image": false,
+    "expected": "image_gen",
+    "got": "images",
+    "by": "classifier",
+    "score": 0.8052,
+    "runner_up": "image_gen",
+    "ms": 18.5
+   }
+  ]
+ },
+ "spec_routes_without_image_rule": {
+  "total": 45,
+  "correct": 42,
+  "accuracy": {
+   "estimate": 0.9333333333333333,
+   "low": 0.8214339803640811,
+   "high": 0.977067967400749,
+   "confidence": 0.95
+  },
+  "per_route": {
+   "llm": {
+    "total": 10,
+    "correct": 9
+   },
+   "rag": {
+    "total": 10,
+    "correct": 10
+   },
+   "image_gen": {
+    "total": 10,
+    "correct": 8
+   },
+   "captioner": {
+    "total": 5,
+    "correct": 5
+   },
+   "translator": {
+    "total": 10,
+    "correct": 10
+   }
+  },
+  "confusion": {
+   "llm": {
+    "llm": 9,
+    "translator": 1
+   },
+   "rag": {
+    "rag": 10
+   },
+   "image_gen": {
+    "image_gen": 8,
+    "images": 2
+   },
+   "captioner": {
+    "captioner": 5
+   },
+   "translator": {
+    "translator": 10
+   }
+  },
+  "missed": [
+   {
+    "id": "t-llm-03",
+    "text": "write a short birthday message for my manager",
+    "image": false,
+    "expected": "llm",
+    "got": "translator",
+    "by": "classifier",
+    "score": 0.726,
+    "runner_up": "llm",
+    "ms": 16.9
+   },
+   {
+    "id": "t-gen-03",
+    "text": "generate an image of a rainy street in Tokyo at night",
+    "image": false,
+    "expected": "image_gen",
+    "got": "images",
+    "by": "classifier",
+    "score": 0.7674,
+    "runner_up": "image_gen",
+    "ms": 18.8
+   },
+   {
+    "id": "t-gen-05",
+    "text": "I need a picture of a cozy cabin in the snow for my desktop",
+    "image": false,
+    "expected": "image_gen",
+    "got": "images",
+    "by": "classifier",
+    "score": 0.8052,
+    "runner_up": "image_gen",
+    "ms": 18.5
+   }
+  ]
+ },
+ "images": {
+  "total": 10,
+  "correct": 9,
+  "accuracy": {
+   "estimate": 0.9,
+   "low": 0.5958499732047616,
+   "high": 0.982123786904927,
+   "confidence": 0.95
+  },
+  "per_route": {
+   "images": {
+    "total": 10,
+    "correct": 9
+   }
+  },
+  "confusion": {
+   "images": {
+    "assistant": 1,
+    "images": 9
+   }
+  },
+  "missed": [
+   {
+    "id": "t-img-05",
+    "text": "search the dataset for a cat sleeping",
+    "image": false,
+    "expected": "images",
+    "got": "assistant",
+    "by": "classifier",
+    "score": 0.7166,
+    "runner_up": "images",
+    "ms": 14.1
+   }
+  ]
+ },
+ "assistant": {
+  "total": 10,
+  "correct": 8,
+  "accuracy": {
+   "estimate": 0.8,
+   "low": 0.49016247153664183,
+   "high": 0.9433178485456247,
+   "confidence": 0.95
+  },
+  "per_route": {
+   "assistant": {
+    "total": 10,
+    "correct": 8
+   }
+  },
+  "confusion": {
+   "assistant": {
+    "assistant": 8,
+    "rag": 2
+   }
+  },
+  "missed": [
+   {
+    "id": "t-asst-06",
+    "text": "which epochs setting did mv_2eb4cd656334 use",
+    "image": false,
+    "expected": "assistant",
+    "got": "rag",
+    "by": "classifier",
+    "score": 0.7532,
+    "runner_up": "assistant",
+    "ms": 21.3
+   },
+   {
+    "id": "t-asst-07",
+    "text": "how many split versions does m13-check have",
+    "image": false,
+    "expected": "assistant",
+    "got": "rag",
+    "by": "classifier",
+    "score": 0.7547,
+    "runner_up": "assistant",
+    "ms": 15.7
+   }
+  ]
+ },
+ "rows": [
+  {
+   "id": "t-llm-01",
+   "text": "how do I keep basil alive indoors",
+   "image": false,
+   "expected": "llm",
+   "got": "llm",
+   "by": "classifier",
+   "score": 0.6556,
+   "runner_up": "rag",
+   "ms": 17.7
+  },
+  {
+   "id": "t-llm-02",
+   "text": "Can you explain the difference between TCP and UDP?",
+   "image": false,
+   "expected": "llm",
+   "got": "llm",
+   "by": "classifier",
+   "score": 0.6293,
+   "runner_up": "rag",
+   "ms": 26.8
+  },
+  {
+   "id": "t-llm-03",
+   "text": "write a short birthday message for my manager",
+   "image": false,
+   "expected": "llm",
+   "got": "translator",
+   "by": "classifier",
+   "score": 0.726,
+   "runner_up": "llm",
+   "ms": 16.9
+  },
+  {
+   "id": "t-llm-04",
+   "text": "what's the time complexity of quicksort in the worst case",
+   "image": false,
+   "expected": "llm",
+   "got": "llm",
+   "by": "classifier",
+   "score": 0.7172,
+   "runner_up": "assistant",
+   "ms": 21.6
+  },
+  {
+   "id": "t-llm-05",
+   "text": "Give me a 3-day itinerary for Mysore.",
+   "image": false,
+   "expected": "llm",
+   "got": "llm",
+   "by": "classifier",
+   "score": 0.6562,
+   "runner_up": "translator",
+   "ms": 19.3
+  },
+  {
+   "id": "t-llm-06",
+   "text": "is a tomato a fruit or a vegetable",
+   "image": false,
+   "expected": "llm",
+   "got": "llm",
+   "by": "classifier",
+   "score": 0.6625,
+   "runner_up": "translator",
+   "ms": 23.9
+  },
+  {
+   "id": "t-llm-07",
+   "text": "What is dropout and why does it help a neural network?",
+   "image": false,
+   "expected": "llm",
+   "got": "llm",
+   "by": "classifier",
+   "score": 0.6602,
+   "runner_up": "rag",
+   "ms": 23.4
+  },
+  {
+   "id": "t-llm-08",
+   "text": "fix this sql: SELEC name FROM users WHERE age > 30",
+   "image": false,
+   "expected": "llm",
+   "got": "llm",
+   "by": "classifier",
+   "score": 0.6763,
+   "runner_up": "rag",
+   "ms": 30.9
+  },
+  {
+   "id": "t-llm-09",
+   "text": "tell me a riddle",
+   "image": false,
+   "expected": "llm",
+   "got": "llm",
+   "by": "classifier",
+   "score": 0.7723,
+   "runner_up": "captioner",
+   "ms": 27.9
+  },
+  {
+   "id": "t-llm-10",
+   "text": "How many grams of protein should I eat a day?",
+   "image": false,
+   "expected": "llm",
+   "got": "llm",
+   "by": "classifier",
+   "score": 0.6516,
+   "runner_up": "assistant",
+   "ms": 38.2
+  },
+  {
+   "id": "t-rag-01",
+   "text": "Why does Stratal run every job in its own process?",
+   "image": false,
+   "expected": "rag",
+   "got": "rag",
+   "by": "classifier",
+   "score": 0.7766,
+   "runner_up": "assistant",
+   "ms": 30.8
+  },
+  {
+   "id": "t-rag-02",
+   "text": "what does the spec say about how long a stalled job waits before it's marked stalled",
+   "image": false,
+   "expected": "rag",
+   "got": "rag",
+   "by": "classifier",
+   "score": 0.7941,
+   "runner_up": "assistant",
+   "ms": 22.1
+  },
+  {
+   "id": "t-rag-03",
+   "text": "How is the abstention threshold for RAG chosen?",
+   "image": false,
+   "expected": "rag",
+   "got": "rag",
+   "by": "classifier",
+   "score": 0.7648,
+   "runner_up": "llm",
+   "ms": 21.9
+  },
+  {
+   "id": "t-rag-04",
+   "text": "explain the GPU lease in stratal",
+   "image": false,
+   "expected": "rag",
+   "got": "rag",
+   "by": "classifier",
+   "score": 0.8456,
+   "runner_up": "assistant",
+   "ms": 15.6
+  },
+  {
+   "id": "t-rag-05",
+   "text": "Which ADR covers the model registry and retention?",
+   "image": false,
+   "expected": "rag",
+   "got": "rag",
+   "by": "classifier",
+   "score": 0.7541,
+   "runner_up": "assistant",
+   "ms": 16.3
+  },
+  {
+   "id": "t-rag-06",
+   "text": "what are the design gates G0 to G3",
+   "image": false,
+   "expected": "rag",
+   "got": "rag",
+   "by": "classifier",
+   "score": 0.7258,
+   "runner_up": "llm",
+   "ms": 36.6
+  },
+  {
+   "id": "t-rag-07",
+   "text": "How does the clean stage decide two images are near duplicates?",
+   "image": false,
+   "expected": "rag",
+   "got": "rag",
+   "by": "classifier",
+   "score": 0.7636,
+   "runner_up": "llm",
+   "ms": 18.5
+  },
+  {
+   "id": "t-rag-08",
+   "text": "why is the WSL memory capped at 10 GB in this project",
+   "image": false,
+   "expected": "rag",
+   "got": "rag",
+   "by": "classifier",
+   "score": 0.7501,
+   "runner_up": "assistant",
+   "ms": 16.7
+  },
+  {
+   "id": "t-rag-09",
+   "text": "What does the purge do with blobs that no version uses?",
+   "image": false,
+   "expected": "rag",
+   "got": "rag",
+   "by": "classifier",
+   "score": 0.7494,
+   "runner_up": "assistant",
+   "ms": 15.6
+  },
+  {
+   "id": "t-rag-10",
+   "text": "where are Stratal's error codes documented and what format do they follow",
+   "image": false,
+   "expected": "rag",
+   "got": "rag",
+   "by": "classifier",
+   "score": 0.8273,
+   "runner_up": "assistant",
+   "ms": 21.5
+  },
+  {
+   "id": "t-gen-01",
+   "text": "draw a dragon sleeping on a pile of books",
+   "image": false,
+   "expected": "image_gen",
+   "got": "image_gen",
+   "by": "classifier",
+   "score": 0.6961,
+   "runner_up": "llm",
+   "ms": 21.7
+  },
+  {
+   "id": "t-gen-02",
+   "text": "Make me a poster for a chess club meeting.",
+   "image": false,
+   "expected": "image_gen",
+   "got": "image_gen",
+   "by": "classifier",
+   "score": 0.7416,
+   "runner_up": "images",
+   "ms": 17.4
+  },
+  {
+   "id": "t-gen-03",
+   "text": "generate an image of a rainy street in Tokyo at night",
+   "image": false,
+   "expected": "image_gen",
+   "got": "images",
+   "by": "classifier",
+   "score": 0.7674,
+   "runner_up": "image_gen",
+   "ms": 18.8
+  },
+  {
+   "id": "t-gen-04",
+   "text": "can you create a pixel-art sprite of a knight",
+   "image": false,
+   "expected": "image_gen",
+   "got": "image_gen",
+   "by": "classifier",
+   "score": 0.7882,
+   "runner_up": "images",
+   "ms": 18.9
+  },
+  {
+   "id": "t-gen-05",
+   "text": "I need a picture of a cozy cabin in the snow for my desktop",
+   "image": false,
+   "expected": "image_gen",
+   "got": "images",
+   "by": "classifier",
+   "score": 0.8052,
+   "runner_up": "image_gen",
+   "ms": 18.5
+  },
+  {
+   "id": "t-gen-06",
+   "text": "design a simple icon for a weather app",
+   "image": false,
+   "expected": "image_gen",
+   "got": "image_gen",
+   "by": "classifier",
+   "score": 0.7591,
+   "runner_up": "images",
+   "ms": 14.8
+  },
+  {
+   "id": "t-gen-07",
+   "text": "Produce a watercolor of mountains at sunrise.",
+   "image": false,
+   "expected": "image_gen",
+   "got": "image_gen",
+   "by": "classifier",
+   "score": 0.8005,
+   "runner_up": "images",
+   "ms": 16.2
+  },
+  {
+   "id": "t-gen-08",
+   "text": "show me what a cyberpunk elephant would look like",
+   "image": false,
+   "expected": "image_gen",
+   "got": "image_gen",
+   "by": "classifier",
+   "score": 0.7351,
+   "runner_up": "images",
+   "ms": 20.1
+  },
+  {
+   "id": "t-gen-09",
+   "text": "illustrate a children's book page with a bear and a balloon",
+   "image": false,
+   "expected": "image_gen",
+   "got": "image_gen",
+   "by": "classifier",
+   "score": 0.7685,
+   "runner_up": "images",
+   "ms": 24.8
+  },
+  {
+   "id": "t-gen-10",
+   "text": "picture of a cat astronaut, make it please",
+   "image": false,
+   "expected": "image_gen",
+   "got": "image_gen",
+   "by": "classifier",
+   "score": 0.7665,
+   "runner_up": "images",
+   "ms": 17.0
+  },
+  {
+   "id": "t-cap-01",
+   "text": "what is this?",
+   "image": true,
+   "expected": "captioner",
+   "got": "captioner",
+   "by": "rule",
+   "score": null,
+   "runner_up": null,
+   "ms": 0.0
+  },
+  {
+   "id": "t-cap-02",
+   "text": "Describe the photo I just attached.",
+   "image": true,
+   "expected": "captioner",
+   "got": "captioner",
+   "by": "rule",
+   "score": null,
+   "runner_up": null,
+   "ms": 0.0
+  },
+  {
+   "id": "t-cap-03",
+   "text": "caption please",
+   "image": true,
+   "expected": "captioner",
+   "got": "captioner",
+   "by": "rule",
+   "score": null,
+   "runner_up": null,
+   "ms": 0.0
+  },
+  {
+   "id": "t-cap-04",
+   "text": "what kind of bird is in this picture",
+   "image": true,
+   "expected": "captioner",
+   "got": "captioner",
+   "by": "rule",
+   "score": null,
+   "runner_up": null,
+   "ms": 0.0
+  },
+  {
+   "id": "t-cap-05",
+   "text": "tell me what's in the image",
+   "image": true,
+   "expected": "captioner",
+   "got": "captioner",
+   "by": "rule",
+   "score": null,
+   "runner_up": null,
+   "ms": 0.0
+  },
+  {
+   "id": "t-cap-06",
+   "text": "can you describe my photo",
+   "image": false,
+   "expected": "captioner",
+   "got": "captioner",
+   "by": "classifier",
+   "score": 0.9113,
+   "runner_up": "images",
+   "ms": 15.9
+  },
+  {
+   "id": "t-cap-07",
+   "text": "What's going on in this picture I uploaded?",
+   "image": false,
+   "expected": "captioner",
+   "got": "captioner",
+   "by": "classifier",
+   "score": 0.8843,
+   "runner_up": "images",
+   "ms": 17.6
+  },
+  {
+   "id": "t-cap-08",
+   "text": "give my image a one-line caption",
+   "image": false,
+   "expected": "captioner",
+   "got": "captioner",
+   "by": "classifier",
+   "score": 0.7842,
+   "runner_up": "image_gen",
+   "ms": 17.2
+  },
+  {
+   "id": "t-cap-09",
+   "text": "how many cars are in the attached photo",
+   "image": false,
+   "expected": "captioner",
+   "got": "captioner",
+   "by": "classifier",
+   "score": 0.7436,
+   "runner_up": "images",
+   "ms": 15.4
+  },
+  {
+   "id": "t-cap-10",
+   "text": "describe the image above",
+   "image": false,
+   "expected": "captioner",
+   "got": "captioner",
+   "by": "classifier",
+   "score": 0.9121,
+   "runner_up": "images",
+   "ms": 15.0
+  },
+  {
+   "id": "t-tr-01",
+   "text": "translate 'good morning' into French",
+   "image": false,
+   "expected": "translator",
+   "got": "translator",
+   "by": "classifier",
+   "score": 0.8348,
+   "runner_up": "llm",
+   "ms": 14.0
+  },
+  {
+   "id": "t-tr-02",
+   "text": "what is 'friend' in Telugu",
+   "image": false,
+   "expected": "translator",
+   "got": "translator",
+   "by": "classifier",
+   "score": 0.6711,
+   "runner_up": "llm",
+   "ms": 18.4
+  },
+  {
+   "id": "t-tr-03",
+   "text": "Can you put this in German: please close the door.",
+   "image": false,
+   "expected": "translator",
+   "got": "translator",
+   "by": "classifier",
+   "score": 0.8106,
+   "runner_up": "llm",
+   "ms": 22.7
+  },
+  {
+   "id": "t-tr-04",
+   "text": "what does 'arigato' mean",
+   "image": false,
+   "expected": "translator",
+   "got": "translator",
+   "by": "classifier",
+   "score": 0.668,
+   "runner_up": "llm",
+   "ms": 23.6
+  },
+  {
+   "id": "t-tr-05",
+   "text": "how would I say 'I am hungry' in Hindi",
+   "image": false,
+   "expected": "translator",
+   "got": "translator",
+   "by": "classifier",
+   "score": 0.7795,
+   "runner_up": "llm",
+   "ms": 25.8
+  },
+  {
+   "id": "t-tr-06",
+   "text": "Translate to English: ¿Dónde está el baño?",
+   "image": false,
+   "expected": "translator",
+   "got": "translator",
+   "by": "classifier",
+   "score": 0.7941,
+   "runner_up": "llm",
+   "ms": 25.2
+  },
+  {
+   "id": "t-tr-07",
+   "text": "spanish for 'see you soon'?",
+   "image": false,
+   "expected": "translator",
+   "got": "translator",
+   "by": "classifier",
+   "score": 0.797,
+   "runner_up": "llm",
+   "ms": 15.7
+  },
+  {
+   "id": "t-tr-08",
+   "text": "convert this sentence to Portuguese: the train is late",
+   "image": false,
+   "expected": "translator",
+   "got": "translator",
+   "by": "classifier",
+   "score": 0.7914,
+   "runner_up": "llm",
+   "ms": 15.2
+  },
+  {
+   "id": "t-tr-09",
+   "text": "What's the Korean word for water?",
+   "image": false,
+   "expected": "translator",
+   "got": "translator",
+   "by": "classifier",
+   "score": 0.7261,
+   "runner_up": "llm",
+   "ms": 18.4
+  },
+  {
+   "id": "t-tr-10",
+   "text": "english meaning of 'danke schön'",
+   "image": false,
+   "expected": "translator",
+   "got": "translator",
+   "by": "classifier",
+   "score": 0.734,
+   "runner_up": "llm",
+   "ms": 15.0
+  },
+  {
+   "id": "t-img-01",
+   "text": "find pictures of horses in a field",
+   "image": false,
+   "expected": "images",
+   "got": "images",
+   "by": "classifier",
+   "score": 0.8102,
+   "runner_up": "image_gen",
+   "ms": 16.1
+  },
+  {
+   "id": "t-img-02",
+   "text": "photos with a pizza on a table",
+   "image": false,
+   "expected": "images",
+   "got": "images",
+   "by": "classifier",
+   "score": 0.8002,
+   "runner_up": "captioner",
+   "ms": 20.6
+  },
+  {
+   "id": "t-img-03",
+   "text": "show me images of people playing tennis",
+   "image": false,
+   "expected": "images",
+   "got": "images",
+   "by": "classifier",
+   "score": 0.7916,
+   "runner_up": "captioner",
+   "ms": 15.4
+  },
+  {
+   "id": "t-img-04",
+   "text": "any pictures of an airplane in the sky?",
+   "image": false,
+   "expected": "images",
+   "got": "images",
+   "by": "classifier",
+   "score": 0.7597,
+   "runner_up": "image_gen",
+   "ms": 17.5
+  },
+  {
+   "id": "t-img-05",
+   "text": "search the dataset for a cat sleeping",
+   "image": false,
+   "expected": "images",
+   "got": "assistant",
+   "by": "classifier",
+   "score": 0.7166,
+   "runner_up": "images",
+   "ms": 14.1
+  },
+  {
+   "id": "t-img-06",
+   "text": "images of a beach with umbrellas",
+   "image": false,
+   "expected": "images",
+   "got": "images",
+   "by": "classifier",
+   "score": 0.794,
+   "runner_up": "image_gen",
+   "ms": 14.9
+  },
+  {
+   "id": "t-img-07",
+   "text": "look for photos of a man riding a skateboard",
+   "image": false,
+   "expected": "images",
+   "got": "images",
+   "by": "classifier",
+   "score": 0.745,
+   "runner_up": "captioner",
+   "ms": 16.9
+  },
+  {
+   "id": "t-img-08",
+   "text": "pictures showing a crowded market",
+   "image": false,
+   "expected": "images",
+   "got": "images",
+   "by": "classifier",
+   "score": 0.7787,
+   "runner_up": "captioner",
+   "ms": 15.3
+  },
+  {
+   "id": "t-img-09",
+   "text": "find me a photo of an elephant near water",
+   "image": false,
+   "expected": "images",
+   "got": "images",
+   "by": "classifier",
+   "score": 0.8289,
+   "runner_up": "captioner",
+   "ms": 20.9
+  },
+  {
+   "id": "t-img-10",
+   "text": "which images have a stop sign",
+   "image": false,
+   "expected": "images",
+   "got": "images",
+   "by": "classifier",
+   "score": 0.8163,
+   "runner_up": "captioner",
+   "ms": 19.7
+  },
+  {
+   "id": "t-asst-01",
+   "text": "what's my best model on cifar10",
+   "image": false,
+   "expected": "assistant",
+   "got": "assistant",
+   "by": "classifier",
+   "score": 0.7904,
+   "runner_up": "rag",
+   "ms": 20.3
+  },
+  {
+   "id": "t-asst-02",
+   "text": "how many datasets have I ingested",
+   "image": false,
+   "expected": "assistant",
+   "got": "assistant",
+   "by": "classifier",
+   "score": 0.7668,
+   "runner_up": "llm",
+   "ms": 22.8
+  },
+  {
+   "id": "t-asst-03",
+   "text": "did job_0181 finish?",
+   "image": false,
+   "expected": "assistant",
+   "got": "assistant",
+   "by": "classifier",
+   "score": 0.8409,
+   "runner_up": "rag",
+   "ms": 17.6
+  },
+  {
+   "id": "t-asst-04",
+   "text": "What was the val accuracy of my last run?",
+   "image": false,
+   "expected": "assistant",
+   "got": "assistant",
+   "by": "classifier",
+   "score": 0.8266,
+   "runner_up": "rag",
+   "ms": 15.1
+  },
+  {
+   "id": "t-asst-05",
+   "text": "list my studies and their best trial",
+   "image": false,
+   "expected": "assistant",
+   "got": "assistant",
+   "by": "classifier",
+   "score": 0.7328,
+   "runner_up": "llm",
+   "ms": 14.1
+  },
+  {
+   "id": "t-asst-06",
+   "text": "which epochs setting did mv_2eb4cd656334 use",
+   "image": false,
+   "expected": "assistant",
+   "got": "rag",
+   "by": "classifier",
+   "score": 0.7532,
+   "runner_up": "assistant",
+   "ms": 21.3
+  },
+  {
+   "id": "t-asst-07",
+   "text": "how many split versions does m13-check have",
+   "image": false,
+   "expected": "assistant",
+   "got": "rag",
+   "by": "classifier",
+   "score": 0.7547,
+   "runner_up": "assistant",
+   "ms": 15.7
+  },
+  {
+   "id": "t-asst-08",
+   "text": "show the runs that failed this week",
+   "image": false,
+   "expected": "assistant",
+   "got": "assistant",
+   "by": "classifier",
+   "score": 0.8072,
+   "runner_up": "llm",
+   "ms": 16.3
+  },
+  {
+   "id": "t-asst-09",
+   "text": "lowest loss on the household power dataset",
+   "image": false,
+   "expected": "assistant",
+   "got": "assistant",
+   "by": "classifier",
+   "score": 0.7283,
+   "runner_up": "llm",
+   "ms": 19.7
+  },
+  {
+   "id": "t-asst-10",
+   "text": "how long did job_0179 run and how much memory did it use",
+   "image": false,
+   "expected": "assistant",
+   "got": "assistant",
+   "by": "classifier",
+   "score": 0.862,
+   "runner_up": "rag",
+   "ms": 21.6
+  }
+ ]
+}
