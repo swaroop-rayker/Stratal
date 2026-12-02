@@ -59,7 +59,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-    mem_limit: 256m
+    mem_limit: 156m  # M13 (ADR-0025 rule 23): 100 MiB to inference; peaked at 86 MiB
     restart: unless-stopped
 
   api:
@@ -240,7 +240,7 @@ services:
               count: 1
               capabilities: [gpu]
     networks: [default, llm]  # ADR-0025 rule 17: the refine stage drives ollama under its lease
-    mem_limit: 2750m  # M12 (ADR-0021 rule 11): peaks 2.08 GiB (phase-2 acceptance), 2.2 GB labelling
+    mem_limit: 2650m  # M13 (ADR-0025 rule 23): 100 MiB to inference; peaks 2.08 GiB (phase-2 acceptance), 2.2 GB labelling
 
   inference:
     # REG-1.4, ADR-0016: holds at most one model and serves the API's /predict. The
@@ -269,7 +269,7 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
-    mem_limit: 1350m  # M12 (ADR-0021 rule 11): bge-small and CLIP's text tower on the CPU; the sum stays 9,024 MiB
+    mem_limit: 1550m  # M13 (ADR-0025 rule 23): 1,257 MiB with Florence-2, image search and RAG used; the sum stays 9,024 MiB
     restart: unless-stopped
     networks: [default, llm]  # ADR-0021 rule 1: reaches ollama, as worker-gpu does
 

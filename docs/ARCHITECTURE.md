@@ -90,6 +90,8 @@ The limits sum to 9.0 GB, which is how NFR-2 is enforced. Spike S-07 ([RISKS.md]
 
 **Revised in M12 (2026-11-27, ADR-0021 rule 11).** `ollama` takes 1.0 GB, from `worker-gpu` (−500 MiB) and `worker-cpu` (−600 MiB), and `inference` gains 100 MiB for the CPU models; the sum stays 9,024 MiB. Ollama's runner peaked at 563 MiB of anonymous memory over 60 RAG questions once its prompt cache was turned off (ERRORS E-023).
 
+**Revised in M13 (2026-12-02, ADR-0025 rule 23, the owner).** `inference` goes from 1,350 to 1,550 MiB: with Florence-2 loaded for chat it held 1,257 MiB, 93 % of its limit. The 200 MiB come from `redis` (256 to 156 MiB; it peaked at 86) and `worker-gpu` (2,750 to 2,650 MiB; 2.2 GB labelling). The sum stays 9,024 MiB.
+
 **Revised in M8 (2026-11-18, ADR-0016 rule 7).** `inference` takes 1 GB from `worker-gpu`, so the sum stays 9.0 GB. Measured from each container's cgroup (`memory.peak`): `worker-gpu` peaked at 1,631 MiB training on CIFAR-10 with 4 loader workers (job_0033, a 2-epoch MLP; the per-process RSS sum said 6.3 GB, counting shared pages once per worker), against 2.2 GB while labelling; `inference` at 397 MiB serving `small_cnn` on the CPU.
 
 ## 3. The phase-1 pipeline
