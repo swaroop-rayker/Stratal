@@ -30,6 +30,8 @@ import { RowsPanel, RowStatus, STATUSES } from "./RowsPanel";
 type Stats = Schemas["Stats"];
 type Lineage = Schemas["Lineage"];
 
+/** Only these types have images, so only their rows show thumbnails and a grid (null: phase-1 versions made before types). */
+const IMAGE_TYPES = new Set<string | null>([null, "image_caption", "labelled_images"]);
 const JOB_ICON: Record<string, IconName> = { completed: "check", failed: "x", cancelled: "ban", running: "play", stalled: "hourglass" };
 const ADVICE: Record<string, string> = {
   below_min_size: "ingest again with a smaller min_size, if these images are meant to be used.",
@@ -766,6 +768,7 @@ export function VersionScreen() {
               set({ row: rows[i]?.row_key ?? null, cited: null, chat: null });
             }}
             corpus={kind}
+            tabular={!IMAGE_TYPES.has(v.dtype ?? null)}
             documents={documents}
             drawerOpen={openRow !== null}
           />
