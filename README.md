@@ -135,6 +135,22 @@ On SCR-08 a CNN was built layer by layer from the palette on the CIFAR-10 split 
 - **The registry and Try it (SCR-11):** every run registered a trained version with test metrics. `/predict` answered for a test image from the latest version, on the GPU, or on the CPU while a run held the card. A first run's version had its weights deleted by retention (`keep_intermediate` 0), and `/predict` refused it with `409 weights_deleted`, as REG-2.7 asks.
 - **Container memory (K12):** `memory.peak` was **2.08 GiB** for `worker-gpu` (limit 3.25 GB), and **851 MiB** for `inference` serving on the GPU (limit 1.25 GB). That is about 15 % under the old 1.0 GB limit, which is why it moved.
 
+### Phase-3 acceptance (M13, 2026-12-02)
+
+`tests/acceptance/test_M13_phase3_acceptance.py` and `test_M12_llm_acceptance.py` ran together on the live stack, through the API as SCR-12 does, with Qwen3-1.7B (Q4_K_M) in Ollama on the GPU: 5 of 5 passed in 7 minutes.
+
+| Requirement | Measured |
+|---|---|
+| **LLM-3.1** (the router, 45 of 50) | **47 of 50** on SPEC's five routes (95 % Wilson 84–98 %), each of the 70 test requests routed exactly as in the router's one recorded run; image search 9 of 10, the assistant 8 of 10 (reported apart). Choosing a route: median 46 ms, max 1.2 s (the first, loading the embedder) |
+| **LLM-2.1** (citations, decision 11) | **39 of 42** answers whose sources held a labelled section cite it (93 %; 90 % needed); no citation of a source the model was not given; 4 answered "I don't know" |
+| **NFR-6** (decision 11) | **20 of 20** met: chat first token median 24 ms (max 50 ms; under 2 s needed), RAG answers median 0.58 s (max 1.5 s; under 8 s needed), the model warm |
+| **NFR-1** (VRAM under 5.5 GB) | The card peaked at **2.0 GB** while the LLM refined coco1k's 912 captions (`job_0193`, 5.5 min, 2.8 captions/s, none failed, none from the cache), and at **1.9 GB** while chat ran |
+| **NFR-2** (RAM under 9 GB) | The WSL VM peaked at **4.2 GB** while refining and **3.7 GB** while chat ran |
+
+- **The test set is the agent's.** The owner asked the agent to write it, and `routing_report`, on 2026-12-02. Its author had seen the router's dev set and mistakes, so 47 of 50 is weaker evidence than an independent set (ADR-0025, *As built*).
+- **Refined captions do not match their images better** (LABEL-1.7): on coco1k, mean CLIP score 0.302 refined against 0.314 raw, paired difference −0.012 (95 % −0.014 to −0.010). The LLM drops the objects that tie a caption to its picture.
+- **Rebuilt for this run.** coco1k, coco10k and stratal-docs were deleted on 2026-12-01 and rebuilt from `sources/`; the 128-token index came back with its old ID, `ds_710b60b40962`.
+
 ## Documentation
 
 | | |
