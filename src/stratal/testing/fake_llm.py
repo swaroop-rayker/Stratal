@@ -6,6 +6,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from stratal.core.errors import LlmUnavailable
+
 
 class FakeStream:
     def __init__(self, parts: list[dict[str, Any]], gate: threading.Event | None = None) -> None:
@@ -39,6 +41,12 @@ class FakeOllama:
         self.gate: threading.Event | None = None
         self.streams: list[FakeStream] = []
         self.card: FakeCard | None = None
+        self.down = False
+        """The service stopped: every call fails as the HTTP adapter's would."""
+
+    def _up(self) -> None:
+        if self.down:
+            raise LlmUnavailable("The LLM service did not answer (fake).")
 
     def models(self) -> list[str]:
         return [f"{n}" for n in self.created]
@@ -63,6 +71,7 @@ class FakeOllama:
         return {}
 
     def ps(self) -> list[dict[str, Any]]:
+        self._up()
         size = 1_629_948_476
         if not self.loaded:
             return []
@@ -81,6 +90,7 @@ class FakeOllama:
             self.created.remove(name)
 
     def chat(self, body: dict[str, Any]) -> FakeStream:
+        self._up()
         self.calls.append(("chat", body))
         stream = FakeStream(self.parts, self.gate)
         self.streams.append(stream)

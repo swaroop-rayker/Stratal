@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from stratal.core.errors import GpuBusy, LlmBusy, VramInsufficient
+from stratal.core.errors import GpuBusy, LlmBusy, LlmUnavailable, VramInsufficient
 from stratal.core.settings import Settings
 from stratal.inference.llm import LlmAdapter
 from stratal.pretrained.catalog import STAMP, get_model, model_dir
@@ -109,6 +109,27 @@ def test_LLM_1_1_an_answer_streams_meta_tokens_and_timings(setup: Any) -> None:
     assert loaded and "no PyTorch figure" in loaded[0]["message"]
     assert loaded[0]["metrics"]["card_used_mb_after"] == 1957.0
     assert _answer(adapter)[0]["cold_start"] is False  # loaded once
+
+
+def test_LLM_3_2_a_stopped_service_is_refused_before_anything_streams(setup: Any) -> None:
+    """E-032: once loaded, the adapter did not ask Ollama again, so a stopped Ollama failed
+    after the answer had begun, too late for the router's fallback."""
+    adapter, api, _, _, _ = setup
+    _answer(adapter)
+    api.down = True
+    with pytest.raises(LlmUnavailable):
+        adapter.start([{"role": "user", "content": "Hi"}])
+    api.down = False
+    assert _answer(adapter)[-1]["event"] == "done"  # the slot was given back
+
+
+def test_LLM_1_1_a_restarted_service_gets_its_model_loaded_again(setup: Any) -> None:
+    adapter, api, _, _, _ = setup
+    _answer(adapter)
+    api.loaded = False  # Ollama restarted: it holds nothing
+    events = _answer(adapter)
+    assert events[0]["cold_start"] is True and events[-1]["event"] == "done"
+    assert [c[0] for c in api.calls].count("load") == 2
 
 
 def test_LLM_1_1_gpu_busy_before_anything_streams(setup: Any) -> None:

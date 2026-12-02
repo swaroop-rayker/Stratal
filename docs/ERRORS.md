@@ -35,6 +35,12 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-032 — With Ollama stopped, a RAG question in Auto got an error instead of its passages
+
+- **Seen:** 2026-12-02, the M13 demo: Ollama stopped, "How does Stratal keep a dataset version ID stable?" in *Auto* went to RAG and ended with `llm_unavailable`. K7 (ADR-0025 rule 7) gives the passages found with no written answer.
+- **Cause:** `LlmAdapter.start` promises to refuse before anything streams, but once the model was loaded it did not ask Ollama again. The failure came from the first chat call, after the answer had begun, where the router keeps what came and does not fall back.
+- **Fix:** `start` asks Ollama which models it holds before each answer (`GET /api/ps`, local): no answer is `llm_unavailable` before anything streams, and a model Ollama no longer holds is loaded again. `test_LLM_3_2_a_stopped_service_is_refused_before_anything_streams`, `test_LLM_1_1_a_restarted_service_gets_its_model_loaded_again`.
+
 ### E-031 — A job waiting between stages for the GPU was failed as lost
 
 - **Seen:** 2026-12-02, `job_0188` (coco10k): its CPU stages finished at 10:20:15 while `job_0187` held the GPU; at 10:20:43 it failed with `worker_lost`, "No heartbeat from worker … for more than 30 s".

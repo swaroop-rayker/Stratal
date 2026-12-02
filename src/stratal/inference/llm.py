@@ -476,6 +476,8 @@ class LlmAdapter:
             self.ensure_model()
             self._owner.claim_gpu_for_llm()
             with self._state:
+                if self.loaded and not self._still_loaded():
+                    self.loaded = False
                 cold_ms = None if self.loaded else self._load_clean()
                 self._busy += 1
         except BaseException:
@@ -504,6 +506,13 @@ class LlmAdapter:
             **(extra or {}),
         }
         return Generation(adapter=self, body=body, meta=meta, started=started)
+
+    def _still_loaded(self) -> bool:
+        """Whether Ollama still holds the model this adapter loaded. Asked before each answer,
+        so a stopped Ollama is a refusal before anything streams, and the router's fallback can
+        answer (LLM-3.2, E-032); a restarted one gets the model loaded again. Raises
+        :class:`LlmUnavailable` when Ollama does not answer."""
+        return any(m.get("name") == self.name for m in self.api.ps())
 
     # ------------------------------------------------------------------ for a job (LABEL-1.6)
     def open(self) -> None:
