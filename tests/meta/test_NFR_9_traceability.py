@@ -122,3 +122,24 @@ def test_NFR_9_every_phase_2_p0_requirement_has_a_named_test() -> None:
 
     assert len(phase_2_p0) == 32
     assert not untested, f"phase-2 P0 requirements with no named test: {untested}"
+
+
+def test_NFR_9_every_phase_3_p0_requirement_has_a_named_test() -> None:
+    """M13's acceptance check (MILESTONES.md, M13): no phase-3 P0 requirement without a
+    ``test_<ID>_*`` test. Whether they pass is checked by running the suite."""
+    requirements = _requirements()
+    names = _test_names()
+    phase_3_p0 = sorted(
+        r for r, (priority, phase) in requirements.items() if (priority, phase) == ("P0", "3")
+    )
+
+    untested = [
+        rid
+        for rid in phase_3_p0
+        if not any(
+            name.startswith(f"test_{rid.replace('-', '_').replace('.', '_')}_") for name in names
+        )
+    ]
+
+    assert phase_3_p0 == ["LLM-1.1", "LLM-2.1", "LLM-2.2", "LLM-3.1"]
+    assert not untested, f"phase-3 P0 requirements with no named test: {untested}"
