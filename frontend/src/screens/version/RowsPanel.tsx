@@ -102,7 +102,7 @@ export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labe
   onOpen: (index: number, rows: Row[]) => void;
   /** A corpus's rows (SCR-03 for corpora): their own columns, no thumbnails or grid. */
   corpus?: CorpusKind | null;
-  /** A tabular version: its own columns, no thumbnails or grid. */
+  /** A version without images (tables, texts): its own columns, no thumbnails or grid. */
   tabular?: boolean;
   /** A chunk version's documents, for the document filter. */
   documents?: string[];

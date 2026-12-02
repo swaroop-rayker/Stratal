@@ -144,6 +144,26 @@ describe("SCR-03 Columns tab", () => {
     expect(table.querySelector("img")).toBeNull();
     expect(screen.queryByRole("group", { name: "View" })).not.toBeInTheDocument();  });
 
+  test("test_DATA_5_2_a_texts_rows_have_no_thumbnail_but_images_do", async () => {
+    const text = version("ds_5a5a00c0ffee", "split", null, { dtype: "labelled_text" });
+    const rows = { items: [{ row_key: "reviews.csv#0000001", status: "accepted", reason_code: null, reason_detail: null, size_bytes: 512, split: null, dup_of: null }], matched: 1, next_cursor: null };
+    stubApi({ ...routes(text, [], COLUMNS), [`/api/v1/versions/${text.version_id}/rows`]: rows });
+    renderAt(`/versions/${text.version_id}`);
+    const table = await screen.findByRole("table", { name: "Rows, 1" });
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Row key", "Status", "Reason", "Size"]);
+    expect(screen.queryByRole("group", { name: "View" })).not.toBeInTheDocument();
+  });
+
+  test("test_DATA_7_5_an_image_version_keeps_its_thumbnails_and_grid", async () => {
+    const images = version("ds_3f6fcc420a27", "split", null, { dtype: "labelled_images" });
+    const rows = { items: [{ row_key: "cat/1.png", status: "accepted", reason_code: null, reason_detail: null, size_bytes: 2048, split: null, dup_of: null }], matched: 1, next_cursor: null };
+    stubApi({ ...routes(images, [], COLUMNS), [`/api/v1/versions/${images.version_id}/rows`]: rows });
+    renderAt(`/versions/${images.version_id}`);
+    const table = await screen.findByRole("table", { name: "Rows, 1" });
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toContain("pHash");
+    expect(screen.getByRole("group", { name: "View" })).toBeInTheDocument();
+  });
+
   test("test_DATA_7_5_a_raw_table_offers_transform", async () => {
     stubApi(routes(RAW, [], COLUMNS));
     const router = renderAt(`/versions/${RAW.version_id}`);
