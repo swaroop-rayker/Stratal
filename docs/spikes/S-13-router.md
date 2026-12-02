@@ -41,3 +41,21 @@ Correct on `check`. "Five routes" are SPEC's; the other two are image search and
 
 - **Not a forecast of the test.** The agent wrote both the examples and the checks, and the best of nine variants was read from the same 70 requests. The owner's wording will differ, so expect the test to score lower.
 - **46 of 50 is one above the 45 that LLM-3.1.AC1 needs.** To tune on the dev set only: more LLM and RAG examples, and the retrieval relevance of the question as a second signal (answerable questions scored 0.650–0.861 on the 128-token index, unanswerable ones 0.396–0.626; ADR-0022).
+
+## Addendum, 2026-12-02: tuning on the dev set
+
+Scripts `scripts/router/tune.py` and `scripts/router/rules.py`, in the worker-cpu image with no network. Two new files, both by the agent: `requests-dev-v2.jsonl` (v1 plus 28 examples for LLM, RAG, the assistant and image search) and `requests-probe-v1.jsonl` (43 requests written before any tuning, never used as examples). The owner's test set was not seen. **The service still uses v1 and one centroid per route.**
+
+| Rule | v1, leave-one-out (154) | v2, leave-one-out (182) | Probe on v2 (43) | Probe, five routes (31) |
+|---|---|---|---|---|
+| One centroid per route (today) | 137 (89.0 %) | 159 (87.4 %) | 38 | 29 |
+| Three centroids per route (k-means, seed 0) | 133 (86.4 %) | **169 (92.9 %)** | 40 | 29 |
+| Five centroids per route | 133 (86.4 %) | 168 (92.3 %) | 41 | 30 |
+| Logistic regression, C = 10 | 138 (89.6 %) | 168 (92.3 %) | 41 | 31 |
+| Any of them, plus "an ID like `job_0179` goes to the assistant" | +0 to +4 | +0 to +4 | +0 to +1 | +0 |
+
+- **More examples alone made one centroid worse** (89.0 % to 87.4 %): the mean of a route as wide as "anything general" points nowhere in particular. With more examples, a rule that lets a route have several shapes gains about 5 points.
+- **What still fails:** general explanations sent to RAG ("How does gradient descent work?"), project questions sent to the LLM, and questions about one job sent to RAG ("Which settings did job_0179 use?").
+- **Not a forecast.** The probe was read after the first tuning round, and the v2 examples were written knowing its failures, so it is no longer clean. Leave-one-out on 182 requests moves by about 4 points with one request in 25. The gain is likely, not proven.
+- **Logistic regression** needs scikit-learn in `inference` (it is in the image, 1.9.1, but not used there). **Several centroids** need only NumPy, already there; k-means with a fixed seed gives the same centroids every start.
+- ADR-0025 rule 4 names the nearest centroid; either change is the owner's decision.
