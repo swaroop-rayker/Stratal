@@ -68,7 +68,26 @@ function Cells({ row, labelled, refined, split, details }: { row: Row; labelled:
   );
 }
 
-export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labelled, refined = false, view, selected, onSelect, onOpen, corpus = null, documents = [], drawerOpen = false }: {
+/** A table's rows: no image, so no thumbnail, dimensions or pHash (SCR-03, DATA-7.5). */
+function TableCells({ row, split, dups, details }: { row: Row; split: boolean; dups: boolean; details: boolean }) {
+  return (
+    <>
+      {row.reason_code ? (
+        <td className="reason">
+          {row.reason_code}
+          {details && row.reason_detail ? ` · ${row.reason_detail}` : ""}
+        </td>
+      ) : (
+        <td className="muted">–</td>
+      )}
+      <td className="r">{bytes(row.size_bytes)}</td>
+      {split ? <td>{row.split ?? dash}</td> : null}
+      {dups ? <td className={row.dup_of ? "id" : "muted"}>{row.dup_of ?? "–"}</td> : null}
+    </>
+  );
+}
+
+export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labelled, refined = false, view, selected, onSelect, onOpen, corpus = null, tabular = false, documents = [], drawerOpen = false }: {
   versionId: string;
   filters: RowFilters;
   setFilter: (patch: Partial<Record<"status" | "reason" | "split" | "q" | "view" | "document" | "text", string | null>>) => void;
@@ -83,6 +102,8 @@ export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labe
   onOpen: (index: number, rows: Row[]) => void;
   /** A corpus's rows (SCR-03 for corpora): their own columns, no thumbnails or grid. */
   corpus?: CorpusKind | null;
+  /** A tabular version: its own columns, no thumbnails or grid. */
+  tabular?: boolean;
   /** A chunk version's documents, for the document filter. */
   documents?: string[];
   /** The chunk drawer is open: the Document column is dropped to make room. */
@@ -140,13 +161,17 @@ export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labe
   const top = visible[0]?.start ?? 0;
   const bottom = virtual.getTotalSize() - (visible[visible.length - 1]?.end ?? 0);
   const withDocument = !drawerOpen;
+  // A table's Duplicate-of column only when this page holds a duplicate row.
+  const dups = tabular && items.some((r) => r.dup_of);
   const columns = corpus
     ? corpusColumns(corpus, withDocument).map((c) => c.name)
-    : labelled
+    : tabular
+      ? ["Row key", "Status", "Reason", "Size", ...(split ? ["Split"] : []), ...(dups ? ["Duplicate of"] : [])]
+      : labelled
       ? ["", "Row key", "Status", "Reason", "Caption", ...(refined ? ["Refined caption"] : []), "CLIP", ...(split ? ["Split"] : [])]
       : ["", "Row key", "Status", "Reason", "Size", "Original", "Copy", "Duplicate of", "pHash"];
   const right = new Set(["Size", "Original", "Copy", "pHash", "CLIP", "Tokens", "Characters"]);
-  const shownView = corpus ? "table" : view;
+  const shownView = corpus || tabular ? "table" : view;
 
   return (
     <>
@@ -259,7 +284,7 @@ export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labe
           />
           <Kbd>/</Kbd>
         </span>
-        {corpus ? null : (
+        {corpus || tabular ? null : (
           <span className="group-btns" role="group" aria-label="View">
             <button type="button" className="btn sm" aria-pressed={view === "table"} onClick={() => { setFilter({ view: null }); }}>
               <Icon name="list" />
@@ -348,6 +373,14 @@ export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labe
                   >
                     {corpus ? (
                       <CorpusCells kind={corpus} row={row} withDocument={withDocument} />
+                    ) : tabular ? (
+                      <>
+                        <td className="id">{row.row_key}</td>
+                        <td>
+                          <RowStatus status={row.status} />
+                        </td>
+                        <TableCells row={row} split={split} dups={dups} details={status === "rejected"} />
+                      </>
                     ) : (
                       <>
                         <td>

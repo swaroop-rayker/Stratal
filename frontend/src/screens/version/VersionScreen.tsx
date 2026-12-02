@@ -766,6 +766,7 @@ export function VersionScreen() {
               set({ row: rows[i]?.row_key ?? null, cited: null, chat: null });
             }}
             corpus={kind}
+            tabular={v.dtype === "tabular"}
             documents={documents}
             drawerOpen={openRow !== null}
           />
