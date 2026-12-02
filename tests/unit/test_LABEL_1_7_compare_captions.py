@@ -1,7 +1,7 @@
 """LABEL-1.7 (ADR-0025 rule 19): 👤 the paired comparison of CLIP scores.
 
-``compare_captions`` is the owner's; strict expected failures until it is implemented. The
-expected numbers are worked out by hand in the comments.
+``compare_captions`` is the owner's unit, written by the agent at the owner's request
+(2026-12-02). The expected numbers are worked out by hand in the comments.
 """
 
 import math
@@ -11,13 +11,10 @@ import pytest
 
 from stratal.eval.caption_compare import compare_captions
 
-OWNER = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="👤 ADR-0025, LABEL-1.7")
-
 RAW = [0.30, 0.25, 0.20, 0.28]
 REFINED = [0.32, 0.25, 0.26, 0.24]
 
 
-@OWNER
 def test_LABEL_1_7_matches_hand_computed_values() -> None:
     # d = 0.02, 0, 0.06, -0.04; mean 0.01; squared deviations 1 + 1 + 25 + 25 (e-4) = 0.0052;
     # s = sqrt(0.0052 / 3) = 0.04163332; s / sqrt(4) = 0.02081666; x 1.95996398 = 0.04079990
@@ -31,7 +28,6 @@ def test_LABEL_1_7_matches_hand_computed_values() -> None:
     assert (result.improved, result.tied, result.worsened) == (2, 1, 1)
 
 
-@OWNER
 def test_LABEL_1_7_the_interval_is_paired() -> None:
     """Scores that vary a lot between images, all improved by the same 0.01: the pairs say so
     with certainty, where two independent means would not."""
@@ -42,7 +38,6 @@ def test_LABEL_1_7_the_interval_is_paired() -> None:
     assert (result.improved, result.tied, result.worsened) == (6, 0, 0)
 
 
-@OWNER
 def test_LABEL_1_7_equal_inputs_differ_by_exactly_zero() -> None:
     result = compare_captions(RAW, RAW)
     interval = result.difference
@@ -50,7 +45,6 @@ def test_LABEL_1_7_equal_inputs_differ_by_exactly_zero() -> None:
     assert (result.improved, result.tied, result.worsened) == (0, 4, 0)
 
 
-@OWNER
 def test_LABEL_1_7_the_tie_band_and_the_confidence() -> None:
     result = compare_captions([0.2, 0.2, 0.2], [0.205, 0.195, 0.23], tie=0.01)
     assert (result.improved, result.tied, result.worsened) == (1, 2, 0)
@@ -59,7 +53,6 @@ def test_LABEL_1_7_the_tie_band_and_the_confidence() -> None:
     assert wide.high - wide.low > narrow.high - narrow.low > 0
 
 
-@OWNER
 def test_LABEL_1_7_order_does_not_matter_and_inputs_are_kept() -> None:
     raw, refined = list(RAW), list(REFINED)
     once = compare_captions(raw, refined)
@@ -71,7 +64,6 @@ def test_LABEL_1_7_order_does_not_matter_and_inputs_are_kept() -> None:
     assert again.mean_refined == pytest.approx(once.mean_refined, abs=1e-12)
 
 
-@OWNER
 @pytest.mark.parametrize(
     ("raw", "refined", "options"),
     [
@@ -89,3 +81,9 @@ def test_LABEL_1_7_a_broken_input_is_refused(
 ) -> None:
     with pytest.raises(ValueError):
         compare_captions(raw, refined, **options)
+
+
+@pytest.mark.parametrize("confidence", [0.0, 1.0, 1.5])
+def test_LABEL_1_7_a_confidence_outside_0_to_1_is_named(confidence: float) -> None:
+    with pytest.raises(ValueError, match="confidence must be strictly between 0 and 1"):
+        compare_captions(RAW, REFINED, confidence=confidence)

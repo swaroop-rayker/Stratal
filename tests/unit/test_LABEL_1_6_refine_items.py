@@ -1,7 +1,7 @@
 """LABEL-1.6 (ADR-0025 rules 13 to 16): the schema, and 👤 the owner's refining loop.
 
-``refine_items`` is the owner's; its tests are strict expected failures until it is
-implemented, then the marker goes. The schema's tests are the agent's and pass now.
+``refine_items`` is the owner's unit, written by the agent at the owner's request (2026-12-02).
+The schema's tests are the agent's.
 """
 
 import json
@@ -22,7 +22,6 @@ from stratal.label.refining import (
 from stratal.testing.fake_refine import FakeRefiner
 from stratal.testing.fakes import ListSink
 
-OWNER = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="👤 ADR-0025, LABEL-1.6")
 CAPTIONS = ["a red bus", "two dogs", "a cat on a sofa", "snowy street", "bowl of fruit"]
 
 
@@ -103,7 +102,6 @@ def test_LABEL_1_6_the_schema_refuses_with_a_reason(bad: str) -> None:
 # ------------------------------------------------------------------ 👤 the loop (owner)
 
 
-@OWNER
 def test_LABEL_1_6_every_caption_is_refined_once_in_order() -> None:
     run = Run(CAPTIONS, FakeRefiner())
     report = run.go()
@@ -118,7 +116,6 @@ def test_LABEL_1_6_every_caption_is_refined_once_in_order() -> None:
     )
 
 
-@OWNER
 @pytest.mark.parametrize(("every", "sizes"), [(1, [1] * 5), (2, [2, 2, 1]), (5, [5]), (99, [5])])
 def test_LABEL_1_6_commits_as_soon_as_enough_are_ready(every: int, sizes: list[int]) -> None:
     run = Run(CAPTIONS, FakeRefiner(), every=every)
@@ -126,7 +123,6 @@ def test_LABEL_1_6_commits_as_soon_as_enough_are_ready(every: int, sizes: list[i
     assert [len(c) for c in run.commits] == sizes
 
 
-@OWNER
 def test_LABEL_1_6_an_invalid_output_is_tried_once_more() -> None:
     run = Run(CAPTIONS, FakeRefiner(bad={"two dogs": 1}))
     report = run.go()
@@ -136,7 +132,6 @@ def test_LABEL_1_6_an_invalid_output_is_tried_once_more() -> None:
     assert not [e for e in run.sink.events if e["level"] == "WARN"]
 
 
-@OWNER
 def test_LABEL_1_6_invalid_twice_is_kept_with_a_reason() -> None:
     run = Run(CAPTIONS, FakeRefiner(bad={"two dogs": 9}))
     report = run.go()
@@ -150,7 +145,6 @@ def test_LABEL_1_6_invalid_twice_is_kept_with_a_reason() -> None:
     assert "subject" in warning["reason"] and warning["suggested_action"]
 
 
-@OWNER
 def test_LABEL_1_6_AC1_every_committed_outcome_validates() -> None:
     run = Run(CAPTIONS, FakeRefiner(bad={"a red bus": 1, "snowy street": 5}))
     run.go()
@@ -160,14 +154,13 @@ def test_LABEL_1_6_AC1_every_committed_outcome_validates() -> None:
             assert parse_fields(outcome.fields.model_dump_json()) == outcome.fields
 
 
-@OWNER
 def test_LABEL_1_6_a_stop_loses_less_than_one_commit_and_a_resume_redoes_no_committed() -> None:
     first = Run(CAPTIONS, FakeRefiner(), stop_at=4)  # before the fourth caption
     with pytest.raises(Stop):
         first.go()
     assert first.refiner.asked == CAPTIONS[:3]
     done = set(first.committed)
-    assert len(done) == len(first.committed) >= 2
+    assert len(done) == len(first.committed) == 3, "what was finished is committed on a stop"
     left = [c for c in CAPTIONS if caption_key(c) not in done]
     second = Run(left, FakeRefiner())
     second.go()
@@ -175,18 +168,16 @@ def test_LABEL_1_6_a_stop_loses_less_than_one_commit_and_a_resume_redoes_no_comm
     assert not done & set(second.committed)
 
 
-@OWNER
 def test_LABEL_1_6_a_service_failure_is_not_an_invalid_output() -> None:
     run = Run(CAPTIONS, FakeRefiner(fail_on="snowy street"), every=2)
     with pytest.raises(LlmUnavailable):
         run.go()
     assert run.refiner.asked == CAPTIONS[:4], "asked once, not retried here"
     keys = [caption_key(c) for c in CAPTIONS]
-    # The third caption was finished but not committed: committing it first is your choice.
-    assert run.committed in (keys[:2], keys[:3])
+    # The third caption was finished but not committed: it is committed before the failure goes on.
+    assert run.committed == keys[:3]
 
 
-@OWNER
 def test_MON_3_1_refining_reports_progress() -> None:
     run = Run(CAPTIONS, FakeRefiner(display="Qwen3-1.7B (Q4_K_M)"))
     run.go()
@@ -196,7 +187,23 @@ def test_MON_3_1_refining_reports_progress() -> None:
     assert {"captions_per_s", "refined", "failed"} <= set(steps[0]["metrics"])
 
 
-@OWNER
+def test_LABEL_1_6_a_failing_last_commit_does_not_hide_why_the_job_stopped() -> None:
+    run = Run(CAPTIONS, FakeRefiner(), stop_at=2)
+
+    def broken(done: Mapping[str, RefineOutcome]) -> None:
+        raise OSError("database away")
+
+    with pytest.raises(Stop):
+        refine_items(
+            run.items,
+            refiner=run.refiner,
+            commit_every=5,
+            commit=broken,
+            sink=run.sink,
+            checkpoint=run._checkpoint,  # pyright: ignore[reportPrivateUsage]
+        )
+
+
 def test_LABEL_1_6_the_edges() -> None:
     empty = Run([], FakeRefiner())
     assert empty.go() == RefineReport(0, 0, 0, 0)

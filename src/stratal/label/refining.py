@@ -2,7 +2,8 @@
 
 The schema, its parsing and its rendering are the agent's. 👤 :func:`refine_items`, the
 loop that refines, retries and commits, is the owner's (ADR-0012, ADR-0025): the same kind
-of unit as :func:`stratal.label.captioning.caption_items` (LABEL-1.2).
+of unit as :func:`stratal.label.captioning.caption_items` (LABEL-1.2). Written by the agent at
+the owner's request on 2026-12-02 ("do all of it yourself").
 
 The stage around it (``stratal.label.refine_stage``) finds the accepted rows' captions, drops the
 ones the cache already has, takes the GPU lease, loads the LLM, and passes the rest here.
@@ -10,7 +11,9 @@ ones the cache already has, takes the GPU lease, loads the LLM, and passes the r
 Tests: ``tests/unit/test_LABEL_1_6_refine_items.py``. Fakes: ``stratal.testing.fake_refine``.
 """
 
+import contextlib
 import hashlib
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, Protocol
@@ -145,5 +148,74 @@ def refine_items(
 
     Left to you: whether outcomes that are finished but not yet committed are committed
     before an exception propagates.
+
+    How: one pass. Finished outcomes wait in ``pending`` until there are ``commit_every`` of
+    them. **When anything raises** (a stop, a pause, the LLM down), what is pending is
+    committed first, then the exception goes on unchanged: a finished caption costs an LLM
+    call, and nothing about it is wrong. If that last commit fails too, the original exception
+    is the one that propagates, since it says why the job stopped.
     """
-    raise NotImplementedError("LABEL-1.6: owner unit, ADR-0025")
+    if commit_every < 1:
+        raise ValueError(f"commit_every must be at least 1, not {commit_every}")
+    refined = failed = retries = commits = 0
+    if not items:
+        return RefineReport(0, 0, 0, 0)
+    started = time.monotonic()
+    pending: dict[str, RefineOutcome] = {}
+    done = 0
+
+    def flush() -> None:
+        nonlocal commits, pending
+        if not pending:
+            return
+        commit(pending)
+        commits += 1
+        pending = {}
+        seconds = time.monotonic() - started
+        sink.emit(
+            stage=stage,
+            message=f"Refining captions {done}/{len(items)} · {refiner.display}",
+            step=done,
+            total=len(items),
+            metrics={
+                "captions_per_s": round(done / seconds, 2) if seconds > 0 else 0.0,
+                "refined": refined,
+                "failed": failed,
+            },
+        )
+
+    try:
+        for item in items:
+            checkpoint()
+            try:
+                fields: CaptionFields | None = parse_fields(refiner.refine(item.caption))
+                reason = None
+            except ValueError:
+                retries += 1
+                try:
+                    fields = parse_fields(refiner.refine(item.caption))
+                    reason = None
+                except ValueError as second:
+                    fields, reason = None, f"{INVALID_OUTPUT}: {second}"
+            if fields is None:
+                failed += 1
+                sink.emit(
+                    stage=stage,
+                    level="WARN",
+                    message=f"Caption not refined after two tries: {item.caption[:60]!r}",
+                    reason=f"The LLM's output was invalid twice: {reason}",
+                    suggested_action="Nothing to do: the raw caption is kept and the row stays "
+                    "accepted, with this reason in refine_reason.",
+                )
+            else:
+                refined += 1
+            pending[item.key] = RefineOutcome(fields, reason)
+            done += 1
+            if len(pending) >= commit_every:
+                flush()
+        flush()
+    except BaseException:
+        with contextlib.suppress(Exception):  # the original exception says why the job stopped
+            flush()
+        raise
+    return RefineReport(refined=refined, failed=failed, retries=retries, commits=commits)
