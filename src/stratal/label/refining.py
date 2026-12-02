@@ -22,8 +22,12 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from stratal.mon.sink import EventSink
 
-ALGORITHM_VERSION = 1
-"""Bump when a change here can change a refined caption; it is part of the cache key."""
+ALGORITHM_VERSION = 2
+"""Bump when a change here can change a refined caption; it is part of the cache key.
+
+1 covered the stand-in loops (no retries; a check run on 2026-12-01 also marked some captions
+failed on purpose), 2 the first real ``refine_items`` (2026-12-02): nothing refined under 1
+is reused."""
 INVALID_OUTPUT = "invalid_output"
 
 Subject = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
