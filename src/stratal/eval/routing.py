@@ -1,18 +1,20 @@
 """How well the router classified a labelled request set (LLM-3.1.AC1, ADR-0025 rule 6).
 
-👤 :func:`routing_report` is the owner's (SPEC §9.1, evaluation). The set's file format and
-its reading are the agent's. Tests: ``tests/unit/test_LLM_3_1_routing_report.py``.
+👤 :func:`routing_report` is the owner's unit (SPEC §9.1, evaluation), written by the agent at
+the owner's request on 2026-12-02 ("Do it yourself"). The set's file format and its reading
+are the agent's. Tests: ``tests/unit/test_LLM_3_1_routing_report.py``.
 """
 
 import hashlib
 import json
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from stratal.eval.report_stats import Interval
+from stratal.eval.report_stats import Interval, wilson_interval
 
 ROUTES = ("llm", "rag", "image_gen", "captioner", "translator", "images", "assistant")
 """Every route (ADR-0025 rule 3)."""
@@ -92,5 +94,35 @@ def routing_report(
        holds no zero counts.
     5. ``ValueError`` when the two sequences differ in length, are empty, or an expected
        route is not in ``routes`` (a typo in a label must not count as a miss).
+
+    How: one pass counting (expected, got) pairs; everything else is read from those counts,
+    so the totals add up by construction. Only ``expected`` is checked against ``routes``:
+    the router's answer may be anything, and a strange one is a miss worth seeing.
     """
-    raise NotImplementedError("LLM-3.1: owner unit, ADR-0025")
+    if len(expected) != len(got):
+        raise ValueError(f"{len(expected)} labels but {len(got)} answers")
+    if not expected:
+        raise ValueError("nothing to score")
+    unknown = sorted({e for e in expected if e not in routes})
+    if unknown:
+        raise ValueError(f"labels not among the routes: {unknown}")
+    pairs = Counter(zip(expected, got, strict=True))
+    correct = sum(n for (e, g), n in pairs.items() if e == g)
+    per_route = {
+        route: RouteScore(
+            total=sum(n for (e, _), n in pairs.items() if e == route),
+            correct=pairs[(route, route)],
+        )
+        for route in routes
+        if any(e == route for e, _ in pairs)
+    }
+    confusion: dict[str, dict[str, int]] = {route: {} for route in per_route}
+    for (e, g), n in sorted(pairs.items()):
+        confusion[e][g] = n
+    return RoutingReport(
+        total=len(expected),
+        correct=correct,
+        accuracy=wilson_interval(correct, len(expected), confidence=confidence),
+        per_route=per_route,
+        confusion=confusion,
+    )
