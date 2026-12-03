@@ -69,6 +69,9 @@ class Observed:
     capacity_cores: float
     loader_workers: int
     disk_read_mb_s: float
+    compact_rows: bool = False
+    """The job trains from a table's or text's compact files (ADR-0023), read a batch at a
+    time in the main process: more loader workers are not the lever there."""
 
 
 @dataclass(frozen=True)
@@ -90,6 +93,7 @@ def observe(
     cpu_cores: list[float | None],
     loader_workers: int,
     logical_cpus: int,
+    compact_rows: bool = False,
 ) -> Observed:
     """Means over the window. A figure with no readings is ``None``."""
     return Observed(
@@ -99,6 +103,7 @@ def observe(
         capacity_cores=float(min(1 + max(loader_workers, 0), max(logical_cpus, 1))),
         loader_workers=loader_workers,
         disk_read_mb_s=_mean(disk_read) or 0.0,
+        compact_rows=compact_rows,
     )
 
 
@@ -127,7 +132,12 @@ def diagnose(
             f"Data loading is the bottleneck: {gpu} while the job's CPU is at {cores}",
             f"The GPU waits for batches: the job's processes use "
             f"{seen.cpu_cores / seen.capacity_cores:.0%} of what they can.",
-            f"Increase DataLoader workers (now {seen.loader_workers}).",
+            (
+                "The model is likely too small to keep the GPU busy: try device auto (small "
+                "models often train faster on the CPU) or a larger batch."
+                if seen.compact_rows
+                else f"Increase DataLoader workers (now {seen.loader_workers})."
+            ),
         )
     if seen.disk_read_mb_s >= disk_threshold_mb_s:
         return Diagnosis(
@@ -177,6 +187,12 @@ def read_window(
         .order_by(EventRow.id.desc())
         .limit(1)
     )
+    compact = session.scalar(
+        select(EventRow.metrics["compact_rows"].astext)
+        .where(EventRow.job_id == job_id, EventRow.metrics.has_key("compact_rows"))
+        .order_by(EventRow.id.desc())
+        .limit(1)
+    )
     resumed = session.scalar(
         select(JobTransition.at)
         .where(JobTransition.job_id == job_id, JobTransition.to_state == "running")
@@ -191,5 +207,6 @@ def read_window(
         cpu_cores=list(process),
         loader_workers=int(workers) if workers and workers.isdigit() else 0,
         logical_cpus=os.cpu_count() or 1,
+        compact_rows=compact == "true",
     )
     return Window(seen, running_for)
