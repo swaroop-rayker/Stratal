@@ -62,3 +62,20 @@ def test_MON_3_2_expected_resource_follows_the_mon_3_table() -> None:
     assert expected("train", "cpu") == ("cpu",), "tiny models train on the CPU"
     assert expected("ingest", "cpu") == ("disk", "cpu")
     assert expected("clean", "cpu") == ("cpu", "ram")
+
+
+def test_MON_3_2_a_table_run_is_not_told_to_add_workers() -> None:
+    """A table's or text's compact rows are read a batch at a time in the main process
+    (ADR-0023): the advice is the device or the batch, not loader workers."""
+    seen = observe(
+        gpu=[5.0] * 30,
+        disk_read=[1.0] * 30,
+        cpu_cores=[3.28] * 30,
+        loader_workers=0,
+        logical_cpus=16,
+        compact_rows=True,
+    )
+    found = diagnose(seen, queue="gpu", running_for_s=120.0, disk_threshold_mb_s=50.0)
+    assert found is not None and found.code == "diag_data_loading"
+    assert "DataLoader workers" not in found.action
+    assert "device auto" in found.action and "larger batch" in found.action

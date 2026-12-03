@@ -40,7 +40,7 @@ from typing import Any, cast
 import torch
 from sqlalchemy.orm import Session
 from torch import nn
-from torch.utils.data import DataLoader, default_collate
+from torch.utils.data import DataLoader
 
 from stratal.build.io import TRAIN_VRAM_FRACTION, image_shape
 from stratal.build.shapes import Shape
@@ -66,7 +66,7 @@ from stratal.runtime.stages import StageResult, StageRun
 from stratal.storage.blobs import BlobStore
 from stratal.train import checkpoint as ckpt
 from stratal.train import device, table_prep, table_stream, weights
-from stratal.train.compact_rows import CompactRows, expand_batch
+from stratal.train.compact_rows import CompactRows, as_batch, expand_batch
 from stratal.train.config import TrainConfig
 from stratal.train.data import EpochOrder, LabelledImages, split_items
 from stratal.train.memory import TrainingState, suggest_batch_size, training_oom_error
@@ -144,13 +144,6 @@ def _head_prefix(model: nn.Module) -> str:
     return last + "."
 
 
-def _expand(prep: table_prep.TablePrep, items: list[Any]) -> Any:
-    """A table's collate step: stack the compact rows, then expand one-hot columns
-    (ADR-0023 rule 6). Module level, so a loader's worker processes can pickle it."""
-    x, y = default_collate(items)
-    return expand_batch(prep, x), y
-
-
 def _loader(
     dataset: Any,
     *,
@@ -186,7 +179,9 @@ class _Run:
         self.rows_dir = self.folder.parent / ROWS_DIR
         """A table's or text's compact files (ADR-0023 rule 8): kept across a pause, a
         handoff or a wait, deleted when the run ends."""
-        self.collate: Callable[[list[Any]], Any] | None = None
+        self.collate: Callable[[Any], Any] | None = None
+        self.expand: Callable[[torch.Tensor], torch.Tensor] | None = None
+        """A table's one-hot expansion (ADR-0023 rule 6), applied on the training device."""
         """A table's collate step, which expands one-hot columns; ``None`` otherwise."""
         self.trial: Any = None
         """For an ``hpo_trial`` job: its link to the study (ADR-0018 rules 5 to 7)."""
@@ -397,7 +392,8 @@ class _Run:
             key, lambda split: table_stream.encode_compact(prep, manifest, split, self.rows_dir)
         )
         self.train, self.val, self.test = (CompactRows(files[s]) for s in ("train", "val", "test"))
-        self.collate = partial(_expand, prep)
+        self.collate = as_batch
+        self.expand = partial(expand_batch, prep)
         self.input = Shape("vector", (prep.width,))
         self.shape = self.input.dims
 
@@ -432,6 +428,7 @@ class _Run:
             ),
         )
         self.train, self.val, self.test = (CompactRows(files[s]) for s in ("train", "val", "test"))
+        self.collate = as_batch
         self.input = Shape("tokens", (length,), vocab=size)
         self.shape = self.input.dims
 
@@ -466,6 +463,7 @@ class _Run:
                 "val_rows": len(self.val),
                 "classes": len(self.classes),
                 "loader_workers": self.workers,
+                "compact_rows": isinstance(self.train, CompactRows),
             },
         )
         self._attach_lineage(model)
@@ -558,7 +556,7 @@ class _Run:
             grad_norm = torch.zeros((), device=self.device)
             for batch_index, (x, y) in enumerate(loader, start=first):
                 self._stop_if_asked(model, optimizer, scheduler, state, position)
-                x = x.to(self.device, non_blocking=True)
+                x = self._on_device(x, non_blocking=True)
                 y = y.to(self.device, non_blocking=True)
                 optimizer.zero_grad(set_to_none=True)
                 out_of_memory = False
@@ -786,7 +784,7 @@ class _Run:
         batches: list[tuple[torch.Tensor, torch.Tensor]] = []
         while len(batches) < count:
             for x, y in loader:
-                batches.append((x, y))
+                batches.append((self.expand(x) if self.expand else x, y))
                 if len(batches) == count:
                     break
         return batches
@@ -797,6 +795,13 @@ class _Run:
         return result
 
     # ------------------------------------------------------------------ helpers
+    def _on_device(self, x: torch.Tensor, *, non_blocking: bool = False) -> torch.Tensor:
+        """A batch's inputs on the training device, a table's one-hot columns expanded
+        there: the compact batch is 8 numbers a row where the expanded one can be thousands,
+        so the copy is small and the expansion runs on the GPU when there is one."""
+        x = x.to(self.device, non_blocking=non_blocking)
+        return self.expand(x) if self.expand is not None else x
+
     def _stop_if_asked(
         self,
         model: nn.Module,
@@ -879,7 +884,7 @@ class _Run:
             for x, y in loader:
                 if self.ctx.stop_request() == "cancel":  # a pause waits for the epoch's end
                     raise JobCancelled(self.ctx.job_id)
-                x, y = x.to(self.device), y.to(self.device)
+                x, y = self._on_device(x), y.to(self.device)
                 logits = model(x)
                 out = logits.squeeze(1) if regression else logits
                 total_loss += float(loss_fn(out, y)) * len(y)
@@ -986,7 +991,7 @@ class _Run:
         )
         with torch.no_grad():
             for x, y in loader:
-                logits = model(x.to(self.device)).float().cpu()
+                logits = model(self._on_device(x)).float().cpu()
                 if self.task == "regression":
                     assert self.prep is not None
                     guess += [self.prep.unscale(float(v)) for v in logits.squeeze(1)]

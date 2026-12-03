@@ -76,6 +76,32 @@ class CompactRows(Dataset):
         y = torch.from_numpy(np.array(targets[index]))
         return x, y
 
+    def __getitems__(self, indices: list[int]) -> tuple[torch.Tensor, torch.Tensor]:
+        """A whole batch in one read: the rows at ``indices``, in that order, stacked
+        (``(B, width)`` inputs and ``(B,)`` targets), equal to stacking ``rows[i]`` for each
+        index. PyTorch's ``DataLoader`` calls this instead of ``rows[i]`` once per row, so a
+        batch costs one fancy-indexed copy out of the mapping, not B Python calls. The
+        loader's ``collate_fn`` must then take the pair as it is: :func:`as_batch`."""
+        order = np.asarray(indices, dtype=np.int64)
+        if order.size and (order.min() < 0 or order.max() >= self.file.rows):
+            raise IndexError(f"rows {int(order.min())}..{int(order.max())} of {self.file.rows}")
+        if self._inputs is None:
+            self._open()
+        inputs: Any = self._inputs
+        targets: Any = self._targets
+        x = torch.from_numpy(np.ascontiguousarray(inputs[order]))
+        if self.file.input_type == "int32":
+            x = x.long()
+        y = torch.from_numpy(np.ascontiguousarray(targets[order]))
+        return x, y
+
+
+def as_batch(batch: tuple[torch.Tensor, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
+    """The ``collate_fn`` for a ``DataLoader`` over :class:`CompactRows`: the batch read by
+    ``__getitems__`` is already stacked, so it passes through. (PyTorch's default collate
+    would stack the pair itself.) Module level, so worker processes can pickle it."""
+    return batch
+
 
 def expand_batch(prep: TablePrep, x: torch.Tensor) -> torch.Tensor:
     """A batch of compact table rows ``(B, compact_width(prep))`` as the vectors
