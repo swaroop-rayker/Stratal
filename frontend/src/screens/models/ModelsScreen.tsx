@@ -29,6 +29,7 @@ const ROLE_STAGES: Record<string, string[]> = {
   clip: ["label", "filter"],
   embedding: ["chunk", "index"],
   llm: [],
+  llm_base: ["qlora"],
 };
 
 /** Lineages with a version in ``state`` (the API's filter), counted from the full list. */

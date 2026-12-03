@@ -94,6 +94,7 @@ def test_REG_1_1_a_trained_version_traces_to_its_exact_dataset_version_and_confi
     detail = _get(api, f"/model-versions/{job['model_version_id']}")
     stage_config = job["stages"][0]["config"]
     assert (detail["state"], detail["weights_status"]) == ("trained", "present")
+    assert (detail["weights_kind"], detail["base_model"]) == ("full", None)
     assert detail["job_id"] == job["id"]
     assert detail["dataset_version_id"] == version, "REG-1.1.AC1: the exact data"
     assert detail["config"] == stage_config, "REG-1.1.AC1: the exact config"

@@ -402,6 +402,10 @@ class EvalReport(Base):
 
 VERSION_STATES = ("base", "partial", "trained")
 WEIGHTS_STATUSES = ("present", "deleting", "weights_deleted")
+WEIGHTS_KINDS = ("full", "adapter", "pulled")
+"""``full``: every version before M13b. ``adapter``: only LoRA's weights (REG-1.3).
+``pulled``: a lineage's base that is a pulled model, referenced, not copied (ADR-0014
+Addendum B rule 12)."""
 
 
 class ModelLineage(Base):
@@ -435,6 +439,13 @@ class ModelVersion(Base):
             "weights_status <> 'present' OR (weights_path IS NOT NULL "
             "AND weights_bytes IS NOT NULL) OR state = 'partial'",
             name="ck_model_versions_present_has_files",
+        ),
+        CheckConstraint(
+            _one_of("weights_kind", WEIGHTS_KINDS), name="ck_model_versions_weights_kind"
+        ),
+        CheckConstraint(
+            "weights_kind = 'full' OR base_model IS NOT NULL",
+            name="ck_model_versions_base_model_named",
         ),
         Index("ix_model_versions_lineage_created", "lineage_id", "created_at"),
         Index(
@@ -471,6 +482,10 @@ class ModelVersion(Base):
     weights_path: Mapped[str | None] = mapped_column(Text)
     """Relative to the data folder: ``registry/<lineage>/<version>``."""
     weights_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    weights_kind: Mapped[str] = mapped_column(Text, server_default="full", default="full")
+    """``full``, ``adapter`` or ``pulled`` (WEIGHTS_KINDS)."""
+    base_model: Mapped[str | None] = mapped_column(Text)
+    """For ``adapter`` and ``pulled``: the pulled model, ``<catalog name>@<revision>``."""
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     trained_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

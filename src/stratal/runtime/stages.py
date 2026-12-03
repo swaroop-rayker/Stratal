@@ -66,7 +66,7 @@ from stratal.mon.sink import EventSink
 from stratal.runtime.context import JobContext
 from stratal.runtime.gpu_lease import gpu_lease
 from stratal.storage.derivations import KIND_CLIP_IMAGE, PgDerivationCache
-from stratal.train.config import TrainConfig
+from stratal.train.config import QloraConfig, TrainConfig
 
 Queue = Literal["cpu", "gpu"]
 
@@ -989,6 +989,17 @@ def _run_train(run: StageRun) -> StageResult:
 
 
 register(StageDef("train", "gpu", TrainConfig, _run_train))
+
+
+def _run_qlora(run: StageRun) -> StageResult:
+    """QLoRA of the LLM (LLM-5.1, ADR-0014 Addendum B). PyTorch, PEFT and bitsandbytes load
+    only here, in the GPU worker."""
+    from stratal.train import qlora_stage
+
+    return qlora_stage.run_qlora(run)
+
+
+register(StageDef("qlora", "gpu", QloraConfig, _run_qlora))
 
 
 def _run_train_classical(run: StageRun) -> StageResult:

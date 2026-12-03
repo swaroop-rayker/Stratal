@@ -34,8 +34,8 @@
 | M12b | Streaming training | – | M | Done 2026-11-28 |
 | M12c | Housekeeping and model choice | – | M | Done 2026-12-01 |
 | M13 | Router, tools, caption refinement | 3 | L | Merged 2026-12-02: phase 3 accepted, tagged `phase-3`; M14's plan waits for approval |
-| M13b | QLoRA | 3 | M | Split from M13 2026-12-01 |
-| M14 | Text→image and LoRA | 4 | L | Outline |
+| M13b | QLoRA | 3 | M | Done (merged into `main` 2026-12-03; held-out loss 3.587 → 1.945 on dolly15k) |
+| M14 | Text→image and LoRA | 4 | L | Planned (K1 to K16 approved 2026-12-02); after M13b |
 | M15 | Translation, chat UI, polish | 5 | L | Outline |
 
 ## Design gates (run alongside the backend milestones)
@@ -987,16 +987,23 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 - [x] G3 for M13's screens (SCR-12 Auto 2026-12-01; SCR-02, SCR-03, SCR-06 and the assistant on SCR-12 2026-12-02; what was not seen live is listed in each report)
 - [x] Demo: in Auto mode, a corpus question, a general one, an image to caption and a translation (`route_unavailable`); Ollama stopped, and its fallback; refine coco1k's captions and read the comparison; ask the assistant for the best F1 on a dataset (2026-12-02, through the API with the real models: the corpus question to RAG with a citation, the general one to the LLM in 0.4 s, a coco1k photo captioned by Florence-2 by rule, the translation `route_unavailable`, "dogs at night" over coco10k's 9,838 images, the assistant's 0.3106 with nothing unverified; Ollama stopped: RAG gave its passages with no answer, the LLM `llm_unavailable`, after E-032 was found and fixed; coco1k refined and compared, `job_0190`, `job_0191`)
 - [x] Docs updated (learning notes) (2026-12-02: `Decisions.md` §33, `sys-design.md` §5r; not in git). The full gate in one run passed the same day after E-032 and E-033: format, lint, types, unit 790, ml 92, frontend 253, integration 283, integration (ml) 15, PyTorch 126
-- [ ] M14 detailed and approved by the owner (the kickoff plan, K1 to K16, given on 2026-12-02; its approval is still open)
+- [x] M14 detailed and approved by the owner (the kickoff plan, K1 to K16, approved 2026-12-02, "approved and M13b first. then M14"; written below as *Phase 4 in detail*)
 - [x] Owner's OK to merge; tag `phase-3` (2026-12-02, "Yes, merge and push"; OC-18: the tag comes before LLM-5.1)
 
 ---
 
 ## M13b — QLoRA
 
-**Size** M · **Branch** `m13b-qlora` · **Serves** LLM-5.1 (P2) · Split from M13 on 2026-12-01 (the owner, "Approve all"). It comes after M13 and before M14.
+**Size** M · **Branch** `m13b-qlora` · **Serves** LLM-5.1 (P2) · Split from M13 on 2026-12-01 (the owner, "Approve all"). It comes after M13 and before M14: the owner kept that order on 2026-12-02 ("M13b first. then M14"), against the agent's proposal to move it after M14.
 
 **Before starting:** the downloads approved; spike S-12; ADR-0014 Addendum B approved.
+
+**Decided 2026-12-02** (the owner, "yes, download it"):
+
+- **Data:** databricks-dolly-15k (CC BY-SA 3.0, 12.5 MiB, `databricks/databricks-dolly-15k` at `bdd27f4d94b9c1f951818a7da7fd7aeea5dbff1a`), ingested as an `instruction_pairs` dataset and split as any version (DATA-5.3); the held-out loss is on its test split. An adapter trained on it is treated as CC BY-SA too. Not chosen: pairs made from LABEL-1.6's refinements.
+- **Base:** `Qwen/Qwen3-1.7B` at `70d244cc86ccca08cf5af4e1e306ecf908b1ad5e` (Apache-2.0, not gated), its bf16 safetensors (3,890 MiB with the tokenizer), the model Ollama's GGUF was made from, through the allow-list and `models pull`.
+- **Libraries:** peft 0.21.3 (0.22.0 was under two weeks old), accelerate 1.16.0 (PEFT requires it) and bitsandbytes 0.50.2 in the `gpu` extra; Stratal's own training loop, not TRL. M14 reuses all three.
+- **Owner units 👤:** the held-out loss and the VRAM handling, as above; handed to the agent on 2026-12-03 ("You write them") with the batching and the out-of-memory error.
 
 **Scope**
 
@@ -1005,9 +1012,83 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 
 **Done when**
 
-- [ ] S-12 reported; ADR-0014 Addendum B approved
-- [ ] `test_LLM_5_1_*` (P2): held-out loss after QLoRA is below the base's
-- [ ] Docs updated; owner's OK to merge
+- [x] S-12 reported; ADR-0014 Addendum B approved (Addendum B accepted 2026-12-03, "Approve as proposed"; S-12 reported 2026-12-02, `docs/spikes/S-12-qlora.md`: the stop rule is not triggered; 512 tokens, rank 8, bf16 embeddings: NFR-1 peak 4,610 MiB, 0.39 s a step, 1.6 GB of host memory; the Addendum is next)
+- [x] Owner stubs, contracts, strict expected-failure tests and fakes (2026-12-03): `stratal.train.qlora_state` (`QloraState` open and close, `token_batches`, `qlora_oom_error`), `stratal.train.qlora_eval` (`held_out_loss`), `QloraConfig`; tests `test_LLM_5_1_token_batches.py`, `…_qlora_oom.py` (dev), `…_held_out_loss.py` (torch), `tests/gpu/test_LLM_5_1_qlora_state.py` (a tiny Qwen3 built from a config); fakes in `stratal.testing.fake_qlora`, checked by `test_LLM_5_1_fakes.py`
+- [x] 👤 The owner's units written and their markers removed (handed to the agent on 2026-12-03, "You write them"; ADR-0012): `token_batches` and `qlora_oom_error` 12 passed (dev), `held_out_loss` 4 (torch), `QloraState` open and close 3 on the card, RUN-1.4's unload test unchanged
+- [x] `test_LLM_5_1_*` (P2): held-out loss after QLoRA is below the base's (2026-12-03: `tests/integration/test_LLM_5_1_qlora.py` on a tiny Qwen3, 3 passed: an adapter registered on the pulled base, a kill and a pause resumed, `/predict` and the base's removal refused, a lineage purge leaving `models/`; live on dolly15k, `job_0204`: 11,245 train pairs, 1 epoch, 732 updates in 52.6 min, **held-out loss 3.587 → 1.945** on 1,411 test pairs (96,753 answer tokens), adapter `mv_a7d8c997ffb6` 34.9 MB, NFR-1 peak 2.66 GB)
+- [x] Docs updated (2026-12-03: API, DATA_MODEL, ARCHITECTURE, DECISIONS, ERRORS E-034, ADR-0014 Addendum B's As built, learning notes; a version's detail now carries `weights_kind` and `base_model`, as API.md said, 5b0ab12). The full gate passed on 2026-12-03 before main's table-loader fix (7cd2c31), the version fields and the training view's score tile (0296e63) came in; after them: dev 805 passed, the two changed integration files 9 passed on the GPU image, the frontend's typecheck, lint, 257 tests and build
+- [x] Owner's OK to merge (2026-12-03, "Yes, merge and push")
+
+---
+
+## Phase 4 in detail (M14)
+
+| | |
+|---|---|
+| Status | **Approved by the owner on 2026-12-02** ("approved and M13b first. then M14"): K1 to K16 as recommended below, the downloads, the safety checker left out. M14 starts after M13b's merge, on a new `m14-img-lora` branch from `main` |
+| Done when (SPEC §2) | LoRA trained on the phase-1 dataset; before/after samples + CLIP score |
+| Requirements | IMG-1.1, IMG-1.2 (P0); IMG-1.3, IMG-1.4, REG-1.3 (P1). MON-3.1's Fine-tuning row; `image_gen` in *Auto*; NFR-1, NFR-2 and NFR-4 measured in the acceptance run |
+| Owner units 👤 | Not answered at the kickoff, so the owner's by default: `train_lora_steps` (IMG-1.2), `LoraTrainingState` open and close (IMG-1.2, RUN-1.4, RUN-1.5), `generate_batches` (IMG-1.1), `compare_generations` (IMG-1.3). Asked again at M14's start |
+
+### Decisions (approved 2026-12-02)
+
+| # | Decision |
+|---|---|
+| K1 | `stable-diffusion-v1-5/stable-diffusion-v1-5` at `451f4fe16113bff5a5d2269ed5ad43b0592e9a14`, fp16 files only (unet 1,639.5 MiB, text encoder 234.7, VAE 159.6, tokenizer and configs about 1.5; about 2,036 MiB). CreativeML OpenRAIL-M, not gated; its use restrictions carry to adapters and images. No safety checker. Fallback if S-14 fails: `nota-ai/bk-sdm-small` (a download, asked first) |
+| K2 | diffusers 0.43.0; PEFT, accelerate and bitsandbytes as M13b locks them; Stratal's own training loop in its runtime. Not used: diffusers' example scripts, TRL, xformers (PyTorch's SDPA), kohya. torchao 0.18.0's `AdamW8bit` if bitsandbytes fails |
+| K3 | Generation is a short GPU job, kind `generate`, in `worker-gpu`; process exit frees VRAM; `inference` keeps 1,550 MiB. While a job holds the GPU, a chat generation gets `gpu_busy` naming it. S-14 also measures the alternative (SD held in `inference`) |
+| K4 | Weights load straight to the GPU; latents and text embeddings are cached by an `encode` stage so training holds only the UNet and the LoRA. A peak within 10 % of a container's limit comes back to the owner as an ADR-0007 table; a sum above 9 GB is an NFR-2 change |
+| K5 | Job kind `lora`, stages `encode` (cached by dataset version, base revision and resolution) and `train`, both on the GPU queue. Rank 8, alpha 8 on the UNet's attention projections, no text-encoder LoRA; fp16 autocast with a GradScaler, LoRA weights in fp32. Checkpoints in safetensors and JSON every N steps and at least every 5 minutes; resume replays batches and noise from (seed, epoch) and (seed, step). Pause, stall, heat and out-of-memory as RUN-1.2 to RUN-1.7; samples of 4 fixed prompts every N steps |
+| K6 | coco10k's split version, train split, raw Florence-2 captions; coco1k for spikes and tests. Not refined captions (LABEL-1.7), not COCO's human captions (not in the manifest) |
+| K7 | IMG-1.3: 100 test-split captions × 2 seeds, base and LoRA with the same prompt, seed, scheduler (DPM-Solver++, 25 steps, guidance 7.5) and 512 px. CLIP ViT-B/32 (pulled) cosine against the prompt; second measure, CLIP image against the real photo of that caption. Means, paired difference with a 95 % interval, better/same/worse counts, a sample grid. An `img_compare` job after each LoRA run and on demand; shown on SCR-11's version page |
+| K8 | IMG-1.4's bundle: `manifest.json`, 512 px JPEG crops, `captions.jsonl`, `ATTRIBUTION.txt`, pinned `requirements.txt`, `run.py` with the same training module, a README. The remote pulls SD 1.5 at the pinned revision and checks hashes. Excluded and tested by an allow-list: weights, `.env`, keys, `docker/certs`, database contents, other rows, originals, absolute paths. Import refuses unsafe zips, non-safetensors, unknown bundles, mismatched rank, targets, base, names or shapes, NaN or Inf, oversize; then a smoke generation and registration with `trained_remotely`. A `remote_runs` table; no new job state |
+| K9 | IMG-1.4.AC1 is tested by `run.py` in an isolated process (bundle folder only, no database, outbound refused, a tiny random UNet), plus one real Kaggle or Colab run by the owner (S-16). The account is the owner's |
+| K10 | REG-1.3: `model_versions` gains `weights_kind` (`full`, `adapter`) and `base_model`; a LoRA lineage's base is a reference to the pulled model; versions store only the adapter. REG-2.8 extended to pulled models: REG-1.5's removal and the purge refuse SD 1.5 while an adapter depends on it (ADR-0015 addendum) |
+| K11 | The router's `image_gen` node hands off; `api` creates the `generate` job and streams its progress and image into the chat. The classifier is unchanged, so LLM-3.1's 47 of 50 stands. When *Images* and *Generate* are each other's runner-up, the answer offers *Generate instead* or *Search instead*. `translator` keeps `route_unavailable` |
+| K12 | Generated images in `generated/<session>/<request>/` with a `generations` row (prompt, negative prompt, seed, steps, guidance, scheduler, model and revision, adapter, time, VRAM peak); deleted with their chat and by the purge, not swept as blobs |
+| K13 | SCREENS.md v8, then hi-fi G2: SCR-12 *Generate* mode and Auto's `image_gen` (*Images* renamed *Search images*); an "Image LoRA (SD 1.5)" kind in the *Train a model* drawer and SCR-09 with *This laptop* or *Kaggle/Colab bundle*; SCR-04's Fine-tuning view and the export job's page; SCR-11's adapter versions, before/after report, *Import LoRA…* and dependants on `/models`. No new screen for bundles |
+| K14 | Proposed SPEC rows: OC-19 (IMG-1.3 as K7), OC-20 (IMG-1.4.AC1 as K9), OC-21 (NFR-7 covers phase-4 local features), OC-22 (NFR-4: same seed and model give the same image here; two LoRA runs' last-100-step losses within 2 % and CLIP means within 0.005; `encode` and bundle IDs stable) |
+| K15 | Defaults: DPM-Solver++, 25 steps, guidance 7.5, 512×512, one image (up to 4), one generator per image, the seed stored and shown |
+| K16 | Size L, in four parts: generation and REG-1.3; LoRA training; IMG-1.3; bundles. Bundles may become M14b if the account question holds them up; `phase-4` is tagged after them |
+
+### Spikes
+
+- **S-14 — Generation (half a day, first).** In `worker-gpu`, and in a copy limited like `inference`: VRAM peak at 512 px with batches of 1 and 4; seconds per image at 20, 25 and 30 steps; cold start; `memory.peak` loading and generating; the card back at baseline; a sheet of 20 coco1k test prompts. **Stop rule:** 512 px with batch 1 not under 5.5 GB within `worker-gpu`'s limit → ask about bk-sdm-small or 384 px.
+- **S-15 — LoRA training (one day).** bitsandbytes on CUDA 13.2 (reused from S-12), else torchao. 512/r8/b1, 512/r4/b1, 384/r8/b2, 384/r4/b1: VRAM, step time, RAM, checkpoint size and save time, a resume giving the same loss; 300 steps on coco1k with a 10-prompt before/after sheet. **Stop rule:** none under 5.5 GB at ≤ 3 s a step → local LoRA is a smoke run and the real run goes through IMG-1.4; both 8-bit optimizers failing → ask the owner.
+- **S-16 — Remote round trip (the owner, once bundles exist).** One bundle on Kaggle or Colab. **Stop rule:** not working there in an afternoon → the bundle is fixed; nothing local changes.
+
+### Architecture to settle first
+
+| ADR | Covers |
+|---|---|
+| ADR-0026 Image generation and LoRA | K3 to K7, K11, K12, K15; ADR-0007 revised if the spikes need it |
+| ADR-0027 Remote offload bundles | K8, K9 |
+| ADR-0015 Addendum B | K10: adapters as deltas, pulled models as parents |
+
+ADR-0014 Addendum B stays M13b's (QLoRA).
+
+## M14 — Text→image and LoRA
+
+**Size** L · **Branch** `m14-img-lora` · **Serves** IMG-1.1, IMG-1.2, IMG-1.3, IMG-1.4, REG-1.3; MON-3.1's Fine-tuning row; the phase-4 done-definition
+
+**Before starting:** M13b merged; S-14 and S-15 reported; ADR-0026, ADR-0027 and ADR-0015 Addendum B approved; OC-19 to OC-22 entered; SCREENS.md v8 approved.
+
+**Done when**
+
+- [ ] Spikes reported; ADRs approved; OC-19 to OC-22 entered; SCREENS.md v8 approved
+- [ ] Owner stubs, strict expected-failure tests and fakes delivered; the units written and their markers removed
+- [ ] `test_IMG_1_1_*`: a 512 px image within the VRAM limit, the peak logged; same seed, same image; offline
+- [ ] `test_IMG_1_2_*`: a short coco1k run completes locally; pause and resume match; out of memory fails cleanly; fp16, gradient checkpointing and 8-bit Adam in the config and events; a kill test (NFR-5)
+- [ ] `test_IMG_1_3_*`: statistics on planted scores match hand-computed values; the report is generated
+- [ ] `test_IMG_1_4_*`: the bundle's allow-list; each import refusal; the isolated round trip; one real Kaggle or Colab run (S-16)
+- [ ] `test_REG_1_3_*`: an adapter version under 100 MB, no full copy; removal and purge refused while adapters depend on SD 1.5
+- [ ] `test_MON_3_1_*` (Fine-tuning messages, samples), `test_LLM_3_2_*` (only `translator` unavailable), `test_NFR_9_*` (IMG-1.1, IMG-1.2) updated
+- [ ] Phase-4 acceptance (`tests/acceptance/test_M14_img_acceptance.py`): a LoRA on coco10k, the IMG-1.3 report and grid, NFR-1, NFR-2 and NFR-4 (as OC-22) measured; README *Phase-4 acceptance*
+- [ ] G2 and G3 for every changed screen
+- [ ] Demo: generate in chat, train a LoRA and watch its samples, read the before/after, export, import
+- [ ] Docs (ARCHITECTURE, DATA_MODEL, API, ERRORS, DECISIONS, the ADRs' As built; learning notes)
+- [ ] The full gate in one run
+- [ ] Owner's OK to merge; tag `phase-4`
 
 ---
 

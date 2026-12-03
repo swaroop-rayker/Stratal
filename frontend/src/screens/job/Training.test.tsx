@@ -4,7 +4,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 
 import type { Job, JobStage, StreamEvent } from "../../api/client";
-import { BenchPanel, deriveTraining, Epochs, StateBanner } from "./Training";
+import { BenchPanel, deriveTraining, Epochs, StateBanner, TrainingCharts } from "./Training";
 
 let uid = 0;
 function event(extra: Partial<StreamEvent>): StreamEvent {
@@ -56,6 +56,25 @@ describe("SCR-04 v2 training", () => {
 
     expect(data.baseline).toMatchObject({ epoch: 0, valLoss: 0.70038 });
     expect(data.epochs.map((e) => e.epoch)).toEqual([1]);
+  });
+
+  test("test_RUN_1_8_the_score_tile_shows_the_runs_own_metric_accuracy_or_rmse", () => {
+    const step = (n: number, m: Record<string, number>) => event({ type: "stage_progress", substage: "train", step: n, total: 60, message: "", metrics: { loss: 0.5, ...m } });
+    const regression = [step(10, { rmse: 3.14774 }), event({ substage: "validate", message: "", metrics: { epoch: 1, train_loss: 0.4, train_rmse: 1.16198, val_loss: 0.3, val_rmse: 1.11538 } })];
+    const data = deriveTraining(regression);
+    expect(data.score?.key).toBe("rmse");
+    expect(data.steps[0]?.score).toBe(3.14774);
+    expect(data.epochs[0]).toMatchObject({ trainScore: 1.16198, valScore: 1.11538 });
+    render(<TrainingCharts job={trainJob("completed")} data={data} />);
+    expect(screen.getByText("RMSE")).toBeTruthy();
+    expect(screen.getByText("3.148")).toBeTruthy();
+    expect(screen.getByText("1.115")).toBeTruthy();
+    expect(screen.queryByText("Accuracy")).toBeNull();
+
+    // Classification keeps accuracy in %; a run reporting both picks accuracy (SCORES' order).
+    const both = deriveTraining([step(10, { accuracy: 0.5, rmse: 2 }), validate(1)]);
+    expect(both.score?.key).toBe("accuracy");
+    expect(both.epochs[0]?.valScore).toBeCloseTo(0.56);
   });
 
   test("test_RUN_1_8_steps_epochs_checkpoints_pauses_and_the_benchmark_come_from_the_events", () => {

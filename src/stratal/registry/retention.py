@@ -718,6 +718,8 @@ def disk_report(session: Session, data_dir: Path, lineage_id: str) -> dict[str, 
                 parts["intermediate"] += size
     registry_bytes = 0
     for v in versions.values():
+        if v.weights_kind == "pulled":  # under models/, shared; never the lineage's (REG-1.3)
+            continue
         if v.weights_status == "present" and v.state != "partial":
             registry_bytes += v.weights_bytes or 0
             if v.id not in seen:

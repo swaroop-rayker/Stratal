@@ -19,6 +19,7 @@ USES: dict[Role, str] = {
     "clip": "Scores captions in the label stage and finds images in chat (LABEL-1.3, LLM-2.4)",
     "llm": "Answers in chat, with and without retrieval (LLM-1.1, LLM-2.1)",
     "embedding": "Builds RAG indexes and embeds chat questions (LLM-2.1)",
+    "llm_base": "The base QLoRA fine-tunes in 4-bit; adapters are stored on it (LLM-5.1)",
 }
 """What each role is used for, in Stratal's words."""
 
@@ -27,6 +28,7 @@ STOPS: dict[Role, str] = {
     "clip": "label stages, and image search in chat",
     "llm": "chat answers (LLM and RAG), and refining captions",
     "embedding": "building RAG indexes, and RAG questions in chat",
+    "llm_base": "QLoRA fine-tuning of the LLM (LLM-5.1)",
 }
 """What stops working while a model's files are gone."""
 
@@ -35,6 +37,7 @@ ROLE_STAGES: dict[Role, tuple[str, ...]] = {
     "clip": ("label", "filter", "caption_compare"),
     "llm": ("refine",),
     "embedding": ("chunk", "index"),
+    "llm_base": ("qlora",),  # ADR-0014 Addendum B rule 5
 }
 """Pipeline stages that load a model of each role: an active job with one of them uses it."""
 

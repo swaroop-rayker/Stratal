@@ -226,6 +226,16 @@ class PlanChanged(StratalError):
     http_status = 409
 
 
+class AdapterNotServable(StratalError):
+    """``/predict`` on an LLM adapter or its pulled base: the LLM is served by Ollama from a
+    GGUF file, and an adapter would first need converting (LLM-5.1, ADR-0014 Addendum B
+    rule 17)."""
+
+    code = "adapter_not_servable"
+    title = "Adapter not servable"
+    http_status = 422
+
+
 class ModelBusy(StratalError):
     """A downloaded model inference is answering with cannot be removed now (ADR-0024
     rule 6)."""

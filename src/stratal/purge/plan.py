@@ -594,6 +594,23 @@ def _plan_models(
 # ---------------------------------------------------------------------------- downloads
 
 
+def _adapters_on(session: Session, model: Any) -> list[str]:
+    """Adapter versions of ``model`` that still hold weights: present, being deleted, or a
+    paused run's checkpoint (REG-2.8b with the pulled model as parent)."""
+    rows = session.scalars(
+        select(ModelVersion.id).where(
+            ModelVersion.weights_kind == "adapter",
+            ModelVersion.base_model == f"{model.name}@{model.revision}",
+            or_(
+                ModelVersion.weights_status.in_(("present", "deleting")),
+                ModelVersion.state == "partial",
+            ),
+            ModelVersion.weights_status != "weights_deleted",
+        )
+    )
+    return sorted(str(r) for r in rows)
+
+
 def _plan_pretrained(session: Session, request: PurgeRequest, plan: Plan, data_dir: Path) -> None:
     names = sorted(set(request.pretrained))
     if not names:
@@ -614,6 +631,19 @@ def _plan_pretrained(session: Session, request: PurgeRequest, plan: Plan, data_d
         if not state.pulled and state.disk_bytes == 0:
             plan.blocked.append(
                 Blocked("pretrained", name, model.display, "not pulled: nothing to remove")
+            )
+            continue
+        adapters = _adapters_on(session, model)
+        if adapters:
+            plan.blocked.append(
+                Blocked(
+                    "pretrained",
+                    name,
+                    model.display,
+                    "adapters trained on it still have weights (REG-2.8b, ADR-0014 Addendum B "
+                    "rule 13)",
+                    adapters,
+                )
             )
             continue
         users = sorted({j for s in ROLE_STAGES[model.role] for j in stages.get(s, set())})

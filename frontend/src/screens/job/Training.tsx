@@ -24,7 +24,8 @@ function metrics(e: StreamEvent): Metrics {
 export interface StepPoint {
   step: number;
   loss: number | null;
-  accuracy: number | null;
+  /** The run's score metric at this step (see SCORES), whatever the task. */
+  score: number | null;
   lr: number | null;
   gradNorm: number | null;
   stepMs: number | null;
@@ -34,9 +35,28 @@ export interface StepPoint {
 export interface EpochPoint {
   epoch: number;
   trainLoss: number | null;
-  trainAccuracy: number | null;
+  trainScore: number | null;
   valLoss: number | null;
-  valAccuracy: number | null;
+  valScore: number | null;
+}
+
+/** The score metrics a run may report beside its loss, in the order one is chosen when a run
+ * reports several: classification's first, then regression's. ``percent`` shows it as a %. */
+export const SCORES: readonly { key: string; label: string; percent: boolean; higherIsBetter: boolean }[] = [
+  { key: "accuracy", label: "Accuracy", percent: true, higherIsBetter: true },
+  { key: "macro_f1", label: "Macro F1", percent: false, higherIsBetter: true },
+  { key: "f1", label: "F1", percent: false, higherIsBetter: true },
+  { key: "rmse", label: "RMSE", percent: false, higherIsBetter: false },
+  { key: "mae", label: "MAE", percent: false, higherIsBetter: false },
+  { key: "mse", label: "MSE", percent: false, higherIsBetter: false },
+  { key: "r2", label: "R²", percent: false, higherIsBetter: true },
+];
+
+export type Score = (typeof SCORES)[number];
+
+/** The first score in SCORES that these metrics carry, under ``prefix`` (``""``, ``val_``, ``train_``). */
+function scoreIn(m: Metrics, prefix: string): Score | null {
+  return SCORES.find((s) => num(m[`${prefix}${s.key}`]) !== null) ?? null;
 }
 
 export interface Checkpoint {
@@ -70,6 +90,8 @@ export interface TrainingData {
   /** A fine-tune's validation before step 1 (RUN-1.10.AC1): the val curves' starting point,
    * not an epoch done. */
   baseline: EpochPoint | null;
+  /** The score metric the run reports, from its first event that has one; null until then. */
+  score: Score | null;
 }
 
 const CHECKPOINT_END = /end of epoch (\d+)/;
@@ -77,7 +99,7 @@ const CHECKPOINT_IN = /in epoch (\d+), step (\d+)/;
 
 /** Everything SCR-04 v2 shows about a training run, from its events in order. */
 export function deriveTraining(events: StreamEvent[]): TrainingData {
-  const data: TrainingData = { steps: [], epochs: [], checkpoints: [], pauses: [], bench: null, baseline: null };
+  const data: TrainingData = { steps: [], epochs: [], checkpoints: [], pauses: [], bench: null, baseline: null, score: null };
   let heatSinceResume: number | null = null;
   let sawHeat = false;
   for (const e of events) {
@@ -101,7 +123,10 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
       data.steps.push({
         step: e.step,
         loss: num(m.loss),
-        accuracy: num(m.accuracy),
+        score: (() => {
+          data.score ??= scoreIn(m, "");
+          return data.score ? num(m[data.score.key]) : null;
+        })(),
         lr: num(m.learning_rate),
         gradNorm: num(m.grad_norm),
         stepMs: num(m.step_ms),
@@ -109,7 +134,9 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
       });
     } else if (e.substage === "validate") {
       const epoch = num(m.epoch);
-      const point = epoch === null ? null : { epoch, trainLoss: num(m.train_loss), trainAccuracy: num(m.train_accuracy), valLoss: num(m.val_loss), valAccuracy: num(m.val_accuracy) };
+      data.score ??= scoreIn(m, "val_") ?? scoreIn(m, "train_");
+      const key = data.score?.key;
+      const point = epoch === null ? null : { epoch, trainLoss: num(m.train_loss), trainScore: key ? num(m[`train_${key}`]) : null, valLoss: num(m.val_loss), valScore: key ? num(m[`val_${key}`]) : null };
       if (point && epoch === 0) data.baseline = point;
       else if (point) {
         data.epochs = data.epochs.filter((x) => x.epoch !== epoch);
@@ -349,7 +376,7 @@ function Key() {
 
 const fixed = (v: number | null, digits: number) => (v === null ? "—" : v.toFixed(digits));
 
-/** Region 5: loss and accuracy (train line, validation dots), learning rate, gradient norm
+/** Region 5: loss and the run's score metric (train line, validation dots), learning rate, gradient norm
  * and step time. Clicking any chart opens the table view with the same numbers. */
 export function TrainingCharts({ job, data }: { job: Job; data: TrainingData }) {
   const [table, setTable] = useState(false);
@@ -359,7 +386,11 @@ export function TrainingCharts({ job, data }: { job: Job; data: TrainingData }) 
   const perEpoch = epochs ? total / epochs : 1;
   const last = data.steps[data.steps.length - 1] ?? null;
   const lastEpoch = data.epochs[data.epochs.length - 1] ?? null;
-  const valAt = (key: "valLoss" | "valAccuracy") =>
+  const score = data.score;
+  const label = score?.label ?? "Score";
+  const scale = (v: number) => (score?.percent ? 100 * v : v);
+  const show = (v: number | null) => (v === null ? "—" : score?.percent ? `${(100 * v).toFixed(1)}%` : v.toFixed(3));
+  const valAt = (key: "valLoss" | "valScore") =>
     (data.baseline ? [data.baseline, ...data.epochs] : data.epochs).flatMap((e) => (e[key] !== null ? [[e.epoch * perEpoch, e[key]] as [number, number]] : []));
   const grads = data.steps.flatMap((p) => (p.gradNorm !== null ? [p.gradNorm] : []));
   const times = data.steps.flatMap((p) => (p.stepMs !== null ? [p.stepMs] : []));
@@ -378,21 +409,21 @@ export function TrainingCharts({ job, data }: { job: Job; data: TrainingData }) 
           </div>
           <TrainChart train={series(data.steps, "loss")} val={valAt("valLoss")} xMax={total} />
         </div>
-        <div className="tchart" {...toggle} aria-label={`Accuracy: train ${fixed(last?.accuracy !== null && last ? 100 * last.accuracy : null, 1)}%. Opens the table view.`}>
+        <div className="tchart" {...toggle} aria-label={`${label}: train ${show(last?.score ?? null)}${score ? (score.higherIsBetter ? ", higher is better" : ", lower is better") : ""}. Opens the table view.`}>
           <div className="k">
-            Accuracy<span className="spacer" />
+            {label}<span className="spacer" />
             <Key />
           </div>
           <div className="v">
-            {last?.accuracy !== null && last ? (100 * last.accuracy).toFixed(1) : "—"}
-            <small style={{ fontSize: "var(--fs-12)", color: "var(--text-muted)" }}>%</small>
+            {last?.score !== null && last ? (score?.percent ? (100 * last.score).toFixed(1) : last.score.toFixed(3)) : "—"}
+            {score?.percent ? <small style={{ fontSize: "var(--fs-12)", color: "var(--text-muted)" }}>%</small> : null}
           </div>
           <div className="d">
-            {lastEpoch?.valAccuracy !== null && lastEpoch ? <>val <b>{(100 * lastEpoch.valAccuracy).toFixed(1)}%</b> after epoch {lastEpoch.epoch}</> : "no validation yet"}
+            {lastEpoch?.valScore !== null && lastEpoch ? <>val <b>{show(lastEpoch.valScore)}</b> after epoch {lastEpoch.epoch}</> : score ? "no validation yet" : "no score reported yet"}
           </div>
           <TrainChart
-            train={series(data.steps, "accuracy").map(([x, y]) => [x, 100 * y])}
-            val={valAt("valAccuracy").map(([x, y]) => [x, 100 * y])}
+            train={series(data.steps, "score").map(([x, y]) => [x, scale(y)])}
+            val={valAt("valScore").map(([x, y]) => [x, scale(y)])}
             xMax={total}
           />
         </div>
@@ -423,8 +454,8 @@ export function TrainingCharts({ job, data }: { job: Job; data: TrainingData }) 
                 <th className="r">Epoch</th>
                 <th className="r">Train loss</th>
                 <th className="r">Val loss</th>
-                <th className="r">Train accuracy</th>
-                <th className="r">Val accuracy</th>
+                <th className="r">Train {score ? label : "score"}</th>
+                <th className="r">Val {score ? label : "score"}</th>
               </tr>
             </thead>
             <tbody>
@@ -433,8 +464,8 @@ export function TrainingCharts({ job, data }: { job: Job; data: TrainingData }) 
                   <td className="r">{e.epoch}</td>
                   <td className="r">{fixed(e.trainLoss, 4)}</td>
                   <td className="r">{fixed(e.valLoss, 4)}</td>
-                  <td className="r">{e.trainAccuracy !== null ? `${(100 * e.trainAccuracy).toFixed(1)}%` : "—"}</td>
-                  <td className="r">{e.valAccuracy !== null ? `${(100 * e.valAccuracy).toFixed(1)}%` : "—"}</td>
+                  <td className="r">{show(e.trainScore)}</td>
+                  <td className="r">{show(e.valScore)}</td>
                 </tr>
               ))}
             </tbody>
