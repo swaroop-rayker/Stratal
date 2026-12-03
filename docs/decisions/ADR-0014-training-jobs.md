@@ -305,3 +305,19 @@
   - The owner's units are tested to their contracts (rule 15).
 - **Time:** one epoch of dolly's train split (about 11,000 pairs within 512 tokens) is roughly 1.7 million tokens before padding, so about 25–30 minutes of GPU time at S-12's rate (an estimate). Chat is refused with `gpu_busy` meanwhile.
 - **M14** reuses rule 12's columns and rule 13's guards for SD 1.5 and its LoRA (K10), and this checkpoint format for its 8-bit AdamW.
+
+### As built (M13b, 2026-12-03)
+
+- **Built as decided.** The owner's units were written by the agent at the owner's request (ADR-0012). Commits `79390b9` (units), `3c3fef8` (stage, registry, guards), `dc491bb` (rule 19's measure).
+- **Rule 7:** transformers 5.23 deprecates `gradient_checkpointing_enable`, so `open()` calls `activation_checkpointing_enable` with the same arguments. PEFT still calls the old name internally and warns.
+- **Rule 12:** the migration is `af86e8281ea3`. The base row's `weights_bytes` is the pulled model's 4,063,515,592 bytes, for the record. Lineage totals and REG-2.11's disk report count it as 0.
+- **Rule 16:** the load and unload go through the VRAM manager, so they are MON-3.3 events ("Loaded Qwen3-1.7B in 4-bit + LoRA rank 8 to GPU (1.3 GB, 21.5 s)").
+- **Rule 19:** `job_0204`'s process RSS peaked at 2.86 GB, and `worker-gpu`'s cgroup sat at its 2,650 MiB limit (`memory.events` `max` 22,706, no OOM and no kill). Both count the weights file's mapped pages and page cache. The stage now samples `RssAnon` at each progress report and records `peak_anon_mb`, and the finish message says what the container's peak includes.
+- **Live, on dolly15k** (`ds_5f7730b1d682`, `job_0204`, defaults):
+  - 11,245 train and 1,411 test pairs within 512 tokens; 749 and 88 left out.
+  - 732 updates (one epoch) in 52.6 min, about 3.9 s an update, 560 tokens/s. That is twice the estimate, because real batches carry padding and lengths vary, where S-12's were packed full.
+  - NFR-1 peak 2,572 MiB reserved + 90 MiB context; the GPU at 69–73 °C.
+  - **Held-out loss 3.587 → 1.945** over 96,753 answer tokens (LLM-5.1.AC1).
+  - The adapter `mv_a7d8c997ffb6` is 34.9 MB, its base `mv_417c84e28f49` the pulled model.
+  - Much of the fall is the model learning dolly's short, direct answers; it says little about new knowledge.
+
