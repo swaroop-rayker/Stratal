@@ -1,6 +1,6 @@
 # ADR-0014 — Training jobs: checkpoints, pause and resume, device choice
 
-**Status:** Accepted by the owner on 2026-11-17, as proposed (M8). Addendum A (fine-tuning, RUN-1.10) accepted by the owner on 2026-11-20 ("Approve both").
+**Status:** Accepted by the owner on 2026-11-17, as proposed (M8). Addendum A (fine-tuning, RUN-1.10) accepted by the owner on 2026-11-20 ("Approve both"). Addendum B (QLoRA, LLM-5.1, M13b) proposed 2026-12-03.
 
 ## Context
 
@@ -123,3 +123,185 @@
 - API.md gains the three fields, `POST /jobs/validate`, the codes `init_from_type`, `init_from_task`, `init_from_input`, `init_from_output`, `init_from_spec`, `freeze_invalid` and `freeze_unsupported`, and the epoch-0 history entry.
 - `test_RUN_1_10_*`: AC1 (epoch 0 equals the parent's val loss; the parent recorded); AC2 (frozen parameters and BatchNorm buffers unchanged, the others changed); AC3 (each mismatch refused naming both values; `reset_head` re-initialises only the head); plus rule 4's table and text cases, a study with `init_from`, and a resume that does not reload the parent.
 - SCR-09 v2's fine-tuning part is built and checked at Gate 3; SCR-11 v2 shows the parent and *Fine-tune…*.
+
+## Addendum B — QLoRA of the LLM (LLM-5.1, M13b), proposed 2026-12-03
+
+**Status:** Proposed 2026-12-03, waiting for the owner. Written from spike [S-12](../spikes/S-12-qlora.md) (2026-12-02). Amends [ADR-0015](ADR-0015-model-registry-and-retention.md) for adapters and pulled bases (rules 9 to 13), which M14's ADR-0015 Addendum B then extends to SD 1.5; and [ADR-0022](ADR-0022-corpora-and-retrieval.md) rule 2 (the pairs' adapter, rule 3).
+
+### Context
+
+- **LLM-5.1 (P2):** QLoRA fine-tuning of the LLM on instruction pairs. AC1: the held-out loss improves over the base's.
+- **Decided on 2026-12-02:**
+  - the data is databricks-dolly-15k;
+  - the base is `qwen3-1.7b`'s bf16 safetensors (role `llm_base`), pulled and verified;
+  - peft 0.21.3, accelerate 1.16.0 and bitsandbytes 0.50.2;
+  - Stratal's own training loop, not TRL;
+  - the held-out loss and the VRAM handling are the owner's units.
+- **What S-12 measured** (RTX 4050, `worker-gpu` at 2,650 MiB):
+  - the 4-bit load takes 1,266 MiB on the card and 650 MiB of host memory;
+  - 512 tokens per step at rank 8 peaks at 4,610 MiB (NFR-1 counting) with the embeddings kept in bf16, against 5,270 MiB with PEFT's fp32 preparation;
+  - a step takes 0.39 s;
+  - host memory peaks at 1.6 GB;
+  - more than 512 tokens per step runs out of memory: the 151,936-word vocabulary's logits are the cost;
+  - adapter and 8-bit optimizer checkpoints reload exactly, and a resume matches within tolerance;
+  - dolly's pairs have a median of 116 tokens, and 93.7 % fit in 512.
+- **The pairs' adapter** (`qwen_chat_format`) lacks the empty `<think>\n\n</think>\n\n` that Qwen3's template writes before an answer when thinking is off, which is how Ollama serves it (S-12).
+- **What exists:** the `train` job kind and stage (rules 1 to 10), the registry and retention (ADR-0015), REG-1.5's removal of pulled models with its guards (ADR-0024), and dolly in `sources/dolly15k`, not yet ingested.
+
+### Decision
+
+#### The data
+
+1. **dolly is a dataset like any other.**
+   - It runs `ingest → clean_text → split` as `instruction_pairs` (DATA-5.3), with `input_field: context` and `output_field: response`.
+   - The split is the default 80/10/10, by row key and seed. Its test split is the held-out set.
+   - Nothing in the dataset depends on a tokenizer. Version IDs follow DATA-3.2 as usual.
+2. **Token lengths are the training stage's business.**
+   - Each pair is rendered and tokenized at the start of a run.
+   - A pair longer than `max_tokens` (default 512) is left out, never cut, so no answer is truncated.
+   - How many were left out, per split, is in the run's events and metrics ("Left out 813 of 12,008 train pairs over 512 tokens").
+   - The test split uses the same rule, and the base's loss is computed on the same pairs.
+3. **Rendering is the model's own template**, with `enable_thinking=False`, from the pulled tokenizer.
+   - `qwen_chat_format` (ADR-0022 rule 2) is corrected to write the empty think block, so SCR-03's displayed `chat_format` is what the model is trained on and served with.
+   - A test checks it against the tokenizer's template.
+   - `chat_format` is made when rows are read, not stored, so no version ID changes.
+4. **Training is on the answer only.**
+   - Labels mask the user's turn and the template's tokens up to the answer. Loss is counted on the answer's tokens and the closing `<|im_end|>`.
+   - The held-out loss counts the same tokens (rule 14).
+
+#### The run
+
+5. **QLoRA is a `train` job with its own stage, `qlora`.** `TrainRequest` gains a third choice, `qlora: QloraConfig`, beside `config` (a network) and `classical`. It runs on the GPU queue, under the lease and the 0.85 cap, in one child process (rule 1, ADR-0006). `ROLE_STAGES["llm_base"]` becomes `("qlora",)`, so REG-1.5 refuses to remove the base while a run uses it.
+6. **`QloraConfig`**, every field recorded with the run (NFR-4):
+
+   | Field | Default | Range | Note |
+   |---|---|---|---|
+   | `base` | `qwen3-1.7b` | an `llm_base` model on the allow-list | read-only in M13b, since there is one |
+   | `rank` | 8 | 1–64 | LoRA on every linear layer of every block (`q`, `k`, `v`, `o`, `gate`, `up`, `down`) |
+   | `alpha` | 16 | 1–256 | |
+   | `dropout` | 0.05 | 0–0.5 | |
+   | `max_tokens` | 512 | 64–1,024 | rule 2 |
+   | `token_budget` | 512 | 64–1,024 | tokens per step (rule 8) |
+   | `accumulate` | 8 | 1–64 | steps per optimizer update |
+   | `epochs` | 1 | 1–10 | |
+   | `learning_rate` | 2e-4 | (0, 1e-2] | |
+   | `schedule` | `cosine` | `constant`, `cosine` | with `warmup_steps` (default 20) |
+   | `seed` | 0 | ≥ 0 | data order, dropout, LoRA's initial weights |
+   | `checkpoint_every_s` | 300 | 1–3,600 | as rule 5 |
+
+7. **The model on the card** (the owner's VRAM unit, rule 15):
+   - The base loads in NF4 with double quantization and bf16 compute, straight to the GPU.
+   - Its embeddings and norms stay bf16 and frozen. PEFT's `prepare_model_for_kbit_training` is not used, because it casts them to fp32 (S-12: +660 MiB, 27 % slower).
+   - Gradient checkpointing is on, with `enable_input_require_grads`.
+   - Only the LoRA weights train, in fp32, with bnb's `AdamW8bit`.
+   - The KV cache is off.
+8. **Batches by token budget, not by count** (the owner's batching, rule 15):
+   - Each epoch's order is a permutation seeded by (seed, epoch), as rule 5.
+   - Pairs are then grouped in that order into batches whose padded size (longest × count) stays within `token_budget`.
+   - A batch is never re-sorted, so a resume can rebuild it.
+   - With the default, a step holds about four median pairs. S-12's worst case, one full 512-token pair, fits.
+9. **Out of memory is a clean failure** (RUN-1.5, rule 10).
+   - The run fails with the suggestion to lower `token_budget` (and `max_tokens` if it is above the budget).
+   - The stage never lowers it itself, because that would change the result.
+
+#### Checkpoints and resume
+
+10. **A checkpoint holds:**
+    - the LoRA weights;
+    - the 8-bit optimizer's state, flattened to safetensors keys such as `12/__bnb_optimizer_quant_state__/state1`, with its scalars in JSON (S-12);
+    - the schedule;
+    - the random states;
+    - the epoch, the batch index and the position inside the accumulation.
+
+    It is written every `checkpoint_every_s` and at each epoch's end, through a temporary name, and only the latest is kept (rule 5, REG-2.6). It is about 51 MB at rank 8. Nothing is pickled (NFR-8). A resume rebuilds the epoch's batches from (seed, epoch) and continues at the saved index. It matches within NFR-4's tolerance, not bit for bit: the 4-bit kernels' backward pass is not deterministic (S-12), and `deterministic: true` does not change that, so `QloraConfig` has no such field.
+11. **Pause, stall, heat and sleep** work as for any run (rules 6 and 7). The model is loaded again on resume: about 5 s warm, 23 s cold.
+
+#### The registry (amends ADR-0015)
+
+12. **A pulled model can be a lineage's base.**
+    - `model_versions` gains `weights_kind`: `full` (every version so far, the default in the migration), `adapter` or `pulled`.
+    - It also gains `base_model`, the catalog name and revision (`qwen3-1.7b@70d244cc…`), required for the other two kinds.
+    - A QLoRA lineage is keyed by base model and revision, the stage, and the dataset's slug. It is named like "Qwen3-1.7B · QLoRA · dolly15k".
+    - Its base row is `pulled`: `weights_path` points at `models/qwen3-1.7b/<revision>`, and no weights are copied (REG-1.3).
+    - Each run's version is an `adapter`. Its folder holds only `adapter_model.safetensors`, `adapter_config.json` (PEFT's layout) and the run's config, about 33 MB at rank 8 (REG-1.3.AC1).
+13. **What may delete what.**
+    - Retention never deletes a base (REG-2.1), and a `pulled` base's files are not the registry's anyway.
+    - A lineage's purge (REG-3.1) removes its rows and adapter folders, never `models/`.
+    - REG-1.5's removal of a pulled model is refused while any `adapter` version that depends on it has weights `present`, `deleting` or a partial run. This is REG-2.8b, as ADR-0015 Addendum A rule 3 reads it, with the pulled model as the parent. The refusal names the adapters.
+    - Disk use per lineage (REG-2.11) counts the adapters and checkpoints. The base shows as "pulled, 3.9 GB, shared" and is not added to the lineage's total.
+
+#### Evaluation
+
+14. **The held-out loss** (the owner's unit; LLM-5.1.AC1).
+    - It is the mean cross-entropy per answer token over every test-split pair within `max_tokens`. Tokens are summed over all pairs and divided once, not averaged per pair.
+    - It is computed for the base (the adapter disabled) before step 1, and for the adapter after the last step, on the same pairs.
+    - Both are stored on the version as `metrics.held_out_loss` and `metrics.base_held_out_loss`, with the token count.
+    - The epoch-0 entry in the history shows the base's (as Addendum A rule 9 does).
+    - AC1 holds when the adapter's is below the base's.
+
+#### Who writes what (ADR-0012)
+
+15. **Owner units 👤**, with stubs, strict expected-failure tests and fakes first:
+
+    | Unit | Contract |
+    |---|---|
+    | `held_out_loss(model, batches) -> HeldOutLoss` (`stratal.train.qlora_eval`) | Rule 14: sums answer-token cross-entropy and counts tokens over every batch; returns the mean, the tokens and the pairs. Eval mode, no gradients; the model's train mode is restored. Tested on planted logits against hand-computed values |
+    | `QloraState` open and close (`stratal.train.qlora_state`), VRAM handling | Rule 7: open loads the base under the cap, attaches LoRA, builds the optimizer, and returns the trainable count; close leaves PyTorch's allocated memory at the baseline measured before open (RUN-1.4.AC1). Out of memory becomes `training_oom_error` with rule 9's suggestion |
+    | `token_batches(lengths, budget, seed, epoch) -> list[list[int]]` (same module), batching | Rule 8: every index once per epoch; no batch's longest × count over the budget; the same batches for the same arguments; a pair alone over the budget is the caller's error |
+
+    Everything else is the agent's: the config and request, the stage around the units, rendering and masking, checkpoints, the registry columns and guards, events, the migration, and the docs.
+
+#### Monitoring, serving, screens
+
+16. **MON-3.1's Fine-tuning row:**
+    - "Loading Qwen3-1.7B in 4-bit + LoRA rank 8 (1.27 GB)";
+    - "Gradient checkpointing on";
+    - "Left out 813 pairs over 512 tokens";
+    - "Held-out loss of the base: 2.41 (1,032 pairs, 98,410 tokens)";
+    - "Step 400/3,100 · saving adapter".
+
+    Its metrics are loss, learning rate, VRAM headroom, step time, tokens/s and adapter size. VRAM and RAM come from telemetry as usual.
+17. **Serving the adapter waits.**
+    - LLM-5.1 asks for the held-out loss, not for chat.
+    - `/predict` on an adapter version is refused with `adapter_not_servable` (422). It names the reason: the LLM is served by Ollama from a GGUF file, and an adapter would first need converting.
+    - REG-1.4's "an endpoint for each registered model" is met by that clear refusal, not by an answer. If the owner wants answers now, the alternative is in the table below.
+18. **No screen changes in M13b.**
+    - A run starts through `POST /jobs` (or the CLI).
+    - SCR-04's training view, SCR-07 and SCR-11 show it with the generic fields they already have: loss, step time, versions, weights size.
+    - SCR-11's adapter display ("delta on Qwen3-1.7B @70d244cc", size in MB) is M14's K13 and comes with its G1 and G2.
+
+#### Memory
+
+19. **No limits change.** S-12's anonymous peak is 1.6 GB of `worker-gpu`'s 2,650 MiB.
+    - The cgroup's own peak also counts the page cache from reading the 3.3 GB weights file, which the kernel reclaims at the limit (S-12: no limit hit, no kill).
+    - The M13 scale test's "above 90 % of the limit fails" reads the cgroup peak. A QLoRA run therefore reads anonymous memory instead, and says so in its events.
+
+### Alternatives
+
+| Option | Why not |
+|---|---|
+| TRL's `SFTTrainer` with accelerate's loop | Its own checkpoints, logging and loop; pause, resume and events would have to be rebuilt around it (decided 2026-12-02) |
+| PEFT's `prepare_model_for_kbit_training` | +660 MiB and 27 % slower for the same loss (S-12); its fp32 embeddings buy nothing when they are frozen |
+| Cut pairs over `max_tokens` | A cut answer teaches the model to stop mid-sentence, and its held-out loss is not comparable |
+| Batches by count (e.g. 4 pairs) | Four long pairs overflow the card while four short ones waste it; the budget is what the card measures |
+| Loss on every token | Most of a pair is the question and the template; the adapter would be rewarded for predicting the user's words |
+| Copy the base into the registry as a `full` base | 3.9 GB duplicated per lineage; REG-1.3 asks for deltas only |
+| Serve the adapter in `inference` with the 4-bit base and PEFT | An answer path beside Ollama, about 1.3 GB on the card and more of `inference`'s memory; LLM-5.1 does not ask for it. Possible later, or through Ollama's adapter support once converted |
+| A `qlora` job kind | A third kind for one stage; `train` with a third request shape keeps SCR-07's filters and the registry's run lookup as they are |
+
+### Consequences
+
+- **One migration:** `model_versions.weights_kind` (default `full`, checked against the three) and `base_model` (required for `adapter` and `pulled`). Existing rows are unchanged. DATA_MODEL §4.12 and §9's phase-4 row change.
+- **API.md:**
+  - `TrainRequest.qlora` and `QloraConfig`;
+  - `adapter_not_servable`;
+  - the pulled-model refusal now names the adapters;
+  - the version row's `weights_kind` and `base_model`.
+- **`qwen_chat_format`** gains the empty think block, with a test against the tokenizer's template in the GPU image.
+- **Tests:**
+  - `test_LLM_5_1_*`: on a tiny Qwen3 built from a config with random weights (no download), a run trains, checkpoints, pauses, resumes and registers an adapter of MBs, and the held-out loss of base and adapter is stored. Live on dolly, the adapter's loss is below the base's (AC1).
+  - `test_REG_1_5_*`: the pulled base is refused while an adapter has weights.
+  - `test_REG_3_1_*`: a lineage's purge leaves `models/` alone.
+  - The owner's units are tested to their contracts (rule 15).
+- **Time:** one epoch of dolly's train split (about 11,000 pairs within 512 tokens) is roughly 1.7 million tokens before padding, so about 25–30 minutes of GPU time at S-12's rate (an estimate). Chat is refused with `gpu_busy` meanwhile.
+- **M14** reuses rule 12's columns and rule 13's guards for SD 1.5 and its LoRA (K10), and this checkpoint format for its 8-bit AdamW.
