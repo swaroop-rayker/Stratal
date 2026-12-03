@@ -116,7 +116,7 @@ def test_DATA_5_3_pairs_adapter_gives_the_chat_format() -> None:
     )
     assert qwen_chat_format(messages) == (
         "<|im_start|>user\nTurn this into JSON.\n\nA plane.<|im_end|>\n"
-        "<|im_start|>assistant\n{}<|im_end|>\n"
+        "<|im_start|>assistant\n<think>\n\n</think>\n\n{}<|im_end|>\n"
     )
 
 

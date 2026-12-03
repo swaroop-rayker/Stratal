@@ -235,11 +235,17 @@ class TrainRequest(BaseModel):
     classical: ClassicalConfig | None = Field(
         default=None,
         description="A classical model's run on a tabular split (ML-1.1, ADR-0019 rule 15); "
-        "it runs on the CPU queue. Give this or 'config'.",
+        "it runs on the CPU queue. Give this, 'config' or 'qlora'.",
+    )
+    qlora: QloraConfig | None = Field(
+        default=None,
+        description="QLoRA of the LLM on a split of instruction pairs (LLM-5.1, ADR-0014 "
+        "Addendum B); it runs on the GPU queue. Give this, 'config' or 'classical'.",
     )
 
     @model_validator(mode="after")
     def _one_kind(self) -> "TrainRequest":
-        if (self.config is None) == (self.classical is None):
-            raise ValueError("give exactly one of 'config' (a network) and 'classical'")
+        given = [x for x in (self.config, self.classical, self.qlora) if x is not None]
+        if len(given) != 1:
+            raise ValueError("give exactly one of 'config' (a network), 'classical' and 'qlora'")
         return self

@@ -18,7 +18,7 @@ from stratal.api import schemas
 from stratal.api.jobs import Db, Limit, Queue, Redis
 from stratal.api.problem import PROBLEM_JSON
 from stratal.core.bus import Bus
-from stratal.core.errors import DependencyUnavailable
+from stratal.core.errors import AdapterNotServable, DependencyUnavailable
 from stratal.core.settings import get_settings
 from stratal.registry import retention, store
 from stratal.runtime import jobs as job_service
@@ -292,7 +292,10 @@ class PredictRequest(BaseModel):
             "description": "gpu_busy, weights_deleted, weights_unreadable, not_servable or a "
             "partial version"
         },
-        422: {"description": "wrong_input: an input the version does not take"},
+        422: {
+            "description": "wrong_input: an input the version does not take; "
+            "adapter_not_servable: an LLM adapter or its pulled base (LLM-5.1)"
+        },
     },
 )
 def predict(
@@ -306,7 +309,15 @@ def predict(
     one is refused with ``gpu_busy`` (decision 2). Send the input the version takes: an
     image (``image_b64`` or ``blob``), a table ``record`` or a ``text``; another is
     ``wrong_input``. Classical models run on the CPU (ADR-0019 rules 20 and 21)."""
-    store.get_version(session, version_id)  # 404 here, before reaching the service
+    version = store.get_version(session, version_id)  # 404 here, before the service
+    if version.weights_kind != "full":
+        what = "an adapter" if version.weights_kind == "adapter" else "a pulled base"
+        raise AdapterNotServable(
+            f"{version_id} is {what} of the LLM ({version.base_model}); /predict serves "
+            "models trained in Stratal, and the LLM is served by Ollama from a GGUF file.",
+            suggested_action="Read the adapter's held-out loss on its version page; chat uses "
+            "the base LLM. Serving an adapter needs converting it first, which is not built.",
+        )
     status, payload = forward({"version_id": version_id, **body.model_dump(exclude_none=True)})
     if status >= 400:
         return JSONResponse(status_code=status, content=payload, media_type=PROBLEM_JSON)

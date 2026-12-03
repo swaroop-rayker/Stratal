@@ -41,7 +41,7 @@ from stratal.runtime.states import (
     record_creation,
     transition,
 )
-from stratal.train.config import TrainConfig, TrainRequest
+from stratal.train.config import QloraConfig, TrainConfig, TrainRequest
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{1,62}$")
 
@@ -403,6 +403,8 @@ def create_train_job(session: Session, request: TrainRequest) -> tuple[Job, Enqu
         ) from exc
     if request.classical is not None:
         return _create_classical_job(session, request.classical, version)
+    if request.qlora is not None:
+        return _create_qlora_job(session, request.qlora, version)
     assert request.config is not None
     resolved = check_network(session, version, request.config)
     return _create_network_job(session, version, resolved, kind="train", spec={"kind": "train"})
@@ -621,6 +623,56 @@ def _create_classical_job(
         dataset_id=version.dataset_id,
         input_version_id=version_id,
         queues={"train_classical": "cpu"},
+    )
+
+
+def _create_qlora_job(
+    session: Session, config: QloraConfig, version: DatasetVersion
+) -> tuple[Job, Enqueue]:
+    """QLoRA of the LLM on a split of instruction pairs, on the GPU queue (LLM-5.1, ADR-0014
+    Addendum B rule 5). The base must be pulled: a run never downloads (NFR-7)."""
+    from stratal.core.errors import ModelNotPulled
+    from stratal.core.settings import get_settings
+    from stratal.pretrained.catalog import local_path
+    from stratal.pretrained.status import models_dir
+
+    version_id = version.version_id
+    if version.dtype != stage_registry.INSTRUCTION_PAIRS or version.stage != "split":
+        made = f"a {version.stage} version of type {version.dtype or 'none'}"
+        raise ValidationFailed(
+            f"Version {version_id} is {made}; QLoRA needs a split of instruction pairs.",
+            suggested_action="Run an instruction-pairs pipeline through the split stage and "
+            "train on it.",
+            errors=[
+                FieldProblem(
+                    loc=["dataset_version"], msg="not an instruction-pairs split", code="invalid"
+                )
+            ],
+        )
+    try:
+        local_path(models_dir(get_settings().data_dir), config.base)
+    except ModelNotPulled as exc:
+        raise ValidationFailed(
+            exc.detail,
+            suggested_action=exc.suggested_action,
+            errors=[FieldProblem(loc=["qlora", "base"], msg="not pulled", code="not_pulled")],
+        ) from exc
+    resolved = config.model_dump(mode="json")
+    dataset = session.get(Dataset, version.dataset_id)
+    spec_json: dict[str, Any] = {
+        "kind": "train",
+        "dataset": dataset.slug if dataset is not None else None,
+        "dataset_version": version_id,
+        "stages": {"qlora": resolved},
+    }
+    return create_job_from_plan(
+        session,
+        kind="train",
+        spec=spec_json,
+        plan=[("qlora", resolved)],
+        dataset_id=version.dataset_id,
+        input_version_id=version_id,
+        queues={"qlora": "gpu"},
     )
 
 
@@ -1215,13 +1267,20 @@ def create_retrain_job(session: Session, version_id: str) -> tuple[Job, Enqueue]
             suggested_action="Re-train a trained version, or start a new run.",
         )
     model_spec: dict[str, Any] = dict(version.config.get("model") or {})
-    classical = model_spec.get("kind") == "sklearn"
-    request = TrainRequest(
-        kind="train",
-        dataset_version=version.dataset_version_id,
-        config=None if classical else TrainConfig.model_validate(version.config),
-        classical=ClassicalConfig.model_validate(version.config) if classical else None,
-    )
+    if version.weights_kind == "adapter":  # a QLoRA run (LLM-5.1, ADR-0014 Addendum B)
+        request = TrainRequest(
+            kind="train",
+            dataset_version=version.dataset_version_id,
+            qlora=QloraConfig.model_validate(version.config),
+        )
+    else:
+        classical = model_spec.get("kind") == "sklearn"
+        request = TrainRequest(
+            kind="train",
+            dataset_version=version.dataset_version_id,
+            config=None if classical else TrainConfig.model_validate(version.config),
+            classical=ClassicalConfig.model_validate(version.config) if classical else None,
+        )
     job, enqueue = create_train_job(session, request)
     job.spec = {**job.spec, "retrain_of": version_id}
     return job, enqueue

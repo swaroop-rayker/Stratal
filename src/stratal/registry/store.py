@@ -188,9 +188,14 @@ def add_base(
     weights_bytes: int,
     note: str | None = None,
     created_at: datetime | None = None,
+    pulled: tuple[str, str] | None = None,
 ) -> ModelVersion:
     """Record a lineage's base: its weights are already on disk (REG-2.1). A base is not
-    trained, so it has no ``trained_at``."""
+    trained, so it has no ``trained_at``.
+
+    ``pulled`` is ``(base_model, weights_path)`` for a base that is a pulled model, kept
+    where ``models pull`` put it and never copied (REG-1.3, ADR-0014 Addendum B rule 12):
+    ``base_model`` is ``<catalog name>@<revision>``, the path relative to the data folder."""
     base = ModelVersion(
         id=version_id,
         lineage_id=lineage.id,
@@ -200,8 +205,10 @@ def add_base(
         dataset_version_id=dataset_version_id,
         config=config,
         config_hash=config_hash,
-        weights_path=version_folder(lineage.id, version_id),
+        weights_path=pulled[1] if pulled else version_folder(lineage.id, version_id),
         weights_bytes=weights_bytes,
+        weights_kind="pulled" if pulled else "full",
+        base_model=pulled[0] if pulled else None,
         note=note,
         created_at=created_at or utc_now(),
     )
@@ -226,11 +233,14 @@ def record_run(
     weights_bytes: int | None = None,
     note: str | None = None,
     trained_at: datetime | None = None,
+    adapter_of: str | None = None,
 ) -> ModelVersion:
     """Create or update a run's version: ``partial`` at a pause, ``trained`` at the end.
 
     A partial version's weights are its run's checkpoint, so it has no folder of
     its own until the run completes. ``version_id`` is used only when the row is new.
+    ``adapter_of`` (``<catalog name>@<revision>``) makes it an ``adapter`` version: its
+    folder holds only the adapter's weights (REG-1.3, ADR-0014 Addendum B rule 12).
     """
     version = run_version(session, job_id)
     if version is None:
@@ -243,6 +253,8 @@ def record_run(
             config=config,
             config_hash=config_hash,
             weights_status="present",
+            weights_kind="adapter" if adapter_of else "full",
+            base_model=adapter_of,
             created_at=utc_now(),
         )
         session.add(version)
@@ -315,6 +327,8 @@ def latest_of(versions: Sequence[ModelVersion]) -> ModelVersion | None:
 
 def _on_disk(version: ModelVersion) -> int:
     if version.weights_status == "weights_deleted" or version.state == "partial":
+        return 0
+    if version.weights_kind == "pulled":  # the pulled model's files, shared, not the registry's
         return 0
     return version.weights_bytes or 0
 

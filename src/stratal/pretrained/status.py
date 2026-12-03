@@ -36,7 +36,7 @@ ROLE_STAGES: dict[Role, tuple[str, ...]] = {
     "clip": ("label", "filter", "caption_compare"),
     "llm": ("refine",),
     "embedding": ("chunk", "index"),
-    "llm_base": (),  # M13b's QLoRA stage joins with ADR-0014 Addendum B
+    "llm_base": ("qlora",),  # ADR-0014 Addendum B rule 5
 }
 """Pipeline stages that load a model of each role: an active job with one of them uses it."""
 

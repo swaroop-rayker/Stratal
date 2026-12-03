@@ -203,9 +203,17 @@ def chat_messages(record: dict[str, Any]) -> list[dict[str, str]]:
 
 
 def qwen_chat_format(messages: list[dict[str, str]]) -> str:
-    """Qwen3's chat format (ChatML), as the GGUF's template renders a plain exchange; shown on
-    SCR-03 and checked against the model's own template in M13."""
-    return "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages)
+    """Qwen3's chat format (ChatML) with thinking off, as its template renders a plain
+    exchange and as the model is served (``think: false``) and fine-tuned (ADR-0014 Addendum B
+    rule 3): an assistant's answer follows an empty think block. Shown on SCR-03; checked
+    against the pulled tokenizer's template by ``test_DATA_5_3_*`` in the GPU image."""
+    parts: list[str] = []
+    for m in messages:
+        content = m["content"]
+        if m["role"] == "assistant":
+            content = f"<think>\n\n</think>\n\n{content}"
+        parts.append(f"<|im_start|>{m['role']}\n{content}<|im_end|>\n")
+    return "".join(parts)
 
 
 # ---------------------------------------------------------------------------- chunk
