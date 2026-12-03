@@ -34,7 +34,7 @@
 | M12b | Streaming training | – | M | Done 2026-11-28 |
 | M12c | Housekeeping and model choice | – | M | Done 2026-12-01 |
 | M13 | Router, tools, caption refinement | 3 | L | Merged 2026-12-02: phase 3 accepted, tagged `phase-3`; M14's plan waits for approval |
-| M13b | QLoRA | 3 | M | In progress (S-12 reported, ADR-0014 Addendum B accepted 2026-12-03) |
+| M13b | QLoRA | 3 | M | Done (merged into `main` 2026-12-03; held-out loss 3.587 → 1.945 on dolly15k) |
 | M14 | Text→image and LoRA | 4 | L | Planned (K1 to K16 approved 2026-12-02); after M13b |
 | M15 | Translation, chat UI, polish | 5 | L | Outline |
 
@@ -1017,7 +1017,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 - [x] 👤 The owner's units written and their markers removed (handed to the agent on 2026-12-03, "You write them"; ADR-0012): `token_batches` and `qlora_oom_error` 12 passed (dev), `held_out_loss` 4 (torch), `QloraState` open and close 3 on the card, RUN-1.4's unload test unchanged
 - [x] `test_LLM_5_1_*` (P2): held-out loss after QLoRA is below the base's (2026-12-03: `tests/integration/test_LLM_5_1_qlora.py` on a tiny Qwen3, 3 passed: an adapter registered on the pulled base, a kill and a pause resumed, `/predict` and the base's removal refused, a lineage purge leaving `models/`; live on dolly15k, `job_0204`: 11,245 train pairs, 1 epoch, 732 updates in 52.6 min, **held-out loss 3.587 → 1.945** on 1,411 test pairs (96,753 answer tokens), adapter `mv_a7d8c997ffb6` 34.9 MB, NFR-1 peak 2.66 GB)
 - [x] Docs updated (2026-12-03: API, DATA_MODEL, ARCHITECTURE, DECISIONS, ERRORS E-034, ADR-0014 Addendum B's As built, learning notes; a version's detail now carries `weights_kind` and `base_model`, as API.md said, 5b0ab12). The full gate passed on 2026-12-03 before main's table-loader fix (7cd2c31), the version fields and the training view's score tile (0296e63) came in; after them: dev 805 passed, the two changed integration files 9 passed on the GPU image, the frontend's typecheck, lint, 257 tests and build
-- [ ] Owner's OK to merge
+- [x] Owner's OK to merge (2026-12-03, "Yes, merge and push")
 
 ---
 
