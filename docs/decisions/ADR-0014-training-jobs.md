@@ -1,6 +1,6 @@
 # ADR-0014 — Training jobs: checkpoints, pause and resume, device choice
 
-**Status:** Accepted by the owner on 2026-11-17, as proposed (M8). Addendum A (fine-tuning, RUN-1.10) accepted by the owner on 2026-11-20 ("Approve both"). Addendum B (QLoRA, LLM-5.1, M13b) proposed 2026-12-03.
+**Status:** Accepted by the owner on 2026-11-17, as proposed (M8). Addendum A (fine-tuning, RUN-1.10) accepted by the owner on 2026-11-20 ("Approve both"). Addendum B (QLoRA, LLM-5.1, M13b) accepted by the owner on 2026-12-03 ("Approve as proposed").
 
 ## Context
 
@@ -126,7 +126,7 @@
 
 ## Addendum B — QLoRA of the LLM (LLM-5.1, M13b), proposed 2026-12-03
 
-**Status:** Proposed 2026-12-03, waiting for the owner. Written from spike [S-12](../spikes/S-12-qlora.md) (2026-12-02). Amends [ADR-0015](ADR-0015-model-registry-and-retention.md) for adapters and pulled bases (rules 9 to 13), which M14's ADR-0015 Addendum B then extends to SD 1.5; and [ADR-0022](ADR-0022-corpora-and-retrieval.md) rule 2 (the pairs' adapter, rule 3).
+**Status:** Accepted by the owner on 2026-12-03, as proposed ("Approve as proposed"). Written from spike [S-12](../spikes/S-12-qlora.md) (2026-12-02). Amends [ADR-0015](ADR-0015-model-registry-and-retention.md) for adapters and pulled bases (rules 9 to 13), which M14's ADR-0015 Addendum B then extends to SD 1.5; and [ADR-0022](ADR-0022-corpora-and-retrieval.md) rule 2 (the pairs' adapter, rule 3).
 
 ### Context
 

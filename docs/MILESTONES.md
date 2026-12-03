@@ -34,7 +34,7 @@
 | M12b | Streaming training | – | M | Done 2026-11-28 |
 | M12c | Housekeeping and model choice | – | M | Done 2026-12-01 |
 | M13 | Router, tools, caption refinement | 3 | L | Merged 2026-12-02: phase 3 accepted, tagged `phase-3`; M14's plan waits for approval |
-| M13b | QLoRA | 3 | M | In progress (downloads approved 2026-12-02) |
+| M13b | QLoRA | 3 | M | In progress (S-12 reported, ADR-0014 Addendum B accepted 2026-12-03) |
 | M14 | Text→image and LoRA | 4 | L | Planned (K1 to K16 approved 2026-12-02); after M13b |
 | M15 | Translation, chat UI, polish | 5 | L | Outline |
 
@@ -1012,7 +1012,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 
 **Done when**
 
-- [ ] S-12 reported; ADR-0014 Addendum B approved (S-12 reported 2026-12-02, `docs/spikes/S-12-qlora.md`: the stop rule is not triggered; 512 tokens, rank 8, bf16 embeddings: NFR-1 peak 4,610 MiB, 0.39 s a step, 1.6 GB of host memory; the Addendum is next)
+- [x] S-12 reported; ADR-0014 Addendum B approved (Addendum B accepted 2026-12-03, "Approve as proposed"; S-12 reported 2026-12-02, `docs/spikes/S-12-qlora.md`: the stop rule is not triggered; 512 tokens, rank 8, bf16 embeddings: NFR-1 peak 4,610 MiB, 0.39 s a step, 1.6 GB of host memory; the Addendum is next)
 - [ ] `test_LLM_5_1_*` (P2): held-out loss after QLoRA is below the base's
 - [ ] Docs updated; owner's OK to merge
 
