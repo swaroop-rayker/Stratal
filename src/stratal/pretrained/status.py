@@ -19,6 +19,7 @@ USES: dict[Role, str] = {
     "clip": "Scores captions in the label stage and finds images in chat (LABEL-1.3, LLM-2.4)",
     "llm": "Answers in chat, with and without retrieval (LLM-1.1, LLM-2.1)",
     "embedding": "Builds RAG indexes and embeds chat questions (LLM-2.1)",
+    "llm_base": "The base QLoRA fine-tunes in 4-bit; adapters are stored on it (LLM-5.1)",
 }
 """What each role is used for, in Stratal's words."""
 
