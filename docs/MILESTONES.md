@@ -1016,7 +1016,8 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 - [x] Owner stubs, contracts, strict expected-failure tests and fakes (2026-12-03): `stratal.train.qlora_state` (`QloraState` open and close, `token_batches`, `qlora_oom_error`), `stratal.train.qlora_eval` (`held_out_loss`), `QloraConfig`; tests `test_LLM_5_1_token_batches.py`, `…_qlora_oom.py` (dev), `…_held_out_loss.py` (torch), `tests/gpu/test_LLM_5_1_qlora_state.py` (a tiny Qwen3 built from a config); fakes in `stratal.testing.fake_qlora`, checked by `test_LLM_5_1_fakes.py`
 - [x] 👤 The owner's units written and their markers removed (handed to the agent on 2026-12-03, "You write them"; ADR-0012): `token_batches` and `qlora_oom_error` 12 passed (dev), `held_out_loss` 4 (torch), `QloraState` open and close 3 on the card, RUN-1.4's unload test unchanged
 - [x] `test_LLM_5_1_*` (P2): held-out loss after QLoRA is below the base's (2026-12-03: `tests/integration/test_LLM_5_1_qlora.py` on a tiny Qwen3, 3 passed: an adapter registered on the pulled base, a kill and a pause resumed, `/predict` and the base's removal refused, a lineage purge leaving `models/`; live on dolly15k, `job_0204`: 11,245 train pairs, 1 epoch, 732 updates in 52.6 min, **held-out loss 3.587 → 1.945** on 1,411 test pairs (96,753 answer tokens), adapter `mv_a7d8c997ffb6` 34.9 MB, NFR-1 peak 2.66 GB)
-- [ ] Docs updated; owner's OK to merge
+- [x] Docs updated (2026-12-03: API, DATA_MODEL, ARCHITECTURE, DECISIONS, ERRORS E-034, ADR-0014 Addendum B's As built, learning notes; a version's detail now carries `weights_kind` and `base_model`, as API.md said, 5b0ab12). The full gate passed on 2026-12-03 before main's table-loader fix (7cd2c31), the version fields and the training view's score tile (0296e63) came in; after them: dev 805 passed, the two changed integration files 9 passed on the GPU image, the frontend's typecheck, lint, 257 tests and build
+- [ ] Owner's OK to merge
 
 ---
 
