@@ -1003,7 +1003,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 - **Data:** databricks-dolly-15k (CC BY-SA 3.0, 12.5 MiB, `databricks/databricks-dolly-15k` at `bdd27f4d94b9c1f951818a7da7fd7aeea5dbff1a`), ingested as an `instruction_pairs` dataset and split as any version (DATA-5.3); the held-out loss is on its test split. An adapter trained on it is treated as CC BY-SA too. Not chosen: pairs made from LABEL-1.6's refinements.
 - **Base:** `Qwen/Qwen3-1.7B` at `70d244cc86ccca08cf5af4e1e306ecf908b1ad5e` (Apache-2.0, not gated), its bf16 safetensors (3,890 MiB with the tokenizer), the model Ollama's GGUF was made from, through the allow-list and `models pull`.
 - **Libraries:** peft 0.21.3 (0.22.0 was under two weeks old), accelerate 1.16.0 (PEFT requires it) and bitsandbytes 0.50.2 in the `gpu` extra; Stratal's own training loop, not TRL. M14 reuses all three.
-- **Owner units 👤:** the held-out loss and the VRAM handling, as above, unless the owner hands them over.
+- **Owner units 👤:** the held-out loss and the VRAM handling, as above; handed to the agent on 2026-12-03 ("You write them") with the batching and the out-of-memory error.
 
 **Scope**
 
@@ -1014,7 +1014,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 
 - [x] S-12 reported; ADR-0014 Addendum B approved (Addendum B accepted 2026-12-03, "Approve as proposed"; S-12 reported 2026-12-02, `docs/spikes/S-12-qlora.md`: the stop rule is not triggered; 512 tokens, rank 8, bf16 embeddings: NFR-1 peak 4,610 MiB, 0.39 s a step, 1.6 GB of host memory; the Addendum is next)
 - [x] Owner stubs, contracts, strict expected-failure tests and fakes (2026-12-03): `stratal.train.qlora_state` (`QloraState` open and close, `token_batches`, `qlora_oom_error`), `stratal.train.qlora_eval` (`held_out_loss`), `QloraConfig`; tests `test_LLM_5_1_token_batches.py`, `…_qlora_oom.py` (dev), `…_held_out_loss.py` (torch), `tests/gpu/test_LLM_5_1_qlora_state.py` (a tiny Qwen3 built from a config); fakes in `stratal.testing.fake_qlora`, checked by `test_LLM_5_1_fakes.py`
-- [ ] 👤 The owner's units written and their markers removed (or handed to the agent)
+- [x] 👤 The owner's units written and their markers removed (handed to the agent on 2026-12-03, "You write them"; ADR-0012): `token_batches` and `qlora_oom_error` 12 passed (dev), `held_out_loss` 4 (torch), `QloraState` open and close 3 on the card, RUN-1.4's unload test unchanged
 - [ ] `test_LLM_5_1_*` (P2): held-out loss after QLoRA is below the base's
 - [ ] Docs updated; owner's OK to merge
 

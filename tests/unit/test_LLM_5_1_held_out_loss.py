@@ -5,7 +5,8 @@ per answer token, checked against values computed by hand on planted logits.
 
 Marker ``torch``: these run in ``worker-gpu`` (``check.ps1``'s torch step).
 
-👤 ``held_out_loss`` is the owner's; strict expected failures until it is written.
+👤 ``held_out_loss`` is the owner's unit, written by the agent at the owner's request on
+2026-12-03 (ADR-0012).
 """
 
 import math
@@ -18,7 +19,6 @@ torch = pytest.importorskip("torch")
 from stratal.train.qlora_eval import IGNORE, AnswerBatch, held_out_loss  # noqa: E402
 
 pytestmark = pytest.mark.torch
-OWNER = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="👤 ADR-0014 B")
 
 # Three-word vocabulary. Each position's logits depend only on that position's token, so
 # the expected values can be written out by hand.
@@ -54,7 +54,6 @@ def _batch(ids: list[list[int]], labels: list[list[int]]) -> AnswerBatch:
     )
 
 
-@OWNER
 def test_LLM_5_1_held_out_loss_is_causal_and_counts_answer_tokens_only() -> None:
     # Positions 0..3, tokens 0,1,2,1. Labels: only positions 2 and 3 are the answer.
     batch = _batch([[0, 1, 2, 1]], [[IGNORE, IGNORE, 2, 1]])
@@ -64,7 +63,6 @@ def test_LLM_5_1_held_out_loss_is_causal_and_counts_answer_tokens_only() -> None
     assert (result.tokens, result.pairs) == (2, 1)
 
 
-@OWNER
 def test_LLM_5_1_held_out_loss_weighs_every_token_once_across_batches() -> None:
     one = _batch([[0, 0]], [[IGNORE, 0]])  # one answer token
     three = _batch([[1, 2, 0, 1]], [[IGNORE, 2, 0, 1]])  # three answer tokens
@@ -76,7 +74,6 @@ def test_LLM_5_1_held_out_loss_weighs_every_token_once_across_batches() -> None:
     assert (result.tokens, result.pairs) == (4, 2)
 
 
-@OWNER
 def test_LLM_5_1_held_out_loss_runs_in_eval_mode_without_gradients_and_restores_mode() -> None:
     model = PlantedModel()
     model.train()
@@ -85,7 +82,6 @@ def test_LLM_5_1_held_out_loss_runs_in_eval_mode_without_gradients_and_restores_
     assert model.training
 
 
-@OWNER
 def test_LLM_5_1_held_out_loss_refuses_when_nothing_counts() -> None:
     with pytest.raises(ValueError):
         held_out_loss(PlantedModel(), [_batch([[0, 1]], [[IGNORE, IGNORE]])])
