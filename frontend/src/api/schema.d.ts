@@ -3455,6 +3455,13 @@ export interface components {
             weights_status: "present" | "deleting" | "weights_deleted";
             /** Weights Bytes */
             weights_bytes: number | null;
+            /**
+             * Weights Kind
+             * @enum {string}
+             */
+            weights_kind: "full" | "adapter" | "pulled";
+            /** Base Model */
+            base_model: string | null;
             /** Pinned */
             pinned: boolean;
             /** Parent Version Id */
@@ -3505,6 +3512,13 @@ export interface components {
             weights_status: "present" | "deleting" | "weights_deleted";
             /** Weights Bytes */
             weights_bytes: number | null;
+            /**
+             * Weights Kind
+             * @enum {string}
+             */
+            weights_kind: "full" | "adapter" | "pulled";
+            /** Base Model */
+            base_model: string | null;
             /** Pinned */
             pinned: boolean;
             /** Parent Version Id */
@@ -4134,6 +4148,98 @@ export interface components {
              * @description Catalog names of downloaded models: their files only.
              */
             pretrained?: string[];
+        };
+        /**
+         * QloraConfig
+         * @description Settings for the ``qlora`` stage (LLM-5.1, ADR-0014 Addendum B rule 6). Every field is
+         *     recorded with the run (NFR-4).
+         */
+        QloraConfig: {
+            /**
+             * Base
+             * @description The allow-listed base (role llm_base), loaded in 4-bit NF4.
+             * @default qwen3-1.7b
+             * @constant
+             */
+            readonly base: "qwen3-1.7b";
+            /**
+             * Rank
+             * @description LoRA rank on every linear layer.
+             * @default 8
+             */
+            rank: number;
+            /**
+             * Alpha
+             * @description LoRA scaling numerator.
+             * @default 16
+             */
+            alpha: number;
+            /**
+             * Dropout
+             * @description Dropout on LoRA's input.
+             * @default 0.05
+             */
+            dropout: number;
+            /**
+             * Max Tokens
+             * @description A pair rendered longer than this is left out, never cut (rule 2).
+             * @default 512
+             */
+            max_tokens: number;
+            /**
+             * Token Budget
+             * @description Tokens per step: a batch's longest pair times its pairs (rule 8).
+             * @default 512
+             */
+            token_budget: number;
+            /**
+             * Accumulate
+             * @description Steps per optimizer update.
+             * @default 8
+             */
+            accumulate: number;
+            /**
+             * Epochs
+             * @description Passes over the train split.
+             * @default 1
+             */
+            epochs: number;
+            /**
+             * Learning Rate
+             * @description Peak learning rate.
+             * @default 0.0002
+             */
+            learning_rate: number;
+            /**
+             * Schedule
+             * @description 'cosine' anneals to zero after the warm-up.
+             * @default cosine
+             * @enum {string}
+             */
+            schedule: "constant" | "cosine";
+            /**
+             * Warmup Steps
+             * @description Optimizer updates of linear warm-up.
+             * @default 20
+             */
+            warmup_steps: number;
+            /**
+             * Seed
+             * @description Data order, dropout and LoRA's initial weights.
+             * @default 0
+             */
+            seed: number;
+            /**
+             * Checkpoint Every S
+             * @description A checkpoint at each epoch's end and whenever this many seconds pass.
+             * @default 300
+             */
+            checkpoint_every_s: number;
+            /**
+             * Algorithm Version
+             * @default 1
+             */
+            readonly algorithm_version: number;
         };
         /** RNN */
         RNN: {
@@ -5604,8 +5710,10 @@ export interface components {
             dataset_version: string;
             /** @description A network's run (RUN-1.1). Give this or 'classical'. */
             config?: components["schemas"]["TrainConfig"] | null;
-            /** @description A classical model's run on a tabular split (ML-1.1, ADR-0019 rule 15); it runs on the CPU queue. Give this or 'config'. */
+            /** @description A classical model's run on a tabular split (ML-1.1, ADR-0019 rule 15); it runs on the CPU queue. Give this, 'config' or 'qlora'. */
             classical?: components["schemas"]["ClassicalConfig"] | null;
+            /** @description QLoRA of the LLM on a split of instruction pairs (LLM-5.1, ADR-0014 Addendum B); it runs on the GPU queue. Give this, 'config' or 'classical'. */
+            qlora?: components["schemas"]["QloraConfig"] | null;
         };
         /**
          * TrainValidation
@@ -7995,7 +8103,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description wrong_input: an input the version does not take */
+            /** @description wrong_input: an input the version does not take; adapter_not_servable: an LLM adapter or its pulled base (LLM-5.1) */
             422: {
                 headers: {
                     [name: string]: unknown;

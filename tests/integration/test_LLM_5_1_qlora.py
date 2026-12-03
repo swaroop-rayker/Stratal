@@ -155,6 +155,14 @@ def test_LLM_5_1_a_qlora_run_registers_an_adapter_on_the_pulled_base(
         assert lineage is not None and lineage.name == "Qwen3-1.7B · QLoRA · qlora-sums"
         folder = data / str(version_row.weights_path)
         version_id = version_row.id
+    # The version's detail says what its weights are and which base they need.
+    detail = api.client.get(f"/api/v1/model-versions/{version_id}").json()
+    assert (detail["weights_kind"], detail["base_model"]) == ("adapter", version_row.base_model)
+    base_detail = api.client.get(f"/api/v1/model-versions/{detail['parent_version_id']}").json()
+    assert (base_detail["weights_kind"], base_detail["base_model"]) == (
+        "pulled",
+        version_row.base_model,
+    )
     files = sorted(p.name for p in folder.iterdir())
     assert files == ["adapter_config.json", "adapter_model.safetensors", "run.json"]
     assert sum(p.stat().st_size for p in folder.iterdir()) < 5 * 2**20  # REG-1.3.AC1: MBs

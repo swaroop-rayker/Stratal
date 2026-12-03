@@ -20,7 +20,8 @@ function version(id: string, state: ModelVersion["state"], extra: Partial<ModelV
     pinned: false, parent_version_id: state === "base" ? null : "mv_3462e579d7dd", job_id: "job_0030", job_state: "completed",
     dataset_version_id: "ds_f8e67211dd94", config_hash: "ab".repeat(32), main_metric: state === "base" ? null : 0.84,
     note: null, created_at: "2026-11-18T05:30:00Z", trained_at: state === "base" ? null : "2026-11-18T05:31:00Z",
-    weights_deleted_by_job_id: null, retention_action: "keep", retention_reason: "latest (REG-2.2)", ...extra,
+    weights_deleted_by_job_id: null, retention_action: "keep", retention_reason: "latest (REG-2.2)",
+    weights_kind: "full", base_model: null, ...extra,
   };
 }
 

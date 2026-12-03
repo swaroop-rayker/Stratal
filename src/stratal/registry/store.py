@@ -377,6 +377,8 @@ def _version_row(
         "is_latest": version.id == latest_id,
         "weights_status": version.weights_status,
         "weights_bytes": version.weights_bytes,
+        "weights_kind": version.weights_kind,
+        "base_model": version.base_model,
         "pinned": version.id in pinned,
         "parent_version_id": version.parent_version_id,
         "job_id": version.job_id,

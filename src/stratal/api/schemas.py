@@ -638,6 +638,10 @@ class ModelVersion(_Model):
     weights_status: WeightsStatus
     weights_bytes: int | None
     """Null for a partial version: its weights are its run's checkpoint."""
+    weights_kind: Literal["full", "adapter", "pulled"]
+    """``full`` weights, an ``adapter`` (LoRA only) or a ``pulled`` base (LLM-5.1, REG-1.3)."""
+    base_model: str | None
+    """For an adapter or a pulled base: the pulled model, ``<name>@<revision>``."""
     pinned: bool
     parent_version_id: str | None
     job_id: str | None
