@@ -305,6 +305,19 @@ def restore_checkpoint(meta_path: Path, *, model: Any, optimizer: Any, scheduler
 # ---------------------------------------------------------------------------- the run
 
 
+def anon_mb() -> float:
+    """This process's anonymous memory (``RssAnon``), in MiB. Its RSS and the cgroup's
+    peak also count the weights file's mapped pages and page cache, which the kernel
+    reclaims at the container's limit (ADR-0014 Addendum B rule 19)."""
+    try:
+        for line in Path("/proc/self/status").read_text().splitlines():
+            if line.startswith("RssAnon:"):
+                return int(line.split()[1]) / 1024
+    except OSError:
+        pass
+    return 0.0
+
+
 class _Loaded:
     """A :class:`QloraState` as the VRAM manager's model: ``info`` and ``close``."""
 
@@ -348,6 +361,7 @@ class _QloraRun:
         self.lineage_id = ""
         self.base_id = ""
         self.pad_id = 0
+        self.peak_anon_mb = anon_mb()
 
     # ------------------------------------------------------------------ registry
     def attach_lineage(self) -> None:
@@ -733,6 +747,7 @@ class _QloraRun:
             "trainable_parameters": opened.trainable_parameters,
             "updates": position.updates,
             "peak_vram_reserved_mb": round(torch.cuda.max_memory_reserved() / MB, 1),
+            "peak_anon_mb": round(max(self.peak_anon_mb, anon_mb()), 1),
         }
         version_id = self.register(model, history, metrics)
         freed = self.remove_checkpoints()
@@ -740,7 +755,9 @@ class _QloraRun:
             stage=STAGE,
             substage="finish",
             message=f"Registered {version_id}: adapter {int(metrics['adapter_bytes']) / MB:.1f} MB "
-            f"on {self.base_model}; checkpoints removed ({freed / MB:.1f} MB)",
+            f"on {self.base_model}; checkpoints removed ({freed / MB:.1f} MB); peak anonymous "
+            f"memory {float(metrics['peak_anon_mb']) / 1024:.2f} GB (the container's own peak "
+            "also counts the weights file's page cache, reclaimed at its limit)",
             metrics={**metrics, "model_version_id": version_id},
         )
         return StageResult(metrics={**metrics, "model_version_id": version_id})
@@ -758,6 +775,8 @@ class _QloraRun:
     ) -> None:
         loss = sum(window) / len(window) if window else float("nan")
         reserved = torch.cuda.max_memory_reserved() / MB
+        anon = anon_mb()
+        self.peak_anon_mb = max(self.peak_anon_mb, anon)
         self.ctx.emit(
             stage=STAGE,
             substage="train",
@@ -770,6 +789,7 @@ class _QloraRun:
                 "update_s": round(time.perf_counter() - step_started, 3),
                 "tokens_per_s": round(tokens / elapsed, 1) if elapsed > 0 else 0.0,
                 "vram_headroom_mb": round(cap_mb - reserved, 1),
+                "rss_anon_mb": round(anon, 1),
                 "epoch": position.epoch + 1,
             },
         )

@@ -147,6 +147,7 @@ def test_LLM_5_1_a_qlora_run_registers_an_adapter_on_the_pulled_base(
         assert version_row.base_model == f"{model.name}@{model.revision}"
         metrics = version_row.metrics or {}
         assert {"held_out_loss", "base_held_out_loss", "held_out_tokens"} <= set(metrics)
+        assert float(metrics["peak_anon_mb"]) > 0  # rule 19: anonymous memory, not RSS
         base = session.get(ModelVersion, version_row.parent_version_id)
         assert base is not None and base.state == "base" and base.weights_kind == "pulled"
         assert base.weights_path == tiny_base.relative_to(data).as_posix()
