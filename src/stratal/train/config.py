@@ -154,6 +154,71 @@ class TrainConfig(BaseModel):
         return data
 
 
+QLORA_TARGETS = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+"""Every linear layer of every block gets a LoRA (ADR-0014 Addendum B rule 6)."""
+
+QLORA_ALGORITHM_VERSION = 1
+"""Bumped whenever the QLoRA loop changes what a run with the same config produces."""
+
+
+class QloraConfig(BaseModel):
+    """Settings for the ``qlora`` stage (LLM-5.1, ADR-0014 Addendum B rule 6). Every field is
+    recorded with the run (NFR-4)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    base: Literal["qwen3-1.7b"] = Field(
+        default="qwen3-1.7b",
+        json_schema_extra={"readOnly": True},
+        description="The allow-listed base (role llm_base), loaded in 4-bit NF4.",
+    )
+    rank: int = Field(default=8, ge=1, le=64, description="LoRA rank on every linear layer.")
+    alpha: int = Field(default=16, ge=1, le=256, description="LoRA scaling numerator.")
+    dropout: float = Field(default=0.05, ge=0, le=0.5, description="Dropout on LoRA's input.")
+    max_tokens: int = Field(
+        default=512,
+        ge=64,
+        le=1024,
+        description="A pair rendered longer than this is left out, never cut (rule 2).",
+    )
+    token_budget: int = Field(
+        default=512,
+        ge=64,
+        le=1024,
+        description="Tokens per step: a batch's longest pair times its pairs (rule 8).",
+    )
+    accumulate: int = Field(default=8, ge=1, le=64, description="Steps per optimizer update.")
+    epochs: int = Field(default=1, ge=1, le=10, description="Passes over the train split.")
+    learning_rate: float = Field(default=2e-4, gt=0, le=1e-2, description="Peak learning rate.")
+    schedule: Literal["constant", "cosine"] = Field(
+        default="cosine", description="'cosine' anneals to zero after the warm-up."
+    )
+    warmup_steps: int = Field(
+        default=20, ge=0, le=10_000, description="Optimizer updates of linear warm-up."
+    )
+    seed: int = Field(
+        default=0, ge=0, description="Data order, dropout and LoRA's initial weights."
+    )
+    checkpoint_every_s: int = Field(
+        default=300,
+        ge=1,
+        le=3600,
+        description="A checkpoint at each epoch's end and whenever this many seconds pass.",
+    )
+    algorithm_version: int = Field(
+        default=QLORA_ALGORITHM_VERSION, json_schema_extra={"readOnly": True}
+    )
+
+    @model_validator(mode="after")
+    def _budget_holds_a_pair(self) -> "QloraConfig":
+        if self.max_tokens > self.token_budget:
+            raise ValueError(
+                "max_tokens must not exceed token_budget: a pair longer than the budget "
+                "could never be batched (rule 8)"
+            )
+        return self
+
+
 class TrainRequest(BaseModel):
     """``POST /jobs`` with ``kind: train`` (RUN-1.1, ADR-0014 rule 1)."""
 
