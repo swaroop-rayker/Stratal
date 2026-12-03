@@ -35,7 +35,7 @@
 | M12c | Housekeeping and model choice | – | M | Done 2026-12-01 |
 | M13 | Router, tools, caption refinement | 3 | L | Merged 2026-12-02: phase 3 accepted, tagged `phase-3`; M14's plan waits for approval |
 | M13b | QLoRA | 3 | M | Done (merged into `main` 2026-12-03; held-out loss 3.587 → 1.945 on dolly15k) |
-| M14 | Text→image and LoRA | 4 | L | Planned (K1 to K16 approved 2026-12-02); after M13b |
+| M14 | Text→image and LoRA | 4 | L | In progress (started 2026-12-03; SD 1.5 pulled; S-14 next) |
 | M15 | Translation, chat UI, polish | 5 | L | Outline |
 
 ## Design gates (run alongside the backend milestones)
@@ -1072,6 +1072,8 @@ ADR-0014 Addendum B stays M13b's (QLoRA).
 **Size** L · **Branch** `m14-img-lora` · **Serves** IMG-1.1, IMG-1.2, IMG-1.3, IMG-1.4, REG-1.3; MON-3.1's Fine-tuning row; the phase-4 done-definition
 
 **Before starting:** M13b merged; S-14 and S-15 reported; ADR-0026, ADR-0027 and ADR-0015 Addendum B approved; OC-19 to OC-22 entered; SCREENS.md v8 approved.
+
+**Started 2026-12-03** on `m14-img-lora` from `main` (dc670d7), the owner's "Yes, start M14". Pulled and verified: `sd-1.5` (K1; role `image_gen`, 14 files, 2,134 MB, no safety checker, no pickle files). Locked: diffusers 0.43.0 with importlib-metadata 10.1.0 and zipp 4.1.2 (K2); importlib-metadata is held below 10.2, whose new dependency `lazy-importer` names no author or source on PyPI. K10 is mostly built already: M13b added `weights_kind` (`full`, `adapter`, `pulled`), `base_model` and the purge's refusal for pulled bases; ADR-0015 Addendum B only has to extend them to SD 1.5.
 
 **Done when**
 
