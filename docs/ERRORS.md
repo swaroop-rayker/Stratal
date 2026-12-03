@@ -35,6 +35,12 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-034 — The downloaded-models list failed after a new model role
+
+- **Seen:** 2026-12-03, by the owner on SCR-11 `/models`: "Downloaded models could not be loaded", `internal_error` (`req_a108eb1a1a22`); `GET /pretrained-models` returned 500 on every call.
+- **Cause:** M13b added the role `llm_base` (Qwen3-1.7B's safetensors, the QLoRA base) to the allow-list, `STOPS` and `ROLE_STAGES`, but not to `USES`, which the list reads for each model's "used for" line: `KeyError: 'llm_base'`. pyright cannot catch a missing key in a `dict[Role, str]`, and no test listed every model.
+- **Fix:** `USES` has the role (`0824eda`). `test_REG_1_5_every_role_has_its_uses_stops_and_stages` checks that every role on the allow-list is in all three tables, and `test_REG_1_5_every_allowed_model_has_a_view` builds every model's view.
+
 ### E-033 — The assistant's check took a date's parts for numbers
 
 - **Seen:** 2026-12-02, `test_LLM_4_1_the_answer_shows_its_look_ups_and_is_checked` failed, having passed the day before: the answer's invented "2 points" was no longer marked unverified.
