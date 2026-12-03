@@ -78,7 +78,7 @@ flowchart LR
 | `redis` | Celery broker, event stream buffer, live fan-out, control flags | M0 | no | 0.25 GB |
 | `api` | HTTP and SSE. Loads no models and does not import PyTorch | M0 | no | 0.4 GB |
 | `worker-cpu` | CPU stages: ingest, clean, preprocess, filter, split, evaluate; since M8 also training on the CPU, from its own image with PyTorch's CPU build (`ml-cpu` extra, ADR-0014 rule 11; 1.97 GB against `api`'s 650 MB); since M12 the corpus stages `chunk`, `index` (bge embeddings) and `retrieval_eval` | M2 | no | 1.9 GB (2.5 GB until M12) |
-| `worker-gpu` | GPU stages, one at a time: label and training | M2 | yes | 2.75 GB (4.5 GB until M8, 3.25 GB until M12) |
+| `worker-gpu` | GPU stages, one at a time: label and training; since M13b `qlora`, the LLM's 4-bit fine-tune with LoRA, whose adapter registers on the pulled base ([ADR-0014](decisions/ADR-0014-training-jobs.md) Addendum B) | M2 | yes | 2.75 GB (4.5 GB until M8, 3.25 GB until M12) |
 | `monitor` | Collector (events to Postgres), sampler (psutil + NVML) with the resource alerts, watchdog (dead and stalled jobs, heat, bottleneck diagnostics; M11) | M2 | NVML only | 0.25 GB |
 | `frontend` | Vite dev server for the web UI (React, SPEC §7.4); proxies `/api` to `api`. Its checks run on demand in `frontend-tools` (1.5 GB, profile `dev`, like `dev`) | M6 | no | 0.4 GB |
 | `beat` | Scheduled maintenance: telemetry downsampling (NFR-12) | M7 | no | 0.2 GB |

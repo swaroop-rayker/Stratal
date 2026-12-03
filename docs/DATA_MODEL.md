@@ -309,6 +309,8 @@ Values as built in M3 (`params_hash` is SHA-256 of the canonical JSON of the par
 | `history` | jsonb | yes | one entry per finished epoch; a fine-tune's starts with epoch 0, its validation before step 1 (RUN-1.10.AC1) |
 | `weights_path` | text | yes | `registry/<lineage>/<version>`, relative to the data folder; null while partial (its weights are the run's checkpoint) |
 | `weights_bytes` | bigint | yes | both files |
+| `weights_kind` | text | no | `full` (default; every version before M13b), `adapter` (only LoRA's weights: `adapter_model.safetensors`, `adapter_config.json`, `run.json`; REG-1.3) or `pulled` (a lineage's base that is a pulled model, referenced where `models pull` put it, never copied). Check `ck_model_versions_weights_kind` (M13b, ADR-0014 Addendum B rule 12) |
+| `base_model` | text | yes | for `adapter` and `pulled`: the pulled model, `<catalog name>@<revision>`; required for them (`ck_model_versions_base_model_named`). A `pulled` base's `weights_path` is `models/<name>/<revision>` and it counts for nothing in the lineage's disk use |
 | `note` | text | yes | how it came to be, where that is unusual (a base's seed; a lineage founded by a fine-tune, whose base is the run's starting weights; a backfilled run without a parent) |
 | `created_at`, `trained_at`, `weights_deleted_at` | timestamptz | mixed | a base has no `trained_at` |
 | `weights_deleted_by_job_id` | text | yes | FK → `jobs`; the retention job that deleted the weights (REG-2.9; added with retention, migration `19c70056c3ce`) |
@@ -469,7 +471,7 @@ Outlined only. Each is specified at its phase kickoff, with an ADR where it is a
 | 2 | ~~`model_lineages`, `model_versions`, `checkpoints`, `pins`, `retention_settings`~~ | Built in M8: [§4.12](#412-model-registry-m8-reg-11-reg-12-adr-0015) |
 | 2 | ~~Optuna's own tables, in a separate schema~~ | Built in M10: schema `optuna`, with `studies` and `study_trials` beside them ([§4.15](#415-hpo-studies-m10-hpo-11-to-hpo-15-adr-0018)) |
 | 3 | ~~`corpora`, `rag_indexes`~~, ~~`chat_sessions`, `inference_requests`~~ | Built in M12: corpora and indexes are dataset versions (ADR-0022, decision 7), not tables; chat in [§4.16](#416-chat-m12-llm-11-nfr-6-adr-0021-rule-9) |
-| 4 | adapter columns on `model_versions` | LoRA deltas with a parent base (REG-1.3, REG-2.8) |
+| 4 | ~~adapter columns on `model_versions`~~ | Built early in M13b for the LLM's QLoRA adapter: `weights_kind` and `base_model` (§4.12, ADR-0014 Addendum B rule 12); M14 reuses them for SD 1.5's LoRA |
 
 ## 10. Retention and growth
 

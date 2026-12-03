@@ -979,6 +979,11 @@ Newest entries go at the bottom of their section. All entries below date from th
 - **How:** A one-stage CPU job: both captions through the same text tower, against the image vectors the label stage stored; the owner's paired statistics over the two lists of scores.
 - **Why:** The stored `clip_score` was measured on the GPU in fp16; measuring both sides the same way leaves the caption as the only difference.
 
+**QLoRA of the LLM** — [ADR-0014](decisions/ADR-0014-training-jobs.md) Addendum B (LLM-5.1, REG-1.3; M13b)
+- **What:** Qwen3-1.7B fine-tuned in 4-bit with LoRA on dolly-15k's instruction pairs; the adapter alone is registered, its base the pulled model, and its held-out loss is compared with the base's.
+- **How:** A `qlora` stage in a `train` job: pairs rendered with the model's own template and labelled on the answer only, batched by a token budget, 8-bit AdamW, the embeddings kept bf16; checkpoints of adapter and optimizer as safetensors and JSON; `model_versions.weights_kind` and `base_model`.
+- **Why:** Spike S-12 showed it fits the 6 GB card at 512 tokens a step with 1 GB to spare; storing deltas only keeps a 3.9 GB base out of every lineage, and the guards keep the base while an adapter needs it.
+
 **Working model** — [ADR-0012](decisions/ADR-0012-working-model-and-git-workflow.md)
 - **What:** The owner implements the core logic; the agent builds the plumbing, supplies stubs and tests, and reviews.
 - **How:** Typed stubs with strict expected-failure tests named by requirement ID; fakes so plumbing is never blocked.
