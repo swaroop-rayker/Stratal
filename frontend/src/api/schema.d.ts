@@ -1320,8 +1320,9 @@ export interface paths {
         put?: never;
         /**
          * Chat
-         * @description Ask the LLM (LLM-1.1). The answer streams as server-sent events: ``session``,
-         *     ``meta``, ``token``…, ``done``; or ``error`` with a problem document.
+         * @description Ask the LLM (LLM-1.1), or generate (IMG-1.1). The answer streams as server-sent
+         *     events: ``session``, ``meta``, ``token``…, ``done``; for *Generate*, ``meta``,
+         *     ``progress``…, ``generated``, ``done``; or ``error`` with a problem document.
          */
         post: operations["chat_api_v1_chat_post"];
         delete?: never;
@@ -1865,10 +1866,10 @@ export interface components {
             session_id?: string | null;
             /**
              * Mode
-             * @description Auto lets the router pick (LLM-3.1); LLM answers from the model alone; RAG from an index version, with citations; Images searches a labelled version (SCR-12, SCREENS.md v5 and v7).
+             * @description Auto lets the router pick (LLM-3.1); LLM answers from the model alone; RAG from an index version, with citations; Images searches a labelled version; Generate makes images from the message with SD 1.5 (SCR-12, SCREENS.md v5, v7, v8).
              * @enum {string}
              */
-            mode: "auto" | "llm" | "rag" | "images";
+            mode: "auto" | "llm" | "rag" | "images" | "generate";
             /** Message */
             message: string;
             /** Index Version Id */
@@ -1885,6 +1886,8 @@ export interface components {
              * @description In Auto: an image to describe, a JPEG, PNG or WebP file of at most 8 MB, base64-encoded. It is not stored; the message keeps a thumbnail (ADR-0025 rule 9).
              */
             image_b64?: string | null;
+            /** @description Generate's settings (SCREENS.md v8, *Settings…*), also used when Auto hands a message to Generate; the defaults when left out (ADR-0026 rule 2). */
+            generate?: components["schemas"]["GenerateSettings"] | null;
         };
         /** ChatSources */
         ChatSources: {
@@ -2783,6 +2786,36 @@ export interface components {
              * @description The chat session it belongs to, if any (rule 27).
              */
             session_id?: string | null;
+        };
+        /**
+         * GenerateSettings
+         * @description What *Settings…* holds on SCR-12 (SCREENS.md v8); the message is the prompt.
+         */
+        GenerateSettings: {
+            /**
+             * Negative Prompt
+             * @default
+             */
+            negative_prompt: string;
+            /** Seed */
+            seed?: number | null;
+            /**
+             * Images
+             * @default 1
+             */
+            images: number;
+            /**
+             * Steps
+             * @default 25
+             */
+            steps: number;
+            /**
+             * Guidance
+             * @default 7.5
+             */
+            guidance: number;
+            /** Adapter Version Id */
+            adapter_version_id?: string | null;
         };
         /** GeneratedFile */
         GeneratedFile: {

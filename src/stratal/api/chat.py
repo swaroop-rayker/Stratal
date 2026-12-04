@@ -43,11 +43,21 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from stratal.api.chat_generate import GenerateSettings, follow, generate_request
+from stratal.api.jobs import Queue, Redis
 from stratal.api.streams import sse
+from stratal.core.bus import Bus
 from stratal.core.errors import DependencyUnavailable, NotFound, ValidationFailed
 from stratal.core.settings import get_settings
 from stratal.db.engine import get_engine
-from stratal.db.models import ChatMessage, ChatSession, Dataset, DatasetVersion, InferenceRequest
+from stratal.db.models import (
+    ChatMessage,
+    ChatSession,
+    Dataset,
+    DatasetVersion,
+    Generation,
+    InferenceRequest,
+)
 from stratal.pretrained.status import states as pretrained_states
 
 router = APIRouter(tags=["chat"])
@@ -144,10 +154,10 @@ class ChatRequest(BaseModel):
     session_id: str | None = Field(
         default=None, pattern=r"^cs_[0-9a-f]{12}$", description="Continue this conversation."
     )
-    mode: Literal["auto", "llm", "rag", "images"] = Field(
+    mode: Literal["auto", "llm", "rag", "images", "generate"] = Field(
         description="Auto lets the router pick (LLM-3.1); LLM answers from the model alone; "
-        "RAG from an index version, with citations; Images searches a labelled version "
-        "(SCR-12, SCREENS.md v5 and v7)."
+        "RAG from an index version, with citations; Images searches a labelled version; "
+        "Generate makes images from the message with SD 1.5 (SCR-12, SCREENS.md v5, v7, v8)."
     )
     message: str = Field(min_length=1, max_length=8_000)
     index_version_id: str | None = Field(default=None, pattern=r"^ds_[0-9a-f]{12}$")
@@ -163,6 +173,11 @@ class ChatRequest(BaseModel):
         max_length=12_000_000,
         description="In Auto: an image to describe, a JPEG, PNG or WebP file of at most 8 MB, "
         "base64-encoded. It is not stored; the message keeps a thumbnail (ADR-0025 rule 9).",
+    )
+    generate: GenerateSettings | None = Field(
+        default=None,
+        description="Generate's settings (SCREENS.md v8, *Settings…*), also used when Auto "
+        "hands a message to Generate; the defaults when left out (ADR-0026 rule 2).",
     )
 
 
@@ -203,6 +218,10 @@ class _Turn:
                     "version_id": data.get("version_id"),
                 }
             )
+        elif name == "generated":
+            self.details["generation"] = data
+        elif name in ("alternative", "handoff"):
+            self.details[name] = data
         elif name == "done":
             self.done = data
         elif name == "error":
@@ -339,7 +358,7 @@ def _store(turn: _Turn) -> None:
             index_version_id=turn.meta.get("index_version_id")
             or turn.meta.get("labelled_version_id"),
             cold_start=bool(turn.meta.get("cold_start")),
-            load_ms=turn.meta.get("load_ms"),
+            load_ms=turn.meta.get("load_ms") or timings.get("load_ms"),
             ttft_ms=timings.get("ttft_ms"),
             total_ms=timings.get("total_ms"),
             prompt_tokens=timings.get("prompt_tokens"),
@@ -462,8 +481,21 @@ def _payload(body: ChatRequest, messages: list[Json], request_id: uuid.UUID) -> 
     return {"mode": "llm", "messages": messages, **chosen}
 
 
+def _alternative(event: Json) -> Json | None:
+    """Rule 30: *Search images* and *Generate* each other's runner-up offers the other."""
+    pair = {event.get("route"), event.get("runner_up")}
+    if pair != {"images", "image_gen"}:
+        return None
+    return {"mode": "generate" if event.get("route") == "images" else "images"}
+
+
 async def _relay(
-    request: Request, forward: ChatForward, body: ChatRequest, prepared: tuple[str, int, list[Json]]
+    request: Request,
+    forward: ChatForward,
+    body: ChatRequest,
+    prepared: tuple[str, int, list[Json]],
+    enqueue: Callable[[Any], None],
+    bus: Bus,
 ) -> AsyncIterator[str]:
     session_id, message_id, messages = prepared
     turn = _Turn(session_id=session_id, mode=body.mode)
@@ -495,10 +527,47 @@ async def _relay(
             name = str(event.pop("event", "token"))
             turn.see(name, event)
             yield sse(name, event)
+            if name == "route":
+                offer = _alternative(event)
+                if offer is not None:
+                    turn.see("alternative", offer)
+                    yield sse("alternative", offer)
+            if name == "handoff":  # rule 29: the API makes the images
+                upstream.close()
+                upstream = None
+                generate = generate_request(
+                    str(event.get("prompt") or body.message), body.generate, session_id
+                )
+                async for chunk in follow(
+                    request, turn.see, generate, enqueue=enqueue, bus=bus, started=turn.started
+                ):
+                    yield chunk
+                break
     finally:
         if upstream is not None:
             upstream.close()
         _store(turn)  # the stream may have been cancelled: store without awaiting
+
+
+async def _generate(
+    request: Request,
+    body: ChatRequest,
+    prepared: tuple[str, int, list[Json]],
+    enqueue: Callable[[Any], None],
+    bus: Bus,
+) -> AsyncIterator[str]:
+    """*Generate* mode (rule 28): no ``inference`` call; the API makes and follows the job."""
+    session_id, message_id, _ = prepared
+    turn = _Turn(session_id=session_id, mode="generate")
+    try:
+        yield sse("session", {"session_id": session_id, "message_id": message_id})
+        generate = generate_request(body.message, body.generate, session_id)
+        async for chunk in follow(
+            request, turn.see, generate, enqueue=enqueue, bus=bus, started=turn.started
+        ):
+            yield chunk
+    finally:
+        _store(turn)
 
 
 @router.post(
@@ -509,9 +578,20 @@ async def chat(
     body: ChatRequest,
     request: Request,
     forward: Annotated[ChatForward, Depends(get_chat_forward)],
+    enqueue: Queue,
+    bus: Redis,
 ) -> StreamingResponse:
-    """Ask the LLM (LLM-1.1). The answer streams as server-sent events: ``session``,
-    ``meta``, ``token``…, ``done``; or ``error`` with a problem document."""
+    """Ask the LLM (LLM-1.1), or generate (IMG-1.1). The answer streams as server-sent
+    events: ``session``, ``meta``, ``token``…, ``done``; for *Generate*, ``meta``,
+    ``progress``…, ``generated``, ``done``; or ``error`` with a problem document."""
+    if body.mode == "generate":
+        generate_request(body.message, body.generate, "cs_000000000000")  # refused early
+        prepared = await run_in_threadpool(_prepare, body, None)
+        return StreamingResponse(
+            _generate(request, body, prepared, enqueue, bus),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
     if body.mode == "images" and body.labelled_version_id is None:
         raise ValidationFailed(
             "Image search needs a labelled version to search; none was given.",
@@ -547,7 +627,7 @@ async def chat(
     body = await run_in_threadpool(_with_latest, body)
     prepared = await run_in_threadpool(_prepare, body, image)
     return StreamingResponse(
-        _relay(request, forward, body, prepared),
+        _relay(request, forward, body, prepared, enqueue, bus),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -785,8 +865,29 @@ def delete_session(session_id: str) -> Response:
         chat = session.get(ChatSession, session_id)
         if chat is None:
             raise NotFound(f"Conversation {session_id} was deleted or never existed.")
+        folders = _generation_ids(session, [session_id])
         session.delete(chat)
+    _remove_generated(folders)
     return Response(status_code=204)
+
+
+def _generation_ids(session: Session, session_ids: list[str]) -> list[str]:
+    """Their rows go with the conversation (cascade); their folders are removed after it
+    (ADR-0026 rule 27)."""
+    if not session_ids:
+        return []
+    query = select(Generation.id).where(Generation.session_id.in_(session_ids))
+    return list(session.scalars(query))
+
+
+def _remove_generated(generation_ids: list[str]) -> None:
+    import shutil
+
+    from stratal.image.generate_stage import generated_dir
+
+    data_dir = get_settings().data_dir
+    for generation_id in generation_ids:
+        shutil.rmtree(generated_dir(data_dir, generation_id), ignore_errors=True)
 
 
 class DeleteSessions(BaseModel):
@@ -829,6 +930,8 @@ def delete_sessions(body: DeleteSessions) -> Json:
                 )
             )
         ids = sorted(chosen)
+        folders = _generation_ids(session, ids)
         if ids:
             session.execute(delete(ChatSession).where(ChatSession.id.in_(ids)))
+    _remove_generated(folders)
     return {"deleted": len(ids), "ids": ids}

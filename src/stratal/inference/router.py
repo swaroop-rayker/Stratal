@@ -54,9 +54,12 @@ class Handlers:
 
 
 UNAVAILABLE = {
-    "image_gen": "Image generation arrives in phase 4.",
+    "image_gen": "Image generation is not available here.",
     "translator": "Translation arrives in phase 5.",
 }
+"""What a route left out of the handlers answers. ``image_gen`` has a handler since M14 (it
+hands off to the API's generation, ADR-0026 rule 29); its line stays for a service started
+without one."""
 
 FallbackTo = Literal["llm", "sources"]
 

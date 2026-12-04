@@ -4,6 +4,8 @@ the real database. Nothing is generated here: the jobs stay queued. The GPU run 
 """
 
 import json
+import shutil
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -20,16 +22,26 @@ from stratal.testing.pipeline import PipelineApi
 pytestmark = pytest.mark.integration
 
 
+def _base_folder() -> Path:
+    return model_dir(models_dir(get_settings().data_dir), get_model("sd-1.5"))
+
+
 @pytest.fixture
-def stamped_base() -> Path:
+def stamped_base() -> Iterator[Path]:
     """``sd-1.5`` marked as pulled in the test's data folder (no weights: nothing runs)."""
-    model = get_model("sd-1.5")
-    folder = model_dir(models_dir(get_settings().data_dir), model)
+    folder = _base_folder()
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / STAMP).write_text(json.dumps({"name": model.name}), encoding="utf-8")
-    return folder
+    (folder / STAMP).write_text(json.dumps({"name": "sd-1.5"}), encoding="utf-8")
+    yield folder
+    shutil.rmtree(folder, ignore_errors=True)
 
 
+@pytest.fixture
+def no_base() -> None:
+    shutil.rmtree(_base_folder(), ignore_errors=True)
+
+
+@pytest.mark.usefixtures("no_base")
 def test_IMG_1_1_without_sd_1_5_a_generation_is_refused(runner: Runner) -> None:
     api = PipelineApi(runner)
     response = api.client.post("/api/v1/generations", json={"prompt": "a red bus"})
