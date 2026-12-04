@@ -35,7 +35,7 @@
 | M12c | Housekeeping and model choice | – | M | Done 2026-12-01 |
 | M13 | Router, tools, caption refinement | 3 | L | Merged 2026-12-02: phase 3 accepted, tagged `phase-3`; M14's plan waits for approval |
 | M13b | QLoRA | 3 | M | Done (merged into `main` 2026-12-03; held-out loss 3.587 → 1.945 on dolly15k) |
-| M14 | Text→image and LoRA | 4 | L | In progress (started 2026-12-03; S-14, S-15, ADR-0026, ADR-0027, ADR-0015 Addendum B and OC-19 to OC-22 done 2026-12-04; SCREENS.md v8 proposed) |
+| M14 | Text→image and LoRA | 4 | L | In progress (started 2026-12-03; S-14, S-15, ADR-0026, ADR-0027, ADR-0015 Addendum B and OC-19 to OC-22 done 2026-12-04; SCREENS.md v8 approved; Gate 2 and owner stubs next) |
 | M15 | Translation, chat UI, polish | 5 | L | Outline |
 
 ## Design gates (run alongside the backend milestones)
@@ -1077,7 +1077,7 @@ ADR-0014 Addendum B stays M13b's (QLoRA).
 
 **Done when**
 
-- [ ] Spikes reported; ADRs approved; OC-19 to OC-22 entered; SCREENS.md v8 approved
+- [x] Spikes reported; ADRs approved; OC-19 to OC-22 entered; SCREENS.md v8 approved (2026-12-04: S-14 and S-15 reported, S-16 waits for bundles; ADR-0026, ADR-0027, ADR-0015 Addendum B accepted; OC-19 to OC-22 in SPEC; SCREENS.md v8 "Approved")
 - [ ] Owner stubs, strict expected-failure tests and fakes delivered; the units written and their markers removed
 - [ ] `test_IMG_1_1_*`: a 512 px image within the VRAM limit, the peak logged; same seed, same image; offline
 - [ ] `test_IMG_1_2_*`: a short coco1k run completes locally; pause and resume match; out of memory fails cleanly; fp16, gradient checkpointing and 8-bit Adam in the config and events; a kill test (NFR-5)
