@@ -6,7 +6,7 @@
 | Built | `frontend/src/screens/chat/generate.tsx`, `ChatScreen.tsx`, `auto.tsx`, `frontend/src/api/chat.ts`, `frontend/src/styles/scr12.css`, three icons in `frontend/index.html`; the backend of ADR-0026 rules 1–8 and 26–31 (`af73c71`, `7a782ee`) |
 | Checked | 2026-12-04, live at 1280 × 900 and 1024 × 720, with the real SD 1.5 on the card (`job_0223`, `job_0224`) and the real router |
 | Commit | `198fb9e` |
-| Status | **For the owner's review** |
+| Status | **Approved by the owner, 2026-12-04**, with the six listed differences and the *Not seen live* list |
 
 ## Seen live
 
