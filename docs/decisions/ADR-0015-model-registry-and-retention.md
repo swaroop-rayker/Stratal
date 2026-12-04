@@ -1,6 +1,6 @@
 # ADR-0015 — Model registry and weight retention
 
-**Status:** Accepted by the owner on 2026-11-17, as proposed (M8). Addendum A (parents of fine-tuned versions) accepted by the owner on 2026-11-20 ("Approve both"). Addendum B (adapters on a pulled base, for every base) proposed 2026-12-04.
+**Status:** Accepted by the owner on 2026-11-17, as proposed (M8). Addendum A (parents of fine-tuned versions) accepted by the owner on 2026-11-20 ("Approve both"). Addendum B (adapters on a pulled base, for every base) accepted by the owner on 2026-12-04 ("Approve as proposed").
 
 ## Context
 
@@ -81,7 +81,7 @@
 
 ## Addendum B — Adapters on a pulled base, for every base (REG-1.3, REG-2.8; M14 K10), proposed 2026-12-04
 
-**Status:** Proposed 2026-12-04, for the owner's approval. It applies M14's K10 (approved 2026-12-02). Most of K10 was built early, for QLoRA, by [ADR-0014](ADR-0014-training-jobs.md) Addendum B rules 12 and 13 (M13b). This addendum makes those rules the registry's, for any pulled base, and adds what SD 1.5's LoRA brings: adapters used by generation. Imported adapters (IMG-1.4) are ADR-0027's (not yet written).
+**Status:** Accepted by the owner on 2026-12-04, as proposed ("Approve as proposed"). It applies M14's K10 (approved 2026-12-02). Most of K10 was built early, for QLoRA, by [ADR-0014](ADR-0014-training-jobs.md) Addendum B rules 12 and 13 (M13b). This addendum makes those rules the registry's, for any pulled base, and adds what SD 1.5's LoRA brings: adapters used by generation. Imported adapters (IMG-1.4) are ADR-0027's (not yet written).
 
 ### Context
 
