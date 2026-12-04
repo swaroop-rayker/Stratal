@@ -1,6 +1,6 @@
 # ADR-0026 — Image generation, LoRA training and the before/after report
 
-**Status:** Proposed 2026-12-04, for the owner's approval. It applies the M14 kickoff decisions K3 to K7, K11, K12 and K15 (approved 2026-12-02, "approved and M13b first. then M14"), with the numbers of spikes [S-14](../spikes/S-14-generation.md) and [S-15](../spikes/S-15-lora.md). Three points depart from what was approved and are listed apart under *Departures from the kickoff*. Bundles (IMG-1.4, K8, K9) are ADR-0027's; adapters on a pulled base (REG-1.3, K10) are ADR-0015 Addendum B's. Builds on [ADR-0006](ADR-0006-gpu-ownership-and-vram-policy.md), [ADR-0007](ADR-0007-memory-budget.md), [ADR-0014](ADR-0014-training-jobs.md) (Addendum B, QLoRA, is the pattern followed here), [ADR-0016](ADR-0016-inference-service.md), [ADR-0021](ADR-0021-llm-serving.md) and [ADR-0025](ADR-0025-router-and-refinement.md); amends ADR-0025's fallback table for `image_gen`.
+**Status:** Accepted by the owner on 2026-12-04, as proposed, with departures D1 to D3 and OC-19, OC-21 and OC-22 ("Approve as proposed"). It applies the M14 kickoff decisions K3 to K7, K11, K12 and K15 (approved 2026-12-02, "approved and M13b first. then M14"), with the numbers of spikes [S-14](../spikes/S-14-generation.md) and [S-15](../spikes/S-15-lora.md). Three points depart from what was approved and are listed apart under *Departures from the kickoff*. Bundles (IMG-1.4, K8, K9) are ADR-0027's; adapters on a pulled base (REG-1.3, K10) are ADR-0015 Addendum B's. Builds on [ADR-0006](ADR-0006-gpu-ownership-and-vram-policy.md), [ADR-0007](ADR-0007-memory-budget.md), [ADR-0014](ADR-0014-training-jobs.md) (Addendum B, QLoRA, is the pattern followed here), [ADR-0016](ADR-0016-inference-service.md), [ADR-0021](ADR-0021-llm-serving.md) and [ADR-0025](ADR-0025-router-and-refinement.md); amends ADR-0025's fallback table for `image_gen`.
 
 ## Context
 
@@ -150,7 +150,7 @@
 | D2 | K14's OC-22: "two LoRA runs' last-100-step losses within 2 %" | Two runs' final **validation** losses within 2 % (rule 15) | S-15: the training loss over a few hundred steps is dominated by the random timestep, so it cannot show two runs agree |
 | D3 | K7: 100 test-split captions | Up to 100, and the first 100 by row key | coco1k's split has 98 accepted test rows; "first by row key" makes the set the same every time |
 
-## SPEC changes proposed (with this ADR)
+## SPEC changes (entered 2026-12-04)
 
 | ID | Changes | Proposed |
 |---|---|---|

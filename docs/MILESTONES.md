@@ -35,7 +35,7 @@
 | M12c | Housekeeping and model choice | – | M | Done 2026-12-01 |
 | M13 | Router, tools, caption refinement | 3 | L | Merged 2026-12-02: phase 3 accepted, tagged `phase-3`; M14's plan waits for approval |
 | M13b | QLoRA | 3 | M | Done (merged into `main` 2026-12-03; held-out loss 3.587 → 1.945 on dolly15k) |
-| M14 | Text→image and LoRA | 4 | L | In progress (started 2026-12-03; S-14 and S-15 reported 2026-12-04; ADR-0026 proposed) |
+| M14 | Text→image and LoRA | 4 | L | In progress (started 2026-12-03; S-14, S-15 reported and ADR-0026 accepted 2026-12-04) |
 | M15 | Translation, chat UI, polish | 5 | L | Outline |
 
 ## Design gates (run alongside the backend milestones)
@@ -1061,7 +1061,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 
 | ADR | Covers |
 |---|---|
-| ADR-0026 Image generation and LoRA | K3 to K7, K11, K12, K15; ADR-0007 revised if the spikes need it. *Proposed 2026-12-04 ([ADR-0026](decisions/ADR-0026-image-generation-and-lora.md)), with three departures (D1–D3) and OC-19, OC-21, OC-22; ADR-0007 unchanged* |
+| ADR-0026 Image generation and LoRA | K3 to K7, K11, K12, K15; ADR-0007 revised if the spikes need it. *Accepted 2026-12-04 ("Approve as proposed", [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md)), with departures D1–D3 (LoRA as a `train` job with stages `encode` and `lora`; OC-22 on the validation loss; up to 100 test captions) and OC-19, OC-21, OC-22 entered in SPEC; ADR-0007 unchanged* |
 | ADR-0027 Remote offload bundles | K8, K9 |
 | ADR-0015 Addendum B | K10: adapters as deltas, pulled models as parents |
 
