@@ -3440,6 +3440,117 @@ export interface components {
             default: boolean;
         };
         /**
+         * LoraConfig
+         * @description Settings for an image LoRA of SD 1.5 (IMG-1.2, ADR-0026 rule 12). Every field is
+         *     recorded with the run (NFR-4). Fixed, not fields: LoRA on the UNet's attention
+         *     projections, the UNet in fp16 with gradient checkpointing, fp16 autocast, 8-bit AdamW.
+         */
+        LoraConfig: {
+            /**
+             * Base
+             * @description The allow-listed base (role image_gen).
+             * @default sd-1.5
+             * @constant
+             */
+            readonly base: "sd-1.5";
+            /**
+             * Rank
+             * @description LoRA rank (S-15: barely changes time or memory).
+             * @default 8
+             * @enum {integer}
+             */
+            rank: 4 | 8 | 16;
+            /**
+             * Alpha
+             * @description LoRA's scale is alpha / rank.
+             * @default 8
+             */
+            alpha: number;
+            /**
+             * Size
+             * @description 512 only in M14.
+             * @default 512
+             * @constant
+             */
+            readonly size: 512;
+            /**
+             * Batch Size
+             * @description Images per step.
+             * @default 1
+             */
+            batch_size: number;
+            /**
+             * Accumulate
+             * @description Steps per optimizer update.
+             * @default 1
+             */
+            accumulate: number;
+            /**
+             * Epochs
+             * @description Passes over the encoded train rows.
+             * @default 1
+             */
+            epochs: number;
+            /**
+             * Learning Rate
+             * @description Peak learning rate.
+             * @default 0.0001
+             */
+            learning_rate: number;
+            /**
+             * Schedule
+             * @description 'cosine' anneals to zero after the warm-up.
+             * @default constant
+             * @enum {string}
+             */
+            schedule: "constant" | "cosine";
+            /**
+             * Warmup Steps
+             * @description Optimizer updates of linear warm-up.
+             * @default 0
+             */
+            warmup_steps: number;
+            /**
+             * Weight Decay
+             * @default 0.01
+             */
+            weight_decay: number;
+            /**
+             * Seed
+             * @description Drawn and stored when left out.
+             */
+            seed?: number | null;
+            /**
+             * Checkpoint Every S
+             * @description A checkpoint whenever this many seconds pass.
+             * @default 300
+             */
+            checkpoint_every_s: number;
+            /**
+             * Checkpoint Every Steps
+             * @description And every this many steps.
+             * @default 500
+             */
+            checkpoint_every_steps: number;
+            /**
+             * Validate Every Steps
+             * @description The fixed validation loss (rule 15).
+             * @default 250
+             */
+            validate_every_steps: number;
+            /**
+             * Sample Every Steps
+             * @description 4 sample images (rule 16); 0: only at the end.
+             * @default 500
+             */
+            sample_every_steps: number;
+            /**
+             * Algorithm Version
+             * @default 1
+             */
+            readonly algorithm_version: number;
+        };
+        /**
          * Marker
          * @description One tuned field: a range with a scale, or choices (HPO-1.1).
          */
@@ -5923,6 +6034,8 @@ export interface components {
             classical?: components["schemas"]["ClassicalConfig"] | null;
             /** @description QLoRA of the LLM on a split of instruction pairs (LLM-5.1, ADR-0014 Addendum B); it runs on the GPU queue. Give this, 'config' or 'classical'. */
             qlora?: components["schemas"]["QloraConfig"] | null;
+            /** @description An image LoRA of SD 1.5 on a split of image-caption pairs (IMG-1.2, ADR-0026 rules 9-21): stages encode and lora, on the GPU queue. */
+            lora?: components["schemas"]["LoraConfig"] | null;
         };
         /**
          * TrainValidation

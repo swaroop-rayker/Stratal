@@ -67,7 +67,7 @@ from stratal.mon.sink import EventSink
 from stratal.runtime.context import JobContext
 from stratal.runtime.gpu_lease import gpu_lease
 from stratal.storage.derivations import KIND_CLIP_IMAGE, PgDerivationCache
-from stratal.train.config import QloraConfig, TrainConfig
+from stratal.train.config import LoraStageConfig, QloraConfig, TrainConfig
 
 Queue = Literal["cpu", "gpu"]
 
@@ -1011,6 +1011,24 @@ def _run_generate(run: StageRun) -> StageResult:
 
 
 register(StageDef("generate", "gpu", GenerateStageConfig, _run_generate))
+
+
+def _run_encode(run: StageRun) -> StageResult:
+    """An image LoRA's cache of latents and caption states (IMG-1.2, ADR-0026 rule 11)."""
+    from stratal.image import encode_stage
+
+    return encode_stage.run_encode(run)
+
+
+def _run_lora(run: StageRun) -> StageResult:
+    """An image LoRA of SD 1.5 (IMG-1.2, ADR-0026 rules 12 to 21)."""
+    from stratal.image import lora_stage
+
+    return lora_stage.run_lora(run)
+
+
+register(StageDef("encode", "gpu", LoraStageConfig, _run_encode))
+register(StageDef("lora", "gpu", LoraStageConfig, _run_lora))
 
 
 def _run_train_classical(run: StageRun) -> StageResult:

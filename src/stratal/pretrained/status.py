@@ -40,7 +40,7 @@ ROLE_STAGES: dict[Role, tuple[str, ...]] = {
     "llm": ("refine",),
     "embedding": ("chunk", "index"),
     "llm_base": ("qlora",),  # ADR-0014 Addendum B rule 5
-    "image_gen": (),  # M14: ADR-0026 names its stages (generate, encode, the LoRA's train)
+    "image_gen": ("generate", "encode", "lora", "img_compare"),  # ADR-0026; ADR-0015 B rule 4
 }
 """Pipeline stages that load a model of each role: an active job with one of them uses it."""
 

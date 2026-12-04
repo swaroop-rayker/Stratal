@@ -41,7 +41,13 @@ from stratal.runtime.states import (
     record_creation,
     transition,
 )
-from stratal.train.config import QloraConfig, TrainConfig, TrainRequest
+from stratal.train.config import (
+    LoraConfig,
+    LoraStageConfig,
+    QloraConfig,
+    TrainConfig,
+    TrainRequest,
+)
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{1,62}$")
 
@@ -405,6 +411,8 @@ def create_train_job(session: Session, request: TrainRequest) -> tuple[Job, Enqu
         return _create_classical_job(session, request.classical, version)
     if request.qlora is not None:
         return _create_qlora_job(session, request.qlora, version)
+    if request.lora is not None:
+        return _create_lora_job(session, request.lora, version)
     assert request.config is not None
     resolved = check_network(session, version, request.config)
     return _create_network_job(session, version, resolved, kind="train", spec={"kind": "train"})
@@ -673,6 +681,65 @@ def _create_qlora_job(
         dataset_id=version.dataset_id,
         input_version_id=version_id,
         queues={"qlora": "gpu"},
+    )
+
+
+def _create_lora_job(
+    session: Session, config: LoraConfig, version: DatasetVersion
+) -> tuple[Job, Enqueue]:
+    """An image LoRA of SD 1.5 on a split of image-caption pairs: stages ``encode`` and
+    ``lora`` on the GPU queue (IMG-1.2, ADR-0026 rules 9 and 10). The base must be pulled:
+    a run never downloads (NFR-7). The seed is drawn here when left out, and stored."""
+    import secrets
+
+    from stratal.core.errors import ModelNotPulled
+    from stratal.core.settings import get_settings
+    from stratal.pretrained.catalog import local_path
+    from stratal.pretrained.status import models_dir
+
+    version_id = version.version_id
+    if version.dtype != stage_registry.IMAGE_CAPTION or version.stage != "split":
+        made = f"a {version.stage} version of type {version.dtype or 'none'}"
+        raise ValidationFailed(
+            f"Version {version_id} is {made}; an image LoRA needs a split of image-caption "
+            "pairs (the label stage gives the captions).",
+            suggested_action="Run an image-caption pipeline through label and split, and train "
+            "on its split version.",
+            errors=[
+                FieldProblem(
+                    loc=["lora", "dataset_version"],
+                    msg="not an image-caption split",
+                    code="invalid",
+                )
+            ],
+        )
+    try:
+        local_path(models_dir(get_settings().data_dir), config.base)
+    except ModelNotPulled as exc:
+        raise ValidationFailed(
+            exc.detail,
+            suggested_action=exc.suggested_action,
+            errors=[FieldProblem(loc=["lora", "base"], msg="not pulled", code="not_pulled")],
+        ) from exc
+    seed = config.seed if config.seed is not None else secrets.randbelow(2**31)
+    resolved = LoraStageConfig.model_validate(
+        {**config.model_dump(mode="json"), "seed": seed, "split_version_id": version_id}
+    ).model_dump(mode="json")
+    dataset = session.get(Dataset, version.dataset_id)
+    spec_json: dict[str, Any] = {
+        "kind": "train",
+        "dataset": dataset.slug if dataset is not None else None,
+        "dataset_version": version_id,
+        "stages": {"encode": resolved, "lora": resolved},
+    }
+    return create_job_from_plan(
+        session,
+        kind="train",
+        spec=spec_json,
+        plan=[("encode", resolved), ("lora", resolved)],
+        dataset_id=version.dataset_id,
+        input_version_id=version_id,
+        queues={"encode": "gpu", "lora": "gpu"},
     )
 
 
@@ -1267,7 +1334,15 @@ def create_retrain_job(session: Session, version_id: str) -> tuple[Job, Enqueue]
             suggested_action="Re-train a trained version, or start a new run.",
         )
     model_spec: dict[str, Any] = dict(version.config.get("model") or {})
-    if version.weights_kind == "adapter":  # a QLoRA run (LLM-5.1, ADR-0014 Addendum B)
+    if version.weights_kind == "adapter" and "split_version_id" in version.config:
+        # an image LoRA (IMG-1.2): the same config and seed (ADR-0026 rule 12)
+        stored = {k: v for k, v in version.config.items() if k != "split_version_id"}
+        request = TrainRequest(
+            kind="train",
+            dataset_version=version.dataset_version_id,
+            lora=LoraConfig.model_validate(stored),
+        )
+    elif version.weights_kind == "adapter":  # a QLoRA run (LLM-5.1, ADR-0014 Addendum B)
         request = TrainRequest(
             kind="train",
             dataset_version=version.dataset_version_id,

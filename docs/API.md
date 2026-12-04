@@ -188,7 +188,22 @@ Training request (M8, RUN-1.1, [ADR-0014](decisions/ADR-0014-training-jobs.md)):
 - **`dataset_version`** must be a split of an `instruction_pairs` dataset (`422` at `["dataset_version"]` otherwise), and `qlora.base` (`qwen3-1.7b`, read-only) must be pulled (`422` at `["qlora", "base"]`, code `not_pulled`).
 - **Fields** (all recorded with the run): `rank` 1–64 (8), `alpha` 1–256 (16), `dropout` 0–0.5 (0.05), `max_tokens` 64–1,024 (512: longer pairs are left out, never cut), `token_budget` 64–1,024 (512: a batch's longest pair × its pairs), `accumulate` 1–64 (8), `epochs` 1–10 (1), `learning_rate` (2e-4), `schedule` `constant` or `cosine`, `warmup_steps` (20), `seed`, `checkpoint_every_s` (300). `max_tokens` above `token_budget` is `422`.
 - **The job** has one stage, `qlora`, on the GPU queue. Its result is an `adapter` version (`weights_kind`, `base_model`) whose metrics hold `held_out_loss`, `base_held_out_loss`, `held_out_tokens`, `held_out_pairs`, `left_out_train`, `left_out_test`, `trainable_parameters`, `adapter_bytes`. Its lineage's base is the pulled model (`weights_kind: pulled`). `POST /models/{id}/predict` on either is `422 adapter_not_servable`; re-training an adapter repeats its `qlora` config.
+
 - **The pairs' `chat_format`** (`GET /versions/{id}/rows`) is Qwen3's rendering with thinking off, an empty `<think></think>` before the answer, as the model is served and trained (rule 3).
+
+**An image LoRA of SD 1.5** (M14, IMG-1.2, [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md) rules 9–21) is `kind: train` with `lora` (exactly one of `config`, `classical`, `qlora` and `lora`):
+
+```json
+{
+  "kind": "train",
+  "dataset_version": "ds_5eb29915668d",
+  "lora": {"rank": 8, "alpha": 8, "epochs": 1, "learning_rate": 1e-4, "seed": 1234}
+}
+```
+
+- **`dataset_version`** must be a `split` version of an `image_caption` dataset (`422` at `["lora", "dataset_version"]` otherwise), and `lora.base` (`sd-1.5`, read-only) must be pulled (`422` at `["lora", "base"]`, code `not_pulled`).
+- **`lora`**: `rank` (4, 8 or 16), `alpha` (1–64), `size` (512, read-only), `batch_size` (1–4), `accumulate` (1–16), `epochs` (1–20), `learning_rate` (1e-6–1e-3), `schedule` (`constant`, `cosine`) and `warmup_steps`, `weight_decay` (0–0.1), `seed` (drawn and stored when left out), `checkpoint_every_s` (60–3,600) and `checkpoint_every_steps`, `validate_every_steps` (50–5,000), `sample_every_steps` (0 = only at the end). Both stages' configs are the request resolved with `seed` and `split_version_id`.
+- **The job** has two stages on the GPU queue. `encode` caches the train rows' latents and caption states, and the first 64 test rows', in `cache/lora-encode/<key>.safetensors` (key: split, base and revision, size, encoder version); a second run on the same split is a cache hit ("Cached: … (reused)"), metrics `rows`, `validation_rows`, `upscaled`, `file_mb`. `lora` trains and reports `Step n/N · loss` (metrics `loss`, `learning_rate`, `update_s`, `vram_headroom_mb`, `rss_anon_mb`), "Validation loss … (base …)", "Samples at step n", "Step n/N · saving adapter"; it pauses and resumes from its checkpoint, and a retry after a kill resumes too. Samples are PNGs in `jobs/<job>/samples/step-<n>/`. Its result is an `adapter` version on the pulled `sd-1.5` with metrics `val_loss`, `base_val_loss`, `steps`, `updates`, `trainable_parameters`, `train_rows`, `validation_rows`, `adapter_bytes`, `peak_vram_reserved_mb`, `peak_anon_mb`; `POST /generations` with its `adapter_version_id` uses it.
 
 **A classical model** (M10, ML-1.1 to ML-1.5, [ADR-0019](decisions/ADR-0019-tabular-and-text-models.md) part D) is the same `kind: train` with `classical` in place of `config` (exactly one of the two; both or neither is `422`):
 

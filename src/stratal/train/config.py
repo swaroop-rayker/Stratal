@@ -219,6 +219,69 @@ class QloraConfig(BaseModel):
         return self
 
 
+LORA_ALGORITHM_VERSION = 1
+"""Bumped whenever the image LoRA's loop changes what a run with the same config produces."""
+
+
+class LoraConfig(BaseModel):
+    """Settings for an image LoRA of SD 1.5 (IMG-1.2, ADR-0026 rule 12). Every field is
+    recorded with the run (NFR-4). Fixed, not fields: LoRA on the UNet's attention
+    projections, the UNet in fp16 with gradient checkpointing, fp16 autocast, 8-bit AdamW."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    base: Literal["sd-1.5"] = Field(
+        default="sd-1.5",
+        json_schema_extra={"readOnly": True},
+        description="The allow-listed base (role image_gen).",
+    )
+    rank: Literal[4, 8, 16] = Field(
+        default=8, description="LoRA rank (S-15: barely changes time or memory)."
+    )
+    alpha: int = Field(default=8, ge=1, le=64, description="LoRA's scale is alpha / rank.")
+    size: Literal[512] = Field(
+        default=512, json_schema_extra={"readOnly": True}, description="512 only in M14."
+    )
+    batch_size: int = Field(default=1, ge=1, le=4, description="Images per step.")
+    accumulate: int = Field(default=1, ge=1, le=16, description="Steps per optimizer update.")
+    epochs: int = Field(default=1, ge=1, le=20, description="Passes over the encoded train rows.")
+    learning_rate: float = Field(default=1e-4, ge=1e-6, le=1e-3, description="Peak learning rate.")
+    schedule: Literal["constant", "cosine"] = Field(
+        default="constant", description="'cosine' anneals to zero after the warm-up."
+    )
+    warmup_steps: int = Field(
+        default=0, ge=0, le=10_000, description="Optimizer updates of linear warm-up."
+    )
+    weight_decay: float = Field(default=0.01, ge=0, le=0.1)
+    seed: int | None = Field(
+        default=None, ge=0, le=2**31 - 1, description="Drawn and stored when left out."
+    )
+    checkpoint_every_s: int = Field(
+        default=300, ge=60, le=3600, description="A checkpoint whenever this many seconds pass."
+    )
+    checkpoint_every_steps: int = Field(
+        default=500, ge=1, le=100_000, description="And every this many steps."
+    )
+    validate_every_steps: int = Field(
+        default=250, ge=50, le=5_000, description="The fixed validation loss (rule 15)."
+    )
+    sample_every_steps: int = Field(
+        default=500, ge=0, le=10_000, description="4 sample images (rule 16); 0: only at the end."
+    )
+    algorithm_version: int = Field(
+        default=LORA_ALGORITHM_VERSION, json_schema_extra={"readOnly": True}
+    )
+
+
+class LoraStageConfig(LoraConfig):
+    """What the ``encode`` and ``lora`` stages run: the request resolved (the seed drawn),
+    and the split version, which the ``lora`` stage cannot get from ``encode`` (it makes no
+    version)."""
+
+    seed: int = Field(ge=0, le=2**31 - 1)  # type: ignore[assignment]
+    split_version_id: str
+
+
 class TrainRequest(BaseModel):
     """``POST /jobs`` with ``kind: train`` (RUN-1.1, ADR-0014 rule 1)."""
 
@@ -242,10 +305,17 @@ class TrainRequest(BaseModel):
         description="QLoRA of the LLM on a split of instruction pairs (LLM-5.1, ADR-0014 "
         "Addendum B); it runs on the GPU queue. Give this, 'config' or 'classical'.",
     )
+    lora: LoraConfig | None = Field(
+        default=None,
+        description="An image LoRA of SD 1.5 on a split of image-caption pairs (IMG-1.2, "
+        "ADR-0026 rules 9-21): stages encode and lora, on the GPU queue.",
+    )
 
     @model_validator(mode="after")
     def _one_kind(self) -> "TrainRequest":
-        given = [x for x in (self.config, self.classical, self.qlora) if x is not None]
+        given = [x for x in (self.config, self.classical, self.qlora, self.lora) if x is not None]
         if len(given) != 1:
-            raise ValueError("give exactly one of 'config' (a network), 'classical' and 'qlora'")
+            raise ValueError(
+                "give exactly one of 'config' (a network), 'classical', 'qlora' and 'lora'"
+            )
         return self

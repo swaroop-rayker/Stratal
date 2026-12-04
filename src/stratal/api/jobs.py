@@ -216,12 +216,18 @@ def validate_train(request: TrainRequest, session: Db) -> TrainValidation:
 
     if request.config is None:
         raise ValidationFailed(
-            "Only a network's run is validated here; a classical model or a QLoRA run always "
-            "starts fresh.",
-            suggested_action="Send 'config', not 'classical' or 'qlora'.",
+            "Only a network's run is validated here; a classical model, a QLoRA run or an "
+            "image LoRA always starts fresh.",
+            suggested_action="Send 'config', not 'classical', 'qlora' or 'lora'.",
             errors=[
                 {
-                    "loc": ["classical" if request.classical is not None else "qlora"],
+                    "loc": [
+                        "classical"
+                        if request.classical is not None
+                        else "qlora"
+                        if request.qlora is not None
+                        else "lora"
+                    ],
                     "msg": "not validated here",
                     "code": "invalid",
                 }

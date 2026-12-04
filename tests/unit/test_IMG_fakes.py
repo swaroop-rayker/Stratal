@@ -14,12 +14,12 @@ import pytest
 
 from stratal.eval import img_compare
 from stratal.eval.img_compare import PairScore
-from stratal.image import generate, lora_state, lora_train
+from stratal.image import encode, generate, lora_checkpoint, lora_state, lora_train
 from stratal.testing import fake_image
 
 
 def test_IMG_1_4_training_modules_import_nothing_from_stratal() -> None:
-    for module in (lora_state, lora_train):
+    for module in (lora_state, lora_train, encode, lora_checkpoint):
         tree = ast.parse(Path(str(module.__file__)).read_text(encoding="utf-8"))
         names = [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
         names += [n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]

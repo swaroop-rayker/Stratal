@@ -1003,3 +1003,8 @@ Newest entries go at the bottom of their section. All entries below date from th
 - **What:** Text to image with SD 1.5, as a short `generate` job on the GPU, its images kept as PNGs with the settings that make them again.
 - **How:** `POST /generations` refuses at once when another GPU job is in the way, otherwise queues a one-stage job; the stage loads the fp16 pipeline offline with DPM-Solver++, makes all images in one batch with one generator per image (`seed + i`), writes PNGs under `generated/<id>/`, and records them in a `generations` row; the process exits, which gives the card back.
 - **Why:** Spike S-14: 1.4 GB of host memory while generating, too much to hold SD in `inference`; a job costs a 10 s cold start, and per-image seeds make every image reproducible on its own.
+
+**Image LoRA training** — [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md) (IMG-1.2; M14)
+- **What:** A LoRA of SD 1.5's UNet trained on a split of image-caption pairs, stored as a few-MB adapter on the downloaded base.
+- **How:** A `train` job with two GPU stages: `encode` caches latents and caption states once per split; `lora` trains with the fp16 UNet, gradient checkpointing, an fp32 LoRA and 8-bit AdamW, every random choice from (seed, step), a fixed validation loss, samples, and checkpoints a retry resumes from.
+- **Why:** Spike S-15: 2.1 GB and 0.3 s a step at 512 px, so a real run fits the laptop; the cache keeps the VAE and text encoder off the card while training, and seeded steps make a resume replay exactly what it missed.
