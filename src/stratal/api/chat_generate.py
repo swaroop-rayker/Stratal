@@ -5,7 +5,9 @@
 
 * ``meta``: route ``image_gen``, model ``sd-1.5`` and its revision, the generation and job;
 * ``progress`` while it runs: ``{step, total, images, activity}``, from the job's stage row;
-* ``generated``: ``{generation_id, images: [{n, seed, url}]}`` once the images exist;
+* ``generated``: ``{generation_id, images: [{n, seed, url}], steps, guidance, scheduler,
+  negative_prompt, adapter, seconds, peak_vram_reserved_mb}`` once the images exist, so a
+  stored answer can show its settings and be made again;
 * ``done``: ``{total_ms, load_ms, seconds, peak_vram_reserved_mb}``;
 * or ``error``, a problem document, when the request is refused (``gpu_busy``,
   ``model_not_pulled``, ``validation_error``) or the job fails.
@@ -102,6 +104,14 @@ def _poll(job_id: str, generation_id: str) -> Json:
             "total": stage.total if stage is not None else None,
             "activity": stage.activity if stage is not None else None,
             "files": list(row.files or []) if row is not None else [],
+            "settings": {
+                "steps": row.steps,
+                "guidance": row.guidance,
+                "scheduler": row.scheduler,
+                "negative_prompt": row.negative_prompt,
+            }
+            if row is not None
+            else {},
             "details": dict(row.details or {}) if row is not None else {},
             "seconds": row.seconds if row is not None else None,
             "peak": row.peak_vram_reserved_mb if row is not None else None,
@@ -182,7 +192,14 @@ async def follow(
                 }
                 for f in now["files"]
             ]
-            generated = {"generation_id": generation_id, "images": images}
+            generated = {
+                "generation_id": generation_id,
+                "images": images,
+                **now["settings"],
+                "adapter": now["details"].get("adapter"),
+                "seconds": now["seconds"],
+                "peak_vram_reserved_mb": now["peak"],
+            }
             see("generated", generated)
             yield sse("generated", generated)
             load_s = now["details"].get("load_s")

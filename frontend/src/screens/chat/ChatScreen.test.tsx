@@ -295,7 +295,7 @@ describe("SCR-12", () => {
     renderChat("/chat");
     await manual();
     await screen.findByRole("combobox", { name: "Model" });
-    fireEvent.click(screen.getByRole("button", { name: "Images" }));
+    fireEvent.click(screen.getByRole("button", { name: "Search images" }));
     expect(screen.queryByRole("combobox", { name: "Model" })).not.toBeInTheDocument();
   });
 

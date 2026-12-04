@@ -11,15 +11,16 @@ export const MODES: { mode: ChatMode; label: string; icon: IconName }[] = [
   { mode: "auto", label: "Auto", icon: "route" },
   { mode: "llm", label: "LLM", icon: "chat" },
   { mode: "rag", label: "RAG", icon: "db" },
-  { mode: "images", label: "Images", icon: "image" },
+  { mode: "images", label: "Search images", icon: "search" },
+  { mode: "generate", label: "Generate", icon: "wand" },
 ];
 
 const ROUTE_LABEL: Record<string, string> = {
   llm: "LLM",
   rag: "RAG",
-  images: "Images",
+  images: "Search images",
   captioner: "Captioner",
-  image_gen: "Image generation",
+  image_gen: "Generate",
   translator: "Translation",
   assistant: "Assistant",
 };
@@ -344,9 +345,15 @@ export function EmptyChat() {
           </span>
         </div>
         <div>
-          <Icon name="image" />
+          <Icon name="search" />
           <span>
-            <b>Images</b> finds pictures that match a description.
+            <b>Search images</b> finds pictures in your data.
+          </span>
+        </div>
+        <div>
+          <Icon name="wand" />
+          <span>
+            <b>Generate</b> makes images from a description.
           </span>
         </div>
       </div>

@@ -135,7 +135,7 @@ describe("SCR-12 Auto", () => {
     open(turn({ text: "From the docs.", details: { route: ROUTE, sources: [] }, request: timings({ route: "rag", index_version_id: INDEX }) }));
     const line = (await screen.findByText("RAG", { selector: "b" })).closest(".au-route") as HTMLElement;
     expect(line).toHaveTextContent("Auto → RAGchose in 20 ms");
-    expect(line).toHaveAttribute("title", "RAG 0.73, then Images 0.69");
+    expect(line).toHaveAttribute("title", "RAG 0.73, then Search images 0.69");
     const footer = screen.getByText("Auto · RAG").parentElement as HTMLElement;
     expect(footer).toHaveTextContent("chose in 20 ms");
     expect(footer).toHaveTextContent(`index ${INDEX}`);
@@ -192,15 +192,15 @@ describe("SCR-12 Auto", () => {
   test("test_LLM_3_2_an_unavailable_route_offers_the_llm", async () => {
     const chat = open(turn({
       details: {
-        route: { ...ROUTE, route: "image_gen" },
-        error: { code: "route_unavailable", detail: "Image generation arrives in phase 4.", suggested_action: "Ask the LLM instead." },
+        route: { ...ROUTE, route: "translator" },
+        error: { code: "route_unavailable", detail: "Translation arrives in phase 5.", suggested_action: "Ask the LLM instead." },
       },
-      request: timings({ route: "image_gen", status: "refused", error_code: "route_unavailable" }),
+      request: timings({ route: "translator", status: "refused", error_code: "route_unavailable" }),
     }));
     chat.events = [["session", { session_id: SESSION, message_id: 3 }], ["done", {}]];
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Image generation arrives in phase 4.");
-    expect(screen.getByText("Image generation", { selector: "b" })).toBeInTheDocument();
+    expect(alert).toHaveTextContent("Translation arrives in phase 5.");
+    expect(screen.getByText("Translation", { selector: "b" })).toBeInTheDocument();
     await act(async () => { fireEvent.click(within(alert).getByRole("button", { name: "Ask the LLM instead" })); await Promise.resolve(); });
     expect(chat.posted[0]).toMatchObject({ mode: "llm", message: "the question" });
   });
