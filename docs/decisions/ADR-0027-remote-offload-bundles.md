@@ -1,6 +1,6 @@
 # ADR-0027 — Remote offload bundles for LoRA training
 
-**Status:** Proposed 2026-12-04, for the owner's approval. It applies the M14 kickoff decisions K8, K9 and K16 (approved 2026-12-02). Builds on [ADR-0026](ADR-0026-image-generation-and-lora.md) (the LoRA training it ships) and [ADR-0015](ADR-0015-model-registry-and-retention.md) Addendum B (adapters on a pulled base); keeps NFR-7 and NFR-8 as ARCHITECTURE.md §9 states them.
+**Status:** Accepted by the owner on 2026-12-04, as proposed, with OC-20 ("Approve as proposed"). It applies the M14 kickoff decisions K8, K9 and K16 (approved 2026-12-02). Builds on [ADR-0026](ADR-0026-image-generation-and-lora.md) (the LoRA training it ships) and [ADR-0015](ADR-0015-model-registry-and-retention.md) Addendum B (adapters on a pulled base); keeps NFR-7 and NFR-8 as ARCHITECTURE.md §9 states them.
 
 ## Context
 
@@ -94,7 +94,7 @@
 
 17. No new owner units: the training code inside the bundle is ADR-0026's units, copied. Everything in this ADR is the agent's plumbing.
 
-## SPEC change proposed (with this ADR)
+## SPEC change (entered 2026-12-04)
 
 | ID | Changes | Proposed |
 |---|---|---|
