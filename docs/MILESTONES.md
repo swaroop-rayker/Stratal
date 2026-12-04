@@ -35,7 +35,7 @@
 | M12c | Housekeeping and model choice | – | M | Done 2026-12-01 |
 | M13 | Router, tools, caption refinement | 3 | L | Merged 2026-12-02: phase 3 accepted, tagged `phase-3`; M14's plan waits for approval |
 | M13b | QLoRA | 3 | M | Done (merged into `main` 2026-12-03; held-out loss 3.587 → 1.945 on dolly15k) |
-| M14 | Text→image and LoRA | 4 | L | In progress (started 2026-12-03; SD 1.5 pulled; S-14 next) |
+| M14 | Text→image and LoRA | 4 | L | In progress (started 2026-12-03; S-14 reported 2026-12-04; S-15 next) |
 | M15 | Translation, chat UI, polish | 5 | L | Outline |
 
 ## Design gates (run alongside the backend milestones)
@@ -1028,7 +1028,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 | Status | **Approved by the owner on 2026-12-02** ("approved and M13b first. then M14"): K1 to K16 as recommended below, the downloads, the safety checker left out. M14 starts after M13b's merge, on a new `m14-img-lora` branch from `main` |
 | Done when (SPEC §2) | LoRA trained on the phase-1 dataset; before/after samples + CLIP score |
 | Requirements | IMG-1.1, IMG-1.2 (P0); IMG-1.3, IMG-1.4, REG-1.3 (P1). MON-3.1's Fine-tuning row; `image_gen` in *Auto*; NFR-1, NFR-2 and NFR-4 measured in the acceptance run |
-| Owner units 👤 | Not answered at the kickoff, so the owner's by default: `train_lora_steps` (IMG-1.2), `LoraTrainingState` open and close (IMG-1.2, RUN-1.4, RUN-1.5), `generate_batches` (IMG-1.1), `compare_generations` (IMG-1.3). Asked again at M14's start |
+| Owner units 👤 | `train_lora_steps` (IMG-1.2), `LoraTrainingState` open and close (IMG-1.2, RUN-1.4, RUN-1.5), `generate_batches` (IMG-1.1), `compare_generations` (IMG-1.3). Not answered at the kickoff; asked again at M14's start and handed to the agent on 2026-12-04 ("You write them"). Stubs, contracts, strict expected-failure tests and fakes still come first (ADR-0012) |
 
 ### Decisions (approved 2026-12-02)
 
@@ -1053,7 +1053,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 
 ### Spikes
 
-- **S-14 — Generation (half a day, first).** In `worker-gpu`, and in a copy limited like `inference`: VRAM peak at 512 px with batches of 1 and 4; seconds per image at 20, 25 and 30 steps; cold start; `memory.peak` loading and generating; the card back at baseline; a sheet of 20 coco1k test prompts. **Stop rule:** 512 px with batch 1 not under 5.5 GB within `worker-gpu`'s limit → ask about bk-sdm-small or 384 px.
+- **S-14 — Generation (half a day, first).** *Reported 2026-12-04, [`docs/spikes/S-14-generation.md`](spikes/S-14-generation.md): the stop rule is not triggered; batch 1 at 3,326 MiB and 3.05 s an image at 25 steps, batch 4 at 4,252 MiB; 1,370 MiB of host memory, so K3 stands (a `generate` job in `worker-gpu`).* In `worker-gpu`, and in a copy limited like `inference`: VRAM peak at 512 px with batches of 1 and 4; seconds per image at 20, 25 and 30 steps; cold start; `memory.peak` loading and generating; the card back at baseline; a sheet of 20 coco1k test prompts. **Stop rule:** 512 px with batch 1 not under 5.5 GB within `worker-gpu`'s limit → ask about bk-sdm-small or 384 px.
 - **S-15 — LoRA training (one day).** bitsandbytes on CUDA 13.2 (reused from S-12), else torchao. 512/r8/b1, 512/r4/b1, 384/r8/b2, 384/r4/b1: VRAM, step time, RAM, checkpoint size and save time, a resume giving the same loss; 300 steps on coco1k with a 10-prompt before/after sheet. **Stop rule:** none under 5.5 GB at ≤ 3 s a step → local LoRA is a smoke run and the real run goes through IMG-1.4; both 8-bit optimizers failing → ask the owner.
 - **S-16 — Remote round trip (the owner, once bundles exist).** One bundle on Kaggle or Colab. **Stop rule:** not working there in an afternoon → the bundle is fixed; nothing local changes.
 
