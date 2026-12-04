@@ -35,7 +35,7 @@
 | M12c | Housekeeping and model choice | – | M | Done 2026-12-01 |
 | M13 | Router, tools, caption refinement | 3 | L | Merged 2026-12-02: phase 3 accepted, tagged `phase-3`; M14's plan waits for approval |
 | M13b | QLoRA | 3 | M | Done (merged into `main` 2026-12-03; held-out loss 3.587 → 1.945 on dolly15k) |
-| M14 | Text→image and LoRA | 4 | L | In progress (started 2026-12-03; S-14, S-15, ADR-0026, ADR-0027, ADR-0015 Addendum B and OC-19 to OC-22 done 2026-12-04; SCREENS.md v8 next) |
+| M14 | Text→image and LoRA | 4 | L | In progress (started 2026-12-03; S-14, S-15, ADR-0026, ADR-0027, ADR-0015 Addendum B and OC-19 to OC-22 done 2026-12-04; SCREENS.md v8 proposed) |
 | M15 | Translation, chat UI, polish | 5 | L | Outline |
 
 ## Design gates (run alongside the backend milestones)
