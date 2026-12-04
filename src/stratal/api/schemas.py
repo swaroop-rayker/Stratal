@@ -568,6 +568,8 @@ class Report(_Model):
     kind: str
     review_session_id: str | None
     job_id: str | None
+    model_version_id: str | None = None
+    """``img_compare``: the adapter compared with its base (IMG-1.3)."""
     created_at: str
     report: ReportBody | dict[str, Any]
     """``phase1_dataset``: :class:`ReportBody`; ``retrieval``: hit@k, missed questions,

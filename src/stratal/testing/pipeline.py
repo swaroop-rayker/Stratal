@@ -35,6 +35,7 @@ FAKE_MODULES = (
     "stratal.testing.fake_split",
     "stratal.testing.fake_eval",
     "stratal.testing.fake_caption_compare",
+    "stratal.testing.fake_img_compare",
 )
 
 
@@ -69,6 +70,9 @@ def restore_real_units() -> None:
         )
     )
     register(StageDef("split", "cpu", SplitConfig, stage_registry.make_split_runner(SPLIT_UNITS)))
+    from stratal.eval.img_compare_config import ImgCompareConfig
+
+    register(StageDef("img_compare", "gpu", ImgCompareConfig, stage_registry.run_img_compare_stage))
     register(
         StageDef(
             "evaluate", "cpu", EvaluateConfig, stage_registry.make_evaluate_runner(OWNER_STATS)

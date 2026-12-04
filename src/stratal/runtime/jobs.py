@@ -1471,3 +1471,66 @@ def create_generate_job(
     session.add(generation)
     session.flush()
     return job, first, generation
+
+
+# -- the before/after report (M14, IMG-1.3, ADR-0026 rules 22 to 25) -----------------------
+
+
+def create_img_compare_job(
+    session: Session, adapter_version_id: str, config: dict[str, Any] | None = None
+) -> tuple[Job, Enqueue]:
+    """A one-stage report job on the GPU queue for a trained SD 1.5 adapter (rule 22). The
+    adapter is checked as generation checks it (ADR-0015 Addendum B rule 5)."""
+    from stratal.core.settings import get_settings
+    from stratal.db.models import ModelVersion
+    from stratal.eval.img_compare_config import ImgCompareConfig
+    from stratal.image.config import BASE
+    from stratal.image.generate_stage import check_adapter
+
+    check_adapter(session, get_settings().data_dir, adapter_version_id, BASE)
+    version = session.get(ModelVersion, adapter_version_id)
+    assert version is not None
+    try:
+        resolved = ImgCompareConfig.model_validate(
+            {**(config or {}), "adapter_version_id": adapter_version_id}
+        ).model_dump(mode="json")
+    except ValidationError as exc:
+        raise ValidationFailed(
+            "The report request did not pass validation.",
+            suggested_action="Fix the fields listed in 'errors'.",
+            errors=field_problems("img_compare", exc),
+        ) from None
+    split = version.dataset_version_id
+    dataset_id = None
+    if split is not None:
+        dataset_id = registry.get_version(session, split).dataset_id
+    plan = [("img_compare", resolved)]
+    spec: dict[str, Any] = {
+        "kind": "report",
+        "version_id": split,
+        "model_version_id": adapter_version_id,
+        "stages": dict(plan),
+    }
+    return create_job_from_plan(
+        session,
+        kind="report",
+        spec=spec,
+        plan=plan,
+        dataset_id=dataset_id,
+        input_version_id=split,
+        queues={"img_compare": "gpu"},
+    )
+
+
+def report_after_lora(session: Session, job: Job) -> Enqueue | None:
+    """Rule 22: a completed image LoRA run queues its before/after report. ``None`` for any
+    other job, or a run that registered nothing."""
+    if job.kind != "train" or job.state != "completed":
+        return None
+    if not any(s.name == "lora" for s in stages_of(session, job.id)):
+        return None
+    version = model_registry.run_version(session, job.id)
+    if version is None or version.state != "trained":
+        return None
+    _, enqueue = create_img_compare_job(session, version.id)
+    return enqueue

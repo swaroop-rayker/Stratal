@@ -375,7 +375,7 @@ class ReviewItem(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-REPORT_KINDS = ("phase1_dataset", "retrieval", "caption_compare")
+REPORT_KINDS = ("phase1_dataset", "retrieval", "caption_compare", "img_compare")
 
 
 class EvalReport(Base):
@@ -395,6 +395,12 @@ class EvalReport(Base):
     job_id: Mapped[str | None] = mapped_column(
         Text, ForeignKey("jobs.id", name="fk_eval_reports_job")
     )
+    model_version_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey("model_versions.id", ondelete="CASCADE", name="fk_eval_reports_model_version"),
+    )
+    """An ``img_compare`` report's adapter (IMG-1.3, ADR-0026 rule 25); ``version_id`` is then
+    the split whose test captions were the prompts."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

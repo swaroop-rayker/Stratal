@@ -1028,6 +1028,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/model-versions/{version_id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Model Reports
+         * @description A model version's reports, newest first (``img_compare`` for an adapter).
+         */
+        get: operations["list_model_reports_api_v1_model_versions__version_id__reports_get"];
+        put?: never;
+        /**
+         * Build Img Compare
+         * @description Queue the before/after report of a trained SD 1.5 adapter (IMG-1.3): base against
+         *     LoRA on its split's test captions, scored by CLIP. ``422`` for anything but such an
+         *     adapter with its weights.
+         */
+        post: operations["build_img_compare_api_v1_model_versions__version_id__reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{report_id}/grid.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Report Grid
+         * @description An ``img_compare`` report's grid: base above, LoRA below (rule 24).
+         */
+        get: operations["get_report_grid_api_v1_reports__report_id__grid_jpg_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/models": {
         parameters: {
             query?: never;
@@ -3042,6 +3088,37 @@ export interface components {
              */
             created_at: string;
         };
+        /**
+         * ImgCompareRequest
+         * @description ``POST /model-versions/{id}/reports``: the report's settings; the defaults are K7's.
+         */
+        ImgCompareRequest: {
+            /**
+             * Prompts
+             * @default 100
+             */
+            prompts: number;
+            /**
+             * Seeds
+             * @default 2
+             */
+            seeds: number;
+            /**
+             * Seed
+             * @default 0
+             */
+            seed: number;
+            /**
+             * Steps
+             * @default 25
+             */
+            steps: number;
+            /**
+             * Guidance
+             * @default 7.5
+             */
+            guidance: number;
+        };
         /** IndexChoice */
         IndexChoice: {
             /** Version Id */
@@ -4701,6 +4778,8 @@ export interface components {
             review_session_id: string | null;
             /** Job Id */
             job_id: string | null;
+            /** Model Version Id */
+            model_version_id?: string | null;
             /** Created At */
             created_at: string;
             /** Report */
@@ -4731,6 +4810,11 @@ export interface components {
             review: components["schemas"]["ReportReview"] | null;
         } & {
             [key: string]: unknown;
+        };
+        /** ReportList */
+        ReportList: {
+            /** Items */
+            items: components["schemas"]["Report"][];
         };
         /** ReportRejections */
         ReportRejections: {
@@ -7992,6 +8076,101 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Report"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_model_reports_api_v1_model_versions__version_id__reports_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    build_img_compare_api_v1_model_versions__version_id__reports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ImgCompareRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_report_grid_api_v1_reports__report_id__grid_jpg_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

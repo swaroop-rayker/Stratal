@@ -50,6 +50,7 @@ from stratal.eval.caption_report import (
     TextEncoder,
     assemble_caption_report,
 )
+from stratal.eval.img_compare_config import ImgCompareConfig
 from stratal.eval.report import OWNER_STATS, EvaluateConfig, ReportStats, assemble_phase1_report
 from stratal.image.config import GenerateStageConfig
 from stratal.label import review as reviews
@@ -1029,6 +1030,19 @@ def _run_lora(run: StageRun) -> StageResult:
 
 register(StageDef("encode", "gpu", LoraStageConfig, _run_encode))
 register(StageDef("lora", "gpu", LoraStageConfig, _run_lora))
+
+
+def _run_img_compare(run: StageRun) -> StageResult:
+    """An image LoRA's before/after report (IMG-1.3, ADR-0026 rules 22-25)."""
+    from stratal.eval.img_compare import compare_generations
+    from stratal.eval.img_compare_stage import open_clip, run_img_compare
+
+    return run_img_compare(run, compare=compare_generations, open_clip_=open_clip)
+
+
+run_img_compare_stage = _run_img_compare
+"""The real runner, for tests that put it back after a fake."""
+register(StageDef("img_compare", "gpu", ImgCompareConfig, _run_img_compare))
 
 
 def _run_train_classical(run: StageRun) -> StageResult:

@@ -3,6 +3,7 @@
 from typing import Any, Literal
 
 from fastapi import APIRouter
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
@@ -37,6 +38,7 @@ def report_view(row: EvalReport) -> Json:
         "kind": row.kind,
         "review_session_id": row.review_session_id,
         "job_id": row.job_id,
+        "model_version_id": row.model_version_id,
         "created_at": row.created_at.isoformat().replace("+00:00", "Z"),
         "report": row.report,
     }
@@ -136,3 +138,66 @@ def get_report(report_id: int, session: Db) -> Json:
     if row is None:
         raise NotFound(f"No report {report_id}.")
     return report_view(row)
+
+
+# -- the image LoRA's before/after report (M14, IMG-1.3, ADR-0026 rules 22-25) --------------
+
+
+class ImgCompareRequest(BaseModel):
+    """``POST /model-versions/{id}/reports``: the report's settings; the defaults are K7's."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompts: int = Field(default=100, ge=1, le=100)
+    seeds: int = Field(default=2, ge=1, le=4)
+    seed: int = Field(default=0, ge=0, le=2**31 - 4)
+    steps: int = Field(default=25, ge=10, le=50)
+    guidance: float = Field(default=7.5, ge=1.0, le=15.0)
+
+
+class ReportList(BaseModel):
+    items: list[schemas.Report]
+
+
+@router.post("/model-versions/{version_id}/reports", status_code=202, response_model=schemas.Job)
+def build_img_compare(
+    version_id: str, session: Db, enqueue: Queue, bus: Redis, body: ImgCompareRequest | None = None
+) -> Json:
+    """Queue the before/after report of a trained SD 1.5 adapter (IMG-1.3): base against
+    LoRA on its split's test captions, scored by CLIP. ``422`` for anything but such an
+    adapter with its weights."""
+    with session.begin():
+        settings = (body or ImgCompareRequest()).model_dump()
+        job, first = job_service.create_img_compare_job(session, version_id, settings)
+        view = job_service.job_view(session, job)
+    enqueue(first)
+    job_service.after_commit(bus, job.id)
+    return view
+
+
+@router.get("/model-versions/{version_id}/reports", response_model=ReportList)
+def list_model_reports(version_id: str, session: Db) -> Json:
+    """A model version's reports, newest first (``img_compare`` for an adapter)."""
+    rows = session.scalars(
+        select(EvalReport)
+        .where(EvalReport.model_version_id == version_id)
+        .order_by(EvalReport.created_at.desc())
+    )
+    return {"items": [report_view(r) for r in rows]}
+
+
+@router.get("/reports/{report_id}/grid.jpg", response_class=FileResponse)
+def get_report_grid(report_id: int, session: Db) -> FileResponse:
+    """An ``img_compare`` report's grid: base above, LoRA below (rule 24)."""
+    from stratal.core.settings import get_settings
+
+    row = session.get(EvalReport, report_id)
+    grid = (row.report or {}).get("grid") if row is not None else None
+    path = get_settings().data_dir / str(grid) if grid else None
+    if path is None or not path.is_file():
+        raise NotFound(f"Report {report_id} has no grid.")
+    return FileResponse(
+        path,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )

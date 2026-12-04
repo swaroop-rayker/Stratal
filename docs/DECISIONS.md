@@ -1008,3 +1008,8 @@ Newest entries go at the bottom of their section. All entries below date from th
 - **What:** A LoRA of SD 1.5's UNet trained on a split of image-caption pairs, stored as a few-MB adapter on the downloaded base.
 - **How:** A `train` job with two GPU stages: `encode` caches latents and caption states once per split; `lora` trains with the fp16 UNet, gradient checkpointing, an fp32 LoRA and 8-bit AdamW, every random choice from (seed, step), a fixed validation loss, samples, and checkpoints a retry resumes from.
 - **Why:** Spike S-15: 2.1 GB and 0.3 s a step at 512 px, so a real run fits the laptop; the cache keeps the VAE and text encoder off the card while training, and seeded steps make a resume replay exactly what it missed.
+
+**The image LoRA's before/after report** — [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md) (IMG-1.3, OC-19; M14)
+- **What:** Whether a LoRA changed the pictures, measured: CLIP scores of base and LoRA images on the same test captions and seeds, compared pair by pair.
+- **How:** One GPU job queued after every LoRA run (or on demand): SD 1.5 with the LoRA off, then on, each caption with each seed; CLIP ViT-B/32 against the prompt and against the real photo; `compare_generations` for the means, the paired difference and its interval; a grid of 8.
+- **Why:** The training loss says little and the validation loss measures noise prediction, not pictures. The same prompt and seed on both sides isolate the LoRA's effect; pairing removes the prompt-to-prompt spread.
