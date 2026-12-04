@@ -3,8 +3,8 @@
 """SD 1.5's UNet with a LoRA on the card, and giving the card back (IMG-1.2, RUN-1.4).
 
 Owner unit (ADR-0012, ADR-0026 rule 33): :meth:`LoraTrainingState.open` and
-:meth:`LoraTrainingState.close`, the VRAM handling. Handed to the agent on 2026-12-04
-("You write them"); the stub, contract and tests come first.
+:meth:`LoraTrainingState.close`, the VRAM handling. Written by the agent at the owner's
+request on 2026-12-04 ("You write them"), to the contracts below.
 
 **Self-contained (ADR-0027 rule 4):** this module imports nothing from Stratal, only the
 standard library, PyTorch, diffusers, PEFT and bitsandbytes, so a bundle can copy it
@@ -18,6 +18,7 @@ Tests: ``tests/gpu/test_IMG_1_2_lora_state.py`` (the card, a tiny UNet built fro
 config, no download).
 """
 
+import gc
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -37,7 +38,8 @@ class LoraSettings:
     weight_decay: float = 0.01
     seed: int = 0
     vram_fraction: float = 0.85
-    """ADR-0006 rule 8; the stage sets the cap before ``open`` (0 or less: no cap)."""
+    """ADR-0006 rule 8: ``open`` caps PyTorch's allocator at this share of the card before
+    loading anything (0 or less: no cap), so a bundle's ``run.py`` gets the same cap."""
 
 
 @dataclass
@@ -99,8 +101,8 @@ class LoraTrainingState:
 
         Must satisfy:
 
-        1. Records ``baseline_mb`` before loading anything. Raises ``RuntimeError`` if
-           already open.
+        1. Records ``baseline_mb`` before loading anything, and sets the cap
+           (``settings.vram_fraction``). Raises ``RuntimeError`` if already open.
         2. Loads ``UNet2DConditionModel`` from ``base_dir / "unet"`` with
            ``variant="fp16"`` and fp16 weights, onto CUDA; freezes it
            (``requires_grad_(False)``); turns gradient checkpointing on.
@@ -119,7 +121,59 @@ class LoraTrainingState:
            the cap in MiB.
         7. Stores and returns the :class:`LoraOpened`.
         """
-        raise NotImplementedError("IMG-1.2: LoraTrainingState.open is the owner's")
+        import torch
+        from diffusers import DDPMScheduler, UNet2DConditionModel
+        from peft import LoraConfig
+
+        if self.opened is not None:
+            raise RuntimeError("This LoRA state is already open.")
+        settings = self.settings
+        baseline = torch.cuda.memory_allocated() / 2**20
+        if settings.vram_fraction > 0:
+            torch.cuda.set_per_process_memory_fraction(settings.vram_fraction)
+        unet: Any = None
+        try:
+            unet = UNet2DConditionModel.from_pretrained(
+                self.base_dir / "unet", variant="fp16", dtype=torch.float16
+            ).to("cuda")
+            unet.requires_grad_(False)
+            unet.enable_gradient_checkpointing()
+            torch.manual_seed(settings.seed)
+            unet.add_adapter(
+                LoraConfig(
+                    r=settings.rank,
+                    lora_alpha=settings.alpha,
+                    init_lora_weights="gaussian",
+                    target_modules=list(TARGETS),
+                )
+            )
+            trainable = [p for p in unet.parameters() if p.requires_grad]
+            for parameter in trainable:
+                parameter.data = parameter.data.float()
+            optimizer = _adam_8bit(trainable, settings)
+            self.opened = LoraOpened(
+                unet=unet,
+                optimizer=optimizer,
+                scaler=torch.amp.GradScaler("cuda"),
+                noise=DDPMScheduler.from_pretrained(self.base_dir / "scheduler"),
+                trainable_parameters=sum(p.numel() for p in trainable),
+                baseline_mb=baseline,
+                loaded_mb=torch.cuda.memory_allocated() / 2**20,
+            )
+        except torch.OutOfMemoryError as error:
+            peak = torch.cuda.max_memory_reserved() / 2**20
+            unet = None
+            _free()
+            total = torch.cuda.get_device_properties(0).total_memory / 2**20
+            fraction = settings.vram_fraction if settings.vram_fraction > 0 else 1.0
+            raise LoraOutOfMemory(
+                stage="opening",
+                peak_mb=peak,
+                cap_mb=total * fraction,
+                rank=settings.rank,
+                batch_size=self.batch_size,
+            ) from error
+        return self.opened
 
     def close(self) -> None:
         """Give the card back (RUN-1.4).
@@ -127,8 +181,35 @@ class LoraTrainingState:
         Must satisfy:
 
         1. Drops every reference this object holds to the UNet, optimizer, scaler and
-           schedule, collects garbage and empties PyTorch's CUDA cache.
+           schedule, and clears those fields of the :class:`LoraOpened` it returned, so a
+           caller still holding that object does not keep the card; then collects garbage
+           and empties PyTorch's CUDA cache.
         2. Afterwards ``torch.cuda.memory_allocated()`` is within 1 MiB of ``baseline_mb``.
         3. Closing twice, or without opening, does nothing.
         """
-        raise NotImplementedError("IMG-1.2: LoraTrainingState.close is the owner's")
+        opened = self.opened
+        if opened is None:
+            return
+        self.opened = None
+        opened.unet = None
+        opened.optimizer = None
+        opened.scaler = None
+        opened.noise = None
+        del opened
+        _free()
+
+
+def _adam_8bit(parameters: list[Any], settings: LoraSettings) -> Any:
+    import bitsandbytes as bnb
+
+    return bnb.optim.AdamW8bit(
+        parameters, lr=settings.learning_rate, weight_decay=settings.weight_decay
+    )
+
+
+def _free() -> None:
+    import torch
+
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()

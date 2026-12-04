@@ -2,8 +2,8 @@
 # PyTorch and diffusers are installed only in the GPU image.
 """Generating a request's images with SD 1.5 (IMG-1.1, ADR-0026 rules 2 to 5).
 
-Owner unit (ADR-0012, ADR-0026 rule 33): :func:`generate_batches`. Handed to the agent on
-2026-12-04 ("You write them"); the stub, contract and tests come first.
+Owner unit (ADR-0012, ADR-0026 rule 33): :func:`generate_batches`. Written by the agent at
+the owner's request on 2026-12-04 ("You write them"), to the contract below.
 
 The ``generate`` stage loads the pipeline (fp16, DPM-Solver++, offline, the adapter if
 any), then calls :func:`generate_batches` once. What spike S-14 measured: batch 1 peaks at
@@ -19,6 +19,8 @@ stand-in for the pipeline).
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
+
+from stratal.core.errors import GpuOom
 
 MAX_IMAGES = 4
 """K15: up to four images a request, in one batch (rule 5)."""
@@ -85,4 +87,50 @@ def generate_batches(
     6. **Result.** The images in request order, each a :class:`GeneratedImage` with its
        index and seed. Runs under ``torch.inference_mode()``.
     """
-    raise NotImplementedError("IMG-1.1: generate_batches is the owner's (the agent's, by request)")
+    import torch
+
+    count = spec.images
+    if not 1 <= count <= MAX_IMAGES:
+        raise ValueError(f"A request makes 1 to {MAX_IMAGES} images, not {count}.")
+    generators = [
+        torch.Generator(device=pipe.device).manual_seed(spec.seed + i) for i in range(count)
+    ]
+    stopped = False
+
+    def after_step(p: Any, step: int, timestep: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
+        nonlocal stopped
+        del timestep
+        on_step(step + 1, spec.steps)
+        if should_stop():
+            p._interrupt = True
+            stopped = True
+        return kwargs
+
+    try:
+        with torch.inference_mode():
+            result = pipe(
+                prompt=[spec.prompt] * count,
+                negative_prompt=[spec.negative_prompt] * count if spec.negative_prompt else None,
+                num_inference_steps=spec.steps,
+                guidance_scale=spec.guidance,
+                height=spec.size,
+                width=spec.size,
+                generator=generators,
+                callback_on_step_end=after_step,
+            )
+    except torch.OutOfMemoryError as error:
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        images = f"{count} image" if count == 1 else f"{count} images"
+        action = (
+            f"Ask for 1 image instead of {count}."
+            if count > 1
+            else "Free the GPU (stop other work using it) and try again."
+        )
+        raise GpuOom(
+            f"Out of GPU memory generating {images} at {spec.size} × {spec.size} px.",
+            suggested_action=action,
+        ) from error
+    if stopped:
+        return []
+    return [GeneratedImage(i, spec.seed + i, image) for i, image in enumerate(result.images)]

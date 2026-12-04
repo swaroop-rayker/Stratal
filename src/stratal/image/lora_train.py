@@ -3,8 +3,8 @@
 """The LoRA's training steps and its validation loss (IMG-1.2, ADR-0026 rules 13 to 15).
 
 Owner units (ADR-0012, ADR-0026 rule 33): :func:`step_rows`, :func:`train_lora_steps` and
-:func:`validation_loss`. Handed to the agent on 2026-12-04 ("You write them"); the stubs,
-contracts and tests come first.
+:func:`validation_loss`. Written by the agent at the owner's request on 2026-12-04 ("You
+write them"), to the contracts below.
 
 **Self-contained (ADR-0027 rule 4):** this module imports nothing from Stratal, so a
 bundle copies it unchanged. PyTorch is imported inside the functions, so the pure
@@ -19,9 +19,13 @@ Tests: ``tests/unit/test_IMG_1_2_step_rows.py`` (dev), ``tests/gpu/test_IMG_1_2_
 (the card, a tiny UNet).
 """
 
-from collections.abc import Callable
+import random
+import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
+
+from .lora_state import LoraOutOfMemory  # relative: a bundle copies both files (ADR-0027 r4)
 
 LATENT_SCALE = 0.18215
 """SD 1.5's VAE scaling factor (its ``vae/config.json``)."""
@@ -31,6 +35,8 @@ VALIDATION_SEED_OFFSET = 7_777_777
 """The validation generator is seeded ``seed + VALIDATION_SEED_OFFSET``."""
 VALIDATION_TIMESTEPS = 4
 """Rule 15: four timesteps per validation row, spread evenly."""
+VALIDATION_BATCH = 8
+"""Samples per UNet call while validating: at 512 px a larger batch only costs VRAM."""
 
 
 @dataclass(frozen=True)
@@ -87,7 +93,12 @@ def step_rows(step: int, *, batch_size: int, rows: int, seed: int) -> list[int]:
     3. Raises ``ValueError`` when ``batch_size < 1``, ``rows < batch_size`` or
        ``step < 0``.
     """
-    raise NotImplementedError("IMG-1.2: step_rows is the owner's")
+    if step < 0 or batch_size < 1 or rows < batch_size:
+        raise ValueError(f"No rows for step {step} with batch_size {batch_size} of {rows} rows.")
+    epoch, within = divmod(step, rows // batch_size)
+    order = list(range(rows))
+    random.Random(f"lora:{seed}:{epoch}").shuffle(order)
+    return order[within * batch_size : (within + 1) * batch_size]
 
 
 def train_lora_steps(
@@ -132,7 +143,95 @@ def train_lora_steps(
     8. Two calls on freshly opened states with the same settings, rows and seed give the
        same losses within 1e-4 (S-15: GPU kernels are not bit-for-bit deterministic).
     """
-    raise NotImplementedError("IMG-1.2: train_lora_steps is the owner's")
+    import torch
+
+    if accumulate < 1 or start < 0 or start > stop or start % accumulate or stop % accumulate:
+        raise ValueError(
+            f"Steps {start} to {stop} do not begin and end on updates of {accumulate} steps."
+        )
+    unet, optimizer, scaler = opened.unet, opened.optimizer, opened.scaler
+    device = next(unet.parameters()).device
+    timesteps = int(opened.noise.config.num_train_timesteps)
+    unet.train()
+    losses: list[float] = []
+    pending: list[float] = []
+    updates = 0
+    began = time.perf_counter()
+    try:
+        for step in range(start, stop):
+            index = torch.tensor(step_rows(step, batch_size=batch_size, rows=train.rows, seed=seed))
+            gen = torch.Generator(device=device).manual_seed(seed * STEP_SEED_FACTOR + step)
+            mean = train.mean[index].to(device, torch.float32)
+            std = train.std[index].to(device, torch.float32)
+            epsilon = torch.randn(mean.shape, generator=gen, device=device)
+            noise = torch.randn(mean.shape, generator=gen, device=device)
+            t = torch.randint(0, timesteps, (len(index),), generator=gen, device=device)
+            loss = _noise_error(opened, mean, std, epsilon, noise, t, train.hidden[index]).mean()
+            scaler.scale(loss / accumulate).backward()
+            pending.append(float(loss.detach()))
+            if (step + 1) % accumulate:
+                continue
+            update = step // accumulate
+            learning_rate = lr_at(update)
+            for group in optimizer.param_groups:
+                group["lr"] = learning_rate
+            scaler.step(optimizer)
+            scaler.update()
+            optimizer.zero_grad(set_to_none=True)
+            losses.append(sum(pending) / len(pending))
+            pending.clear()
+            updates += 1
+            on_update(
+                UpdateReport(
+                    update=update,
+                    step=step,
+                    loss=losses[-1],
+                    learning_rate=learning_rate,
+                    grad_scale=float(scaler.get_scale()),
+                    seconds=time.perf_counter() - began,
+                )
+            )
+            began = time.perf_counter()
+            if should_stop():
+                return StepsDone(step + 1, updates, True, losses)
+    except torch.OutOfMemoryError as error:
+        raise _out_of_memory(opened, batch_size) from error
+    return StepsDone(stop, updates, False, losses)
+
+
+def _noise_error(
+    opened: Any, mean: Any, std: Any, epsilon: Any, noise: Any, t: Any, hidden: Any
+) -> Any:
+    """Rule 14's per-element squared error of the predicted noise, float32."""
+    import torch
+
+    device = mean.device
+    latents = (mean + std * epsilon) * LATENT_SCALE
+    noisy = opened.noise.add_noise(latents, noise, t)
+    with torch.autocast("cuda", dtype=torch.float16):
+        predicted = opened.unet(
+            noisy.half(), t, encoder_hidden_states=hidden.to(device, torch.float16)
+        ).sample
+    return (predicted.float() - noise) ** 2
+
+
+def _out_of_memory(opened: Any, batch_size: int) -> LoraOutOfMemory:
+    import torch
+
+    rank = 0
+    for module in opened.unet.modules():
+        r = getattr(module, "r", None)
+        if isinstance(r, dict) and r:
+            rank = int(next(iter(r.values())))
+            break
+    total = torch.cuda.get_device_properties(0).total_memory / 2**20
+    return LoraOutOfMemory(
+        stage="training",
+        peak_mb=torch.cuda.max_memory_reserved() / 2**20,
+        cap_mb=total,
+        rank=rank,
+        batch_size=batch_size,
+    )
 
 
 def validation_loss(opened: Any, validation: EncodedSet, *, seed: int) -> float:
@@ -152,4 +251,51 @@ def validation_loss(opened: Any, validation: EncodedSet, *, seed: int) -> float:
     5. Runs in eval mode without gradients; afterwards the UNet is in the mode it was in.
     6. Raises ``ValueError`` when the set has no rows.
     """
-    raise NotImplementedError("IMG-1.2: validation_loss is the owner's")
+    import torch
+
+    if validation.rows == 0:
+        raise ValueError("The validation set has no rows.")
+    unet = opened.unet
+    device = next(unet.parameters()).device
+    total_steps = int(opened.noise.config.num_train_timesteps)
+    times = [
+        int((k + 0.5) * total_steps / VALIDATION_TIMESTEPS) for k in range(VALIDATION_TIMESTEPS)
+    ]
+    gen = torch.Generator(device=device).manual_seed(seed + VALIDATION_SEED_OFFSET)
+
+    def samples() -> Iterator[tuple[int, int, Any, Any]]:
+        # Drawn row by row, timestep by timestep, before any batching (rule 2).
+        for row in range(validation.rows):
+            shape = validation.mean[row].shape
+            for t in times:
+                epsilon = torch.randn(shape, generator=gen, device=device)
+                noise = torch.randn(shape, generator=gen, device=device)
+                yield row, t, epsilon, noise
+
+    was_training = unet.training
+    unet.eval()
+    total = 0.0
+    count = 0
+    try:
+        with torch.no_grad():
+            batch: list[tuple[int, int, Any, Any]] = []
+            for sample in [*samples(), None]:
+                if sample is not None:
+                    batch.append(sample)
+                if batch and (sample is None or len(batch) == VALIDATION_BATCH):
+                    rows = torch.tensor([b[0] for b in batch])
+                    error = _noise_error(
+                        opened,
+                        validation.mean[rows].to(device, torch.float32),
+                        validation.std[rows].to(device, torch.float32),
+                        torch.stack([b[2] for b in batch]),
+                        torch.stack([b[3] for b in batch]),
+                        torch.tensor([b[1] for b in batch], device=device),
+                        validation.hidden[rows],
+                    )
+                    total += float(error.sum())
+                    count += error.numel()
+                    batch = []
+    finally:
+        unet.train(was_training)
+    return total / count

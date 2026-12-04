@@ -8,9 +8,8 @@ Run in the GPU image:
 
     docker compose run --rm --no-deps worker-gpu pytest -q -m gpu tests/gpu
 
-👤 ``LoraTrainingState``, ``train_lora_steps`` and ``validation_loss`` are the owner's
-(handed to the agent on 2026-12-04); strict expected failures until they are written. The
-fakes at the end are checked to run, not to meet the contracts.
+👤 ``LoraTrainingState``, ``train_lora_steps`` and ``validation_loss`` are owner units,
+written by the agent at the owner's request on 2026-12-04 ("You write them", ADR-0012).
 """
 
 from collections.abc import Callable
@@ -36,7 +35,6 @@ from stratal.testing.fake_image import (  # noqa: E402
 )
 
 pytestmark = pytest.mark.gpu
-OWNER = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="👤 ADR-0026 r33")
 
 
 @pytest.fixture(scope="module")
@@ -107,7 +105,6 @@ def _train(
         state.close()
 
 
-@OWNER
 def test_IMG_1_2_open_trains_only_an_fp32_lora_with_8bit_adam(base_dir: Path) -> None:
     state = LoraTrainingState(base_dir, LoraSettings(rank=4, alpha=4, seed=1))
     opened = state.open()
@@ -126,7 +123,6 @@ def test_IMG_1_2_open_trains_only_an_fp32_lora_with_8bit_adam(base_dir: Path) ->
         state.close()
 
 
-@OWNER
 def test_IMG_1_2_the_same_seed_gives_the_same_starting_lora(base_dir: Path) -> None:
     first = LoraTrainingState(base_dir, LoraSettings(seed=9))
     a = _lora(first.open().unet)
@@ -137,7 +133,6 @@ def test_IMG_1_2_the_same_seed_gives_the_same_starting_lora(base_dir: Path) -> N
     assert a.keys() == b.keys() and all(torch.equal(a[k], b[k]) for k in a)
 
 
-@OWNER
 def test_IMG_1_2_close_returns_the_card_to_its_baseline(base_dir: Path) -> None:
     state = LoraTrainingState(base_dir, LoraSettings())
     opened = state.open()
@@ -148,7 +143,6 @@ def test_IMG_1_2_close_returns_the_card_to_its_baseline(base_dir: Path) -> None:
     LoraTrainingState(base_dir, LoraSettings()).close()  # never opened: nothing happens
 
 
-@OWNER
 def test_IMG_1_2_training_updates_at_accumulation_boundaries_and_repeats(base_dir: Path) -> None:
     done, reports, after = _train(LoraTrainingState, base_dir, steps=6, accumulate=3)
     assert (done.next_step, done.updates, done.stopped) == (6, 2, False)
@@ -158,7 +152,6 @@ def test_IMG_1_2_training_updates_at_accumulation_boundaries_and_repeats(base_di
     assert all(torch.allclose(after[k], after_again[k], atol=1e-4) for k in after)
 
 
-@OWNER
 def test_IMG_1_2_stop_is_honoured_after_an_update_only(base_dir: Path) -> None:
     done, reports, _ = _train(
         LoraTrainingState, base_dir, steps=8, accumulate=2, should_stop=lambda: True
@@ -167,7 +160,6 @@ def test_IMG_1_2_stop_is_honoured_after_an_update_only(base_dir: Path) -> None:
     assert len(reports) == 1
 
 
-@OWNER
 def test_IMG_1_2_a_call_cannot_start_or_end_inside_an_accumulation(base_dir: Path) -> None:
     state = LoraTrainingState(base_dir, LoraSettings())
     opened = state.open()
@@ -190,7 +182,6 @@ def test_IMG_1_2_a_call_cannot_start_or_end_inside_an_accumulation(base_dir: Pat
         state.close()
 
 
-@OWNER
 def test_IMG_1_2_validation_loss_is_fixed_and_leaves_the_mode_alone(base_dir: Path) -> None:
     state = LoraTrainingState(base_dir, LoraSettings())
     opened = state.open()
