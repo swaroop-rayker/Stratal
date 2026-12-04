@@ -35,7 +35,7 @@
 | M12c | Housekeeping and model choice | – | M | Done 2026-12-01 |
 | M13 | Router, tools, caption refinement | 3 | L | Merged 2026-12-02: phase 3 accepted, tagged `phase-3`; M14's plan waits for approval |
 | M13b | QLoRA | 3 | M | Done (merged into `main` 2026-12-03; held-out loss 3.587 → 1.945 on dolly15k) |
-| M14 | Text→image and LoRA | 4 | L | In progress (started 2026-12-03; S-14 reported 2026-12-04; S-15 next) |
+| M14 | Text→image and LoRA | 4 | L | In progress (started 2026-12-03; S-14 and S-15 reported 2026-12-04; ADR-0026 next) |
 | M15 | Translation, chat UI, polish | 5 | L | Outline |
 
 ## Design gates (run alongside the backend milestones)
@@ -1054,7 +1054,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 ### Spikes
 
 - **S-14 — Generation (half a day, first).** *Reported 2026-12-04, [`docs/spikes/S-14-generation.md`](spikes/S-14-generation.md): the stop rule is not triggered; batch 1 at 3,326 MiB and 3.05 s an image at 25 steps, batch 4 at 4,252 MiB; 1,370 MiB of host memory, so K3 stands (a `generate` job in `worker-gpu`).* In `worker-gpu`, and in a copy limited like `inference`: VRAM peak at 512 px with batches of 1 and 4; seconds per image at 20, 25 and 30 steps; cold start; `memory.peak` loading and generating; the card back at baseline; a sheet of 20 coco1k test prompts. **Stop rule:** 512 px with batch 1 not under 5.5 GB within `worker-gpu`'s limit → ask about bk-sdm-small or 384 px.
-- **S-15 — LoRA training (one day).** bitsandbytes on CUDA 13.2 (reused from S-12), else torchao. 512/r8/b1, 512/r4/b1, 384/r8/b2, 384/r4/b1: VRAM, step time, RAM, checkpoint size and save time, a resume giving the same loss; 300 steps on coco1k with a 10-prompt before/after sheet. **Stop rule:** none under 5.5 GB at ≤ 3 s a step → local LoRA is a smoke run and the real run goes through IMG-1.4; both 8-bit optimizers failing → ask the owner.
+- **S-15 — LoRA training (one day).** *Reported 2026-12-04, [`docs/spikes/S-15-lora.md`](spikes/S-15-lora.md): the stop rule is not triggered; 512 px, rank 8, batch 1 at 2,142 MiB and 0.30 s a step; a resume matches to 1e-5; 300 steps and the before/after sheet made.* bitsandbytes on CUDA 13.2 (reused from S-12), else torchao. 512/r8/b1, 512/r4/b1, 384/r8/b2, 384/r4/b1: VRAM, step time, RAM, checkpoint size and save time, a resume giving the same loss; 300 steps on coco1k with a 10-prompt before/after sheet. **Stop rule:** none under 5.5 GB at ≤ 3 s a step → local LoRA is a smoke run and the real run goes through IMG-1.4; both 8-bit optimizers failing → ask the owner.
 - **S-16 — Remote round trip (the owner, once bundles exist).** One bundle on Kaggle or Colab. **Stop rule:** not working there in an afternoon → the bundle is fixed; nothing local changes.
 
 ### Architecture to settle first
