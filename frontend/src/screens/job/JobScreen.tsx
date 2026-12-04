@@ -15,7 +15,9 @@ import { useNow } from "../../lib/useNow";
 import { useCrumbs } from "../../shell/hooks";
 import { useActiveJobs } from "../../shell/JobIndicator";
 import { ActivityLog, type Level, type LogFilters } from "./ActivityLog";
-import { ACTIVE, failedStage, inputVersion, isTraining, jobSeconds, liveProgress, runningStage, stageSeconds, suggestedBatch, trainingModel, trainingPosition, waitingFor } from "./jobs";
+import { ACTIVE, failedStage, inputVersion, isTraining, jobSeconds, liveProgress, runningStage, stageSeconds, loraSuggestion, suggestedBatch, trainingModel, trainingPosition, waitingFor } from "./jobs";
+import { deriveLora, text, type LoraData, LoraCharts, LoraResult, LoraSamples, LoraTiles, stepSeconds } from "./LoraView";
+import { isLoraJob } from "../build/LoraRun";
 import { type Point, ResourceTiles } from "./ResourceTiles";
 import { StageDrawer } from "./StageDrawer";
 import { Timeline } from "./Timeline";
@@ -215,6 +217,12 @@ function Failure({ job, onOpenStage }: { job: Job; onOpenStage: (name: string) =
             : "nothing yet; a retry starts the failed stage again, reusing any cached results."}
         </p>
         <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+          {loraSuggestion(job) ? (
+            <Link className="btn sm primary" to={`/runs/new?from=${job.id}&${loraSuggestion(job)?.field ?? ""}=${String(loraSuggestion(job)?.value)}`}>
+              <Icon name="refresh" />
+              Start again with {loraSuggestion(job)?.field} {String(loraSuggestion(job)?.value)}
+            </Link>
+          ) : null}
           {suggestedBatch(job) !== null ? (
             <Link className="btn sm primary" to={`/runs/new?from=${job.id}&batch_size=${String(suggestedBatch(job))}`}>
               <Icon name="refresh" />
@@ -356,6 +364,22 @@ function loaderWorkers(job: Job): number | null {
   return typeof value === "number" ? value : null;
 }
 
+/** The header's facts for an image LoRA: its rank and base (SCR-04finetune frame A). */
+function loraFacts(job: Job): string {
+  const config = job.stages.find((s) => s.name === "lora")?.config as { rank?: unknown; base?: unknown } | undefined;
+  return `base ${text(config?.base, "sd-1.5")} · rank ${text(config?.rank, "?")}`;
+}
+
+/** Region 3 for an image LoRA: "step 1,200 / 7,893 · 0.55 s/step". */
+function LoraProgress({ job, data, step, total }: { job: Job; data: LoraData; step: number | null; total: number | null }) {
+  const s = stepSeconds(job, data);
+  return (
+    <>
+      step <b>{count(step)}</b> / {count(total)} · <b>{s === null ? "—" : s.toFixed(2)}</b> s/step
+    </>
+  );
+}
+
 /** Region 3 for training: "epoch 7/20 · step 140/312 · 10,640 samples/s". */
 function TrainingProgress({ job, data }: { job: Job; data: TrainingData }) {
   const stage = runningStage(job);
@@ -454,6 +478,7 @@ export function JobScreen() {
   const isTrainingJob = job.data ? isTraining(job.data) : false;
   const trainingEvents = useTrainingEvents(jobId, feed, job.isSuccess && isTrainingJob);
   const training = useMemo(() => deriveTraining(trainingEvents), [trainingEvents]);
+  const loraData = useMemo(() => deriveLora(trainingEvents), [trainingEvents]);
   const gpuTemp = useGpuTemperature();
   useEffect(() => {
     if (!feed) return;
@@ -520,12 +545,14 @@ export function JobScreen() {
   const drawerStage = selected ? j.stages.find((s) => s.name === selected) ?? null : null;
   const reconnecting = live && connection === "reconnecting";
   const trains = isTraining(j);
+  const lora = isLoraJob(j);
+  const loraStarted = lora && (loraData.base !== null || loraData.train.length > 0);
   const banner = trains && (j.state === "paused" || j.state === "stalled");
   const benchmarking = trains && j.state === "running" && training.bench !== null && training.bench.choice === null;
 
   return (
     <div className={live ? "scr04" : "scr04 done"}>
-      <Header job={j} now={now} onCancel={() => { setCancelOpen(true); }} device={trains ? deviceText(j, training) : null} />
+      <Header job={j} now={now} onCancel={() => { setCancelOpen(true); }} device={lora ? loraFacts(j) : trains ? deviceText(j, training) : null} />
 
       {j.state === "failed" ? <Failure job={j} onOpenStage={onOpenStage} /> : null}
 
@@ -562,7 +589,11 @@ export function JobScreen() {
             <div className={trains ? "prog train" : "prog"}>
               <Progress value={pct} state={j.state} />
               <b className="r">{pct === null ? "—" : `${String(Math.round(pct))}%`}</b>
-              {trains ? (
+              {lora && stage?.name === "lora" ? (
+                <span className="items">
+                  <LoraProgress job={j} data={loraData} step={progress.step} total={progress.total} />
+                </span>
+              ) : trains && !lora ? (
                 <span className="items">
                   <TrainingProgress job={j} data={training} />
                 </span>
@@ -580,7 +611,26 @@ export function JobScreen() {
         </>
       ) : null}
 
-      {trains ? (
+      {lora && j.state === "completed" ? <LoraResult job={j} data={loraData} /> : null}
+      {lora ? (
+        <>
+          <Timeline job={j} now={now} selected={selected} onSelect={(name) => { select(selected === name ? null : name); }} />
+          {loraStarted ? (
+            <>
+              <LoraTiles job={j} data={loraData} />
+              <div className="lora-main">
+                <LoraCharts data={loraData} />
+                <LoraSamples jobId={j.id} data={loraData} />
+              </div>
+            </>
+          ) : (
+            <div className="lora-main">
+              <div className="lora-empty"><Icon name="clock" />The charts and tiles start with the lora stage, after the base’s validation loss.</div>
+              <div className="lora-empty"><Icon name="image" />Samples appear at step 0 (the base), then every few hundred steps.</div>
+            </div>
+          )}
+        </>
+      ) : trains ? (
         <>
           <Epochs job={j} data={training} />
           <TrainingCharts job={j} data={training} />
@@ -599,7 +649,7 @@ export function JobScreen() {
         </p>
       ) : null}
 
-      {!live && j.state === "completed" ? <Summary job={j} now={now} /> : null}
+      {!live && j.state === "completed" && !lora ? <Summary job={j} now={now} /> : null}
 
       <ResourceTiles
         points={points}

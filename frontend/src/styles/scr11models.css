@@ -35,3 +35,6 @@
 .t tr.mm-gone td { color: var(--text-muted); }
 @media (max-width: 1279px) { .mm-disk { grid-template-columns: repeat(3, 1fr); } .mm-bar { grid-column: 1 / -1; } }
 .mm-lin span { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* M14: SD 1.5's dependants (M14-sheets_v1 frame E). */
+.mm-usedby { display: block; margin-top: 2px; font-size: var(--fs-11); color: var(--text-secondary); }
+.mm-usedby a { color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 2px; }

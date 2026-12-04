@@ -159,7 +159,7 @@ export function ChatScreen() {
   const session = useChatSession(sessionId, awaitingStore);
   const sources = useChatSources();
   const active = useActiveJobs();
-  const [mode, setMode] = useState<ChatMode>(search.get("index") ? "rag" : "auto");
+  const [mode, setMode] = useState<ChatMode>(search.get("index") ? "rag" : search.get("lora") ? "generate" : "auto");
   const [indexId, setIndexId] = useState<string | undefined>(search.get("index") ?? undefined);
   const [imagesId, setImagesId] = useState<string | undefined>(undefined);
   const [draft, setDraft] = useState("");
@@ -174,7 +174,7 @@ export function ChatScreen() {
   const [attachError, setAttachError] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const [genCount, setGenCount] = useState(1);
-  const [genSettings, setGenSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [genSettings, setGenSettings] = useState<Settings>(() => ({ ...DEFAULT_SETTINGS, adapter_version_id: search.get("lora") ?? "" }));
   const loras = useSdLoras(mode === "generate");
   const picker = useRef<HTMLInputElement>(null);
   const abort = useRef<AbortController | null>(null);

@@ -195,7 +195,7 @@ function pretrained(name: string, role: string, extra: Record<string, unknown> =
     name, display: name.toUpperCase(), role, uses: `Used by ${role} (LABEL-1.1)`, stops: `${role} stages`,
     repo_id: `org/${name}`, revision: "353689b859fc0000", licence: "MIT", purpose: "", catalog_bytes: 1_879_963_278,
     weights_bytes: 1_879_963_278, files: 7, pulled: true, pulled_at: "2026-11-15T12:54:32Z", disk_bytes: 1_879_963_610,
-    folder: `models/${name}`, pull_command: `docker compose run --rm dev python -m stratal.cli models pull ${name}`, ...extra,
+    folder: `models/${name}`, pull_command: `docker compose run --rm dev python -m stratal.cli models pull ${name}`, adapters: [], ...extra,
   };
 }
 

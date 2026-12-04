@@ -99,9 +99,10 @@ export interface paths {
         put?: never;
         /**
          * Validate Train
-         * @description Check a network's run as ``POST /jobs`` would, and create nothing (RUN-1.10). A
-         *     fine-tune's mismatches come back in ``checks`` and ``freeze_problems``, all at once;
-         *     any other problem is the same ``422`` as ``POST /jobs``.
+         * @description Check a network's run, or an image LoRA's, as ``POST /jobs`` would, and create nothing
+         *     (RUN-1.10, IMG-1.2). A fine-tune's mismatches come back in ``checks`` and
+         *     ``freeze_problems``, all at once; an image LoRA's estimate in ``lora``; any other problem
+         *     is the same ``422`` as ``POST /jobs``.
          */
         post: operations["validate_train_api_v1_jobs_validate_post"];
         delete?: never;
@@ -219,6 +220,47 @@ export interface paths {
         };
         /** Job Events */
         get: operations["job_events_api_v1_jobs__job_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Samples
+         * @description An image LoRA run's samples (MON-3.1, ADR-0026 rule 16): the 4 fixed prompts at each
+         *     sample step, step 0 being the base. Empty for any other job.
+         */
+        get: operations["job_samples_api_v1_jobs__job_id__samples_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/samples/{step}/{index}.png": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Sample Image
+         * @description One sample image (PNG), by its step and its prompt's index.
+         */
+        get: operations["job_sample_image_api_v1_jobs__job_id__samples__step___index__png_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -714,7 +756,9 @@ export interface paths {
         };
         /**
          * Config Schema
-         * @description JSON Schema of one stage's config, for a generated form.
+         * @description JSON Schema of one stage's config, for a generated form. ``lora`` is the request's
+         *     ``LoraConfig`` (SCR-09's form, IMG-1.2), not the stage's resolved config, which adds the
+         *     drawn seed and the split version.
          */
         get: operations["config_schema_api_v1_config_schemas__name__get"];
         put?: never;
@@ -1037,7 +1081,8 @@ export interface paths {
         };
         /**
          * List Model Reports
-         * @description A model version's reports, newest first (``img_compare`` for an adapter).
+         * @description A model version's reports, newest first (``img_compare`` for an adapter), and the
+         *     report job still building, if any.
          */
         get: operations["list_model_reports_api_v1_model_versions__version_id__reports_get"];
         put?: never;
@@ -1709,7 +1754,7 @@ export interface paths {
         /**
          * Pretrained Models
          * @description The downloaded models (REG-1.5): every allow-list entry, pulled or not, with what
-         *     uses it and the bytes it holds.
+         *     uses it, the adapters trained on it (REG-1.3) and the bytes it holds.
          */
         get: operations["pretrained_models_api_v1_pretrained_models_get"];
         put?: never;
@@ -1801,6 +1846,15 @@ export interface components {
             /** Accepted */
             accepted: number;
             interval: components["schemas"]["Interval"];
+        };
+        /** AdapterOn */
+        AdapterOn: {
+            /** Version Id */
+            version_id: string;
+            /** Lineage Id */
+            lineage_id: string;
+            /** Lineage Name */
+            lineage_name: string;
         };
         /**
          * Add
@@ -3628,6 +3682,55 @@ export interface components {
             readonly algorithm_version: number;
         };
         /**
+         * LoraEstimateView
+         * @description An image LoRA run before it starts (IMG-1.2; SCR-09's estimate). Timings are this
+         *     laptop's, measured on earlier runs.
+         */
+        LoraEstimateView: {
+            /** Train Rows */
+            train_rows: number;
+            /** Validation Rows */
+            validation_rows: number;
+            /** Steps */
+            steps: number;
+            /** Updates */
+            updates: number;
+            /** Trainable Parameters */
+            trainable_parameters: number;
+            /** Adapter Bytes */
+            adapter_bytes: number;
+            /** Cache Hit */
+            cache_hit: boolean;
+            /** Cache Bytes */
+            cache_bytes: number | null;
+            /** Encode Seconds */
+            encode_seconds: number;
+            /** Train Seconds */
+            train_seconds: number;
+            /** Seconds */
+            seconds: number;
+            /** Step Seconds */
+            step_seconds: number;
+            vram: components["schemas"]["LoraVramView"];
+        };
+        /** LoraVramView */
+        LoraVramView: {
+            /** Unet Bytes */
+            unet_bytes: number;
+            /** Lora Bytes */
+            lora_bytes: number;
+            /** Rest Bytes */
+            rest_bytes: number;
+            /** Total Bytes */
+            total_bytes: number;
+            /** Cap Bytes */
+            cap_bytes: number;
+            /** Card Bytes */
+            card_bytes: number;
+            /** Fits */
+            fits: boolean;
+        };
+        /**
          * Marker
          * @description One tuned field: a range with a scale, or choices (HPO-1.1).
          */
@@ -3747,6 +3850,8 @@ export interface components {
             latest_state: ("base" | "partial" | "trained") | null;
             /** Main Metric */
             main_metric: number | null;
+            /** Main Metric Name */
+            main_metric_name?: ("val_accuracy" | "val_loss") | null;
             /** Weights Bytes */
             weights_bytes: number;
             /** Checkpoint Bytes */
@@ -3783,6 +3888,8 @@ export interface components {
             latest_state: ("base" | "partial" | "trained") | null;
             /** Main Metric */
             main_metric: number | null;
+            /** Main Metric Name */
+            main_metric_name?: ("val_accuracy" | "val_loss") | null;
             /** Weights Bytes */
             weights_bytes: number;
             /** Checkpoint Bytes */
@@ -3873,6 +3980,8 @@ export interface components {
             config_hash: string;
             /** Main Metric */
             main_metric: number | null;
+            /** Main Metric Name */
+            main_metric_name?: ("val_accuracy" | "val_loss") | null;
             /** Note */
             note: string | null;
             /** Created At */
@@ -3930,6 +4039,8 @@ export interface components {
             config_hash: string;
             /** Main Metric */
             main_metric: number | null;
+            /** Main Metric Name */
+            main_metric_name?: ("val_accuracy" | "val_loss") | null;
             /** Note */
             note: string | null;
             /** Created At */
@@ -4397,6 +4508,11 @@ export interface components {
             folder: string;
             /** Pull Command */
             pull_command: string;
+            /**
+             * Adapters
+             * @default []
+             */
+            adapters: components["schemas"]["AdapterOn"][];
         };
         /** PreviewRequest */
         PreviewRequest: {
@@ -4815,6 +4931,7 @@ export interface components {
         ReportList: {
             /** Items */
             items: components["schemas"]["Report"][];
+            building?: components["schemas"]["Job"] | null;
         };
         /** ReportRejections */
         ReportRejections: {
@@ -5280,6 +5397,18 @@ export interface components {
              * @default false
              */
             dry_run: boolean;
+        };
+        /** SampleList */
+        SampleList: {
+            /** Items */
+            items: components["schemas"]["SampleStep"][];
+        };
+        /** SampleStep */
+        SampleStep: {
+            /** Step */
+            step: number;
+            /** Prompts */
+            prompts: string[];
         };
         /** SaveSettings */
         SaveSettings: {
@@ -6123,8 +6252,8 @@ export interface components {
         };
         /**
          * TrainValidation
-         * @description What ``POST /jobs`` would make of a network's run, without making it (RUN-1.10,
-         *     ADR-0014 Addendum A rule 12).
+         * @description What ``POST /jobs`` would make of a network's run, or an image LoRA's, without making
+         *     it (RUN-1.10, ADR-0014 Addendum A rule 12; IMG-1.2).
          */
         TrainValidation: {
             /** Parent Version Id */
@@ -6139,6 +6268,7 @@ export interface components {
             /** Frozen Parameters */
             frozen_parameters: number;
             memory: components["schemas"]["Memory"] | null;
+            lora?: components["schemas"]["LoraEstimateView"] | null;
         };
         /** TrainedModel */
         TrainedModel: {
@@ -6771,6 +6901,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_samples_api_v1_jobs__job_id__samples_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_sample_image_api_v1_jobs__job_id__samples__step___index__png_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                step: number;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
                 };
             };
             /** @description Validation Error */

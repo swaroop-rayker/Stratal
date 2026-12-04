@@ -1013,3 +1013,8 @@ Newest entries go at the bottom of their section. All entries below date from th
 - **What:** Whether a LoRA changed the pictures, measured: CLIP scores of base and LoRA images on the same test captions and seeds, compared pair by pair.
 - **How:** One GPU job queued after every LoRA run (or on demand): SD 1.5 with the LoRA off, then on, each caption with each seed; CLIP ViT-B/32 against the prompt and against the real photo; `compare_generations` for the means, the paired difference and its interval; a grid of 8.
 - **Why:** The training loss says little and the validation loss measures noise prediction, not pictures. The same prompt and seed on both sides isolate the LoRA's effect; pairing removes the prompt-to-prompt spread.
+
+**The LoRA screens** — [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md) (IMG-1.2, IMG-1.3, REG-1.3; M14)
+- **What:** Training an image LoRA from the app: the drawer's *Image LoRA* kind, SCR-09's setup with an estimate, SCR-04's run view with samples, SCR-11's adapters and their before/after report.
+- **How:** The setup posts the form to `POST /jobs/validate` for rows, steps, cache, VRAM and time before anything starts; the run view reads the `lora` stage's events and `GET /jobs/{id}/samples`; the version drawer shows the report in SCR-06's look. Step times and the parameter count are measured constants, not models.
+- **Why:** A LoRA run is an hour of the only GPU: seeing its cost first, and its validation loss against the base's while it runs, is what makes the hour worth spending or stopping. Measured numbers are honest where a model of the UNet would only look precise.

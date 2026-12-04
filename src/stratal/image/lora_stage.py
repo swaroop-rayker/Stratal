@@ -361,6 +361,9 @@ class _LoraRun:
         if not history:
             opened.unet.disable_adapters()
             base_val = validation_loss(opened, validation, seed=config.seed)
+            if config.sample_every_steps:
+                # The base's samples, step 0: SCR-04's slider starts there (SCREENS v8 §3e).
+                self._samples(opened, prompts, 0)
             opened.unet.enable_adapters()
             history.append({"step": 0, "val_loss": round(base_val, 6), "base": True})
             self.ctx.emit(

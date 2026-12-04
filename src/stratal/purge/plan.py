@@ -611,6 +611,21 @@ def _adapters_on(session: Session, model: Any) -> list[str]:
     return sorted(str(r) for r in rows)
 
 
+def adapters_on(session: Session, model: Any) -> list[dict[str, str]]:
+    """``_adapters_on`` with each version's lineage, for the Downloaded table's "used by"
+    (SCR-11, REG-1.3)."""
+    ids = _adapters_on(session, model)
+    if not ids:
+        return []
+    rows = session.execute(
+        select(ModelVersion.id, ModelLineage.id, ModelLineage.name)
+        .join(ModelLineage, ModelLineage.id == ModelVersion.lineage_id)
+        .where(ModelVersion.id.in_(ids))
+        .order_by(ModelLineage.name, ModelVersion.id)
+    ).all()
+    return [{"version_id": v, "lineage_id": lid, "lineage_name": name} for v, lid, name in rows]
+
+
 def _plan_pretrained(session: Session, request: PurgeRequest, plan: Plan, data_dir: Path) -> None:
     names = sorted(set(request.pretrained))
     if not names:

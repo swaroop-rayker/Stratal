@@ -1,7 +1,9 @@
 // SCR-11 frame B: one lineage. Its versions (REG-1.2: states shown and filterable), pins
 // (REG-2.5), disk use (REG-2.11), retention (REG-2.3, REG-2.4, REG-2.9) and Try it
 // (REG-1.4). ?version= opens a version's drawer (frame C). v6 (M12c, REG-3.1): versions
-// selected and deleted, or the whole model (sheet M12c-controls_v1, G2 2026-11-29).
+// selected and deleted, or the whole model (sheet M12c-controls_v1, G2 2026-11-29). M14
+// (M14-sheets_v1 frame F): an image LoRA lineage shows delta weights, val loss, its base as the
+// shared downloaded SD 1.5, and a Generate card in place of Try it (no /predict for adapters).
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
@@ -11,6 +13,7 @@ import {
   useLineage,
   usePin,
   useRegistryLive,
+  useVersionDetail,
   type VersionState,
 } from "../../api/registry";
 import { requestOf, type PurgeRequest } from "../../api/purge";
@@ -49,6 +52,15 @@ function weightsCell(v: ModelVersion) {
   if (v.weights_status === "weights_deleted") return <td className="weights-gone">deleted</td>;
   if (v.weights_status === "deleting") return <td className="weights-gone">deleting…</td>;
   if (v.state === "partial") return <td className="m2">in its checkpoint</td>;
+  if (v.weights_kind === "pulled") return <td className="m2" title="Shared by every adapter on it; kept while any holds weights">{bytes(v.weights_bytes)} · shared</td>;
+  if (v.weights_kind === "adapter") {
+    return (
+      <td>
+        <span className="m2" title={v.base_model ? `a delta on ${v.base_model}` : undefined}>{bytes(v.weights_bytes)}</span>{" "}
+        {v.state === "trained" ? <span className="where-tag">here</span> : null}
+      </td>
+    );
+  }
   return <td className="m2">{bytes(v.weights_bytes)}{v.state === "base" ? " · kept" : ""}</td>;
 }
 
@@ -75,6 +87,9 @@ export function LineageScreen() {
   const weights = (params.get("weights") as "present" | "deleted" | null) ?? null;
   const open = params.get("version");
   const data = lineage.data;
+  // An image LoRA's rank, for the header: from its latest version's config.
+  const latestDetail = useVersionDetail(data?.versions.some((v) => v.weights_kind === "adapter") ? data.latest_version_id : null);
+  const latestRank = typeof latestDetail.data?.config.rank === "number" ? latestDetail.data.config.rank : null;
   useCrumbs([{ label: "Models", to: "/models" }, { label: data?.name ?? lineageId }]);
 
   function set(name: string, value: string | null) {
@@ -100,6 +115,9 @@ export function LineageScreen() {
     );
   }
   const all = data.versions;
+  const imageLora = all.some((v) => v.weights_kind === "adapter" && (v.base_model ?? "").startsWith("sd-1.5@"));
+  const baseModel = all.find((v) => v.weights_kind === "pulled")?.base_model ?? all.find((v) => v.base_model)?.base_model ?? null;
+  const rank = imageLora ? latestRank : null;
   const shown = filterVersions(all, state, weights);
   const count = (s: VersionState | null) => (s === null ? all.length : all.filter((v) => v.state === s).length);
   const datasets = [...new Set(all.map((v) => v.dataset_version_id).filter(Boolean))];
@@ -127,10 +145,14 @@ export function LineageScreen() {
     <div className="scr11 page">
       <div className="phead">
         <h1><span className="mono">{data.name}</span></h1>
-        <span className="sub">
+        {imageLora ? (
+          <span className="sub">
+            LoRA{rank ? ` rank ${String(rank)}` : ""} on <span className="mono">{(baseModel ?? "sd-1.5").replace(/@(.{7}).*/, "@$1")}</span>
+          </span>
+        ) : <span className="sub">
           {data.task} · input <span className="mono">{data.input_shape.join("×")}</span> → {data.task === "regression" ? "1 value" : `${String(data.classes.length)} classes`} ·{" "}
           <span className="mono">{data.parameters >= 100_000 ? `${(data.parameters / 1e6).toFixed(2)} M` : data.parameters.toLocaleString("en-US")}</span> parameters
-        </span>
+        </span>}
         <span className="spacer" />
         {(() => {
           const latest = data.versions.find((v) => v.id === data.latest_version_id && v.job_id);
@@ -218,8 +240,8 @@ export function LineageScreen() {
                   <th className="k-c"><span className="sr-only">Select</span></th>
                   <th>Version</th>
                   <th>State</th>
-                  <th>Weights</th>
-                  <th className="r">val acc</th>
+                  <th>{imageLora ? "Delta weights" : "Weights"}</th>
+                  <th className="r">{imageLora ? "val loss" : "val acc"}</th>
                   <th className="c-created">Created</th>
                   <th><span className="sr-only">Pinned</span></th>
                 </tr>
@@ -245,7 +267,7 @@ export function LineageScreen() {
                           checked={sel.has(v.id)}
                           disabled={v.state === "base"}
                           label={`Select ${v.id}`}
-                          reason="The base goes with the whole model: Delete model…"
+                          reason={v.weights_kind === "pulled" ? "The base is a downloaded model: Models → Downloaded" : "The base goes with the whole model: Delete model…"}
                           onChange={(on) => { sel.toggle(v.id, on); }}
                         />
                       </td>
@@ -257,7 +279,7 @@ export function LineageScreen() {
                       </td>
                       {weightsCell(v)}
                       <td className="r" style={v.main_metric === null ? { color: "var(--text-muted)" } : undefined}>
-                        {metric(v.main_metric)}
+                        {v.main_metric_name === "val_loss" && v.main_metric !== null ? v.main_metric.toFixed(4) : metric(v.main_metric)}
                       </td>
                       <td className="c-created">{clock(v.trained_at ?? v.created_at).slice(0, 5)}</td>
                       <td>
@@ -285,7 +307,15 @@ export function LineageScreen() {
         <div className="side-col" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
           <DiskCard report={disk.data} pending={disk.isPending} />
           <RetentionCard lineage={data} onQueued={setQueued} />
-          <TryIt key={tryVersion ?? "none"} versionId={tryVersion} datasetVersion={tryDataset} />
+          {imageLora ? (
+            <section className="card" aria-label="Generate">
+              <h2>Generate<span className="spacer" />{tryVersion ? <span className="mono" style={{ fontWeight: 400, fontSize: "var(--fs-11)", color: "var(--text-secondary)" }}>{tryVersion}</span> : null}</h2>
+              <div style={{ fontSize: "var(--fs-12)", color: "var(--text-secondary)" }}>Opens Chat in <i>Generate</i> with this LoRA chosen.</div>
+              {tryVersion ? (
+                <Link className="btn primary sm" to={`/chat?lora=${tryVersion}`} style={{ alignSelf: "flex-start" }}><Icon name="wand" />Generate with this LoRA</Link>
+              ) : <span className="note2">No version with weights yet.</span>}
+            </section>
+          ) : <TryIt key={tryVersion ?? "none"} versionId={tryVersion} datasetVersion={tryDataset} />}
         </div>
       </div>
       <PurgeDialog

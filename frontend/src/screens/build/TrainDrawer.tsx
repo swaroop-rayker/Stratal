@@ -2,12 +2,14 @@
 // SCR-11, SCR-03 and SCR-09 (ML-1.1, BUILD-1.3, UI-2.1). Step 1 picks the version a model trains
 // on (a split, or a tokenize version for labelled text); step 2 the kinds that version allows:
 // a network for every trainable type (→ SCR-08), a classical model for tables only (→ SCR-09).
-// A kind that is not allowed stays visible, disabled, with its reason in words.
-import { type KeyboardEvent, useState } from "react";
+// A kind that is not allowed stays visible, disabled, with its reason in words. M14 (IMG-1.2;
+// M14-sheets_v1 frame A): an image LoRA (SD 1.5) for a split of image–caption pairs (→ SCR-09).
+import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { useDatasetTypes, useValidate } from "../../api/builder";
 import { type Schemas } from "../../api/client";
+import { usePretrained } from "../../api/purge";
 import { useDatasets, useVersion, useVersions } from "../../api/queries";
 import { Drawer } from "../../components/Drawer";
 import { EmptyState, ErrorState } from "../../components/states";
@@ -16,7 +18,10 @@ import { count } from "../../lib/format";
 import { emptyGraph } from "../../lib/graph";
 import { StartPipelineDrawer } from "../datasets/StartPipelineDrawer";
 
-export type Kind = "network" | "classical";
+export type Kind = "network" | "classical" | "lora";
+
+/** The base an image LoRA trains on (ADR-0026). */
+export const LORA_BASE = "sd-1.5";
 
 type Version = Schemas["Version"];
 type Ends = Schemas["DatasetEnds"];
@@ -109,6 +114,8 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
   const validation = useValidate(picked, EMPTY, "adam");
   const ends = validation.data?.dataset.version_id === picked ? validation.data.dataset : null;
   const types = useDatasetTypes();
+  const pretrained = usePretrained();
+  const sd = pretrained.data?.items.find((m) => m.name === LORA_BASE) ?? null;
   const type = types.data?.find((t) => t.name === ends?.dataset_type) ?? null;
 
   // Which kinds this version allows, and why not.
@@ -116,10 +123,19 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
   const typeTitle = (type?.title ?? ends?.dataset_type ?? "").toLowerCase();
   const holds = info.data?.stage === "split" ? "split" : "version";
   const reasons: Record<Kind, string | null> = {
+    lora: null,
     network: problem ? (ends?.trainable === false ? (type ? `${type.title} are not trained by the builder.` : "This type is not trained by the builder.") : problem) : null,
     classical: ends?.dataset_type === "tabular" && !problem ? null : problem ? "Classical models train on tables." : `Classical models train on tables. This ${holds} holds ${typeTitle}.`,
   };
-  const allowed = (["network", "classical"] as const).filter((k) => reasons[k] === null);
+  // An image LoRA: a split of image–caption pairs, and SD 1.5 on this laptop (it never downloads).
+  const captioned = ends?.dataset_type === "image_caption" && info.data?.stage === "split";
+  const sdMissing = captioned && pretrained.isSuccess && sd?.pulled !== true;
+  reasons.lora = captioned
+    ? sdMissing ? "Download SD 1.5 first (2.0 GB), then come back:" : null
+    : ends?.dataset_type === "labelled_images"
+      ? `These images have labels, not captions. An image LoRA learns from captions: run an image–caption pipeline on ${info.data?.dataset ?? "the dataset"} (its label stage writes them).`
+      : "An image LoRA trains on a split of image–caption pairs.";
+  const allowed = (["network", "classical", "lora"] as const).filter((k) => reasons[k] === null);
   const firstAllowed = change?.current && allowed.includes(change.current) ? change.current : allowed[0] ?? null;
   const kind = kindChoice && allowed.includes(kindChoice) ? kindChoice : firstAllowed;
   const families = (type?.families ?? []).map((f) => f.toUpperCase().replace("TRANSFORMER", "transformer")).join(", ").replace(/, ([^,]*)$/, " or $1");
@@ -136,7 +152,7 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
       onClose();
       return;
     }
-    void navigate(kind === "network" ? `/models/build?version=${picked}` : `/runs/new?version=${picked}&kind=classical`);
+    void navigate(kind === "network" ? `/models/build?version=${picked}` : `/runs/new?version=${picked}&kind=${kind}`);
     onClose();
   }
 
@@ -229,7 +245,9 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
           <div aria-busy="true" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}><Skeleton width={360} height={64} /><Skeleton width={360} height={64} /></div>
         ) : (
           <>
-            {problem ? (
+            {allowed.length === 0 && sdMissing ? (
+              <div className="callout info"><Icon name="info" /><span><b>Nothing can be trained on this version yet.</b> An image LoRA needs Stable Diffusion 1.5 on this laptop.</span></div>
+            ) : allowed.length === 0 && problem ? (
               <div className="callout info"><Icon name="info" /><span><b>Nothing can be trained on this version.</b> {problem}</span></div>
             ) : null}
             <fieldset className="kinds">
@@ -240,6 +258,11 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
               <KindCard kind="classical" title="Classical" checked={kind === "classical"} reason={reasons.classical} current={change?.current === "classical"} onPick={setKind}
                 what="A scikit-learn estimator, such as a random forest, with its parameters. CPU, seconds."
                 to="Next: the run setup, no builder" icon="sliders" />
+              <KindCard kind="lora" title="Image LoRA (SD 1.5)" checked={kind === "lora"} reason={reasons.lora} current={change?.current === "lora"} onPick={setKind}
+                badge={sdMissing ? "needs SD 1.5" : undefined}
+                extra={sdMissing && sd ? <CopyCommand command={sd.pull_command} /> : undefined}
+                what="Teaches Stable Diffusion this dataset’s look from its captions: a small adapter (about 6 MB) on the downloaded SD 1.5. GPU here, or a free Kaggle or Colab GPU through a bundle."
+                to="Next: the run setup, no builder" icon="wand" />
             </fieldset>
             {leftBehind ? (
               <div className="callout warn" role="status">
@@ -260,8 +283,8 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
   const primary = step === 1
     ? <Button variant="primary" disabled={!picked || !ends} onClick={() => { setStep(2); }}>Next<Icon name="chevron" /></Button>
     : change?.current && sameVersion
-      ? <Button variant="primary" disabled={!kind} onClick={go}>{kind === "classical" ? "Use Classical" : "Use Network"}</Button>
-      : <Button variant="primary" disabled={!kind} onClick={go}>{kind === "classical" ? "Set up the run" : kind === "network" ? "Open the builder" : "Next"}{kind ? <Icon name="chevron" /> : null}</Button>;
+      ? <Button variant="primary" disabled={!kind} onClick={go}>{kind === "classical" ? "Use Classical" : kind === "lora" ? "Use Image LoRA" : "Use Network"}</Button>
+      : <Button variant="primary" disabled={!kind} onClick={go}>{kind === "classical" || kind === "lora" ? "Set up the run" : kind === "network" ? "Open the builder" : "Next"}{kind ? <Icon name="chevron" /> : null}</Button>;
 
   return (
     <div className="train-steps" onKeyDown={onKey}>
@@ -277,12 +300,27 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
   );
 }
 
-function KindCard({ kind, title, what, to, icon, checked, reason, current, onPick }: {
+/** A shell command with a copy button (the pull command: the app never downloads). */
+export function CopyCommand({ command }: { command: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="cmdline">
+      <span className="mono">{command}</span>
+      <Button size="sm" variant="ghost" aria-label={copied ? "Copied" : "Copy the command"} onClick={() => { void navigator.clipboard.writeText(command).then(() => { setCopied(true); }); }}>
+        <Icon name={copied ? "check" : "copy"} />
+      </Button>
+    </span>
+  );
+}
+
+function KindCard({ kind, title, what, to, icon, checked, reason, current, onPick, badge, extra }: {
   kind: Kind;
   title: string;
   what: string;
   to: string;
-  icon: "branch" | "sliders";
+  icon: "branch" | "sliders" | "wand";
+  badge?: string;
+  extra?: ReactNode;
   checked: boolean;
   reason: string | null;
   current: boolean;
@@ -292,9 +330,12 @@ function KindCard({ kind, title, what, to, icon, checked, reason, current, onPic
   return (
     <label className="kc" aria-disabled={off || undefined}>
       <input type="radio" name="train-kind" value={kind} checked={checked && !off} disabled={off} onChange={() => { onPick(kind); }} />
-      <b>{title}{off ? <Badge>not for this split</Badge> : current ? <Badge>current</Badge> : null}</b>
+      <b>{title}{off ? <Badge>{badge ?? "not for this split"}</Badge> : current ? <Badge>current</Badge> : null}</b>
       {off ? (
-        <span className="why"><Icon name="info" /><span>{reason}</span></span>
+        <>
+          <span className="why"><Icon name="info" /><span>{reason}</span></span>
+          {extra}
+        </>
       ) : (
         <>
           <span className="what">{what}</span>

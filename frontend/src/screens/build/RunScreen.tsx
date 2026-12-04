@@ -27,6 +27,7 @@ import { inputVersion } from "../job/jobs";
 import { layerTypes } from "./layers";
 import { AddParameter, type LayerField, StudyCard, type StudyLimits, type SpaceRow, TuneButton, TuneEditor, tuneHelper } from "./StudyParts";
 import { FreezeCard, StartFromCard, useCandidates, useTrainValidate } from "./FineTune";
+import { isLoraJob, LoraRunScreen } from "./LoraRun";
 import { TrainDrawer, trainable } from "./TrainDrawer";
 import { isTunable, largest, NETWORK_TUNABLE, paths, spaceErrors, specProblem, startSpec, toMarker, TRIAL_START_S, type TuneSpec } from "./study";
 import { vramCheck } from "./vram";
@@ -178,7 +179,22 @@ function RuledOut({ id, choices, task, dataset }: { id: string; choices: Estimat
   );
 }
 
+/** SCR-09: an image LoRA's setup for ?kind=lora or a LoRA job (M14), else a network's or a
+ * classical model's. */
 export function RunScreen() {
+  const [params] = useSearchParams();
+  const fromJob = params.get("from");
+  const job = useQuery({
+    queryKey: ["jobs", fromJob],
+    queryFn: () => call(() => api.GET("/api/v1/jobs/{job_id}", { params: { path: { job_id: fromJob ?? "" } } })),
+    enabled: fromJob !== null,
+  });
+  if (params.get("kind") === "lora" || (job.data && isLoraJob(job.data))) return <LoraRunScreen />;
+  if (fromJob && job.isPending) return <div className="scr09" aria-busy="true"><Skeleton width={320} height={22} /></div>;
+  return <ModelRunScreen />;
+}
+
+function ModelRunScreen() {
   const navigate = useNavigate();
   const [params, setSearchParams] = useSearchParams();
   const fromJob = params.get("from");
@@ -250,7 +266,7 @@ export function RunScreen() {
   const mode: Mode = kind ?? "network";
   const [choosing, setChoosing] = useState(kind === null && fromJob === null && fromStudy === null && initParam === null);
   const chooseButton = useRef<HTMLButtonElement>(null);
-  function setMode(next: Mode) {
+  function setMode(next: Mode | "lora") {
     const nextParams = new URLSearchParams(params);
     nextParams.set("kind", next);
     setSearchParams(nextParams, { replace: true });

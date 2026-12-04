@@ -1086,7 +1086,7 @@ ADR-0014 Addendum B stays M13b's (QLoRA).
 - [ ] `test_REG_1_3_*`: an adapter version under 100 MB, no full copy; removal and purge refused while adapters depend on SD 1.5
 - [ ] `test_MON_3_1_*` (Fine-tuning messages, samples), `test_LLM_3_2_*` (only `translator` unavailable), `test_NFR_9_*` (IMG-1.1, IMG-1.2) updated
 - [ ] Phase-4 acceptance (`tests/acceptance/test_M14_img_acceptance.py`): a LoRA on coco10k, the IMG-1.3 report and grid, NFR-1, NFR-2 and NFR-4 (as OC-22) measured; README *Phase-4 acceptance*
-- [ ] G2 and G3 for every changed screen (*SCR-12 Generate: G2 and G3 approved 2026-12-04 (`SCR-12generate_v1.html`, `g3/SCR-12generate.md`). SCR-04 fine-tuning: G2 approved 2026-12-04 (`SCR-04finetune_v1.html`). M14 sheet (drawer, SCR-09, SCR-11): G2 approved 2026-12-04 (`M14-sheets_v1.html`). G3 for SCR-04 fine-tuning and the sheet still to come*)
+- [ ] G2 and G3 for every changed screen (*SCR-12 Generate: G2 and G3 approved 2026-12-04 (`SCR-12generate_v1.html`, `g3/SCR-12generate.md`). SCR-04 fine-tuning: G2 approved 2026-12-04 (`SCR-04finetune_v1.html`). M14 sheet (drawer, SCR-09, SCR-11): G2 approved 2026-12-04 (`M14-sheets_v1.html`). The LoRA screens built (G3 review pending, `g3/M14-lora-ui.md`); the bundle screens (export, import, *Import LoRA…*, SCR-09's bundle mode) wait for IMG-1.4's backend*)
 - [ ] Demo: generate in chat, train a LoRA and watch its samples, read the before/after, export, import
 - [ ] Docs (ARCHITECTURE, DATA_MODEL, API, ERRORS, DECISIONS, the ADRs' As built; learning notes)
 - [ ] The full gate in one run

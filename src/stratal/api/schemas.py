@@ -619,6 +619,8 @@ class ModelLineage(_Model):
     latest_state: VersionState | None
     main_metric: float | None
     """``val_accuracy`` of the latest version, until EVAL-1.2's task metrics exist."""
+    main_metric_name: Literal["val_accuracy", "val_loss"] | None = None
+    """What ``main_metric`` is: an image LoRA's is ``val_loss`` (IMG-1.2)."""
     weights_bytes: int
     """Weights on disk by the registry's records: base, trained and intermediate versions."""
     checkpoint_bytes: int
@@ -651,6 +653,7 @@ class ModelVersion(_Model):
     dataset_version_id: str | None
     config_hash: str
     main_metric: float | None
+    main_metric_name: Literal["val_accuracy", "val_loss"] | None = None
     note: str | None
     created_at: str
     trained_at: str | None

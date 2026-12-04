@@ -169,6 +169,12 @@ def purge_run(body: RunBody, session: Db, enqueue: Queue, bus: Redis) -> Json:
     return out
 
 
+class AdapterOn(BaseModel):
+    version_id: str
+    lineage_id: str
+    lineage_name: str
+
+
 class PretrainedModel(BaseModel):
     name: str
     display: str
@@ -187,6 +193,9 @@ class PretrainedModel(BaseModel):
     disk_bytes: int
     folder: str
     pull_command: str
+    adapters: list[AdapterOn] = []
+    """Adapter versions trained on it that still hold weights; its files cannot be removed
+    while there are any (REG-1.3, ADR-0015 Addendum B)."""
 
 
 class PretrainedList(BaseModel):
@@ -195,9 +204,14 @@ class PretrainedList(BaseModel):
 
 
 @router.get("/pretrained-models", response_model=PretrainedList, tags=["models"])
-def pretrained_models() -> Json:
+def pretrained_models(session: Db) -> Json:
     """The downloaded models (REG-1.5): every allow-list entry, pulled or not, with what
-    uses it and the bytes it holds."""
+    uses it, the adapters trained on it (REG-1.3) and the bytes it holds."""
+    from stratal.purge.plan import adapters_on
+
     data_dir = get_settings().data_dir
-    items = [state.view(data_dir) for state in states(data_dir)]
+    items: list[dict[str, Any]] = []
+    for state in states(data_dir):
+        rows = adapters_on(session, state.model)
+        items.append({**state.view(data_dir), "adapters": rows})
     return {"items": items, "disk_bytes": sum(int(i["disk_bytes"]) for i in items)}

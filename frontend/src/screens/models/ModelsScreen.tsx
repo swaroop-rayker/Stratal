@@ -3,7 +3,7 @@
 // checkboxes and deleting, REG-3.1) and *Downloaded* (the allow-list's pretrained models,
 // their files removable, REG-1.5). Filters by state (REG-1.2), task and name stay.
 import { type CSSProperties, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 
 import type { Job } from "../../api/client";
 import { type Pretrained, requestOf, type PurgeRequest, usePretrained } from "../../api/purge";
@@ -15,7 +15,7 @@ import { bytes, clock, DASH } from "../../lib/format";
 import { useActiveJobs } from "../../shell/JobIndicator";
 import { useCrumbs, useShortcuts } from "../../shell/hooks";
 import { TrainDrawer } from "../build/TrainDrawer";
-import { metric, VersionLabel } from "./parts";
+import { mainMetric, VersionLabel } from "./parts";
 
 const STATES: { value: VersionState | null; label: string }[] = [
   { value: null, label: "All" },
@@ -149,7 +149,10 @@ function Downloaded({ removing, onRemove }: { removing: { name: string; job: str
               <tr key={p.name} className={present ? undefined : "mm-gone"}>
                 <td className="mm-name"><b>{p.display}</b><small>{p.name}</small></td>
                 <td><span className="mm-role">{p.role}</span></td>
-                <td className="mm-use">{p.uses.replace(/\s*\([^)]*\)$/, "")}</td>
+                <td className="mm-use">
+                  {p.uses.replace(/\s*\([^)]*\)$/, "")}
+                  {p.adapters.length ? <UsedBy adapters={p.adapters} /> : null}
+                </td>
                 <td className="id" title={p.revision}>{p.revision.slice(0, 7)} <span className="k-why">· {p.licence}</span></td>
                 <td className="r2">{present ? bytes(p.disk_bytes) : DASH}</td>
                 <td>{p.pulled_at ? new Date(p.pulled_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : DASH}</td>
@@ -393,7 +396,7 @@ export function ModelsScreen() {
                           ) : null}
                         </td>
                         <td className="r">
-                          {lineage.main_metric === null ? DASH : `val acc ${metric(lineage.main_metric)}`}
+                          {mainMetric(lineage.main_metric, lineage.main_metric_name)}
                         </td>
                         <td className="r">{bytes(lineage.weights_bytes + lineage.checkpoint_bytes)}</td>
                         <td>{clock(lineage.updated_at).slice(0, 5)}</td>
@@ -483,5 +486,19 @@ export function ModelsScreen() {
         }}
       />
     </div>
+  );
+}
+
+/** SD 1.5's dependants (REG-1.3, M14-sheets_v1 frame E): its adapters, linked; its files
+ * cannot be removed while they hold weights (the purge dialog names them). */
+function UsedBy({ adapters }: { adapters: Pretrained["adapters"] }) {
+  const lineages = [...new Map(adapters.map((a) => [a.lineage_id, a.lineage_name])).entries()];
+  const first = lineages[0];
+  const to = lineages.length === 1 && first ? `/models/${first[0]}` : "/models?q=LoRA";
+  return (
+    <span className="mm-usedby">
+      used by <Link to={to}>{adapters.length} {adapters.length === 1 ? "adapter" : "adapters"}</Link>
+      {lineages.length > 1 ? ` in ${String(lineages.length)} lineages` : ""}
+    </span>
   );
 }

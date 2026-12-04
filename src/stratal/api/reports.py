@@ -157,6 +157,9 @@ class ImgCompareRequest(BaseModel):
 
 class ReportList(BaseModel):
     items: list[schemas.Report]
+    building: schemas.Job | None = None
+    """The newest queued, running or paused ``img_compare`` job for this version, if any
+    (SCR-04 and SCR-11 show it as "building")."""
 
 
 @router.post("/model-versions/{version_id}/reports", status_code=202, response_model=schemas.Job)
@@ -177,13 +180,30 @@ def build_img_compare(
 
 @router.get("/model-versions/{version_id}/reports", response_model=ReportList)
 def list_model_reports(version_id: str, session: Db) -> Json:
-    """A model version's reports, newest first (``img_compare`` for an adapter)."""
+    """A model version's reports, newest first (``img_compare`` for an adapter), and the
+    report job still building, if any."""
+    from stratal.db.models import Job, JobStage
+    from stratal.runtime import jobs as job_service
+
     rows = session.scalars(
         select(EvalReport)
         .where(EvalReport.model_version_id == version_id)
         .order_by(EvalReport.created_at.desc())
     )
-    return {"items": [report_view(r) for r in rows]}
+    items = [report_view(r) for r in rows]
+    building = session.scalars(
+        select(Job)
+        .join(JobStage, JobStage.job_id == Job.id)
+        .where(
+            JobStage.name == "img_compare",
+            JobStage.config["adapter_version_id"].as_string() == version_id,
+            Job.state.in_(("queued", "running", "paused", "stalled")),
+        )
+        .order_by(Job.created_at.desc())
+        .limit(1)
+    ).first()
+    view = job_service.job_view(session, building) if building is not None else None
+    return {"items": items, "building": view}
 
 
 @router.get("/reports/{report_id}/grid.jpg", response_class=FileResponse)

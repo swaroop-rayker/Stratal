@@ -684,14 +684,10 @@ def _create_qlora_job(
     )
 
 
-def _create_lora_job(
-    session: Session, config: LoraConfig, version: DatasetVersion
-) -> tuple[Job, Enqueue]:
-    """An image LoRA of SD 1.5 on a split of image-caption pairs: stages ``encode`` and
-    ``lora`` on the GPU queue (IMG-1.2, ADR-0026 rules 9 and 10). The base must be pulled:
-    a run never downloads (NFR-7). The seed is drawn here when left out, and stored."""
-    import secrets
-
+def check_lora(config: LoraConfig, version: DatasetVersion) -> None:
+    """Refuse an image LoRA on anything but a split of image-caption pairs, or on a base
+    that is not pulled: a run never downloads (NFR-7). Shared by ``POST /jobs`` and
+    ``POST /jobs/validate``."""
     from stratal.core.errors import ModelNotPulled
     from stratal.core.settings import get_settings
     from stratal.pretrained.catalog import local_path
@@ -721,6 +717,18 @@ def _create_lora_job(
             suggested_action=exc.suggested_action,
             errors=[FieldProblem(loc=["lora", "base"], msg="not pulled", code="not_pulled")],
         ) from exc
+
+
+def _create_lora_job(
+    session: Session, config: LoraConfig, version: DatasetVersion
+) -> tuple[Job, Enqueue]:
+    """An image LoRA of SD 1.5 on a split of image-caption pairs: stages ``encode`` and
+    ``lora`` on the GPU queue (IMG-1.2, ADR-0026 rules 9 and 10). The base must be pulled.
+    The seed is drawn here when left out, and stored."""
+    import secrets
+
+    check_lora(config, version)
+    version_id = version.version_id
     seed = config.seed if config.seed is not None else secrets.randbelow(2**31)
     resolved = LoraStageConfig.model_validate(
         {**config.model_dump(mode="json"), "seed": seed, "split_version_id": version_id}
