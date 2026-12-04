@@ -1063,7 +1063,7 @@ Not planned: LangChain itself and langchain-community (the RAG chain is four ste
 |---|---|
 | ADR-0026 Image generation and LoRA | K3 to K7, K11, K12, K15; ADR-0007 revised if the spikes need it. *Accepted 2026-12-04 ("Approve as proposed", [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md)), with departures D1–D3 (LoRA as a `train` job with stages `encode` and `lora`; OC-22 on the validation loss; up to 100 test captions) and OC-19, OC-21, OC-22 entered in SPEC; ADR-0007 unchanged* |
 | ADR-0027 Remote offload bundles | K8, K9 |
-| ADR-0015 Addendum B | K10: adapters as deltas, pulled models as parents |
+| ADR-0015 Addendum B | K10: adapters as deltas, pulled models as parents. *Proposed 2026-12-04: M13b built most of it; the addendum makes it general and adds adapters in use by generation* |
 
 ADR-0014 Addendum B stays M13b's (QLoRA).
 
