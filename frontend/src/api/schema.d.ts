@@ -1673,6 +1673,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/generations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Generations */
+        get: operations["list_generations_api_v1_generations_get"];
+        put?: never;
+        /**
+         * Create Generation
+         * @description Queue one request's images (IMG-1.1). The seed is drawn and stored when left out.
+         */
+        post: operations["create_generation_api_v1_generations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/generations/{generation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Generation */
+        get: operations["get_generation_api_v1_generations__generation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/generations/{generation_id}/images/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Generated Image
+         * @description One image, a PNG. Its bytes never change once written, so it is cached for good.
+         */
+        get: operations["get_generated_image_api_v1_generations__generation_id__images__n__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2676,6 +2734,124 @@ export interface components {
              * @enum {string}
              */
             type: "gru";
+        };
+        /**
+         * GenerateRequest
+         * @description ``POST /generations``.
+         */
+        GenerateRequest: {
+            /** Prompt */
+            prompt: string;
+            /**
+             * Negative Prompt
+             * @default
+             */
+            negative_prompt: string;
+            /**
+             * Seed
+             * @description Drawn and stored when left out.
+             */
+            seed?: number | null;
+            /**
+             * Images
+             * @default 1
+             */
+            images: number;
+            /**
+             * Steps
+             * @default 25
+             */
+            steps: number;
+            /**
+             * Guidance
+             * @default 7.5
+             */
+            guidance: number;
+            /**
+             * Size
+             * @description 512 only in M14.
+             * @default 512
+             */
+            size: number;
+            /**
+             * Adapter Version Id
+             * @description A trained adapter version on SD 1.5 (rule 6).
+             */
+            adapter_version_id?: string | null;
+            /**
+             * Session Id
+             * @description The chat session it belongs to, if any (rule 27).
+             */
+            session_id?: string | null;
+        };
+        /** GeneratedFile */
+        GeneratedFile: {
+            /** N */
+            n: number;
+            /** Seed */
+            seed: number;
+            /** Bytes */
+            bytes: number;
+            /** Sha256 */
+            sha256: string;
+            /** Url */
+            url: string;
+        };
+        /** GenerationAccepted */
+        GenerationAccepted: {
+            generation: components["schemas"]["GenerationView"];
+            job: components["schemas"]["Job"];
+        };
+        /** GenerationList */
+        GenerationList: {
+            /** Items */
+            items: components["schemas"]["GenerationView"][];
+        };
+        /** GenerationView */
+        GenerationView: {
+            /** Id */
+            id: string;
+            /** Job Id */
+            job_id: string | null;
+            /** Job State */
+            job_state: string | null;
+            /** Session Id */
+            session_id: string | null;
+            /** Prompt */
+            prompt: string;
+            /** Negative Prompt */
+            negative_prompt: string;
+            /** Seed */
+            seed: number;
+            /** Images */
+            images: number;
+            /** Steps */
+            steps: number;
+            /** Guidance */
+            guidance: number;
+            /** Scheduler */
+            scheduler: string;
+            /** Size */
+            size: number;
+            /** Base Model */
+            base_model: string;
+            /** Adapter Version Id */
+            adapter_version_id: string | null;
+            /** Adapter */
+            adapter: string | null;
+            /** Files */
+            files: components["schemas"]["GeneratedFile"][];
+            /** Seconds */
+            seconds: number | null;
+            /** Load S */
+            load_s: number | null;
+            /** Peak Vram Reserved Mb */
+            peak_vram_reserved_mb: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /**
          * GlobalAvgPool
@@ -8814,6 +8990,133 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PretrainedList"];
+                };
+            };
+        };
+    };
+    list_generations_api_v1_generations_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description One conversation's. */
+                session_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerationList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_generation_api_v1_generations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerationAccepted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_generation_api_v1_generations__generation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                generation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerationView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_generated_image_api_v1_generations__generation_id__images__n__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                generation_id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

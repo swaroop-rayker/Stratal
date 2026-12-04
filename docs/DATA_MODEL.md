@@ -117,7 +117,7 @@ Indexes: `(dataset_id, created_at desc)`; `(stage, parent_version_id, config_has
 | Column | Type | Null | Notes |
 |---|---|---|---|
 | `id` | text | no | PK, `job_…` |
-| `kind` | text | no | `pipeline`; since M8 also `train` (RUN-1.1) and `retention` (REG-2.2); since M10 `hpo_study` and `hpo_trial` (HPO-1.2); later `eval`, `maintenance` |
+| `kind` | text | no | `pipeline`; since M8 also `train` (RUN-1.1) and `retention` (REG-2.2); since M10 `hpo_study` and `hpo_trial` (HPO-1.2); since M14 `generate` (IMG-1.1); later `eval`, `maintenance` |
 | `state` | text | no | `queued`, `running`, `paused`, `completed`, `failed`, `cancelled`, `stalled` (check constraint) |
 | `desired_state` | text | yes | `paused` or `cancelled` while a request is pending |
 | `pause_reason` | text | yes | why a paused job is paused: `user` or `thermal` (M8, RUN-1.6); set with the pause request, kept while paused, cleared on resume. The watchdog resumes only `thermal` pauses |
@@ -349,9 +349,32 @@ A network trial's weights live in its job's folder until its study's next step: 
 
 `chat_sessions`: `id` (text PK, `cs_` plus 12 random hex), `title` (the first question, at most 80 characters), `created_at`, `updated_at` (the last message). Index `(updated_at desc)`. Kept until the owner deletes it (SCREENS.md v5, open point 8a).
 
-`chat_messages`: `id` (bigint identity PK), `session_id` (FK, cascades on delete), `role` (`user`, `assistant`), `mode` (`auto` since M13, `llm`, `rag`, `images`), `content`, `citations` (jsonb: each `{n, row_key, document, section, char_start, char_end, relevance, snippet, cited}`, RAG only), `details` (jsonb: a RAG answer's `sources`, `removed`, `uncited`, `abstained`, `nearest`, `threshold`; image results `images`, `searched`, `version_id`; `stopped`; a refusal's `error`; in *Auto*, `route` and `fallback` as streamed, `tools` (each look-up, with its rows) and `unverified` (LLM-4.1), and on a question with an attached image `image`: `{width, height, thumbnail}`, a JPEG of at most 256 px, the image itself not being kept), `request_id` (FK → `inference_requests`, set null on delete), `created_at`. Index `(session_id, id)`.
+`chat_messages`: `id` (bigint identity PK), `session_id` (FK, cascades on delete), `role` (`user`, `assistant`), `mode` (`auto` since M13, `llm`, `rag`, `images`, `generate` since M14), `content`, `citations` (jsonb: each `{n, row_key, document, section, char_start, char_end, relevance, snippet, cited}`, RAG only), `details` (jsonb: a RAG answer's `sources`, `removed`, `uncited`, `abstained`, `nearest`, `threshold`; image results `images`, `searched`, `version_id`; `stopped`; a refusal's `error`; in *Auto*, `route` and `fallback` as streamed, `tools` (each look-up, with its rows) and `unverified` (LLM-4.1), and on a question with an attached image `image`: `{width, height, thumbnail}`, a JPEG of at most 256 px, the image itself not being kept), `request_id` (FK → `inference_requests`, set null on delete), `created_at`. Index `(session_id, id)`.
 
-`inference_requests`: one row per answer, the NFR-6 record. `id` (uuid PK), `kind` (`auto` since M13, `llm`, `rag`, `images`), `session_id` (FK, set null when its conversation is deleted, so the timings stay), `route`, `model`, `revision`, `device` (`gpu`, `cpu`), `index_version_id` (an index, or the labelled version searched), `cold_start`, `load_ms`, `ttft_ms`, `total_ms` (a stopped answer's is `api`'s own clock), `prompt_tokens`, `output_tokens`, `tokens_per_s`, `status` (`ok`, `refused`, `failed`, `stopped`), `error_code`, `routed_by`, `fallback_from`, `fallback_reason` (*Auto* only, M13), `created_at`. `id` is made before the answer starts; its first eight hex digits name the request in events (`r_1a2b3c4d`). Index `(created_at desc)`.
+`inference_requests`: one row per answer, the NFR-6 record. `id` (uuid PK), `kind` (`auto` since M13, `llm`, `rag`, `images`, `generate` since M14), `session_id` (FK, set null when its conversation is deleted, so the timings stay), `route`, `model`, `revision`, `device` (`gpu`, `cpu`), `index_version_id` (an index, or the labelled version searched), `cold_start`, `load_ms`, `ttft_ms`, `total_ms` (a stopped answer's is `api`'s own clock), `prompt_tokens`, `output_tokens`, `tokens_per_s`, `status` (`ok`, `refused`, `failed`, `stopped`), `error_code`, `routed_by`, `fallback_from`, `fallback_reason` (*Auto* only, M13), `created_at`. `id` is made before the answer starts; its first eight hex digits name the request in events (`r_1a2b3c4d`). Index `(created_at desc)`.
+
+### 4.17 `generations` (M14, IMG-1.1, [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md) rules 26 and 27)
+
+One row per generation request; its images are PNGs at `generated/<id>/<n>.png` on the data volume, not blobs, so the blob sweep never touches them.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | text | no | PK, `gen_` + 12 random hex |
+| `job_id` | text | yes | FK → `jobs`, set null when the job is purged |
+| `session_id` | text | yes | FK → `chat_sessions`, **cascades on delete**: a conversation's deletion takes its generations (their folders are removed by the deletion, M14) |
+| `prompt`, `negative_prompt` | text | no | `negative_prompt` defaults to `''` |
+| `seed` | bigint | no | the request's; image `n` used `seed + n` |
+| `images`, `steps`, `size` | integer | no | |
+| `guidance` | double | no | |
+| `scheduler` | text | no | `dpm_solver_pp` |
+| `base_model` | text | no | `<catalog name>@<revision>` |
+| `adapter_version_id` | text | yes | FK → `model_versions`, set null on delete |
+| `files` | jsonb | yes | each `{n, path, sha256, bytes, seed}`; null until the images exist |
+| `details` | jsonb | yes | `adapter` (its lineage name), `load_s`, `cold_start` |
+| `seconds`, `peak_vram_reserved_mb` | double | yes | |
+| `created_at` | timestamptz | no | |
+
+Indexes: `(created_at desc)`, `(session_id)`. Migration `2be625efe0df` (2026-12-04), which also adds `generate` to `chat_messages.mode` and `inference_requests.kind` (ADR-0026 rule 28).
 
 ## 5. Manifest schema
 

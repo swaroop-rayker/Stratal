@@ -478,6 +478,18 @@ Built in M11 (2026-11-22). A range whose `from` is not before `to` is `422 valid
 - **What is refused**: a version a model or study used (delete those first), or an unfinished job reads or writes, and every selected version above a refused one; unfinished jobs, and finished trials of a running study; a model version loaded for inference, a fine-tune's parent in another lineage, a lineage a run trains into, a base on its own; a downloaded model a running stage loads.
 - **The run** deletes rows in one transaction, then files, then sweeps the blob store; it is reported in the job's events, one line per kind deleted, then `Freed N MB`, and its stage metrics (`datasets_deleted`, …, `bytes_freed`).
 
+### 3.16 Generated images (M14, IMG-1.1; [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md) rules 1–8, 26)
+
+| Method and path | Purpose | Success |
+|---|---|---|
+| `POST /generations` | Queue one request's images: a `generate` job (one stage, GPU queue) and its `generations` row. Body `GenerateRequest`: `prompt` (1–1,000 characters), `negative_prompt` (up to 1,000), `seed` (0–2³¹−1; drawn and stored when left out), `images` (1–4, default 1), `steps` (10–50, default 25), `guidance` (1–15, default 7.5), `size` (512 only), `adapter_version_id?`, `session_id?`. Refused before anything is written: `409 model_not_pulled` without SD 1.5; `409 gpu_busy` naming the job when another job holds the lease or an active job has a GPU stage (a generation never queues behind one; the inference service's own hold does not count); `422 validation_error` at `loc: ["adapter_version_id"]` for an adapter that is not a trained, present adapter of this SD 1.5 revision; `404` for an unknown `session_id` | `202` `{generation, job}` |
+| `GET /generations` | The latest, newest first; `?session_id=` one conversation's, `?limit=` (1–500, 50) | `200` `{items: [Generation]}` |
+| `GET /generations/{id}` | One request, its job's state and its images once made | `200` Generation; `404` |
+| `GET /generations/{id}/images/{n}` | Image `n` as a PNG, cached for good (its bytes never change) | `200` `image/png`; `404` before it exists or when its file is gone |
+
+- **Generation:** `{id, job_id, job_state, session_id, prompt, negative_prompt, seed, images, steps, guidance, scheduler, size, base_model, adapter_version_id, adapter, files: [{n, seed, bytes, sha256, url}], seconds, load_s, peak_vram_reserved_mb, created_at}`. `scheduler` is `dpm_solver_pp`; `base_model` is `sd-1.5@<revision>`; image `n`'s `seed` is `seed + n` (rule 3); `adapter` is the adapter's lineage name, kept when its version is deleted.
+- **The job** has kind `generate` and one stage, `generate`, whose config is the request resolved (the seed drawn, `generation_id`, `scheduler`, `base`). Its events: the load and unload of "SD 1.5 (fp16)" (MON-3.3), progress "2 images · step 18 of 25", then "Saved 2 image(s) in 13.4 s (load 10.1 s), VRAM peak 3.3 GB". Its metrics: `images`, `seconds`, `load_s`, `peak_vram_reserved_mb`, `peak_anon_mb`, `peak_rss_mb`. Cancelling stops between denoising steps; nothing is kept from a stopped batch.
+
 ### 3.8 Host script
 
 | Method and path | Purpose | Success |

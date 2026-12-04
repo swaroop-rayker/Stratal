@@ -51,6 +51,7 @@ from stratal.eval.caption_report import (
     assemble_caption_report,
 )
 from stratal.eval.report import OWNER_STATS, EvaluateConfig, ReportStats, assemble_phase1_report
+from stratal.image.config import GenerateStageConfig
 from stratal.label import review as reviews
 from stratal.label.filter_stage import FilterConfig, FilterRule, run_filter
 from stratal.label.filtering import filter_decisions
@@ -1000,6 +1001,16 @@ def _run_qlora(run: StageRun) -> StageResult:
 
 
 register(StageDef("qlora", "gpu", QloraConfig, _run_qlora))
+
+
+def _run_generate(run: StageRun) -> StageResult:
+    """One generation request's images (IMG-1.1, ADR-0026). diffusers loads only here."""
+    from stratal.image import generate_stage
+
+    return generate_stage.run_generate(run)
+
+
+register(StageDef("generate", "gpu", GenerateStageConfig, _run_generate))
 
 
 def _run_train_classical(run: StageRun) -> StageResult:

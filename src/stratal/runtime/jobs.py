@@ -1284,3 +1284,115 @@ def create_retrain_job(session: Session, version_id: str) -> tuple[Job, Enqueue]
     job, enqueue = create_train_job(session, request)
     job.spec = {**job.spec, "retrain_of": version_id}
     return job, enqueue
+
+
+# -- image generation (M14, IMG-1.1, ADR-0026 rules 1 to 8) --------------------------------
+
+GPU_JOB_STATES = ("queued", "running", "stalled")
+"""A job in one of these states with a GPU stage is in a generation's way (rule 8). A
+paused job has given the card back, so it is not."""
+
+
+def gpu_job_in_the_way(session: Session, engine: Any = None) -> str | None:
+    """The job a generation would wait for, named for ``gpu_busy`` (rule 8): the lease's
+    holder when it is a job, otherwise an active job with a GPU stage. The inference
+    service's own hold does not count: it gives the card back to any job (ADR-0016)."""
+    from stratal.runtime.gpu_lease import current_holder
+
+    if engine is not None:
+        holder = current_holder(engine)
+        if holder is not None and holder.startswith("job_"):
+            return holder
+    row = session.execute(
+        select(Job.id, Job.kind)
+        .join(JobStage, JobStage.job_id == Job.id)
+        .where(Job.state.in_(GPU_JOB_STATES), JobStage.queue == "gpu")
+        .order_by(Job.created_at)
+        .limit(1)
+    ).first()
+    return f"{row[0]} ({row[1]})" if row is not None else None
+
+
+def create_generate_job(
+    session: Session, request: Any, *, engine: Any = None
+) -> tuple[Job, Enqueue, Any]:
+    """A ``generate`` job and its ``generations`` row (rules 1, 2 and 26). Refused before
+    anything is written when SD 1.5 is not pulled, the adapter does not fit (ADR-0015
+    Addendum B rule 5), or another GPU job is in the way (rule 8)."""
+    from stratal.core.errors import GpuBusy, ModelNotPulled
+    from stratal.core.settings import get_settings
+    from stratal.db.models import Generation
+    from stratal.image.config import (
+        BASE,
+        GenerateStageConfig,
+        draw_seed,
+        new_generation_id,
+    )
+    from stratal.image.generate_stage import check_adapter
+    from stratal.pretrained.catalog import get_model, local_path
+    from stratal.pretrained.status import models_dir
+
+    data_dir = get_settings().data_dir
+    try:
+        local_path(models_dir(data_dir), BASE)
+    except ModelNotPulled as exc:
+        raise ModelNotPulled(
+            "SD 1.5 is not downloaded, so images cannot be generated.",
+            suggested_action=exc.suggested_action,
+        ) from exc
+    adapter_name: str | None = None
+    if request.adapter_version_id is not None:
+        try:
+            adapter = check_adapter(session, data_dir, request.adapter_version_id, BASE)
+        except ValidationFailed as exc:
+            raise ValidationFailed(
+                exc.detail,
+                suggested_action=exc.suggested_action,
+                errors=[FieldProblem(loc=["adapter_version_id"], msg=exc.detail, code="invalid")],
+            ) from exc
+        adapter_name = adapter.lineage_name
+    busy = gpu_job_in_the_way(session, engine)
+    if busy is not None:
+        raise GpuBusy(
+            f"The GPU is in use by {busy}. Generating does not wait for it.",
+            suggested_action="Try again when it ends, or pause it.",
+        )
+    model = get_model(BASE)
+    config = GenerateStageConfig(
+        generation_id=new_generation_id(),
+        prompt=request.prompt,
+        negative_prompt=request.negative_prompt,
+        seed=request.seed if request.seed is not None else draw_seed(),
+        images=request.images,
+        steps=request.steps,
+        guidance=request.guidance,
+        size=request.size,
+        adapter_version_id=request.adapter_version_id,
+    )
+    resolved = config.model_dump(mode="json")
+    job, first = create_job_from_plan(
+        session,
+        kind="generate",
+        spec={"kind": "generate", "stages": {"generate": resolved}},
+        plan=[("generate", resolved)],
+        queues={"generate": "gpu"},
+    )
+    generation = Generation(
+        id=config.generation_id,
+        job_id=job.id,
+        session_id=request.session_id,
+        prompt=config.prompt,
+        negative_prompt=config.negative_prompt,
+        seed=config.seed,
+        images=config.images,
+        steps=config.steps,
+        guidance=config.guidance,
+        scheduler=config.scheduler,
+        size=config.size,
+        base_model=f"{model.name}@{model.revision}",
+        adapter_version_id=config.adapter_version_id,
+        details={"adapter": adapter_name} if adapter_name else None,
+    )
+    session.add(generation)
+    session.flush()
+    return job, first, generation

@@ -662,7 +662,7 @@ class ModelTemplate(Base):
 # -- chat (M12, ADR-0021 rule 9, DATA_MODEL §4.16) ------------------------------------
 
 CHAT_ROLES = ("user", "assistant")
-CHAT_MODES = ("auto", "llm", "rag", "images")
+CHAT_MODES = ("auto", "llm", "rag", "images", "generate")  # generate: M14, ADR-0026 rule 28
 REQUEST_STATUSES = ("ok", "refused", "failed", "stopped")
 
 
@@ -739,4 +739,45 @@ class ChatMessage(Base):
     request_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("inference_requests.id", ondelete="SET NULL")
     )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# -- generated images (M14, IMG-1.1, ADR-0026 rules 26 and 27, DATA_MODEL §4.17) ----------
+
+
+class Generation(Base):
+    """One generation request and its images, in ``generated/<id>/<n>.png``. Deleted with
+    its conversation, or by the purge; not a blob, so the blob sweep never touches it."""
+
+    __tablename__ = "generations"
+    __table_args__ = (
+        Index("ix_generations_created", text("created_at DESC")),
+        Index("ix_generations_session", "session_id"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    """``gen_`` + 12 hex."""
+    job_id: Mapped[str | None] = mapped_column(Text, ForeignKey("jobs.id", ondelete="SET NULL"))
+    session_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("chat_sessions.id", ondelete="CASCADE")
+    )
+    prompt: Mapped[str] = mapped_column(Text)
+    negative_prompt: Mapped[str] = mapped_column(Text, server_default="")
+    seed: Mapped[int] = mapped_column(BigInteger)
+    images: Mapped[int] = mapped_column(Integer)
+    steps: Mapped[int] = mapped_column(Integer)
+    guidance: Mapped[float] = mapped_column(Float)
+    scheduler: Mapped[str] = mapped_column(Text)
+    size: Mapped[int] = mapped_column(Integer)
+    base_model: Mapped[str] = mapped_column(Text)
+    """``<catalog name>@<revision>``."""
+    adapter_version_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("model_versions.id", ondelete="SET NULL")
+    )
+    files: Mapped[list[Any] | None] = mapped_column(JSONB)
+    """Each ``{n, path, sha256, bytes, seed}``; null until the images exist."""
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    """The adapter's lineage name (kept when its version is deleted), cold start, stop."""
+    seconds: Mapped[float | None] = mapped_column(Float)
+    peak_vram_reserved_mb: Mapped[float | None] = mapped_column(Float)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
