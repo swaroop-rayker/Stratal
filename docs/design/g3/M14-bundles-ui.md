@@ -5,7 +5,7 @@
 | Mockups | [`screens/SCR-04finetune_v1.html`](../screens/SCR-04finetune_v1.html) frames E, F and G; [`screens/M14-sheets_v1.html`](../screens/M14-sheets_v1.html) frames C and E (the dialog); both G2 approved 2026-12-04 |
 | Built | `frontend/src/screens/job/BundleView.tsx`, `JobScreen.tsx`; `frontend/src/screens/build/LoraRun.tsx`; `frontend/src/screens/models/ImportDialog.tsx`, `ModelsScreen.tsx`, `LineageScreen.tsx`, `VersionDrawer.tsx`; `frontend/src/api/bundles.ts`; three icons in `frontend/index.html` (package, upload, dashed circle); styles in `scr04.css`, `scr09.css`, `scr11models.css`. Backend for them: `GET /jobs/{id}/smoke.png`, `remote_run_id` on versions, the import job's dataset name |
 | Checked | 2026-12-05, live at 1280 × 900, dark, on the real coco1k bundle `rr_e8173bfc2db4`: its export `job_0238`, a refused upload `job_0239` (the tiny model's result: `shape_mismatch`) and a real result imported `job_0240` (`mv_ebf1136ebd50`; trained by the bundle's own `run.py` on this laptop, offline) |
-| Status | Waiting for the owner's review |
+| Status | **Approved by the owner, 2026-12-05**, with the six listed differences and the *Not seen live* list |
 
 ## Seen live
 
