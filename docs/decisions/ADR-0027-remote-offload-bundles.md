@@ -103,7 +103,12 @@
   - Rule 3: `stratal_commit` is the image's `GIT_COMMIT` when set, else "unknown" (the images carry no `.git`).
   - Rule 9: the row is written when the zip is ready, not when the export is requested (`exported` is its first state); until then the ID is in the job's stage config.
   - Rule 15: the automated test runs `run.py` as a separate process with Python's isolated mode, no Stratal environment, the hub offline and every outbound connection sent to a closed port, inside the GPU test container (a test cannot start containers). The stricter form was checked by hand once: the real coco1k bundle's `run.py --tiny` in `docker run --network none` with only the unzipped folder mounted, 788 steps, then `--resume` from step 500 giving the same validation losses.
-- Tested by `test_IMG_1_4_allow_list.py` (3), `test_IMG_1_4_export.py` (2, the real database) and `test_IMG_1_4_round_trip.py` (1, the card).
+- **Import** (rules 11–14), 2026-12-05: `POST /bundles/{id}/import` (`stratal.api.bundles`), `create_import_job`, the `lora_import` stage (`stratal.bundles.import_stage`), the checks (`stratal.bundles.checks`), `bundle_invalid` (`stratal.core.errors.BundleInvalid`); `report_after_lora` also queues the report after an import.
+  - **Rule 11 amended, the owner's choice (2026-12-05, "raw zip body"):** the upload is the request body itself, `application/zip`, streamed to disk with the 200 MB cap; not multipart, which would have needed a new dependency (python-multipart). The browser sends the chosen file as the body.
+  - Rule 12: `unexpected_file` also refuses a missing or repeated file (exactly the three files, once each). `shape_mismatch` builds the base's UNet from its config on PyTorch's meta device, adds a LoRA of the bundle's rank and compares names and shapes: nothing of the upload decides what is expected.
+  - Rule 13: the smoke image is kept as `jobs/<job>/samples/smoke/0.png` for SCR-04. The local validation loss uses the split's encode cache when it exists, else encodes the 64 rows then.
+  - A refusal sets the remote run `refused` with its `refusal`; a later upload can still import it. The upload is deleted after the job either way.
+- Tested by `test_IMG_1_4_allow_list.py` (3), `test_IMG_1_4_import_checks.py` (4: each zip and JSON refusal), `test_IMG_1_4_export.py` (3, the real database: the export, its refusals, the upload) and `test_IMG_1_4_round_trip.py` (2, the card: `run.py` alone and resumed; a `shape_mismatch` refused, then the result imported with all eight checks passed, registered and its report queued). Still to do: the purge's line for bundles (rule 10), the screens, and S-16.
 
 ## SPEC change (entered 2026-12-04)
 

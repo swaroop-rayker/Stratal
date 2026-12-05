@@ -128,3 +128,40 @@ def test_IMG_1_4_only_a_split_of_image_caption_pairs_is_exported(
     assert bad_lora.status_code == 422
     assert api.queued == []
     del tmp_path
+
+
+def test_IMG_1_4_an_upload_is_streamed_to_disk_and_queues_an_import_job(
+    runner: Runner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from stratal.api import bundles as bundles_api
+
+    api = PipelineApi(runner)
+    version = _split(runner, tmp_path / "src", "bundle-upload")
+    job = _export(api, runner, version)
+    remote_run_id = str(job["stages"][0]["config"]["remote_run_id"])  # type: ignore[index]
+    url = f"/api/v1/bundles/{remote_run_id}/import"
+    headers = {"content-type": "application/zip"}
+    assert (
+        api.client.post(
+            "/api/v1/bundles/rr_000000000000/import", content=b"x", headers=headers
+        ).status_code
+        == 404
+    )
+    empty = api.client.post(url, content=b"", headers=headers)
+    assert empty.status_code == 422 and empty.json()["code"] == "bundle_invalid"
+    monkeypatch.setattr(bundles_api, "UPLOAD_LIMIT", 10)
+    big = api.client.post(url, content=b"x" * 11, headers=headers)
+    assert big.status_code == 422 and big.json()["reason"] == "unsafe_zip"
+    monkeypatch.setattr(bundles_api, "UPLOAD_LIMIT", 200 * 2**20)
+    upload = api.client.post(url, content=b"PK not really a zip", headers=headers)
+    assert upload.status_code == 202, upload.text
+    created = upload.json()
+    assert created["kind"] == "import" and created["stages"][0]["name"] == "lora_import"
+    assert created["stages"][0]["queue"] == "gpu"
+    saved = get_settings().data_dir / "bundles" / f"{remote_run_id}-import.zip"
+    assert saved.read_bytes() == b"PK not really a zip"
+    with Session(get_engine()) as session:
+        row = session.get(RemoteRun, remote_run_id)
+        assert row is not None and row.import_job_id == created["id"]
+    saved.unlink()
+    api.queued.clear()

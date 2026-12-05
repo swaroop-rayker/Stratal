@@ -772,6 +772,37 @@ def create_export_job(session: Session, request: Any) -> tuple[Job, Enqueue, str
     return job, enqueue, remote_run_id
 
 
+def create_import_job(session: Session, remote_run_id: str, upload: str) -> tuple[Job, Enqueue]:
+    """An ``import`` job: one ``lora_import`` stage on the GPU queue, which the smoke test
+    needs (IMG-1.4, ADR-0027 rule 11). ``upload`` is the saved zip, relative to the data
+    folder."""
+    from stratal.bundles.import_config import ImportStageConfig
+    from stratal.db.models import RemoteRun
+
+    row = session.get(RemoteRun, remote_run_id)
+    if row is None:
+        raise NotFound(
+            f"No remote run {remote_run_id!r}.", suggested_action="List them with GET /remote-runs."
+        )
+    stage = ImportStageConfig(remote_run_id=remote_run_id, upload=upload).model_dump(mode="json")
+    version = session.get(DatasetVersion, row.dataset_version_id)
+    job, enqueue = create_job_from_plan(
+        session,
+        kind="import",
+        spec={
+            "kind": "import",
+            "remote_run_id": remote_run_id,
+            "dataset_version": row.dataset_version_id,
+        },
+        plan=[("lora_import", stage)],
+        dataset_id=version.dataset_id if version is not None else None,
+        input_version_id=row.dataset_version_id,
+        queues={"lora_import": "gpu"},
+    )
+    row.import_job_id = job.id
+    return job, enqueue
+
+
 def _create_lora_job(
     session: Session, config: LoraConfig, version: DatasetVersion
 ) -> tuple[Job, Enqueue]:
@@ -1586,9 +1617,9 @@ def create_img_compare_job(
 def report_after_lora(session: Session, job: Job) -> Enqueue | None:
     """Rule 22: a completed image LoRA run queues its before/after report. ``None`` for any
     other job, or a run that registered nothing."""
-    if job.kind != "train" or job.state != "completed":
+    if job.kind not in ("train", "import") or job.state != "completed":
         return None
-    if not any(s.name == "lora" for s in stages_of(session, job.id)):
+    if not any(s.name in ("lora", "lora_import") for s in stages_of(session, job.id)):
         return None
     version = model_registry.run_version(session, job.id)
     if version is None or version.state != "trained":

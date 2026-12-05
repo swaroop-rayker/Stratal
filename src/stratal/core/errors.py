@@ -243,3 +243,22 @@ class ModelBusy(StratalError):
     code = "model_busy"
     title = "Model busy"
     http_status = 409
+
+
+class BundleInvalid(StratalError):
+    """An uploaded remote-run result failed one of ADR-0027 rule 12's checks (IMG-1.4). The
+    detail starts with the check's ``reason`` (``unsafe_zip``, ``unexpected_file``,
+    ``not_safetensors``, ``unknown_bundle``, ``config_mismatch``, ``shape_mismatch``,
+    ``bad_values``, ``smoke_failed``); it is also in the problem's ``reason``."""
+
+    code = "bundle_invalid"
+    title = "Bundle result refused"
+    http_status = 422
+
+    def __init__(self, reason: str, detail: str, suggested_action: str | None = None) -> None:
+        super().__init__(
+            f"{reason}: {detail}",
+            suggested_action=suggested_action,
+            extensions={"reason": reason},
+        )
+        self.reason = reason

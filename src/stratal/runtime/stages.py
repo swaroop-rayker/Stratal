@@ -19,6 +19,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from stratal.bundles.config import BundleStageConfig
+from stratal.bundles.import_config import ImportStageConfig
 from stratal.core.errors import StratalError, ValidationFailed
 from stratal.data import registry
 from stratal.data.chunk_stage import run_chunk
@@ -1041,6 +1042,16 @@ def _run_bundle(run: StageRun) -> StageResult:
 
 
 register(StageDef("bundle", "cpu", BundleStageConfig, _run_bundle))
+
+
+def _run_import(run: StageRun) -> StageResult:
+    """A remote run's result checked, tried and registered (IMG-1.4, ADR-0027 rules 11-14)."""
+    from stratal.bundles.import_stage import run_import
+
+    return run_import(run)
+
+
+register(StageDef("lora_import", "gpu", ImportStageConfig, _run_import))
 
 
 def _run_img_compare(run: StageRun) -> StageResult:

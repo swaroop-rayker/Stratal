@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -106,3 +107,115 @@ def test_IMG_1_4_a_bundle_trains_by_itself_and_resumes(runner: Runner, tmp_path:
     assert again["history"][-1]["val_loss"] == pytest.approx(
         result["history"][-1]["val_loss"], abs=1e-5
     )
+
+
+PULLED = Path("/data/models/sd-1.5")
+
+
+@pytest.fixture
+def tiny_sd() -> Iterator[Path]:
+    """The test's "pulled" SD 1.5: the same tiny architecture ``run.py --tiny`` trains on,
+    with the real pulled tokenizer (skipped when ``sd-1.5`` is not pulled)."""
+    import shutil
+
+    from stratal.pretrained.catalog import STAMP, get_model, model_dir
+    from stratal.pretrained.status import models_dir
+    from stratal.testing.tiny_sd import save_tiny_sd
+
+    model = get_model("sd-1.5")
+    real = PULLED / model.revision
+    if not (real / STAMP).is_file():
+        pytest.skip("sd-1.5 is not pulled; its tokenizer is needed")
+    folder = save_tiny_sd(model_dir(models_dir(get_settings().data_dir), model), real)
+    yield folder
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def _upload(runner: Runner, remote_run_id: str, data: bytes) -> dict:
+    api = PipelineApi(runner)
+    response = api.client.post(
+        f"/api/v1/bundles/{remote_run_id}/import",
+        content=data,
+        headers={"content-type": "application/zip"},
+    )
+    assert response.status_code == 202, response.text
+    runner.queue.extend(api.queued)
+    api.queued.clear()
+    runner.run_queued()
+    runner.collect()
+    return runner.job(response.json()["id"])
+
+
+def _shrunk(output: Path, target: Path) -> bytes:
+    """The same output.zip with one LoRA tensor a row short: a shape the base cannot take."""
+    from safetensors.torch import load_file, save_file
+
+    with zipfile.ZipFile(output) as z:
+        z.extractall(target)
+    tensors = load_file(str(target / "adapter_model.safetensors"))
+    first = sorted(k for k in tensors if "lora_A" in k)[0]
+    tensors[first] = tensors[first][:-1].contiguous()
+    save_file(tensors, str(target / "adapter_model.safetensors"))
+    bad = target / "bad.zip"
+    with zipfile.ZipFile(bad, "w") as z:
+        for name in ("adapter_model.safetensors", "adapter_config.json", "result.json"):
+            z.write(target / name, name)
+    return bad.read_bytes()
+
+
+def test_IMG_1_4_the_round_trip_imports_the_result(
+    runner: Runner, tmp_path: Path, tiny_sd: Path
+) -> None:
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from stratal.db.engine import get_engine
+    from stratal.db.models import JobStage, ModelVersion, RemoteRun
+
+    del tiny_sd
+    folder = _bundle(runner, tmp_path)
+    remote_run_id = json.loads((folder / "manifest.json").read_text())["bundle_id"]
+    _run(folder)
+
+    refused = _upload(runner, remote_run_id, _shrunk(folder / "output.zip", tmp_path / "bad"))
+    assert refused["state"] == "failed", refused
+    assert refused["error"]["code"] == "bundle_invalid"
+    assert refused["error"]["reason"].startswith("shape_mismatch:")
+    with Session(get_engine()) as session:
+        row = session.get(RemoteRun, remote_run_id)
+        assert row is not None and row.state == "refused"
+        assert row.refusal is not None and row.refusal["reason"] == "shape_mismatch"
+
+    job = _upload(runner, remote_run_id, (folder / "output.zip").read_bytes())
+    assert job["state"] == "completed", job
+    checks = [e for e in runner.events(job["id"]) if e["substage"] == "check"]
+    passed = [e["metrics"]["check"] for e in checks if e["metrics"]["result"] == "passed"]
+    assert passed == [
+        "unsafe_zip", "unexpected_file", "not_safetensors", "unknown_bundle",
+        "config_mismatch", "shape_mismatch", "bad_values", "smoke_failed",
+    ]  # fmt: skip
+    data = get_settings().data_dir
+    assert (data / "jobs" / job["id"] / "samples" / "smoke" / "0.png").is_file()
+    assert not (data / "bundles" / f"{remote_run_id}-import.zip").exists()
+    with Session(get_engine()) as session:
+        row = session.get(RemoteRun, remote_run_id)
+        assert row is not None and row.state == "imported" and row.refusal is None
+        version = session.get(ModelVersion, row.version_id)
+        assert version is not None and version.remote_run_id == remote_run_id
+        assert version.weights_kind == "adapter" and version.state == "trained"
+        assert {"val_loss", "remote_val_loss", "base_val_loss", "gpu"} <= set(version.metrics or {})
+        folder_files = sorted(p.name for p in (data / str(version.weights_path)).iterdir())
+        assert folder_files == ["adapter_config.json", "adapter_model.safetensors", "run.json"]
+        report = session.scalars(
+            select(JobStage).where(
+                JobStage.name == "img_compare",
+                JobStage.config["adapter_version_id"].as_string() == version.id,
+            )
+        ).first()
+        assert report is not None, "the before/after report is queued, as after a local run"
+    again = PipelineApi(runner).client.post(
+        f"/api/v1/bundles/{remote_run_id}/import",
+        content=(folder / "output.zip").read_bytes(),
+        headers={"content-type": "application/zip"},
+    )
+    assert again.status_code == 409

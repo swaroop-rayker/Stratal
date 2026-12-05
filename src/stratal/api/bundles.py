@@ -1,12 +1,11 @@
-"""Remote-offload bundles (IMG-1.4, ADR-0027): export one, download it, list the remote runs.
-
-The import (rules 11–14) is added with its job.
+"""Remote-offload bundles (IMG-1.4, ADR-0027): export one, download it, list the remote runs,
+and import a remote run's result.
 """
 
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -14,7 +13,7 @@ from sqlalchemy import select
 from stratal.api import schemas
 from stratal.api.jobs import Db, Queue, Redis
 from stratal.bundles.config import BundleRequest
-from stratal.core.errors import NotFound
+from stratal.core.errors import BundleInvalid, Conflict, NotFound
 from stratal.core.settings import get_settings
 from stratal.db.models import Dataset, DatasetVersion, RemoteRun
 from stratal.runtime import jobs as job_service
@@ -130,3 +129,68 @@ def download_bundle(remote_run_id: str, session: Db) -> FileResponse:
             suggested_action="Export a new bundle from Train a model.",
         )
     return FileResponse(path, media_type="application/zip", filename=f"{remote_run_id}.zip")
+
+
+UPLOAD_LIMIT = 200 * 2**20
+CHUNK = 1 << 20
+
+
+@router.post(
+    "/bundles/{remote_run_id}/import",
+    status_code=202,
+    response_model=schemas.Job,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}},
+        }
+    },
+)
+async def import_bundle(
+    remote_run_id: str, request: Request, session: Db, enqueue: Queue, bus: Redis
+) -> Json:
+    """Upload a remote run's ``output.zip`` as the request body (``application/zip``, at
+    most 200 MB; rule 11, amended: a raw body, not multipart). It is streamed to
+    ``bundles/<id>-import.zip``, never held in memory, and an ``import`` job checks it on the
+    GPU queue (rules 12–14). ``409`` when the run is already imported or being imported;
+    ``422 bundle_invalid`` (``unsafe_zip``) when the body is over the limit."""
+    from stratal.bundles.import_stage import upload_path
+
+    with session.begin():
+        row = _get(session, remote_run_id)
+        if row.state == "imported":
+            raise Conflict(
+                f"{remote_run_id} is already imported as {row.version_id}.",
+                suggested_action="Open its version on Models.",
+            )
+    target = upload_path(get_settings().data_dir, remote_run_id)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_name(f".{target.name}.part")
+    received = 0
+    try:
+        with partial.open("wb") as handle:
+            async for chunk in request.stream():
+                received += len(chunk)
+                if received > UPLOAD_LIMIT:
+                    raise BundleInvalid(
+                        "unsafe_zip",
+                        "The upload is over 200 MB; output.zip is a few MB.",
+                        "Upload the output.zip that run.py wrote.",
+                    )
+                handle.write(chunk)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+    if received == 0:
+        partial.unlink(missing_ok=True)
+        raise BundleInvalid(
+            "unsafe_zip", "The upload is empty.", "Choose output.zip and upload it."
+        )
+    partial.replace(target)
+    relative = target.relative_to(get_settings().data_dir).as_posix()
+    with session.begin():
+        job, first = job_service.create_import_job(session, remote_run_id, relative)
+        view = job_service.job_view(session, job)
+    enqueue(first)
+    job_service.after_commit(bus, job.id)
+    return view
