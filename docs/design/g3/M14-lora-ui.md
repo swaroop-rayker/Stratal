@@ -6,7 +6,7 @@
 | Not built yet | The export and import jobs (SCR-04 frames E–G), SCR-09's *Kaggle/Colab bundle* mode (sheet C), *Import LoRA…* and its dialog (sheet E): they need IMG-1.4's backend (`POST /bundles`, `remote_runs`), which comes next |
 | Built | `frontend/src/screens/build/LoraRun.tsx`, `TrainDrawer.tsx`, `RunScreen.tsx`; `frontend/src/screens/job/LoraView.tsx`, `JobScreen.tsx`, `jobs.ts`; `frontend/src/screens/models/ImgReport.tsx`, `LineageScreen.tsx`, `VersionDrawer.tsx`, `ModelsScreen.tsx`, `parts.tsx`; `ChatScreen.tsx` (`?lora=`); styles in `drawer.css`, `scr04.css`, `scr09.css`, `scr11.css`, `scr11models.css`. Backend: `stratal.image.lora_estimate`, `POST /jobs/validate` for `lora`, `GET /config/schemas/lora`, `GET /jobs/{id}/samples` and its PNGs, `main_metric_name`, `adapters` on `GET /pretrained-models`, `building` on a version's reports, the base's samples at step 0 |
 | Checked | 2026-12-04, live at 1280 × 860–900 and 1024 × 860, dark and light, on the real coco1k LoRA run `job_0235`, its adapter `mv_0f9312383fca` and its report 28 |
-| Status | Waiting for the owner's review |
+| Status | **Approved by the owner, 2026-12-05**, with the eleven listed differences and the *Not seen live* list |
 
 ## Seen live
 
