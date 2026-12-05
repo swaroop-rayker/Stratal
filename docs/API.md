@@ -511,6 +511,21 @@ Built in M11 (2026-11-22). A range whose `from` is not before `to` is `422 valid
 - **Generation:** `{id, job_id, job_state, session_id, prompt, negative_prompt, seed, images, steps, guidance, scheduler, size, base_model, adapter_version_id, adapter, files: [{n, seed, bytes, sha256, url}], seconds, load_s, peak_vram_reserved_mb, created_at}`. `scheduler` is `dpm_solver_pp`; `base_model` is `sd-1.5@<revision>`; image `n`'s `seed` is `seed + n` (rule 3); `adapter` is the adapter's lineage name, kept when its version is deleted.
 - **The job** has kind `generate` and one stage, `generate`, whose config is the request resolved (the seed drawn, `generation_id`, `scheduler`, `base`). Its events: the load and unload of "SD 1.5 (fp16)" (MON-3.3), progress "2 images · step 18 of 25", then "Saved 2 image(s) in 13.4 s (load 10.1 s), VRAM peak 3.3 GB". Its metrics: `images`, `seconds`, `load_s`, `peak_vram_reserved_mb`, `peak_anon_mb`, `peak_rss_mb`. Cancelling stops between denoising steps; nothing is kept from a stopped batch.
 
+### 3.17 Remote-offload bundles (M14, IMG-1.4; [ADR-0027](decisions/ADR-0027-remote-offload-bundles.md))
+
+| Method and path | Purpose | Success |
+|---|---|---|
+| `POST /bundles` | Queue an `export` job: one stage, `bundle`, on the CPU queue. Body `{dataset_version, lora?}`, `lora` a `LoraConfig` (its seed drawn when left out). `422` for anything but a split of image-caption pairs (`loc: ["dataset_version"]`) or an invalid `lora` (`loc: ["lora", …]`); SD 1.5 need not be pulled here. The remote run's ID is the stage's `config.remote_run_id` | `202` Job |
+| `GET /remote-runs` | Every exported bundle, newest first; `?state=exported` for those waiting for their result | `200` `{items: [RemoteRun]}` |
+| `GET /remote-runs/{id}` | One | `200` RemoteRun; `404` |
+| `GET /bundles/{id}/download` | The zip, streamed, `application/zip`, named `<id>.zip` | `200`; `404` once the purge deleted it |
+
+- **RemoteRun:** `{id, export_job_id, dataset_version_id, dataset, config, seed, base_model, bundle_bytes, bundle_sha256, downloadable, state, import_job_id, version_id, refusal, created_at, imported_at}`. `state` is `exported`, `imported` or `refused`; `downloadable` says the zip is still on disk.
+- **The bundle** is `bundles/<id>.zip` on the data volume, stored (not compressed: its JPEGs are). It holds exactly ADR-0027 rule 2's paths: `manifest.json` (`bundle_id`, `format` 1, `split_version_id`, `dataset`, `rows` `{train, validation, upscaled}`, `config`, `seed`, `base` `{model, repo_id, revision, files: [{path, size, sha256, git_oid}]}`, `adapter` `{rank, alpha, target_modules, tensor_names}`, `stratal_commit`, `created_at`, `files: [{path, bytes, sha256}]`), `images/<n>.jpg` and `validation/<n>.jpg` (512 px centre squares, JPEG 92, no metadata, numbered from 1), `captions.jsonl`, `ATTRIBUTION.txt`, `requirements.txt`, `run.py`, `stratal_lora/` (`encode`, `lora_state`, `lora_train`, `lora_checkpoint`, `lora_plan`, copied unchanged), `README.md`. The stage scans the zip before offering it (rule 7); a finding fails the job. coco1k's bundle (788 + 64 images) is 72.6 MB, about 85 KB an image.
+- **The job's events** (stage `bundle`): `images` (`step` of `total`), `zip`, `scan`, `done` (metrics `remote_run_id`, `bundle_bytes`, `train_rows`, `validation_rows`, `upscaled`, `files`).
+- **`run.py`** (in the bundle): `python run.py`, `--resume` (continue from `work/checkpoints`), `--out`, `--work`, and `--tiny` (Stratal's test: a two-block random SD, no download). It writes `output/` (`adapter_model.safetensors`, `adapter_config.json`, `result.json`: `bundle_id`, `steps`, `history`, `base_val_loss`, `val_loss`, `gpu`, `seconds`, `versions`) and `output.zip` of those three.
+- **Import** (rules 11–14) is added with its job.
+
 ### 3.8 Host script
 
 | Method and path | Purpose | Success |

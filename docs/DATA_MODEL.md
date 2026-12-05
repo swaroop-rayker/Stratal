@@ -376,6 +376,28 @@ One row per generation request; its images are PNGs at `generated/<id>/<n>.png` 
 
 Indexes: `(created_at desc)`, `(session_id)`. Migration `2be625efe0df` (2026-12-04), which also adds `generate` to `chat_messages.mode` and `inference_requests.kind` (ADR-0026 rule 28).
 
+### 4.18 `remote_runs` (M14, IMG-1.4, [ADR-0027](decisions/ADR-0027-remote-offload-bundles.md) rules 9, 10 and 14)
+
+One row per exported bundle and what came back from it; written by the `bundle` stage when the zip is ready. The row outlives the zip (the purge deletes zips, REG-2.7 keeps metadata). Migration `46ab381ace98`.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | text | no | PK, `rr_` + 12 random hex; the bundle's ID |
+| `export_job_id`, `import_job_id` | text | yes | FK → `jobs`, set null when the job is purged |
+| `dataset_version_id` | text | no | FK → `dataset_versions`: the split |
+| `config` | jsonb | no | the full `LoraConfig`, seed drawn |
+| `seed` | bigint | no | |
+| `base_model` | text | no | `<catalog name>@<revision>` |
+| `bundle_path` | text | yes | `bundles/<id>.zip`; null once deleted |
+| `bundle_bytes` | bigint | no | |
+| `bundle_sha256` | text | no | |
+| `state` | text | no | `exported` (default), `imported`, `refused` (check constraint) |
+| `version_id` | text | yes | FK → `model_versions`, set null on delete: the imported adapter |
+| `refusal` | jsonb | yes | the last refused import: `{reason, detail, suggested_action}` |
+| `created_at`, `imported_at` | timestamptz | | |
+
+Index: `(created_at desc)`. `model_versions` gains `remote_run_id` (text, nullable, FK → `remote_runs`, set null on delete): an adapter imported from a bundle.
+
 ## 5. Manifest schema
 
 One Parquet file per version, at `manifests/<version_id>.parquet`. Columns accumulate as stages run; a column is null until its stage has run.
@@ -505,3 +527,4 @@ Outlined only. Each is specified at its phase kickoff, with an ADR where it is a
 | Manifests | about 1–2 MB per 10k-row version | Kept; removed only with their version |
 | Blobs | the dataset's size, once | Removed only by garbage collection |
 | Per-job files | logs and spools | Kept; in-run checkpoints are deleted on success (REG-2.6) |
+

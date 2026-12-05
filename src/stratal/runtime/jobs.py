@@ -719,6 +719,59 @@ def check_lora(config: LoraConfig, version: DatasetVersion) -> None:
         ) from exc
 
 
+def create_export_job(session: Session, request: Any) -> tuple[Job, Enqueue, str]:
+    """An ``export`` job: one ``bundle`` stage on the CPU queue (IMG-1.4, ADR-0027 rule 1).
+    The split is checked as for a local LoRA run; SD 1.5 need not be pulled here, since the
+    remote side downloads it. Returns the job, its enqueue and the remote run's ID."""
+    import secrets
+
+    from stratal.bundles.config import BundleRequest, BundleStageConfig
+
+    assert isinstance(request, BundleRequest)
+    try:
+        version = registry.get_version(session, request.dataset_version)
+    except NotFound as exc:
+        raise ValidationFailed(
+            f"dataset_version {request.dataset_version!r} is not a known dataset version.",
+            errors=[FieldProblem(loc=["dataset_version"], msg="unknown version", code="not_found")],
+        ) from exc
+    if version.dtype != stage_registry.IMAGE_CAPTION or version.stage != "split":
+        raise ValidationFailed(
+            f"Version {version.version_id} is a {version.stage} version of type "
+            f"{version.dtype or 'none'}; a bundle needs a split of image-caption pairs.",
+            suggested_action="Export from the split version of an image-caption pipeline.",
+            errors=[
+                FieldProblem(
+                    loc=["dataset_version"], msg="not an image-caption split", code="invalid"
+                )
+            ],
+        )
+    config = request.lora
+    seed = config.seed if config.seed is not None else secrets.randbelow(2**31)
+    remote_run_id = f"rr_{secrets.token_hex(6)}"
+    stage = BundleStageConfig(
+        remote_run_id=remote_run_id,
+        split_version_id=version.version_id,
+        lora={**config.model_dump(mode="json"), "seed": seed},
+    ).model_dump(mode="json")
+    dataset = session.get(Dataset, version.dataset_id)
+    job, enqueue = create_job_from_plan(
+        session,
+        kind="export",
+        spec={
+            "kind": "export",
+            "dataset": dataset.slug if dataset is not None else None,
+            "dataset_version": version.version_id,
+            "remote_run_id": remote_run_id,
+        },
+        plan=[("bundle", stage)],
+        dataset_id=version.dataset_id,
+        input_version_id=version.version_id,
+        queues={"bundle": "cpu"},
+    )
+    return job, enqueue, remote_run_id
+
+
 def _create_lora_job(
     session: Session, config: LoraConfig, version: DatasetVersion
 ) -> tuple[Job, Enqueue]:

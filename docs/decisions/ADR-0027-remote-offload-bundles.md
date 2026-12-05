@@ -94,6 +94,17 @@
 
 17. No new owner units: the training code inside the bundle is ADR-0026's units, copied. Everything in this ADR is the agent's plumbing.
 
+## As built (in progress)
+
+- **Export** (rules 1–10), 2026-12-05: `POST /bundles`, `GET /remote-runs`, `GET /remote-runs/{id}`, `GET /bundles/{id}/download` (`stratal.api.bundles`); `create_export_job` (`stratal.runtime.jobs`); the `bundle` stage (`stratal.bundles.export_stage`); the allow-list and scan (`stratal.bundles.allow`); `run.py` (`stratal/bundles/files/run.py`); the `remote_runs` table and `model_versions.remote_run_id` (migration `46ab381ace98`, a backup taken before it). Measured: coco1k's bundle (788 + 64 images) is **72.6 MB, about 85 KB an image**, not rule 8's estimated 60 KB, so coco10k's would be about 680 MB.
+- **What differs from the rules, for the owner:**
+  - Rule 1: the export checks the split, as a LoRA run does, but **not that SD 1.5 is pulled here**: the remote side downloads it, and the manifest's file list comes from the catalog.
+  - Rule 2: `ATTRIBUTION.txt` cannot give "the dataset's source and licence as recorded at ingest": Stratal does not record a dataset's licence. It says so, names the captioner's licence (Florence-2, MIT) and summarises SD 1.5's licence restrictions with its link.
+  - Rule 3: `stratal_commit` is the image's `GIT_COMMIT` when set, else "unknown" (the images carry no `.git`).
+  - Rule 9: the row is written when the zip is ready, not when the export is requested (`exported` is its first state); until then the ID is in the job's stage config.
+  - Rule 15: the automated test runs `run.py` as a separate process with Python's isolated mode, no Stratal environment, the hub offline and every outbound connection sent to a closed port, inside the GPU test container (a test cannot start containers). The stricter form was checked by hand once: the real coco1k bundle's `run.py --tiny` in `docker run --network none` with only the unzipped folder mounted, 788 steps, then `--resume` from step 500 giving the same validation losses.
+- Tested by `test_IMG_1_4_allow_list.py` (3), `test_IMG_1_4_export.py` (2, the real database) and `test_IMG_1_4_round_trip.py` (1, the card).
+
 ## SPEC change (entered 2026-12-04)
 
 | ID | Changes | Proposed |

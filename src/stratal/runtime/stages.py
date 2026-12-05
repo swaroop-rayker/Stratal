@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from stratal.bundles.config import BundleStageConfig
 from stratal.core.errors import StratalError, ValidationFailed
 from stratal.data import registry
 from stratal.data.chunk_stage import run_chunk
@@ -1030,6 +1031,16 @@ def _run_lora(run: StageRun) -> StageResult:
 
 register(StageDef("encode", "gpu", LoraStageConfig, _run_encode))
 register(StageDef("lora", "gpu", LoraStageConfig, _run_lora))
+
+
+def _run_bundle(run: StageRun) -> StageResult:
+    """An image LoRA's remote-offload bundle (IMG-1.4, ADR-0027 rules 1-10)."""
+    from stratal.bundles.export_stage import run_bundle
+
+    return run_bundle(run)
+
+
+register(StageDef("bundle", "cpu", BundleStageConfig, _run_bundle))
 
 
 def _run_img_compare(run: StageRun) -> StageResult:
