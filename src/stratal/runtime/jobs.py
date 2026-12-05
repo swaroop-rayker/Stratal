@@ -786,11 +786,13 @@ def create_import_job(session: Session, remote_run_id: str, upload: str) -> tupl
         )
     stage = ImportStageConfig(remote_run_id=remote_run_id, upload=upload).model_dump(mode="json")
     version = session.get(DatasetVersion, row.dataset_version_id)
+    dataset = session.get(Dataset, version.dataset_id) if version is not None else None
     job, enqueue = create_job_from_plan(
         session,
         kind="import",
         spec={
             "kind": "import",
+            "dataset": dataset.slug if dataset is not None else None,
             "remote_run_id": remote_run_id,
             "dataset_version": row.dataset_version_id,
         },

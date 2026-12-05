@@ -105,11 +105,27 @@ describe("SCR-09, an image LoRA", () => {
     expect(screen.getByText("Fits under the cap.")).toBeInTheDocument();
     expect(screen.getByText("1.59 M")).toBeInTheDocument();
     expect(screen.getByText(/warm-up 0 · weight decay 0.01/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Kaggle/Colab bundle" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: /Start run/ }));
     await waitFor(() => { expect(router.state.location.pathname).toBe("/jobs/job_0241"); });
     const post = calls.find((c) => c.method === "POST" && c.url.pathname === "/api/v1/jobs");
     expect(post?.body).toMatchObject({ kind: "train", dataset_version: SPLIT, lora: { rank: 8, batch_size: 1, epochs: 1 } });
+  });
+
+  test("test_IMG_1_4_the_bundle_mode_exports_the_same_settings", async () => {
+    const calls = stubApi(routes(true, {
+      "/api/v1/bundles": { id: "job_0246", kind: "export", stages: [] },
+      "/api/v1/remote-runs": { items: [{ id: "rr_3c91d07a5e12", state: "exported", dataset: "coco10k", dataset_version_id: SPLIT, config: { rank: 8 }, created_at: "2026-12-04T15:20:00Z", bundle_bytes: 482_000_000 }] },
+    }));
+    const router = renderAt(`/runs/new?version=${SPLIT}&kind=lora`);
+    await screen.findByText(/cached already/);
+    fireEvent.click(screen.getByRole("button", { name: "Kaggle/Colab bundle" }));
+    expect(screen.getByRole("heading", { name: "Bundle" })).toBeInTheDocument();
+    expect(screen.getByText(/Nothing trains on this laptop/)).toBeInTheDocument();
+    expect(await screen.findByText(/1 bundle exported, waiting for its result/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Export bundle/ }));
+    await waitFor(() => { expect(router.state.location.pathname).toBe("/jobs/job_0246"); });
+    const post = calls.find((c) => c.method === "POST" && c.url.pathname === "/api/v1/bundles");
+    expect(post?.body).toMatchObject({ dataset_version: SPLIT, lora: { rank: 8 } });
   });
 
   test("test_IMG_1_2_a_refused_field_shows_at_the_field", async () => {

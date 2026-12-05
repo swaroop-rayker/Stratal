@@ -402,6 +402,7 @@ def _version_row(
         "created_at": iso(version.created_at),
         "trained_at": iso(version.trained_at),
         "weights_deleted_by_job_id": version.weights_deleted_by_job_id,
+        "remote_run_id": version.remote_run_id,
     }
 
 

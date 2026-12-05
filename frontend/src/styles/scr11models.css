@@ -38,3 +38,16 @@
 /* M14: SD 1.5's dependants (M14-sheets_v1 frame E). */
 .mm-usedby { display: block; margin-top: 2px; font-size: var(--fs-11); color: var(--text-secondary); }
 .mm-usedby a { color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 2px; }
+/* M14: Import LoRA… (M14-sheets_v1 frame E, G2 2026-12-04). */
+.imp { display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-13); color: var(--text-secondary); }
+.imp-runs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: var(--bw) solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.imp-run { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-3); align-items: center; padding: var(--sp-2) var(--sp-3); border-bottom: var(--bw) solid var(--border); background: var(--surface); }
+.imp-run:last-child { border-bottom: 0; }
+.imp-run.focus { box-shadow: inset 2px 0 0 var(--accent); }
+.imp-run .id { font: var(--fw-medium) var(--fs-13) var(--font-mono); color: var(--text-primary); }
+.imp-run .meta { grid-column: 1; font: var(--fs-11) var(--font-mono); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.imp-run .meta.full { grid-column: 1 / 3; }
+.imp-run .act { grid-row: 1 / 3; grid-column: 2; }
+.imp-run .progress { grid-column: 1 / 3; }
+.imp-run .refused { grid-column: 1 / 3; display: flex; gap: var(--sp-1); align-items: flex-start; font-size: var(--fs-12); color: var(--text-primary); }
+.imp-run .refused svg.i { color: var(--danger); margin-top: 2px; flex: none; }

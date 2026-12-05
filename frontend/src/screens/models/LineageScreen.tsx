@@ -57,7 +57,7 @@ function weightsCell(v: ModelVersion) {
     return (
       <td>
         <span className="m2" title={v.base_model ? `a delta on ${v.base_model}` : undefined}>{bytes(v.weights_bytes)}</span>{" "}
-        {v.state === "trained" ? <span className="where-tag">here</span> : null}
+        {v.state === "trained" ? (v.remote_run_id ? <span className="where-tag" title={`trained remotely: ${v.remote_run_id}`}>remote</span> : <span className="where-tag">here</span>) : null}
       </td>
     );
   }

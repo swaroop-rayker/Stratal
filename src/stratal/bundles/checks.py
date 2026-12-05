@@ -252,8 +252,9 @@ def check_shapes(tensors: dict[str, Any], expected: dict[str, tuple[int, ...]]) 
             detail = f"{(missing or extra)[0]} is {'missing' if missing else 'unexpected'}"
         raise Refused(
             "shape_mismatch",
-            f"{detail}; {len(missing) + len(extra) + len(wrong)} of {len(expected)} tensors "
-            "differ from a LoRA of this rank on SD 1.5's UNet.",
+            f"{detail}. Against a LoRA of this rank on SD 1.5's UNet ({len(expected)} tensors): "
+            f"{len(wrong)} have another shape, {len(missing)} are missing, {len(extra)} are not "
+            "expected.",
             "Upload the output.zip that this bundle's run.py wrote, unchanged.",
         )
 

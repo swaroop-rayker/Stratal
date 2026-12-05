@@ -184,3 +184,43 @@
   .scr04 .lora-tiles { grid-template-columns: repeat(3, 1fr); }
   .scr04 .lora-main { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ============================================================================ M14: the export and import jobs (SCR-04finetune_v1 frames E–G, G2 2026-12-04) */
+.scr04 .bd-bundle { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-4); background: var(--surface); border: var(--bw) solid var(--border); border-left: 3px solid var(--state-completed); border-radius: var(--r-md); flex: none; }
+.scr04 .bd-bundle > svg.i { width: 22px; height: 22px; color: var(--state-completed); flex: none; }
+.scr04 .bd-bundle .name { font: var(--fw-medium) var(--fs-14) var(--font-mono); }
+.scr04 .bd-bundle .meta { font: var(--fs-12) var(--font-mono); color: var(--text-muted); font-variant-numeric: tabular-nums; } .scr04 .bd-bundle .meta b { color: var(--text-secondary); font-weight: var(--fw-medium); }
+.scr04 .bd-bundle .acts { margin-left: auto; display: flex; gap: var(--sp-2); align-items: center; }
+.scr04 .bd-bundle .acts .meta b { color: var(--text-primary); }
+.scr04 .bd-next { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: var(--bw) solid color-mix(in srgb, var(--info) 45%, transparent); background: var(--info-soft); border-radius: var(--r-md); font-size: var(--fs-13); color: var(--text-primary); flex: none; }
+.scr04 .bd-next svg.i { color: var(--info); flex: none; }
+.scr04 .bd-next a { color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 2px; }
+.scr04 .bd-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); flex: none; }
+.scr04 .bd-card { background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.scr04 .bd-card h2 { margin: 0; font-size: var(--fs-13); font-weight: var(--fw-semibold); display: flex; align-items: center; gap: var(--sp-2); }
+.scr04 .bd-card h2 .spacer { flex: 1; }
+.scr04 .bd-card h2 svg.i { color: var(--success); }
+.scr04 .bd-card p { margin: 0; font-size: var(--fs-12); color: var(--text-secondary); }
+.scr04 .bd-card ol { margin: 0; padding-left: var(--sp-5); font-size: var(--fs-12); color: var(--text-secondary); line-height: 1.6; }
+.scr04 .bd-card ol b, .scr04 .bd-card p b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.scr04 .bd-card code, .scr04 .bd-checks code { font: var(--fs-11) var(--font-mono); color: var(--text-primary); background: var(--surface-sunken); border: var(--bw) solid var(--border); border-radius: var(--r-xs); padding: 0 3px; overflow-wrap: anywhere; }
+.scr04 .bd-held { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-3); font: var(--fs-12) var(--font-mono); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.scr04 .bd-held span:nth-child(even) { text-align: right; color: var(--text-muted); }
+.scr04 .bd-checks { list-style: none; margin: 0; padding: 0; border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface); overflow: hidden; }
+.scr04 .bd-checks li { display: grid; grid-template-columns: 20px 132px 88px 1fr; gap: var(--sp-3); align-items: start; padding: 6px var(--sp-3); border-bottom: var(--bw) solid var(--border); font-size: var(--fs-12); }
+.scr04 .bd-checks li:last-child { border-bottom: 0; }
+.scr04 .bd-checks svg.i { width: 14px; height: 14px; margin-top: 1px; }
+.scr04 .bd-checks .code { font-family: var(--font-mono); color: var(--text-primary); }
+.scr04 .bd-checks .rs { font-weight: var(--fw-medium); }
+.scr04 .bd-checks .what { color: var(--text-secondary); overflow-wrap: anywhere; }
+.scr04 .bd-checks .pass svg.i, .scr04 .bd-checks .pass .rs { color: var(--success); }
+.scr04 .bd-checks .fail { background: var(--danger-soft); }
+.scr04 .bd-checks .fail svg.i, .scr04 .bd-checks .fail .rs { color: var(--danger); }
+.scr04 .bd-checks .skip svg.i, .scr04 .bd-checks .skip .rs, .scr04 .bd-checks .skip .code, .scr04 .bd-checks .skip .what { color: var(--text-muted); }
+.scr04 .bd-checks .run .rs { color: var(--state-running); }
+.scr04 .bd-checks .run .spinner { color: var(--state-running); margin-top: 2px; }
+.scr04 .bd-smoke { display: grid; grid-template-columns: 176px 1fr; gap: var(--sp-4); align-items: start; }
+.scr04 .bd-smoke img { width: 176px; aspect-ratio: 1; border-radius: var(--r-md); border: var(--bw) solid var(--border); background: var(--surface-sunken); }
+[data-theme="light"] .scr04 .bd-checks .pass svg.i, [data-theme="light"] .scr04 .bd-checks .pass .rs { color: color-mix(in srgb, var(--success) 80%, var(--text-primary)); }
+[data-theme="light"] .scr04 .bd-checks .fail svg.i, [data-theme="light"] .scr04 .bd-checks .fail .rs { color: color-mix(in srgb, var(--danger) 80%, var(--text-primary)); }
+@media (max-width: 1279px) { .scr04 .bd-two { grid-template-columns: 1fr; } .scr04 .bd-bundle { flex-wrap: wrap; } }

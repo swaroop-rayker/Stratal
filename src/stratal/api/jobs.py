@@ -563,6 +563,20 @@ def job_sample_image(job_id: str, step: int, index: int, session: Db) -> FileRes
     return FileResponse(path, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
 
 
+@router.get(
+    "/jobs/{job_id}/smoke.png",
+    tags=["jobs"],
+    response_class=FileResponse,
+    responses={200: {"content": {"image/png": {}}}},
+)
+def job_smoke_image(job_id: str, session: Db) -> FileResponse:
+    """An import job's smoke image (IMG-1.4, ADR-0027 rule 13), once the check has passed."""
+    path = _samples_dir(session, job_id) / "smoke" / "0.png"
+    if not path.is_file():
+        raise NotFound(f"Job {job_id} has no smoke image.", suggested_action="Wait for its check.")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+
+
 @router.get("/jobs/{job_id}/telemetry", tags=["jobs"], response_model=schemas.Telemetry)
 def job_telemetry(
     job_id: str,

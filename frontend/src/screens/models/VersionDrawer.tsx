@@ -128,11 +128,11 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
               {imageLora ? (
                 <>
                   <span>Trained</span>
-                  <span>here, on this laptop</span>
+                  <span>{v.remote_run_id ? <>remotely{typeof metrics.gpu === "string" ? ` on a ${metrics.gpu}` : ""} · <span className="mono">{v.remote_run_id}</span></> : "here, on this laptop"}</span>
                   <span>Weights</span>
                   <span className="mono">delta on {(v.base_model ?? "").replace(/@(.{7}).*/, "@$1")} · {bytes(v.weights_bytes)}</span>
                   <span>Validation loss</span>
-                  <span className="mono">{loss("val_loss")} · base {loss("base_val_loss")}</span>
+                  <span className="mono">{v.remote_run_id ? `${loss("remote_val_loss")} reported · ${loss("val_loss")} here` : loss("val_loss")} · base {loss("base_val_loss")}</span>
                 </>
               ) : null}
               <span>Config hash</span>

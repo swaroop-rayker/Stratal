@@ -269,6 +269,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/{job_id}/smoke.png": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Smoke Image
+         * @description An import job's smoke image (IMG-1.4, ADR-0027 rule 13), once the check has passed.
+         */
+        get: operations["job_smoke_image_api_v1_jobs__job_id__smoke_png_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/{job_id}/telemetry": {
         parameters: {
             query?: never;
@@ -1823,6 +1843,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bundles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export Bundle
+         * @description Queue an ``export`` job for an image LoRA's bundle (rule 1). ``422`` for anything but a
+         *     split of image-caption pairs, or an invalid ``lora``. The remote run's ID is its stage's
+         *     ``config.remote_run_id``; its row appears when the zip is ready.
+         */
+        post: operations["export_bundle_api_v1_bundles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Remote Runs
+         * @description Every exported bundle, newest first; ``state=exported`` for those waiting for their
+         *     result (SCR-09, SCR-11's *Import LoRA…*).
+         */
+        get: operations["list_remote_runs_api_v1_remote_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote-runs/{remote_run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Remote Run */
+        get: operations["get_remote_run_api_v1_remote_runs__remote_run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bundles/{remote_run_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Bundle
+         * @description The bundle's zip, streamed (rule 2). ``404`` once the purge deleted it.
+         */
+        get: operations["download_bundle_api_v1_bundles__remote_run_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bundles/{remote_run_id}/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Bundle
+         * @description Upload a remote run's ``output.zip`` as the request body (``application/zip``, at
+         *     most 200 MB; rule 11, amended: a raw body, not multipart). It is streamed to
+         *     ``bundles/<id>-import.zip``, never held in memory, and an ``import`` job checks it on the
+         *     GPU queue (rules 12–14). ``409`` when the run is already imported or being imported;
+         *     ``422 bundle_invalid`` (``unsafe_zip``) when the body is over the limit.
+         */
+        post: operations["import_bundle_api_v1_bundles__remote_run_id__import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1956,6 +2080,18 @@ export interface components {
              * @default 0.00001
              */
             eps: number;
+        };
+        /**
+         * BundleRequest
+         * @description ``POST /bundles``: a split of image-caption pairs and a LoRA's settings.
+         */
+        BundleRequest: {
+            /**
+             * Dataset Version
+             * @description A split of image-caption pairs, e.g. ds_7d02e9b14c3a.
+             */
+            dataset_version: string;
+            lora?: components["schemas"]["LoraConfig"];
         };
         /** ChatRequest */
         ChatRequest: {
@@ -3990,6 +4126,8 @@ export interface components {
             trained_at: string | null;
             /** Weights Deleted By Job Id */
             weights_deleted_by_job_id: string | null;
+            /** Remote Run Id */
+            remote_run_id?: string | null;
             /**
              * Retention Action
              * @enum {string}
@@ -4049,6 +4187,8 @@ export interface components {
             trained_at: string | null;
             /** Weights Deleted By Job Id */
             weights_deleted_by_job_id: string | null;
+            /** Remote Run Id */
+            remote_run_id?: string | null;
             /**
              * Retention Action
              * @enum {string}
@@ -4872,6 +5012,53 @@ export interface components {
             rows: number;
             /** Share */
             share: number;
+        };
+        /** RemoteRunList */
+        RemoteRunList: {
+            /** Items */
+            items: components["schemas"]["RemoteRunView"][];
+        };
+        /** RemoteRunView */
+        RemoteRunView: {
+            /** Id */
+            id: string;
+            /** Export Job Id */
+            export_job_id: string | null;
+            /** Dataset Version Id */
+            dataset_version_id: string;
+            /** Dataset */
+            dataset: string | null;
+            /** Config */
+            config: {
+                [key: string]: unknown;
+            };
+            /** Seed */
+            seed: number;
+            /** Base Model */
+            base_model: string;
+            /** Bundle Bytes */
+            bundle_bytes: number;
+            /** Bundle Sha256 */
+            bundle_sha256: string;
+            /** Downloadable */
+            downloadable: boolean;
+            /** State */
+            state: string;
+            /** Import Job Id */
+            import_job_id: string | null;
+            /** Version Id */
+            version_id: string | null;
+            /** Refusal */
+            refusal: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Imported At */
+            imported_at: string | null;
         };
         /** RemovedReason */
         RemovedReason: {
@@ -6953,6 +7140,37 @@ export interface operations {
                 job_id: string;
                 step: number;
                 index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_smoke_image_api_v1_jobs__job_id__smoke_png_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
             };
             cookie?: never;
         };
@@ -9628,6 +9846,167 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_bundle_api_v1_bundles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BundleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_remote_runs_api_v1_remote_runs_get: {
+        parameters: {
+            query?: {
+                state?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteRunList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_remote_run_api_v1_remote_runs__remote_run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                remote_run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteRunView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_bundle_api_v1_bundles__remote_run_id__download_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                remote_run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_bundle_api_v1_bundles__remote_run_id__import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                remote_run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/zip": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
             };
             /** @description Validation Error */
             422: {

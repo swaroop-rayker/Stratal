@@ -659,6 +659,8 @@ class ModelVersion(_Model):
     trained_at: str | None
     weights_deleted_by_job_id: str | None
     """The retention job that deleted the weights (REG-2.9)."""
+    remote_run_id: str | None = None
+    """Set for an adapter trained remotely from a bundle and imported (IMG-1.4)."""
     retention_action: Literal["keep", "delete", "blocked", "none"]
     """What the next cleanup does to it under the saved settings: ``delete`` means it
     goes then; ``blocked`` that the policy would delete it but it is in use or a parent."""

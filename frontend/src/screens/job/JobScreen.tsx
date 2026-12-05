@@ -18,6 +18,7 @@ import { ActivityLog, type Level, type LogFilters } from "./ActivityLog";
 import { ACTIVE, failedStage, inputVersion, isTraining, jobSeconds, liveProgress, runningStage, stageSeconds, loraSuggestion, suggestedBatch, trainingModel, trainingPosition, waitingFor } from "./jobs";
 import { deriveLora, text, type LoraData, LoraCharts, LoraResult, LoraSamples, LoraTiles, stepSeconds } from "./LoraView";
 import { isLoraJob } from "../build/LoraRun";
+import { ExportResult, ImportView } from "./BundleView";
 import { type Point, ResourceTiles } from "./ResourceTiles";
 import { StageDrawer } from "./StageDrawer";
 import { Timeline } from "./Timeline";
@@ -157,7 +158,8 @@ function Header({ job, now, onCancel, device }: { job: Job; now: number; onCance
               Open input version
             </Button>
           ) : null}
-          {job.state === "failed" ? (
+          {/* A refused import's upload is gone: another upload, not a retry (SCR-04 frame G). */}
+          {job.state === "failed" && job.kind !== "import" ? (
             <Button variant="primary" disabled={retry.isPending} onClick={() => { retry.mutate(); }}>
               <Icon name="refresh" />
               {retry.isPending ? "Retrying…" : "Retry"}
@@ -476,7 +478,7 @@ export function JobScreen() {
   const watching = live || job.data?.state === "paused";
   const { feed, connection } = useJobFeed(jobId, undefined, job.isSuccess && watching);
   const isTrainingJob = job.data ? isTraining(job.data) : false;
-  const trainingEvents = useTrainingEvents(jobId, feed, job.isSuccess && isTrainingJob);
+  const trainingEvents = useTrainingEvents(jobId, feed, job.isSuccess && (isTrainingJob || job.data.kind === "import"));
   const training = useMemo(() => deriveTraining(trainingEvents), [trainingEvents]);
   const loraData = useMemo(() => deriveLora(trainingEvents), [trainingEvents]);
   const gpuTemp = useGpuTemperature();
@@ -554,7 +556,7 @@ export function JobScreen() {
     <div className={live ? "scr04" : "scr04 done"}>
       <Header job={j} now={now} onCancel={() => { setCancelOpen(true); }} device={lora ? loraFacts(j) : trains ? deviceText(j, training) : null} />
 
-      {j.state === "failed" ? <Failure job={j} onOpenStage={onOpenStage} /> : null}
+      {j.state === "failed" && !(j.kind === "import" && (j.error ?? failedStage(j)?.error)?.code === "bundle_invalid") ? <Failure job={j} onOpenStage={onOpenStage} /> : null}
 
       {banner ? (
         <StateBanner
@@ -612,6 +614,8 @@ export function JobScreen() {
       ) : null}
 
       {lora && j.state === "completed" ? <LoraResult job={j} data={loraData} /> : null}
+      {j.kind === "export" ? <ExportResult job={j} /> : null}
+      {j.kind === "import" ? <ImportView job={j} events={trainingEvents} /> : null}
       {lora ? (
         <>
           <Timeline job={j} now={now} selected={selected} onSelect={(name) => { select(selected === name ? null : name); }} />

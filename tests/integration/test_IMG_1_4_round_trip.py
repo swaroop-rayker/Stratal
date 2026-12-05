@@ -213,6 +213,12 @@ def test_IMG_1_4_the_round_trip_imports_the_result(
             )
         ).first()
         assert report is not None, "the before/after report is queued, as after a local run"
+    client = PipelineApi(runner).client
+    smoke = client.get(f"/api/v1/jobs/{job['id']}/smoke.png")
+    assert smoke.status_code == 200 and smoke.headers["content-type"] == "image/png"
+    assert client.get(f"/api/v1/jobs/{refused['id']}/smoke.png").status_code == 404
+    shown = client.get(f"/api/v1/model-versions/{row.version_id}").json()
+    assert shown["remote_run_id"] == remote_run_id
     again = PipelineApi(runner).client.post(
         f"/api/v1/bundles/{remote_run_id}/import",
         content=(folder / "output.zip").read_bytes(),

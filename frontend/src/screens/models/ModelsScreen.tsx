@@ -14,7 +14,9 @@ import { Button, Icon, Kbd, Skeleton } from "../../components/ui";
 import { bytes, clock, DASH } from "../../lib/format";
 import { useActiveJobs } from "../../shell/JobIndicator";
 import { useCrumbs, useShortcuts } from "../../shell/hooks";
+import { useRemoteRuns } from "../../api/bundles";
 import { TrainDrawer } from "../build/TrainDrawer";
+import { ImportDialog } from "./ImportDialog";
 import { mainMetric, VersionLabel } from "./parts";
 
 const STATES: { value: VersionState | null; label: string }[] = [
@@ -209,6 +211,11 @@ export function ModelsScreen() {
   const pretrained = usePretrained();
   const search = useRef<HTMLInputElement>(null);
   const [training, setTraining] = useState(false);
+  // IMG-1.4 (M14-sheets_v1 frame E): ?import opens Import LoRA…, ?import=rr_… with that run first.
+  const importParam = params.get("import");
+  const remote = useRemoteRuns("exported");
+  const refusedRuns = useRemoteRuns("refused");
+  const waitingCount = (remote.data?.items.length ?? 0) + (refusedRuns.data?.items.length ?? 0);
   const sel = useSelection();
   const purge = usePurgeJob();
   const [deletion, setDeletion] = useState<{ request: PurgeRequest; title: string; model: Pretrained | null } | null>(null);
@@ -248,11 +255,18 @@ export function ModelsScreen() {
           <Icon name="grid" />
           Compare…
         </button>
+        <button type="button" className="btn" onClick={() => { set("import", "1"); }}
+          aria-label={waitingCount ? `Import LoRA, ${String(waitingCount)} waiting` : "Import LoRA"}>
+          <Icon name="package" />
+          Import LoRA…
+          {waitingCount ? <span className="badge">{waitingCount}</span> : null}
+        </button>
         <button type="button" className="btn" onClick={() => { setTraining(true); }}>
           <Icon name="plus" />
           Train a model…
         </button>
       </div>
+      <ImportDialog open={importParam !== null} onOpenChange={(o) => { if (!o) set("import", null); }} focusId={importParam?.startsWith("rr_") ? importParam : null} />
       {all.isPending ? (
         <div className="mm-disk" aria-busy="true">
           {[0, 1, 2].map((i) => <div key={i} className="mm-tile"><Skeleton width={80} /><Skeleton width={110} height={22} /></div>)}

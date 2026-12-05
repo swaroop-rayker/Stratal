@@ -2,7 +2,8 @@
 // UI-2.3, NFR-1). The model is fixed (SD 1.5 with a LoRA on its UNet's attention), so the page
 // is the LoraConfig form, the split, where it trains, and the estimate from POST /jobs/validate:
 // steps, the encode cache, the VRAM it reserves and the time at this laptop's measured step.
-// ?from=job_… prefills a LoRA run's settings. Kaggle/Colab bundles arrive with IMG-1.4.
+// ?from=job_… prefills a LoRA run's settings. *Kaggle/Colab bundle* (sheet frame C, IMG-1.4)
+// exports the same settings as a bundle instead (POST /bundles); ?where=bundle opens it so.
 import type { RJSFSchema } from "@rjsf/utils";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -10,6 +11,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { useDebounced } from "../../api/builder";
 import { ApiError, api, call, type Job, type Schemas } from "../../api/client";
+import { useRemoteRuns, waiting } from "../../api/bundles";
 import { usePretrained } from "../../api/purge";
 import { useStageSchema, useVersion } from "../../api/queries";
 import { SchemaForm } from "../../components/SchemaForm";
@@ -23,6 +25,13 @@ import { text } from "../job/LoraView";
 import { CopyCommand, LORA_BASE, TrainDrawer } from "./TrainDrawer";
 
 type Values = Record<string, unknown>;
+
+/** A bundle's size and times, measured on the coco1k bundle and run (ADR-0027 As built). */
+export const BUNDLE_BYTES_PER_IMAGE = 85_000;
+export const BUNDLE_FIXED_BYTES = 1_300_000;
+export const EXPORT_SECONDS_PER_IMAGE = 0.014;
+/** A T4's step at batch 1: about the laptop's (S-15's guess for Kaggle and Colab). */
+export const T4_STEP_SECONDS = 0.6;
 type Estimate = Schemas["LoraEstimateView"];
 
 /** LoraConfig's fields, in the form's order; the rest go in Advanced. ``base`` and ``size``
@@ -146,6 +155,13 @@ export function LoraRunScreen() {
   const sdMissing = pretrained.isSuccess && sd?.pulled !== true;
   const gpuHolder = (active.data?.items ?? []).find((j) => j.state === "running" && runningStage(j)?.queue === "gpu");
   const holderStage = gpuHolder ? runningStage(gpuHolder) : null;
+  const [whereChoice, setWhere] = useState<"here" | "bundle" | null>(null);
+  const where = whereChoice ?? (search.get("where") === "bundle" ? "bundle" : "here");
+  const remote = useRemoteRuns(null, where === "bundle");
+  const open = waiting(remote.data?.items ?? []);
+  // Sizes and times measured on the coco1k bundle (rr_e8173bfc2db4): 85 KB and 14 ms an image.
+  const rows = found ? found.train_rows + found.validation_rows : null;
+  const bundleBytes = rows !== null ? rows * BUNDLE_BYTES_PER_IMAGE + BUNDLE_FIXED_BYTES : null;
 
   async function start() {
     if (!version || !values) return;
@@ -153,7 +169,9 @@ export function LoraRunScreen() {
     setServerErrors({});
     setFailure(null);
     try {
-      const created = await call(() => api.POST("/api/v1/jobs", { body: { kind: "train", dataset_version: version, lora: values as never } }));
+      const created = where === "bundle"
+        ? await call(() => api.POST("/api/v1/bundles", { body: { dataset_version: version, lora: values as never } }))
+        : await call(() => api.POST("/api/v1/jobs", { body: { kind: "train", dataset_version: version, lora: values as never } }));
       void navigate(`/jobs/${created.id}`);
     } catch (error) {
       setStarting(false);
@@ -165,7 +183,7 @@ export function LoraRunScreen() {
     }
   }
 
-  const canStart = !starting && values !== null && !sdMissing && !notCaptioned && version !== null;
+  const canStart = !starting && values !== null && (where === "bundle" || !sdMissing) && !notCaptioned && version !== null;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && canStart) {
@@ -313,15 +331,47 @@ export function LoraRunScreen() {
             <header>
               <h2>Where to train</h2><span className="req">IMG-1.4 · ADR-0027</span><span className="spacer" />
               <span className="group-btns" role="group" aria-label="Where to train">
-                <button type="button" className="btn sm" aria-pressed="true">This laptop</button>
-                <button type="button" className="btn sm" aria-pressed="false" disabled title="Kaggle/Colab bundles arrive with IMG-1.4">Kaggle/Colab bundle</button>
+                <button type="button" className="btn sm" aria-pressed={where === "here"} onClick={() => { setWhere("here"); }}>This laptop</button>
+                <button type="button" className="btn sm" aria-pressed={where === "bundle"} onClick={() => { setWhere("bundle"); }}>Kaggle/Colab bundle</button>
               </span>
             </header>
             <div className="b">
-              <span>Trains here on the <b>GPU queue</b>, one GPU job at a time. A sleep pauses it; it resumes from its last checkpoint.</span>
+              {where === "here" ? (
+                <span>Trains here on the <b>GPU queue</b>, one GPU job at a time. A sleep pauses it; it resumes from its last checkpoint.</span>
+              ) : (
+                <div className="lora-where">
+                  <span>Exports one zip to train on a free <b>Kaggle or Colab GPU</b> (a T4). Nothing trains on this laptop.</span>
+                  <div className="kv2">
+                    <span>Images, {rows !== null ? `${count(found?.train_rows)} train and ${count(found?.validation_rows)} validation` : "train and validation"}, 512 px JPEG</span><span>{rows !== null ? `about ${bytes(rows * BUNDLE_BYTES_PER_IMAGE)}` : "—"}</span>
+                    <span>Captions, the training code, README, licences</span><span>about {bytes(BUNDLE_FIXED_BYTES)}</span>
+                    <span>Stable Diffusion 1.5</span><span>not in it</span>
+                  </div>
+                  <span>SD 1.5 is not in the zip: <span className="mono">run.py</span> downloads it there at <span className="mono">{sd ? sd.revision.slice(0, 7) : "its pinned revision"}</span> and checks every file’s hash.</span>
+                  <div className="callout info"><Icon name="info" /><span>You will upload the result back on <b>Models → Import LoRA…</b></span></div>
+                  {open.length ? (
+                    <span><Link className="lora-link" to={`/models?import=${open[0]?.id ?? "1"}`}>{open.length} {open.length === 1 ? "bundle" : "bundles"} exported, waiting for {open.length === 1 ? "its" : "their"} result</Link> ({open.map((r) => r.id).slice(0, 2).join(", ")}{open.length > 2 ? "…" : ""})</span>
+                  ) : null}
+                </div>
+              )}
             </div>
           </section>
         </div>
+        {where === "bundle" ? (
+        <aside className="card check" aria-label="Bundle">
+          <header><h2>Bundle</h2><span className="req">IMG-1.4</span></header>
+          <div className="b">
+            <div className="kv2">
+              <span>Size</span><span>{bundleBytes !== null ? `about ${bytes(bundleBytes)}` : "—"}</span>
+              <span>Export here, CPU queue</span><span>{rows !== null ? `about ${duration(Math.max(5, rows * EXPORT_SECONDS_PER_IMAGE))}` : "—"}</span>
+              <span>Training on a T4</span><span>{found ? `about ${duration(found.steps * T4_STEP_SECONDS * Number(values?.batch_size ?? 1))}` : "—"}</span>
+            </div>
+            <div className="plan">No VRAM check here: it trains on the remote GPU. <span className="mono">run.py</span> refuses to start where 8-bit AdamW cannot run, and says to pick a T4.</div>
+            {failure ? <ErrorState error={failure} title="The bundle could not be exported" /> : null}
+            <Button variant="primary" disabled={!canStart} onClick={() => { void start(); }}><Icon name="package" />Export bundle</Button>
+            <span className="note">Opens the export job (SCR-04). <kbd>Ctrl</kbd>+<kbd>Enter</kbd> starts it.</span>
+          </div>
+        </aside>
+        ) : (
         <aside className="card check" aria-label="Estimate">
           <header><h2>Estimate</h2><span className="req">NFR-1 · IMG-1.2</span></header>
           <div className="b">
@@ -367,6 +417,7 @@ export function LoraRunScreen() {
             <span className="note">Opens the run’s live view (SCR-04). <kbd>Ctrl</kbd>+<kbd>Enter</kbd> starts it.</span>
           </div>
         </aside>
+        )}
       </div>
       {drawer}
     </div>
