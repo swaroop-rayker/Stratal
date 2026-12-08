@@ -35,6 +35,16 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-035 — Purging a split that had an exported bundle would have failed
+
+- **Date:** 2026-12-08
+- **Seen:** while adding bundles to the purge (M14, ADR-0024 with ADR-0027), before any owner purge: `remote_runs.dataset_version_id` was a plain foreign key, so deleting a split that a bundle had been exported from would have failed the whole purge with a foreign-key violation.
+- **Where:** M14, `purge/run.py` and the `remote_runs` table; IMG-1.4, REG-2
+- **Cause:** the table was made (migration `46ab381ace98`) with the run's split required, as if a bundle could not outlive its data. A remote run's row is its record, though: what was sent, when and what came back, and the imported adapter's lineage points at it.
+- **Fix:** migration `9c1d2e4f6a7b`: the column is nullable with `ON DELETE SET NULL`. A purged split takes its encode caches and its bundle files (`bundles/<run>.zip` and the uploaded result), and the row stays with no split; importing into a run whose split is gone is refused (409). In `596d6be`.
+- **Guard:** `test_IMG_1_4_a_purged_split_takes_its_bundles_and_caches_and_the_run_row_stays`.
+- **Status:** verified (integration tests, 2026-12-08)
+
 ### E-034 — The downloaded-models list failed after a new model role
 
 - **Seen:** 2026-12-03, by the owner on SCR-11 `/models`: "Downloaded models could not be loaded", `internal_error` (`req_a108eb1a1a22`); `GET /pretrained-models` returned 500 on every call.
@@ -260,6 +270,7 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 - **Cause:** The laptop was in Modern Standby from 11:09 to 13:17 (System log, events 506 and 507). After it woke, WSL's virtual GPU device no longer had the adapter. Spike S-03 (M0) found no such loss after a short standby, so this depends on how long or deep the standby is, or on the dGPU being powered down meanwhile.
 - **Fix:** Restart WSL (`wsl --shutdown`, then start Docker Desktop again). Prevention is ADR-0008's: keep the laptop awake while jobs run (`host/stratal-host.ps1`).
 - **Again on 2026-11-19:** after Modern Standby periods from 16:02 to 16:32 (events 506 and 507), recreating the containers for M9's demo failed the same way. A GPU container that was already running (the torch test suite) kept its GPU to the end; only new containers lost it. Fixed with the owner's OK by the same restart; the demo run then trained on the GPU.
+- **Again on 2026-12-05:** between the LoRA screens and the bundles work (M14), `docker compose --profile gpu up -d` failed the same way. Fixed with the owner's OK by the same restart; the stack came back with the card's 6,141 MiB.
 - **Guard:** none automatic yet. A GPU job started in this state fails at once with `cuda_unavailable` and says what to do; the supervisor's sleep detection puts the suspend on the timeline (BUG4).
 - **Status:** open
 

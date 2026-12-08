@@ -77,8 +77,8 @@ flowchart LR
 | `postgres` | System of record: jobs, events, telemetry, dataset versions, lineage, reviews, reports | M0 | no | 0.5 GB |
 | `redis` | Celery broker, event stream buffer, live fan-out, control flags | M0 | no | 0.25 GB |
 | `api` | HTTP and SSE. Loads no models and does not import PyTorch | M0 | no | 0.4 GB |
-| `worker-cpu` | CPU stages: ingest, clean, preprocess, filter, split, evaluate; since M8 also training on the CPU, from its own image with PyTorch's CPU build (`ml-cpu` extra, ADR-0014 rule 11; 1.97 GB against `api`'s 650 MB); since M12 the corpus stages `chunk`, `index` (bge embeddings) and `retrieval_eval` | M2 | no | 1.9 GB (2.5 GB until M12) |
-| `worker-gpu` | GPU stages, one at a time: label and training; since M13b `qlora`, the LLM's 4-bit fine-tune with LoRA, whose adapter registers on the pulled base ([ADR-0014](decisions/ADR-0014-training-jobs.md) Addendum B) | M2 | yes | 2.75 GB (4.5 GB until M8, 3.25 GB until M12) |
+| `worker-cpu` | CPU stages: ingest, clean, preprocess, filter, split, evaluate; since M8 also training on the CPU, from its own image with PyTorch's CPU build (`ml-cpu` extra, ADR-0014 rule 11; 1.97 GB against `api`'s 650 MB); since M12 the corpus stages `chunk`, `index` (bge embeddings) and `retrieval_eval`; since M14 `bundle`, which exports a LoRA run as a zip to train on Kaggle or Colab ([ADR-0027](decisions/ADR-0027-remote-offload-bundles.md)) | M2 | no | 1.9 GB (2.5 GB until M12) |
+| `worker-gpu` | GPU stages, one at a time: label and training; since M13b `qlora`, the LLM's 4-bit fine-tune with LoRA, whose adapter registers on the pulled base ([ADR-0014](decisions/ADR-0014-training-jobs.md) Addendum B); since M14 SD 1.5's `generate`, `encode` and `lora` (text→image and its LoRA, [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md)), `img_compare` (the adapter's report against the base) and `lora_import` (a remote run's result, checked and registered, ADR-0027) | M2 | yes | 2.75 GB (4.5 GB until M8, 3.25 GB until M12) |
 | `monitor` | Collector (events to Postgres), sampler (psutil + NVML) with the resource alerts, watchdog (dead and stalled jobs, heat, bottleneck diagnostics; M11) | M2 | NVML only | 0.25 GB |
 | `frontend` | Vite dev server for the web UI (React, SPEC §7.4); proxies `/api` to `api`. Its checks run on demand in `frontend-tools` (1.5 GB, profile `dev`, like `dev`) | M6 | no | 0.4 GB |
 | `beat` | Scheduled maintenance: telemetry downsampling (NFR-12) | M7 | no | 0.2 GB |
@@ -266,7 +266,12 @@ Everything Stratal owns lives on one Docker volume, `stratal-data`, on the Linux
 │                                 and, for a table or a text, rows/ (compact files, M12b, ADR-0023)
 ├── models/<name>/<revision>/     pretrained models from the allow-list, verified by `models pull`
 ├── registry/<lineage>/<version>/ model.safetensors + model.json for a base or trained version (M8,
-│                                 ADR-0015); written as <version>.part/ and renamed into place
+│                                 ADR-0015); written as <version>.part/ and renamed into place; an adapter
+│                                 (M13b, M14) holds only its LoRA weights and names its base (REG-1.3)
+├── generated/<id>/               one text→image request's PNGs and settings (M14, IMG-1.1)
+├── cache/lora-encode/<key>       a split's latents and text embeddings for SD 1.5 at 512 px (M14, IMG-1.2);
+│                                 derived, so safe to delete
+├── bundles/<run>.zip             an exported LoRA bundle, and <run>-import.zip, the result uploaded back (M14)
 └── tmp/                          staging area for atomic writes
 ```
 
@@ -278,6 +283,8 @@ Everything Stratal owns lives on one Docker volume, `stratal-data`, on the Linux
 - **Model weights are registered after they are in place** (M8, ADR-0015). The first run of a lineage writes its base before step 1; every later run of the lineage loads it. At the end the stage writes the version's folder, then marks the version `trained` and commits, and only then removes its checkpoints. A crash in between leaves a registered version and stale checkpoints, which the retry removes without training again.
 - **Retention is a job** (M8, ADR-0015 rule 4). After a training run completes or is cancelled, the supervisor queues a `retention` job for its lineage on the CPU queue; `POST /retention/run` queues one on demand. The keep rule (`stratal.registry.policy`) is a pure function, so the dry run, the confirmation of a smaller `keep_intermediate` and the real run work from the same list. Each delete marks the version `deleting` and commits, removes the folder, then records `weights_deleted`; a run first finishes any `deleting` left by a crash and ends by sweeping folders no row accounts for. Writers of registry files and retention share one advisory lock per lineage, so a sweep never removes a folder whose row is still uncommitted.
 - **Deleting is a job too** (M12c, ADR-0024). `POST /purge/plan` is a dry run; `POST /purge/run` queues a one-stage `purge` job on the CPU queue with the plan's token, and the job computes the plan again and refuses if it differs. It asks `inference` to release what goes (`POST /release`: an LLM is unloaded and its Ollama copy deleted, cached embedders, towers and indexes dropped), deletes the rows in one transaction in foreign-key order, then the files (registry folders under their lineage locks), then sweeps `blobs/`: it marks every hash named by a remaining manifest's `sha256` or `derived_sha256` column or its metadata, and by the cached derivations it keeps, and deletes unmarked files older than the oldest unfinished job. `BlobStore` refreshes a reused file's time, so a job that reuses a blob during a sweep keeps it. A crash leaves only files nothing names, which the next sweep removes.
+
+- **A remote run keeps its record** (M14, ADR-0027). Exporting a bundle writes a `remote_runs` row with the zip's size and SHA-256; importing a result checks it in eight steps (a safe zip, only allowed files, safetensors, the run it came from, its config, tensor shapes, finite values, a smoke image) before an adapter version is registered with `remote_run_id`. A purge takes a split's encode caches and bundle files, and the row stays with no split (ERRORS E-035).
 
 The version ID is derived from the manifest's content hash and the stage's config hash (DATA-3.2). The exact derivation is the owner's to implement; the contract it must satisfy is in [DATA_MODEL.md](DATA_MODEL.md#3-identifiers).
 
@@ -292,6 +299,7 @@ VRAM handling is owner-implemented (RUN-1.4, RUN-1.5). The architecture fixes th
 - **Unload is verified, not assumed.** Where a process outlives a model (the phase-2 `inference` service), every unload is followed by a check that allocated VRAM returned to baseline. If it did not, the process restarts itself (RUN-1.4.AC1).
 - **Training uses the same manager (M8).** A GPU run loads its model and optimizer as one `TrainingState` and unloads it at the end; `close()` sets gradients to `None` and empties the optimizer's state, and the unload proves allocated memory is back at its baseline before the process exits. A training OOM is caught outside the failed step, once its tensors are gone: what stays allocated is the fixed part, the rest of the step's peak is divided per sample, and the run fails with `gpu_oom` and the largest power of two below the batch that fits 90 % of the cap (RUN-1.5). When the step fails early, its peak is only a lower bound, so the suggestion tends to half the batch; it fit on the card. The inference service probes `close()` once and uses the GPU only if it works.
 - **The LLM takes the same lease (M12, ADR-0021).** `inference` takes it before Ollama loads the model, checks the card's free VRAM and that every layer went to the GPU, and gives it back after 60 s idle or at once when a job waits. An unload is checked on the card (NVML) against the baseline measured before the load; if the memory does not come back, the lease is kept and chat refuses with `llm_unavailable`. Chat never falls back to the CPU; retrieval, abstention and image search run on the CPU and need no lease.
+- **SD 1.5 is the heaviest user (M14, ADR-0026).** Generation and LoRA hold the model in fp16. LoRA training first encodes the split once (VAE latents and CLIP text embeddings, cached on disk), so the training step holds only the UNet, its rank-8 adapter and 8-bit AdamW over the adapter's parameters. Before a run is queued, `/jobs/validate` estimates its VRAM in parts against the 5.5 GB cap, and the setup drawer shows whether it fits.
 - **RAM is bounded from outside.** Each container has a memory limit. A job that exceeds it is killed by the kernel, which cannot be caught in-process, so the supervisor detects it from the exit status and reports "killed: out of memory" with the peak it reached (BUG2, BUG3).
 - **Loading is streamed and bounded.** Decoders feed the GPU through bounded queues, so a slow GPU slows the loader instead of filling RAM. Worker counts are derived from the container's memory limit (BUG3).
 
@@ -348,6 +356,9 @@ Stratal/
 │   ├── label/          captioning, CLIP scoring, filter, review
 │   ├── eval/           reports and metrics; since M12 hit@k and the frozen RAG question sets (`eval/rag/`)
 │   ├── train/          training: config, reference models, image loader, checkpoints, weights, the train stage (M8)
+│   ├── image/          text→image and LoRA for SD 1.5: generate, encode, train, checkpoints, the estimate (M14)
+│   ├── bundles/        LoRA bundles: export, the allow-list, the bundle's own run.py, the import checks (M14)
+│   ├── purge/          deleting as a job: the plan, its token and the run (M12c)
 │   ├── build/          the model builder: layer and graph specs, shapes, counts, templates (plain Python); compile and from-scratch layers (PyTorch) (M9)
 │   ├── registry/       model registry store, the retention keep rule and the retention job (M8)
 │   ├── inference/      the inference service: the model holder and its /predict app (M8); the LLM adapter, RAG, citations and image search (M12)
@@ -370,7 +381,7 @@ Domain code in `data/`, `label/` and `eval/` does not import Celery, Redis or Fa
 |---|---|---|
 | 2 | Training runtime, model builder, classical ML, HPO, registry, retention | `inference` service; checkpoints and pause/resume; registry tables; retention as a job; thermal and stall actions in the watchdog |
 | 3 | LLM, RAG, router, tools | Built in M12: the `ollama` service behind the GPU lease, on its own internal network; corpora and FAISS indexes as dataset versions; chat over SSE. M13: the LangGraph router in the API, tools, QLoRA |
-| 4 | Text→image and LoRA | Heaviest VRAM user; adapters stored as deltas (REG-1.3); export/import bundles for Kaggle and Colab |
+| 4 | Text→image and LoRA | Built in M14: SD 1.5 generation and LoRA in `worker-gpu`, the heaviest VRAM user; adapters stored as deltas on the pulled base (REG-1.3); bundles exported on the CPU queue for Kaggle or Colab and their results imported through eight checks, recorded in `remote_runs` (ADR-0026, ADR-0027) |
 | 5 | Translation, chat UI | Translation models in `inference`; chat screen over SSE |
 
 ## 13. Not decided yet
