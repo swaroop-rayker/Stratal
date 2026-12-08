@@ -112,7 +112,13 @@ def _smoke(model_dir: Path, folder: Path, prompt: str) -> tuple[Any, Any, float]
 
 
 def _register(
-    run: StageRun, row: RemoteRun, folder: Path, result: Any, local_val: float, size: int
+    run: StageRun,
+    row: RemoteRun,
+    split_id: str,
+    folder: Path,
+    result: Any,
+    local_val: float,
+    size: int,
 ) -> str:
     """Rule 14: an adapter version in the lineage a local run of this split would use."""
     base = get_model(str(row.config.get("base", "sd-1.5")))
@@ -120,7 +126,7 @@ def _register(
     model_dir = local_path(models_dir(run.data_dir), base.name)
     ctx = run.ctx
     with Session(run.engine) as session, session.begin():
-        version = registry.get_version(session, row.dataset_version_id)
+        version = registry.get_version(session, split_id)
         dataset = session.get(Dataset, version.dataset_id)
         assert dataset is not None
         lineage = store.ensure_lineage(
@@ -141,7 +147,7 @@ def _register(
                 lineage=lineage,
                 version_id=store.new_version_id(),
                 job_id=ctx.job_id,
-                dataset_version_id=row.dataset_version_id,
+                dataset_version_id=split_id,
                 config={"base": base.name, "revision": base.revision},
                 config_hash=base_model,
                 weights_bytes=base.weights_bytes,
@@ -190,7 +196,7 @@ def _register(
             job_id=ctx.job_id,
             state="trained",
             parent_version_id=parent.id,
-            dataset_version_id=row.dataset_version_id,
+            dataset_version_id=split_id,
             config=row.config,
             config_hash=config_hash(row.config),
             history=history,
@@ -225,6 +231,13 @@ def run_import(run: StageRun) -> StageResult:
         if row is None:
             raise BundleInvalid("unknown_bundle", f"No remote run {config.remote_run_id}.")
         session.expunge(row)
+    if row.dataset_version_id is None:
+        raise BundleInvalid(
+            "unknown_bundle",
+            f"{row.id}'s split version was deleted, so its result cannot be checked.",
+            "Export a new bundle from a split that exists.",
+        )
+    split_id: str = row.dataset_version_id
     base = get_model(str(row.config.get("base", "sd-1.5")))
     model_dir = local_path(models_dir(run.data_dir), base.name)
     expected = Expected(
@@ -268,7 +281,7 @@ def run_import(run: StageRun) -> StageResult:
         dtypes = sorted({str(t.dtype).removeprefix("torch.") for t in tensors.values()})
         report(current, "passed", f"{', '.join(dtypes)}, no NaN or Inf")
         current = "smoke_failed"
-        prompt = split_rows(run, row.dataset_version_id).validation[0].caption
+        prompt = split_rows(run, split_id).validation[0].caption
         with gpu_lease(run.engine, holder=f"{ctx.job_id}/{STAGE}", wait_s=60):
             torch.cuda.set_per_process_memory_fraction(VRAM_FRACTION)
             pipe, image, seconds = _smoke(model_dir, work, prompt)
@@ -277,7 +290,7 @@ def run_import(run: StageRun) -> StageResult:
             image.save(smoke / "0.png")
             (smoke / "prompts.json").write_text(json.dumps([prompt]), encoding="utf-8")
             report(current, "passed", f"one image in {seconds:.1f} s, not blank")
-            validation = _validation_set(run, row.dataset_version_id, base, model_dir)
+            validation = _validation_set(run, split_id, base, model_dir)
             from diffusers import DDPMScheduler
 
             opened = SimpleNamespace(
@@ -310,7 +323,7 @@ def run_import(run: StageRun) -> StageResult:
         metrics={"val_loss": round(local_val, 6), "remote_val_loss": result.val_loss},
     )
     size = upload.stat().st_size
-    version_id = _register(run, row, work, result, local_val, size)
+    version_id = _register(run, row, split_id, work, result, local_val, size)
     shutil.rmtree(work, ignore_errors=True)
     upload.unlink(missing_ok=True)
     metrics: dict[str, MetricValue] = {

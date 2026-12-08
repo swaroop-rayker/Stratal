@@ -182,3 +182,33 @@ def test_IMG_1_2_a_lora_needs_an_image_caption_split(runner: Runner, tmp_path: P
     )
     assert response.status_code in (404, 422)
     del tmp_path
+
+
+def test_MON_3_1_a_lora_run_reports_its_fine_tuning_messages_and_samples(
+    runner: Runner, tmp_path: Path, tiny_sd: Path
+) -> None:
+    """SPEC's Fine-tuning row: "Loading base SD 1.5 + LoRA rank 8", "Gradient checkpointing on",
+    "Step n/N · saving adapter"; loss, learning rate, VRAM headroom, step time, adapter size;
+    samples every N steps, the base's at step 0 (SCREENS v8 §3e)."""
+    del tiny_sd
+    api = PipelineApi(runner)
+    version = _split(runner, tmp_path / "src", "lora-mon")
+    job_id = _start(api, runner, version, epochs=1, sample_every_steps=4, rank=8)
+    runner.run_queued()
+    runner.collect()
+    job = runner.job(job_id)
+    assert job["state"] == "completed", job
+    events = [e for e in runner.events(job_id) if e["stage"] == "lora"]
+    text = " ".join(str(e["message"]) for e in events)
+    assert "base SD 1.5 + LoRA rank 8" in text and "Gradient checkpointing on" in text
+    assert "· saving adapter" in text
+    train = [e for e in events if e["substage"] == "train"]
+    assert train and {"loss", "learning_rate", "update_s", "vram_headroom_mb"} <= set(
+        train[-1]["metrics"] or {}
+    )
+    finish = next(e for e in events if e["substage"] == "finish")
+    assert (finish["metrics"] or {})["adapter_bytes"] > 0
+    steps = [s["step"] for s in api.client.get(f"/api/v1/jobs/{job_id}/samples").json()["items"]]
+    assert steps[0] == 0 and steps[-1] > 4 and 4 in steps, steps
+    image = api.client.get(f"/api/v1/jobs/{job_id}/samples/0/0.png")
+    assert image.status_code == 200 and image.content[:4] == b"\x89PNG"

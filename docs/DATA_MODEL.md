@@ -384,7 +384,7 @@ One row per exported bundle and what came back from it; written by the `bundle` 
 |---|---|---|---|
 | `id` | text | no | PK, `rr_` + 12 random hex; the bundle's ID |
 | `export_job_id`, `import_job_id` | text | yes | FK → `jobs`, set null when the job is purged |
-| `dataset_version_id` | text | no | FK → `dataset_versions`: the split |
+| `dataset_version_id` | text | yes | FK → `dataset_versions`, set null on delete: the split. The purge deletes a split's bundles with it and the row stays (migration `9c1d2e4f6a7b`, 2026-12-05) |
 | `config` | jsonb | no | the full `LoraConfig`, seed drawn |
 | `seed` | bigint | no | |
 | `base_model` | text | no | `<catalog name>@<revision>` |

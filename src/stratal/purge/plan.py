@@ -21,7 +21,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import or_, select
@@ -30,10 +30,12 @@ from sqlalchemy.orm import Session
 from stratal.db.models import (
     Dataset,
     DatasetVersion,
+    Generation,
     Job,
     JobStage,
     ModelLineage,
     ModelVersion,
+    RemoteRun,
     Study,
     StudyTrial,
 )
@@ -64,6 +66,14 @@ class JobRange(BaseModel):
         return self
 
 
+class GenerationsTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    before: datetime | None = Field(
+        default=None, description="Only those made before this time; null for all."
+    )
+
+
 class PurgeRequest(BaseModel):
     """What to delete (ADR-0024 rule 1). Any mix; at least one target."""
 
@@ -78,11 +88,29 @@ class PurgeRequest(BaseModel):
     lineages: list[str] = _ids("Model lineage IDs: each with every version, its base included.")
     model_versions: list[str] = _ids("Model version IDs: not a base on its own.")
     pretrained: list[str] = _ids("Catalog names of downloaded models: their files only.")
+    generations: GenerationsTarget | None = Field(
+        default=None,
+        description="Generated images (M14, ADR-0026 rule 27): all, or those made before a date. "
+        "Rows and folders; a running generation is kept.",
+    )
+    encode_caches: Literal["all", "orphaned"] | None = Field(
+        default=None,
+        description="Image LoRA encode caches (M14): all, or those whose split version is gone. "
+        "A purged split's caches go with it anyway.",
+    )
+    bundles: Literal["all", "imported"] | None = Field(
+        default=None,
+        description="Remote-offload bundle zips (M14, ADR-0027 rule 10): all, or those already "
+        "imported. Their remote runs stay; a purged split's bundles go with it anyway.",
+    )
 
     @model_validator(mode="after")
     def _not_empty(self) -> "PurgeRequest":
         if not (
-            self.datasets
+            self.generations
+            or self.encode_caches
+            or self.bundles
+            or self.datasets
             or self.versions
             or self.jobs
             or self.job_range
@@ -127,6 +155,11 @@ class Plan:
     model_version_ids: set[str] = field(default_factory=lambda: set[str]())
     """Every model version deleted, those of whole lineages included."""
     pretrained: list[str] = field(default_factory=lambda: list[str]())
+    generation_ids: set[str] = field(default_factory=lambda: set[str]())
+    cache_files: set[str] = field(default_factory=lambda: set[str]())
+    """Encode caches, relative to the data folder."""
+    bundle_ids: set[str] = field(default_factory=lambda: set[str]())
+    """Remote runs whose zip (and any waiting upload) goes; the row stays."""
     blocked: list[Blocked] = field(default_factory=lambda: list[Blocked]())
     items: dict[str, list[Json]] = field(default_factory=lambda: defaultdict(list))
     bytes_to_free: int = 0
@@ -143,6 +176,9 @@ class Plan:
                 "lineages": sorted(self.lineage_ids),
                 "model_versions": sorted(self.model_version_ids),
                 "pretrained": sorted(self.pretrained),
+                "generations": sorted(self.generation_ids),
+                "encode_caches": sorted(self.cache_files),
+                "bundles": sorted(self.bundle_ids),
             },
             sort_keys=True,
             separators=(",", ":"),
@@ -158,6 +194,9 @@ class Plan:
             or self.lineage_ids
             or self.model_version_ids
             or self.pretrained
+            or self.generation_ids
+            or self.cache_files
+            or self.bundle_ids
         )
 
     def view(self) -> Json:
@@ -168,6 +207,9 @@ class Plan:
             "lineages": len(self.lineage_ids),
             "model_versions": len(self.model_version_ids),
             "pretrained": len(self.pretrained),
+            "generations": len(self.generation_ids),
+            "encode_caches": len(self.cache_files),
+            "bundles": len(self.bundle_ids),
             "blocked": len(self.blocked),
         }
         return {
@@ -177,6 +219,9 @@ class Plan:
             "lineages": self.items["lineages"],
             "model_versions": self.items["model_versions"],
             "pretrained": self.items["pretrained"],
+            "generations": self.items["generations"],
+            "encode_caches": self.items["encode_caches"],
+            "bundles": self.items["bundles"],
             "blocked": [b.view() for b in self.blocked],
             "counts": counts,
             "bytes_to_free": self.bytes_to_free,
@@ -690,6 +735,112 @@ def _plan_pretrained(session: Session, request: PurgeRequest, plan: Plan, data_d
 # ---------------------------------------------------------------------------- the plan
 
 
+# ---------------------------------------------------------------------------- M14's files
+
+
+def _plan_generations(session: Session, request: PurgeRequest, plan: Plan, data_dir: Path) -> None:
+    """ADR-0026 rule 27: generated images, all or before a date; a running one is kept."""
+    if request.generations is None:
+        return
+    query = select(Generation.id, Generation.job_id, Generation.created_at)
+    if request.generations.before is not None:
+        query = query.where(Generation.created_at < request.generations.before)
+    rows = session.execute(query.order_by(Generation.created_at)).all()
+    jobs = [str(j) for _, j, _ in rows if j]
+    active = set(
+        session.scalars(select(Job.id).where(Job.id.in_(jobs), Job.state.in_(ACTIVE_JOB_STATES)))
+    )
+    size = 0
+    for generation_id, job_id, _ in rows:
+        if job_id in active:
+            plan.blocked.append(
+                Blocked("generations", generation_id, generation_id, f"{job_id} is making it")
+            )
+            continue
+        plan.generation_ids.add(generation_id)
+        size += tree_bytes(data_dir / "generated" / generation_id)
+    if plan.generation_ids:
+        first = min(c for g, _, c in rows if g in plan.generation_ids)
+        last = max(c for g, _, c in rows if g in plan.generation_ids)
+        plan.items["generations"].append(
+            {"count": len(plan.generation_ids), "bytes": size, "first": first, "last": last}
+        )
+        plan.bytes_to_free += size
+
+
+def _cache_keys(session: Session, version_ids: Iterable[str]) -> dict[str, str]:
+    """Encode cache key → split version, for SD 1.5 at 512 px (the only base and size)."""
+    from stratal.image.encode_stage import cache_key
+
+    base = CATALOG["sd-1.5"]
+    return {cache_key(v, base.name, base.revision, 512): v for v in version_ids}
+
+
+def _plan_caches(session: Session, request: PurgeRequest, plan: Plan, data_dir: Path) -> None:
+    """Encode caches: asked for (all, or orphaned), and those of purged splits."""
+    folder = data_dir / "cache" / "lora-encode"
+    files = sorted(folder.glob("*.safetensors")) if folder.is_dir() else []
+    if not files:
+        return
+    live = set(session.scalars(select(DatasetVersion.version_id)))
+    owners = _cache_keys(session, live)
+    for path in files:
+        version = owners.get(path.stem)
+        if version is not None and version in plan.version_ids:
+            why = f"its split {version} goes"
+        elif request.encode_caches == "all":
+            why = "all encode caches" if version is None else f"split {version} (kept)"
+        elif request.encode_caches == "orphaned" and version is None:
+            why = "its split was deleted"
+        else:
+            continue
+        relative = path.relative_to(data_dir).as_posix()
+        plan.cache_files.add(relative)
+        size = path.stat().st_size
+        plan.items["encode_caches"].append(
+            {"path": relative, "split_version_id": version, "bytes": size, "why": why}
+        )
+        plan.bytes_to_free += size
+
+
+def _plan_bundles(session: Session, request: PurgeRequest, plan: Plan, data_dir: Path) -> None:
+    """ADR-0027 rule 10: bundle zips, asked for (all, or imported), and those of purged
+    splits. The remote run's row stays; an import in progress keeps its run's files."""
+    rows = session.scalars(select(RemoteRun).where(RemoteRun.bundle_path.is_not(None))).all()
+    busy = set(
+        session.scalars(
+            select(Job.id).where(
+                Job.id.in_([r.import_job_id for r in rows if r.import_job_id]),
+                Job.state.in_(ACTIVE_JOB_STATES),
+            )
+        )
+    )
+    for row in rows:
+        if row.dataset_version_id is not None and row.dataset_version_id in plan.version_ids:
+            why = f"its split {row.dataset_version_id} goes"
+        elif request.bundles == "all":
+            why = "all bundles"
+        elif request.bundles == "imported" and row.state == "imported":
+            why = "already imported"
+        else:
+            continue
+        if row.import_job_id in busy:
+            plan.blocked.append(
+                Blocked("bundles", row.id, f"{row.id}.zip", f"{row.import_job_id} is importing it")
+            )
+            continue
+        zip_path = data_dir / str(row.bundle_path)
+        if not zip_path.is_file():
+            continue
+        plan.bundle_ids.add(row.id)
+        size = zip_path.stat().st_size
+        plan.items["bundles"].append(
+            {"id": row.id, "state": row.state, "bytes": size, "created_at": row.created_at,
+             "why": why}
+        )  # fmt: skip
+        plan.bytes_to_free += size
+
+
 def build_plan(session: Session, request: PurgeRequest, *, data_dir: Path, use: InUse) -> Plan:
     """What ``request`` deletes and refuses (ADR-0024 rules 1 to 3). Changes nothing."""
     plan = Plan()
@@ -697,6 +848,9 @@ def build_plan(session: Session, request: PurgeRequest, *, data_dir: Path, use: 
     _plan_models(session, request, plan, data_dir, use)
     _plan_versions(session, request, plan, data_dir)
     _plan_pretrained(session, request, plan, data_dir)
+    _plan_generations(session, request, plan, data_dir)
+    _plan_caches(session, request, plan, data_dir)
+    _plan_bundles(session, request, plan, data_dir)
     return plan
 
 

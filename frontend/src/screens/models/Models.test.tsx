@@ -185,8 +185,8 @@ describe("SCR-11 frame D", () => {
 });
 
 const EMPTY_PLAN = {
-  datasets: [], versions: [], jobs: [], lineages: [], model_versions: [], pretrained: [], blocked: [],
-  counts: { datasets: 0, versions: 0, jobs: 0, lineages: 0, model_versions: 0, pretrained: 0, blocked: 0 },
+  datasets: [], versions: [], jobs: [], lineages: [], model_versions: [], pretrained: [], generations: [], encode_caches: [], bundles: [], blocked: [],
+  counts: { datasets: 0, versions: 0, jobs: 0, lineages: 0, model_versions: 0, pretrained: 0, generations: 0, encode_caches: 0, bundles: 0, blocked: 0 },
   bytes_to_free: 0, blob_bytes_estimate: 0, sweep: false, token: "tok-aaaaaaaaaaaa",
 };
 

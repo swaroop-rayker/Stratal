@@ -28,6 +28,7 @@ from stratal.db.models import (
     DatasetVersion,
     EvalReport,
     Event,
+    Generation,
     Job,
     JobStage,
     JobTransition,
@@ -36,6 +37,7 @@ from stratal.db.models import (
     Pin,
     ProcessSample,
     ProcessSample1m,
+    RemoteRun,
     ResourceSample,
     ResourceSample1m,
     RetentionSetting,
@@ -69,6 +71,9 @@ class Removed:
     lineages: int = 0
     model_versions: int = 0
     pretrained: int = 0
+    generations: int = 0
+    encode_caches: int = 0
+    bundles: int = 0
     bytes_freed: int = 0
 
     def metrics(self) -> dict[str, MetricValue]:
@@ -79,6 +84,9 @@ class Removed:
             "lineages_deleted": self.lineages,
             "model_versions_deleted": self.model_versions,
             "pretrained_removed": self.pretrained,
+            "generations_deleted": self.generations,
+            "encode_caches_deleted": self.encode_caches,
+            "bundles_deleted": self.bundles,
             "bytes_freed": self.bytes_freed,
         }
 
@@ -275,6 +283,15 @@ def run(
             _delete_job_rows(session, sorted(plan.job_ids))
             _delete_model_rows(session, lineages, sorted(plan.model_version_ids))
             _delete_version_rows(session, sorted(plan.version_ids), sorted(plan.dataset_ids))
+            # M14: generated images go as rows; a bundle's zip goes and its row stays.
+            session.execute(
+                delete(Generation).where(Generation.id.in_(sorted(plan.generation_ids)))
+            )
+            session.execute(
+                update(RemoteRun)
+                .where(RemoteRun.id.in_(sorted(plan.bundle_ids)))
+                .values(bundle_path=None)
+            )
         # Files only after the rows are gone (rule 5).
         for lineage_id in lineages:
             removed.bytes_freed += _remove(data_dir / store.REGISTRY_DIR / lineage_id)
@@ -292,6 +309,16 @@ def run(
         removed.bytes_freed += _remove(folder)
         with contextlib.suppress(OSError):
             folder.parent.rmdir()  # the model's own folder, if no other revision is there
+    for generation_id in sorted(plan.generation_ids):
+        removed.bytes_freed += _remove(data_dir / "generated" / generation_id)
+    for relative in sorted(plan.cache_files):
+        removed.bytes_freed += _remove(data_dir / relative)
+    for remote_run_id in sorted(plan.bundle_ids):
+        removed.bytes_freed += _remove(data_dir / "bundles" / f"{remote_run_id}.zip")
+        removed.bytes_freed += _remove(data_dir / "bundles" / f"{remote_run_id}-import.zip")
+    removed.generations = len(plan.generation_ids)
+    removed.encode_caches = len(plan.cache_files)
+    removed.bundles = len(plan.bundle_ids)
     removed.datasets = len(plan.dataset_ids)
     removed.versions = len(plan.version_ids)
     removed.jobs = len(plan.job_ids)
@@ -329,6 +356,9 @@ def _report(plan: Plan, emit: Emit) -> None:
         ("models", sorted(str(item["name"]) for item in plan.items["lineages"])),
         ("model versions", sorted(str(item["id"]) for item in plan.items["model_versions"])),
         ("downloaded models", list(plan.pretrained)),
+        ("generated images", sorted(plan.generation_ids)),
+        ("encode caches", sorted(p.rsplit("/", 1)[-1] for p in plan.cache_files)),
+        ("bundles", sorted(plan.bundle_ids)),
     ]
     for kind, ids in lines:
         if ids:

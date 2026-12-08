@@ -818,9 +818,16 @@ class RemoteRun(Base):
     export_job_id: Mapped[str | None] = mapped_column(
         Text, ForeignKey("jobs.id", ondelete="SET NULL", name="fk_remote_runs_export_job")
     )
-    dataset_version_id: Mapped[str] = mapped_column(
-        Text, ForeignKey("dataset_versions.version_id", name="fk_remote_runs_dataset_version")
+    dataset_version_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "dataset_versions.version_id",
+            name="fk_remote_runs_dataset_version",
+            ondelete="SET NULL",
+        ),
     )
+    """The split it was exported from; null once the purge deleted that version (the row stays,
+    ADR-0027 rule 10)."""
     config: Mapped[dict[str, Any]] = mapped_column(JSONB)
     """The full ``LoraConfig``, seed drawn."""
     seed: Mapped[int] = mapped_column(BigInteger)

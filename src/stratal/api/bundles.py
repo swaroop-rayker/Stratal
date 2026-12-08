@@ -25,7 +25,8 @@ Json = dict[str, Any]
 class RemoteRunView(BaseModel):
     id: str
     export_job_id: str | None
-    dataset_version_id: str
+    dataset_version_id: str | None
+    """Null once the purge deleted the split (the run's row stays, ADR-0027 rule 10)."""
     dataset: str | None
     config: Json
     seed: int
@@ -87,8 +88,8 @@ def list_remote_runs(session: Db, state: str | None = None) -> RemoteRunList:
     result (SCR-09, SCR-11's *Import LoRA…*)."""
     query = (
         select(RemoteRun, Dataset.slug)
-        .join(DatasetVersion, DatasetVersion.version_id == RemoteRun.dataset_version_id)
-        .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
+        .outerjoin(DatasetVersion, DatasetVersion.version_id == RemoteRun.dataset_version_id)
+        .outerjoin(Dataset, Dataset.id == DatasetVersion.dataset_id)
         .order_by(RemoteRun.created_at.desc())
     )
     if state is not None:
@@ -109,7 +110,9 @@ def _get(session: Db, remote_run_id: str) -> RemoteRun:
 @router.get("/remote-runs/{remote_run_id}", response_model=RemoteRunView)
 def get_remote_run(remote_run_id: str, session: Db) -> RemoteRunView:
     row = _get(session, remote_run_id)
-    version = session.get(DatasetVersion, row.dataset_version_id)
+    version = (
+        session.get(DatasetVersion, row.dataset_version_id) if row.dataset_version_id else None
+    )
     dataset = session.get(Dataset, version.dataset_id) if version is not None else None
     return _view(row, dataset.slug if dataset is not None else None)
 
@@ -158,6 +161,11 @@ async def import_bundle(
 
     with session.begin():
         row = _get(session, remote_run_id)
+        if row.dataset_version_id is None:
+            raise Conflict(
+                f"{remote_run_id}'s split version was deleted, so its result cannot be checked.",
+                suggested_action="Export a new bundle from a split that exists.",
+            )
         if row.state == "imported":
             raise Conflict(
                 f"{remote_run_id} is already imported as {row.version_id}.",

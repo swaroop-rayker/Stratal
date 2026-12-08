@@ -3122,6 +3122,14 @@ export interface components {
              */
             created_at: string;
         };
+        /** GenerationsTarget */
+        GenerationsTarget: {
+            /**
+             * Before
+             * @description Only those made before this time; null for all.
+             */
+            before?: string | null;
+        };
         /**
          * GlobalAvgPool
          * @description Mean over the spatial axes of an image, or over the positions of a sequence.
@@ -4371,6 +4379,25 @@ export interface components {
             /** By */
             by: string[];
         };
+        /**
+         * PlanBundle
+         * @description A remote-offload bundle's zip going; its remote run stays (M14, ADR-0027 rule 10).
+         */
+        PlanBundle: {
+            /** Id */
+            id: string;
+            /** State */
+            state: string;
+            /** Bytes */
+            bytes: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Why */
+            why: string;
+        };
         /** PlanCheckpoint */
         PlanCheckpoint: {
             /** Job Id */
@@ -4394,6 +4421,21 @@ export interface components {
             model_versions: number;
             /** Pretrained */
             pretrained: number;
+            /**
+             * Generations
+             * @default 0
+             */
+            generations: number;
+            /**
+             * Encode Caches
+             * @default 0
+             */
+            encode_caches: number;
+            /**
+             * Bundles
+             * @default 0
+             */
+            bundles: number;
             /** Blocked */
             blocked: number;
         };
@@ -4418,6 +4460,40 @@ export interface components {
             main_metric: number | null;
             /** Created At */
             created_at: string | null;
+        };
+        /**
+         * PlanEncodeCache
+         * @description An image LoRA's encode cache going (M14).
+         */
+        PlanEncodeCache: {
+            /** Path */
+            path: string;
+            /** Split Version Id */
+            split_version_id: string | null;
+            /** Bytes */
+            bytes: number;
+            /** Why */
+            why: string;
+        };
+        /**
+         * PlanGenerations
+         * @description Generated images going, summed (M14, ADR-0026 rule 27).
+         */
+        PlanGenerations: {
+            /** Count */
+            count: number;
+            /** Bytes */
+            bytes: number;
+            /**
+             * First
+             * Format: date-time
+             */
+            first: string;
+            /**
+             * Last
+             * Format: date-time
+             */
+            last: string;
         };
         /** PlanJob */
         PlanJob: {
@@ -4752,6 +4828,21 @@ export interface components {
             model_versions: components["schemas"]["PlanModelVersion"][];
             /** Pretrained */
             pretrained: components["schemas"]["PlanPretrained"][];
+            /**
+             * Generations
+             * @default []
+             */
+            generations: components["schemas"]["PlanGenerations"][];
+            /**
+             * Encode Caches
+             * @default []
+             */
+            encode_caches: components["schemas"]["PlanEncodeCache"][];
+            /**
+             * Bundles
+             * @default []
+             */
+            bundles: components["schemas"]["PlanBundle"][];
             /** Blocked */
             blocked: components["schemas"]["PlanBlocked"][];
             counts: components["schemas"]["PlanCounts"];
@@ -4801,6 +4892,18 @@ export interface components {
              * @description Catalog names of downloaded models: their files only.
              */
             pretrained?: string[];
+            /** @description Generated images (M14, ADR-0026 rule 27): all, or those made before a date. Rows and folders; a running generation is kept. */
+            generations?: components["schemas"]["GenerationsTarget"] | null;
+            /**
+             * Encode Caches
+             * @description Image LoRA encode caches (M14): all, or those whose split version is gone. A purged split's caches go with it anyway.
+             */
+            encode_caches?: ("all" | "orphaned") | null;
+            /**
+             * Bundles
+             * @description Remote-offload bundle zips (M14, ADR-0027 rule 10): all, or those already imported. Their remote runs stay; a purged split's bundles go with it anyway.
+             */
+            bundles?: ("all" | "imported") | null;
         };
         /**
          * QloraConfig
@@ -5025,7 +5128,7 @@ export interface components {
             /** Export Job Id */
             export_job_id: string | null;
             /** Dataset Version Id */
-            dataset_version_id: string;
+            dataset_version_id: string | null;
             /** Dataset */
             dataset: string | null;
             /** Config */

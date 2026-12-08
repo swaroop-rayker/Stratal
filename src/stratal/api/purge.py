@@ -94,7 +94,38 @@ class PlanCounts(BaseModel):
     lineages: int
     model_versions: int
     pretrained: int
+    generations: int = 0
+    encode_caches: int = 0
+    bundles: int = 0
     blocked: int
+
+
+class PlanGenerations(BaseModel):
+    """Generated images going, summed (M14, ADR-0026 rule 27)."""
+
+    count: int
+    bytes: int
+    first: datetime
+    last: datetime
+
+
+class PlanEncodeCache(BaseModel):
+    """An image LoRA's encode cache going (M14)."""
+
+    path: str
+    split_version_id: str | None
+    bytes: int
+    why: str
+
+
+class PlanBundle(BaseModel):
+    """A remote-offload bundle's zip going; its remote run stays (M14, ADR-0027 rule 10)."""
+
+    id: str
+    state: str
+    bytes: int
+    created_at: datetime
+    why: str
 
 
 class PurgePlan(BaseModel):
@@ -104,6 +135,9 @@ class PurgePlan(BaseModel):
     lineages: list[PlanLineage]
     model_versions: list[PlanModelVersion]
     pretrained: list[PlanPretrained]
+    generations: list[PlanGenerations] = []
+    encode_caches: list[PlanEncodeCache] = []
+    bundles: list[PlanBundle] = []
     blocked: list[PlanBlocked]
     counts: PlanCounts
     bytes_to_free: int

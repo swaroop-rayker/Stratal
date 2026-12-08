@@ -662,6 +662,9 @@ def test_DATA_3_6_the_api_plans_checks_the_token_and_queues_a_job(world: World) 
         "lineages": 0,
         "model_versions": 0,
         "pretrained": 0,
+        "generations": 0,
+        "encode_caches": 0,
+        "bundles": 0,
         "blocked": 0,
     }
     world.child(raw, "clean", threshold=2)  # what the dataset holds changed since
@@ -720,3 +723,148 @@ def test_DATA_3_6_the_purge_job_runs_end_to_end(world: World, runner: Runner) ->
     messages = [e["message"] for e in runner.events(job_id)]
     assert any(m.startswith("Deleted 1 dataset: job-set") for m in messages)
     assert any(m.startswith("Freed ") for m in messages)
+
+
+# ---------------------------------------------------------------------------- M14's files
+
+
+def _split(world: World, tmp: Path, slug: str) -> str:
+    source = make_image_folder(tmp / slug, valid=3, corrupt=0).root
+    return world.child(world.ingest(slug, source), "split")
+
+
+def _bundle(world: World, run_id: str, version: str | None, state: str = "exported") -> Path:
+    from stratal.db.models import RemoteRun
+
+    path = world.data / "bundles" / f"{run_id}.zip"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"z" * 5000)
+    with Session(world.engine) as session, session.begin():
+        session.add(
+            RemoteRun(
+                id=run_id,
+                dataset_version_id=version,
+                config={"rank": 8},
+                seed=1,
+                base_model="sd-1.5@x",
+                bundle_path=f"bundles/{run_id}.zip",
+                bundle_bytes=5000,
+                bundle_sha256="0" * 64,
+                state=state,
+            )
+        )
+    return path
+
+
+def _cache(world: World, version: str | None) -> Path:
+    from stratal.image.encode_stage import cache_key, cache_path
+
+    base = get_model("sd-1.5")
+    key = cache_key(version, base.name, base.revision, 512) if version else uuid.uuid4().hex[:24]
+    path = cache_path(world.data, key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"c" * 3000)
+    return path
+
+
+def test_IMG_1_4_a_purged_split_takes_its_bundles_and_caches_and_the_run_row_stays(
+    world: World, tmp_path: Path
+) -> None:
+    from stratal.db.models import RemoteRun
+
+    split = _split(world, tmp_path, "lora-gone")
+    zip_path = _bundle(world, "rr_aaaaaaaaaaaa", split)
+    cache = _cache(world, split)
+    view = world.plan(versions=[split]).view()
+    assert [b["id"] for b in view["bundles"]] == ["rr_aaaaaaaaaaaa"]
+    assert view["bundles"][0]["why"] == f"its split {split} goes"
+    assert [c["split_version_id"] for c in view["encode_caches"]] == [split]
+    assert view["bytes_to_free"] >= 8000
+
+    metrics, events = world.purge(versions=[split])
+
+    assert metrics["bundles_deleted"] == 1 and metrics["encode_caches_deleted"] == 1
+    assert not zip_path.exists() and not cache.exists()
+    with Session(world.engine) as session:
+        row = session.get(RemoteRun, "rr_aaaaaaaaaaaa")
+        assert row is not None, "the remote run's row stays (ADR-0027 rule 10)"
+        assert row.dataset_version_id is None and row.bundle_path is None
+    assert any("Deleted 1 bundle: rr_aaaaaaaaaaaa" in m for m in events.messages())
+
+
+def test_IMG_1_4_bundles_go_all_or_only_the_imported(world: World, tmp_path: Path) -> None:
+    split = _split(world, tmp_path, "lora-keep")
+    waiting = _bundle(world, "rr_bbbbbbbbbbbb", split)
+    done = _bundle(world, "rr_cccccccccccc", split, state="imported")
+    assert [b["id"] for b in world.plan(bundles="imported").view()["bundles"]] == [
+        "rr_cccccccccccc"
+    ]
+    world.purge(bundles="imported")
+    assert waiting.exists() and not done.exists()
+    world.purge(bundles="all")
+    assert not waiting.exists()
+
+
+def test_IMG_1_2_encode_caches_go_all_or_only_the_orphaned(world: World, tmp_path: Path) -> None:
+    split = _split(world, tmp_path, "lora-cache")
+    live, orphan = _cache(world, split), _cache(world, None)
+    view = world.plan(encode_caches="orphaned").view()
+    assert [c["why"] for c in view["encode_caches"]] == ["its split was deleted"]
+    world.purge(encode_caches="orphaned")
+    assert live.exists() and not orphan.exists()
+    world.purge(encode_caches="all")
+    assert not live.exists()
+
+
+def test_IMG_1_1_generated_images_go_all_or_before_a_date_and_a_running_one_stays(
+    world: World,
+) -> None:
+    from stratal.db.models import Generation
+
+    now = datetime.now(UTC)
+    world.job("job_gen_running", state="running", kind="generate")
+    for gid, age, job in (
+        ("gen_000000000001", 10, None),
+        ("gen_000000000002", 1, None),
+        ("gen_000000000003", 10, "job_gen_running"),
+    ):
+        folder = world.data / "generated" / gid
+        folder.mkdir(parents=True)
+        (folder / "0.png").write_bytes(b"p" * 1000)
+        with Session(world.engine) as session, session.begin():
+            session.add(
+                Generation(
+                    id=gid, job_id=job, prompt="a cat", seed=1, images=1, steps=25,
+                    guidance=7.5, scheduler="dpm_solver_pp", size=512, base_model="sd-1.5@x",
+                    created_at=now - timedelta(days=age),
+                )
+            )  # fmt: skip
+    view = world.plan(generations={"before": (now - timedelta(days=5)).isoformat()}).view()
+    assert view["generations"][0]["count"] == 1 and view["generations"][0]["bytes"] == 1000
+    assert [b["id"] for b in view["blocked"]] == ["gen_000000000003"]
+    metrics, _ = world.purge(generations={"before": (now - timedelta(days=5)).isoformat()})
+    assert metrics["generations_deleted"] == 1
+    assert not (world.data / "generated" / "gen_000000000001").exists()
+    assert (world.data / "generated" / "gen_000000000002").exists()
+    world.purge(generations={})
+    assert world.count(Generation) == 1, "only the running one is kept"
+
+
+def test_REG_1_3_sd_1_5_is_not_removed_while_an_adapter_holds_weights(
+    world: World, tmp_path: Path
+) -> None:
+    folder = _pulled(world, "sd-1.5")
+    split = _split(world, tmp_path, "lora-base")
+    lineage = world.lineage("ml_lora000000", "lora-base")
+    version = world.model("mv_adapter0001", lineage, on=split)
+    base = get_model("sd-1.5")
+    with Session(world.engine) as session, session.begin():
+        row = session.get(ModelVersion, version)
+        assert row is not None
+        row.weights_kind = "adapter"
+        row.base_model = f"{base.name}@{base.revision}"
+    view = world.plan(pretrained=["sd-1.5"]).view()
+    assert view["pretrained"] == [] and view["blocked"][0]["by"] == [version]
+    world.purge(model_versions=[version])
+    assert [p["name"] for p in world.plan(pretrained=["sd-1.5"]).view()["pretrained"]] == ["sd-1.5"]
+    assert folder.exists()
