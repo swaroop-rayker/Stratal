@@ -12,13 +12,15 @@ export const bundleKeys = {
   run: (id: string) => ["remote-runs", "one", id] as const,
 };
 
-export function useRemoteRuns(state: string | null = null, enabled = true) {
+/** ``watchMs``: also look again this often while nothing imports, to see a pickup from the
+ * drop folder start (the Import LoRA… dialog, while open). */
+export function useRemoteRuns(state: string | null = null, enabled = true, watchMs: number | false = false) {
   return useQuery({
     queryKey: bundleKeys.runs(state),
     queryFn: () => call(() => api.GET("/api/v1/remote-runs", { params: { query: state ? { state } : {} } })),
     enabled,
     // While an import runs (an upload, or a pickup from the drop folder), follow its checks.
-    refetchInterval: (query) => (query.state.data?.items.some((r) => r.importing) ? 2000 : false),
+    refetchInterval: (query) => (query.state.data?.items.some((r) => r.importing) ? 2000 : watchMs),
   });
 }
 

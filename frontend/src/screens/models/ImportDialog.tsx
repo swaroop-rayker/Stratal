@@ -89,7 +89,7 @@ function Row({ run, focus, onDone, dropFolder }: { run: RemoteRun; focus: boolea
 }
 
 export function ImportDialog({ open, onOpenChange, focusId }: { open: boolean; onOpenChange: (open: boolean) => void; focusId?: string | null }) {
-  const runs = useRemoteRuns(null, open);
+  const runs = useRemoteRuns(null, open, open ? 5000 : false);
   const navigate = useNavigate();
   const client = useQueryClient();
   const close = useRef<HTMLButtonElement>(null);
