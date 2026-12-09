@@ -64,6 +64,42 @@ def check_bundle(manifest: dict) -> None:
     say(f"Bundle {manifest['bundle_id']}: {len(manifest['files'])} files checked.")
 
 
+MIN_TORCHAO = (0, 16)
+
+
+def _leading_version(text: str) -> tuple[int, ...]:
+    """(0, 10, 0) from "0.10.0", "0.17.0+cu128" or "0.16.0.dev1"."""
+    parts: list[int] = []
+    for piece in text.split("+")[0].split("."):
+        digits = "".join(c for c in piece if c.isdigit()) if piece[:1].isdigit() else ""
+        if not digits:
+            break
+        parts.append(int(digits))
+    return tuple(parts)
+
+
+def check_packages(version_of=None) -> None:
+    """Packages the platform ships that break the pinned ones (S-16, 2026-12-09).
+
+    Colab ships torchao 0.10.0; PEFT 0.21.3 raises when an installed torchao is older than
+    0.16, as soon as a LoRA layer is made, although the LoRA never uses torchao. Say so in one
+    line, with the fix, before anything is downloaded. Nothing is uninstalled here: the
+    runtime is the owner's.
+    """
+    from importlib import metadata
+
+    lookup = version_of or metadata.version
+    try:
+        found = lookup("torchao")
+    except metadata.PackageNotFoundError:
+        return
+    if _leading_version(found) < MIN_TORCHAO:
+        fail(
+            f"torchao {found} is installed and too old for PEFT (it needs 0.16 or later, "
+            "and this run does not use it). Run `pip uninstall -y torchao`, then run.py again."
+        )
+
+
 def check_platform() -> str:
     """PyTorch is the platform's own (rule 6); 8-bit AdamW must run on its GPU (rule 5)."""
     import torch
@@ -359,6 +395,7 @@ def main() -> None:
     started = time.monotonic()
     manifest = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))
     check_bundle(manifest)
+    check_packages()
     gpu = check_platform()
     say(f"GPU: {gpu}")
     base = (

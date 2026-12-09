@@ -94,7 +94,7 @@ free GPU, then bring the result back to Stratal. About {minutes} minutes on a T4
 ## On Colab
 
 1. Put the zip in Google Drive; a new notebook; **Runtime → Change runtime type → T4 GPU**.
-2. Mount Drive and unzip:
+2. Mount Drive and unzip (if the zip is in a folder of Drive, add the folder to the path):
 
    ```
    from google.colab import drive; drive.mount("/content/drive")
@@ -102,6 +102,8 @@ free GPU, then bring the result back to Stratal. About {minutes} minutes on a T4
    ```
 
 3. `!cd /content/bundle && pip install -q -r requirements.txt && python run.py`
+   (Colab ships an old torchao that the pinned PEFT refuses; `run.py` stops and says so.
+   Then run `!pip uninstall -y torchao` and step 3 again.)
 4. After a disconnect: run step 3 again with `python run.py --resume`; checkpoints are in `work/`.
 5. Download **output.zip** from `/content/bundle/`.
 
@@ -111,7 +113,8 @@ Upload **output.zip** on Stratal: **Models → Import LoRA…**, bundle `{bundle
 it (its files, its shapes, its values, one test image) before registering it.
 
 `run.py` checks this folder's files against `manifest.json`, downloads SD 1.5 at the pinned
-revision and checks every file's hash, and refuses to start where 8-bit AdamW cannot run.
+revision and checks every file's hash, and refuses to start where 8-bit AdamW cannot run
+or where an installed package breaks the pinned ones (it names the package and the fix).
 """
 
 

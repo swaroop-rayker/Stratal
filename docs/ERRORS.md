@@ -35,6 +35,16 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-038 — A bundle stopped on Colab: its preinstalled torchao is too old for PEFT
+
+- **Date:** 2026-12-09
+- **Seen:** in S-16, the owner's Colab run of bundle `rr_f6a2f96a0761` (T4, Python 3.13). `run.py` checked the bundle and the GPU, downloaded and checked SD 1.5, encoded 852 images, then stopped when the LoRA was added: `ImportError: Found an incompatible version of torchao. Found version 0.10.0, but only versions above 0.16.0 are supported`, from `peft/import_utils.py`.
+- **Where:** M14, the bundle's `run.py` and its pinned PEFT 0.21.3; IMG-1.4, ADR-0027 rules 5 and 6
+- **Cause:** Colab ships torchao 0.10.0. PEFT 0.21.3 asks whether torchao is available each time it makes a LoRA layer, and raises instead of answering "no" when an installed torchao is older than 0.16. The LoRA never uses torchao. Stratal's own images have no torchao, so local runs and the automated round trip never met it.
+- **Fix:** `run.py` checks installed packages before anything is downloaded (`check_packages`): an installed torchao older than 0.16 stops it with one line naming the fix, `pip uninstall -y torchao`. It does not uninstall anything itself (the runtime is the owner's). README's Colab steps say the same. In S-16 the owner ran the uninstall by hand and the run completed.
+- **Guard:** `test_IMG_1_4_run_py_stops_on_an_old_torchao_with_the_fix` and `test_IMG_1_4_run_py_accepts_no_torchao_or_a_new_one` (`tests/unit/test_IMG_1_4_run_checks.py`); the round trip on the card still passes.
+- **Status:** verified (the guard passes; the real clash was seen and worked around on Colab)
+
 ### E-037 — A LoRA run paused on a validation step never took that validation
 
 - **Date:** 2026-12-09

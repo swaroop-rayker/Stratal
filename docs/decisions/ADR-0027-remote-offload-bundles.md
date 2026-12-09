@@ -10,7 +10,7 @@
   - Stratal never logs in anywhere. The Kaggle or Colab account is the owner's (free tier), and the owner moves the files (K9).
   - Nothing that comes back may be unpickled or executed (NFR-8). The upload is untrusted data.
   - Nothing private leaves the laptop beyond what the run needs: no database, no keys, no `.env`, no Norton certificate, no absolute paths, no other datasets' rows.
-- **What the remote side has:** a CUDA GPU (Kaggle T4 or P100, Colab T4, 15–16 GB), its own PyTorch, Python 3.10–3.12, internet to install packages and fetch SD 1.5 from the hub. Not measured yet: that is spike S-16, the owner's run.
+- **What the remote side has:** a CUDA GPU (Kaggle T4 or P100, Colab T4, 15–16 GB), its own PyTorch, Python 3.10–3.13 (Colab ran 3.13 in S-16), internet to install packages and fetch SD 1.5 from the hub. Measured on Colab by S-16 ([report](../spikes/S-16-remote.md)).
 
 ## Decision
 
@@ -112,6 +112,8 @@
 - **The purge** (rule 10), 2026-12-05: `bundles: "all" | "imported"` in the purge request, and a purged split's bundles go with it; the zip (and any waiting upload) is deleted, the row stays with `bundle_path` null. A bundle whose import is running is kept. Building it found that `remote_runs.dataset_version_id` had no rule on delete, so purging a split with a bundle would have failed: it is now nullable and set null (migration `9c1d2e4f6a7b`, a backup taken first). An import whose split is gone is refused (`409` at upload, `unknown_bundle` in the job). Tested in `test_M12c_purge.py` (`test_IMG_1_4_*`).
 - **The screens** (mockups `SCR-04finetune_v1` frames E–G and `M14-sheets_v1` frames C and E, G2 2026-12-04), 2026-12-05: SCR-09's *Kaggle/Colab bundle* mode (`LoraRun.tsx`), SCR-04's export and import views (`BundleView.tsx`), SCR-11's *Import LoRA…* (`ImportDialog.tsx`, the upload by `XMLHttpRequest` for its progress) and the *remote* tag. `GET /jobs/{id}/smoke.png` and `remote_run_id` on versions were added for them.
 - **A real result, checked locally (2026-12-05):** the coco1k bundle `rr_e8173bfc2db4` ran its own `run.py` and `stratal_lora` on this laptop's GPU with `--network none`, its download step pointed at the pulled SD 1.5 (which has every file but the model card the catalog lists); 788 steps, validation loss 0.1454 against the base's 0.1455, the same as the local run `job_0235`. Its `output.zip` (6.0 MB) imported through `POST /bundles/{id}/import` with all eight checks passed (`job_0240`, `mv_ebf1136ebd50`), after the tiny model's result was refused as `shape_mismatch` (`job_0239`). This stands in for nothing of S-16: a Kaggle or Colab run is still the owner's.
+
+- **S-16, the owner's Colab run (2026-12-09,** [report](../spikes/S-16-remote.md)**):** bundle `rr_f6a2f96a0761` trained on a Tesla T4 under Python 3.13 and imported with all eight checks passed (`job_0281`, `mv_f2cb44e0d9f2`; validation loss 0.1457 reported, 0.1455 here). The first attempt stopped in PEFT on Colab's preinstalled torchao 0.10.0 (E-038); `run.py` now checks for it before anything is downloaded and names the fix (`pip uninstall -y torchao`), and README says so. Rule 2's allow-list and the bundle's format are unchanged.
 
 ## Addendum A — A Colab notebook per bundle, and a drop folder for results (proposed)
 
