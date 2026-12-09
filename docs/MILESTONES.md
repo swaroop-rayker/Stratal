@@ -1089,7 +1089,7 @@ ADR-0014 Addendum B stays M13b's (QLoRA).
 - [x] G2 and G3 for every changed screen (*All passed by 2026-12-05. SCR-12 Generate: G2 and G3 approved 2026-12-04 (`SCR-12generate_v1.html`, `g3/SCR-12generate.md`). SCR-04 fine-tuning: G2 approved 2026-12-04 (`SCR-04finetune_v1.html`). M14 sheet (drawer, SCR-09, SCR-11): G2 approved 2026-12-04 (`M14-sheets_v1.html`). The LoRA screens: G3 approved 2026-12-05 (`g3/M14-lora-ui.md`); the bundle screens: G3 approved 2026-12-05 (`g3/M14-bundles-ui.md`)*)
 - [ ] Demo: generate in chat, train a LoRA and watch its samples, read the before/after, export, import
 - [x] Docs (ARCHITECTURE, DATA_MODEL, API, ERRORS, DECISIONS, the ADRs' As built; learning notes) (*2026-12-09: ARCHITECTURE and ERRORS (E-035, E-036) last; the learning notes' §36 and §5u written*)
-- [ ] The full gate in one run
+- [x] The full gate in one run (*2026-12-09, `check.ps1 -Gpu` on `b435c67`: format, lint, types, unit 872, ml 92, frontend 285, integration 309, integration (ml) 15, PyTorch 161, GPU 29; all passed. Windows slept 2 h 17 min in the PyTorch step because the host script saw no API jobs; fixed in `c63ee2e` (ADR-0008 rule 9)*)
 - [ ] Owner's OK to merge; tag `phase-4`
 
 ---
