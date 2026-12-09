@@ -58,7 +58,7 @@ You need Docker Desktop (WSL2 backend) and git. Python runs only inside containe
 | Open the web UI | http://127.0.0.1:5173 (the `frontend` service, started with the stack) |
 | Frontend checks (also in `check.ps1`) | `docker compose run --rm frontend-tools sh -c "npm run typecheck && npm run lint && npm test && npm run build"` |
 | Regenerate the frontend's API types after an API change | `docker compose run --rm frontend-tools npm run api:types` |
-| Keep Windows awake while jobs run | `.\host\stratal-host.ps1` |
+| Keep Windows awake while jobs or tests run | `.\host\stratal-host.ps1` |
 
 ## Benchmarks (NFR-3)
 

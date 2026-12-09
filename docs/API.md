@@ -622,7 +622,7 @@ Still planned for phase 1: run a pipeline.
 | `Bus` | `stratal.core.bus` | Every Redis operation: stream, pub/sub, control flags, active-job registry |
 | `EtaEstimator` | `stratal.mon.eta` | `update(monotonic_seconds, step, total) -> Estimate(throughput, eta_seconds) \| None` |
 | Monitor | `python -m stratal.mon` | Collector, sampler and watchdog threads |
-| Host script | `host\stratal-host.ps1` | Polls `/host/keep-awake`; reports suspend and resume |
+| Host script | `host\stratal-host.ps1` | Polls `/host/keep-awake` and lists the project's `docker compose run` containers (ADR-0008 rule 9); reports suspend and resume |
 
 ### Internal interfaces added in M4
 

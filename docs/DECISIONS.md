@@ -925,8 +925,8 @@ Newest entries go at the bottom of their section. All entries below date from th
 
 **Sleep handling** — [ADR-0008](decisions/ADR-0008-sleep-and-suspend-handling.md)
 - **What:** A PowerShell script on Windows keeps the laptop awake during jobs and reports sleep and resume.
-- **How:** It polls the API, holds a keep-awake request while jobs are active, and posts power events.
-- **Why:** Containers cannot see or prevent Windows sleep, and the laptop has only Modern Standby (BUG4).
+- **How:** It polls the API, holds a keep-awake request while jobs are active or a `docker compose run` container of the project is running (v2, 2026-12-09), and posts power events.
+- **Why:** Containers cannot see or prevent Windows sleep, and the laptop has only Modern Standby (BUG4). The test gate runs in one-off containers against its own database, which the API never sees; the M14 gate slept for 2 h 17 min before v2.
 
 ## Models
 
