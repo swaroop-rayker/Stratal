@@ -35,6 +35,16 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-036 — A LoRA run hung for good after an NVIDIA driver error
+
+- **Date:** 2026-12-08
+- **Seen:** the phase-4 acceptance run's coco10k LoRA (`job_0260`, 7,870 steps) stopped at step 3,866 at 22:49:17 IST. The watchdog marked it `stalled` after 300 s. Fifty minutes later its child process was still alive: one thread at 100 % of a core in user code, the GPU at 0 % with 2,738 MiB held, no new events. Cancelling it freed the card.
+- **Where:** M14, `worker-gpu`, the `lora` stage; RUN-1.7, NFR-3
+- **Cause:** at 22:49:18 Windows logged `nvlddmkm` event 153, "Error occurred on GPUID: 100": the NVIDIA driver hit an error, and the CUDA call in progress never returned (PyTorch waits for the GPU by spinning on the CPU). It was not memory: the stage's own memory (`rss_anon_mb` in its events) stayed at about 1.5 GB, then drifted down as some went to swap. It was not sleep: the three standby entries that evening were the screen turning off (`Reason=12`, `SleepEntered=false`, on AC, lid open), and training kept its pace through them. The same event was logged once before, on 2026-11-24, with nothing running that noticed.
+- **Fix:** none in code. Stratal did what RUN-1.7 asks: it marked the job stalled and left it to a person, who cancels it (or, for a run with a checkpoint, cancels and starts again). Automatic recovery (killing a stalled GPU child and retrying from its checkpoint) would change RUN-1.7 and is the owner's to decide.
+- **Guard:** `test_RUN_1_7_*` (a silent stage is marked stalled). Nothing can bring back a driver error on demand.
+- **Status:** open (the driver's cause is unknown; watch for event 153 again)
+
 ### E-035 — Purging a split that had an exported bundle would have failed
 
 - **Date:** 2026-12-08
