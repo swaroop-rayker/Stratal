@@ -20,7 +20,9 @@ function Hash({ hex, other }: { hex: string; other: string | null | undefined })
   );
 }
 
-function Photo({ row, kept }: { row: Row; kept?: boolean }) {
+function Photo({ row, kept, images }: { row: Row; kept?: boolean; images: boolean }) {
+  // A table's or a text's row has a content hash too, but no image to show (owner, 2026-12-09).
+  if (!images) return null;
   const sha = imageHash(row);
   return (
     <div className={kept ? "photo kept" : "photo"}>
@@ -38,11 +40,12 @@ function short(sha: string | null | undefined): string {
   return sha ? `${sha.slice(0, 8)}…${sha.slice(-8)}` : "–";
 }
 
-function Group({ versionId, row, threshold, onOpenRow }: {
+function Group({ versionId, row, threshold, onOpenRow, images }: {
   versionId: string;
   row: Row;
   threshold: number | null;
   onOpenRow: (key: string) => void;
+  images: boolean;
 }) {
   const group = useRows(versionId, { dup_group_id: row.dup_group_id ?? "" }, Boolean(row.dup_group_id));
   const members = group.data?.pages.flatMap((p) => p.items) ?? [];
@@ -70,7 +73,7 @@ function Group({ versionId, row, threshold, onOpenRow }: {
       <div className="pair">
         {pair.map((m, i) => (
           <div key={m.row_key} className="card-img">
-            <Photo row={m} kept={m === kept} />
+            <Photo row={m} kept={m === kept} images={images} />
             <span className="mono">{m.row_key}</span>
             <span>
               {m.status}
@@ -107,7 +110,7 @@ export function clusterName(id: string): string {
   return `sc ${id.slice(0, 4)}`;
 }
 
-function Cluster({ versionId, row, onOpenRow }: { versionId: string; row: Row; onOpenRow: (key: string) => void }) {
+function Cluster({ versionId, row, onOpenRow, images }: { versionId: string; row: Row; onOpenRow: (key: string) => void; images: boolean }) {
   const cluster = useCluster(versionId, row.semantic_cluster_id ?? null);
   const members = cluster.data?.rows ?? [];
   const shown = [row, ...members.filter((m) => m.row_key !== row.row_key)].slice(0, 2);
@@ -122,7 +125,7 @@ function Cluster({ versionId, row, onOpenRow }: { versionId: string; row: Row; o
       <div className="pair">
         {shown.map((m) => (
           <div key={m.row_key} className="card-img">
-            <Photo row={m} />
+            <Photo row={m} images={images} />
             <span className="mono">{m.row_key}</span>
             <span>{m.status}{m.split ? ` · ${m.split}` : ""}</span>
           </div>
@@ -154,13 +157,15 @@ function Cluster({ versionId, row, onOpenRow }: { versionId: string; row: Row; o
   );
 }
 
-export function RowDrawer({ versionId, row, threshold, onClose, onMove, onOpenRow }: {
+export function RowDrawer({ versionId, row, threshold, onClose, onMove, onOpenRow, images = true }: {
   versionId: string;
   row: Row;
   threshold: number | null;
   onClose: () => void;
   onMove: (delta: number) => void;
   onOpenRow: (key: string) => void;
+  /** The version holds images; false for tables, texts and pairs: no picture is shown. */
+  images?: boolean;
 }) {
   const reason = row.reason_code
     ? `${row.reason_code}${row.dup_of ? ` · ${row.dup_kind ?? ""} duplicate of ${row.dup_of}` : row.reason_detail ? ` · ${row.reason_detail}` : ""}`
@@ -196,14 +201,14 @@ export function RowDrawer({ versionId, row, threshold, onClose, onMove, onOpenRo
         {row.row_key}, {row.status}
       </span>
       {row.semantic_cluster_id && row.dup_kind !== "exact" && row.dup_kind !== "near" ? (
-        <Cluster versionId={versionId} row={row} onOpenRow={onOpenRow} />
+        <Cluster versionId={versionId} row={row} onOpenRow={onOpenRow} images={images} />
       ) : row.dup_group_id ? (
-        <Group versionId={versionId} row={row} threshold={threshold} onOpenRow={onOpenRow} />
-      ) : (
+        <Group versionId={versionId} row={row} threshold={threshold} onOpenRow={onOpenRow} images={images} />
+      ) : images ? (
         <div className="card-img single">
-          <Photo row={row} />
+          <Photo row={row} images />
         </div>
-      )}
+      ) : null}
       <RefinedCaptions row={row} />
       <div className="kv">
         <span>Status · decided at</span>
