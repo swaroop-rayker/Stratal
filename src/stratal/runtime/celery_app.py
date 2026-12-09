@@ -23,6 +23,7 @@ from stratal.runtime.jobs import Enqueue
 
 TASK_NAME = "stratal.run_stage"
 DOWNSAMPLE_TASK = "stratal.downsample_telemetry"
+IMPORTS_TASK = "stratal.pickup_imports"
 
 app = Celery("stratal", broker=get_settings().redis_url)
 app.conf.update(
@@ -41,7 +42,13 @@ app.conf.update(
             "task": DOWNSAMPLE_TASK,
             "schedule": get_settings().downsample_every_s,
             "options": {"queue": "maintenance"},
-        }
+        },
+        # IMG-1.4.AC2, ADR-0027 Addendum A3: `beat` holds the drop folder's mount.
+        "pickup-imports": {
+            "task": IMPORTS_TASK,
+            "schedule": get_settings().imports_every_s,
+            "options": {"queue": "maintenance", "expires": get_settings().imports_every_s},
+        },
     },
     # The schedule is in code; beat's own state file would only record last runs.
     beat_schedule_filename="/tmp/celerybeat-schedule",
@@ -63,6 +70,37 @@ def run_stage_task(job_id: str, idx: int) -> str:
     from stratal.runtime.supervisor import run_stage
 
     return run_stage(job_id, idx, enqueue=enqueue_stage)
+
+
+_drop_folder = None
+"""One per `beat` process: it remembers each file's size between scans."""
+
+
+@app.task(name=IMPORTS_TASK)
+def pickup_imports_task() -> dict[str, int]:
+    """IMG-1.4.AC2: import what was saved into the drop folder (ADR-0027 Addendum A3)."""
+    global _drop_folder
+    if _drop_folder is None:
+        from stratal.bundles.drop_folder import DropFolder
+        from stratal.core.bus import Bus
+        from stratal.db.engine import get_engine
+        from stratal.runtime.jobs import after_commit
+
+        settings = get_settings()
+        bus = Bus(settings.redis_url, timeout_s=1.0)
+        _drop_folder = DropFolder(
+            settings.imports_dir,
+            settings.data_dir,
+            get_engine(),
+            enqueue_stage,
+            notify=lambda job_id: after_commit(bus, job_id),
+        )
+    report = _drop_folder.scan()
+    return {
+        "picked": len(report.picked),
+        "moved": len(report.moved),
+        "waiting": len(report.waiting),
+    }
 
 
 @app.task(name=DOWNSAMPLE_TASK)

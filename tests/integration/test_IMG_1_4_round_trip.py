@@ -225,3 +225,50 @@ def test_IMG_1_4_the_round_trip_imports_the_result(
         headers={"content-type": "application/zip"},
     )
     assert again.status_code == 409
+
+
+def test_IMG_1_4_AC2_the_round_trip_through_the_drop_folder(
+    runner: Runner, tmp_path: Path, tiny_sd: Path
+) -> None:
+    """IMG-1.4.AC2 (ADR-0027 Addendum A3): the bundle's result, saved into the drop folder
+    under the notebook's name, is picked up, imported by the same job with all eight checks,
+    and the dropped file ends in ``done/``."""
+    import shutil
+
+    from sqlalchemy.orm import Session
+
+    from stratal.bundles.drop_folder import DropFolder
+    from stratal.db.engine import get_engine
+    from stratal.db.models import RemoteRun
+
+    del tiny_sd
+    folder = _bundle(runner, tmp_path)
+    remote_run_id = json.loads((folder / "manifest.json").read_text())["bundle_id"]
+    _run(folder)
+    imports = tmp_path / "imports"
+    imports.mkdir()
+    shutil.copy(folder / "output.zip", imports / f"{remote_run_id}-output.zip")
+    drop = DropFolder(imports, get_settings().data_dir, get_engine(), runner.queue.append)
+    assert drop.scan().waiting, "seen once first"
+    picked = drop.scan().picked
+    assert [name for name, _ in picked] == [f"{remote_run_id}-output.zip"]
+    runner.run_queued()
+    runner.collect()
+    job = runner.job(picked[0][1])
+    assert job["state"] == "completed", job
+    events = runner.events(job["id"])
+    assert any(
+        e["substage"] == "pickup" and f"{remote_run_id}-output.zip" in e["message"] for e in events
+    )
+    passed = [
+        e["metrics"]["check"]
+        for e in events
+        if e["substage"] == "check" and e["metrics"]["result"] == "passed"
+    ]
+    assert len(passed) == 8, passed
+    drop.scan()
+    assert (imports / "done" / f"{remote_run_id}-output.zip").is_file()
+    assert not any((imports / "processing").iterdir())
+    with Session(get_engine()) as session:
+        row = session.get(RemoteRun, remote_run_id)
+        assert row is not None and row.state == "imported" and row.version_id

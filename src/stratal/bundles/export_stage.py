@@ -93,6 +93,10 @@ free GPU, then bring the result back to Stratal. About {minutes} minutes on a T4
 
 ## On Colab
 
+The quickest way: Stratal's export page offers a **Colab notebook** for this bundle. Open it
+in Colab and **Run all**; it finds this zip in your Drive (or asks for it), trains, and
+downloads `{bundle_id}-output.zip` for Stratal's drop folder. By hand:
+
 1. Put the zip in Google Drive; a new notebook; **Runtime → Change runtime type → T4 GPU**.
 2. Mount Drive and unzip (if the zip is in a folder of Drive, add the folder to the path):
 
