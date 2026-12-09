@@ -374,6 +374,17 @@ class _LoraRun:
                 metrics={"base_val_loss": round(base_val, 6)},
             )
         base_val = float(history[0]["val_loss"])
+        if 0 < step < total:
+            # E-037: a pause stops before the work due at its step (the stop is checked
+            # first, so it stays quick), so the resume does what that step missed.
+            if step % config.validate_every_steps == 0 and history[-1]["step"] != step:
+                self._validate(opened, validation, step, history, base_val)
+            if (
+                config.sample_every_steps
+                and step % config.sample_every_steps == 0
+                and not (self.samples_dir / f"step-{step:07d}" / "prompts.json").is_file()
+            ):
+                self._samples(opened, prompts, step)
         last_save = time.monotonic()
         window: list[float] = []
         shown = time.monotonic()

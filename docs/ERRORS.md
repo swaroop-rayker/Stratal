@@ -35,6 +35,16 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-037 — A LoRA run paused on a validation step never took that validation
+
+- **Date:** 2026-12-09
+- **Seen:** found while writing IMG-1.2's pause test, by reading the `lora` stage. Reproduced on the card with the tiny SD: paused exactly at step 50 of 110, with validation and samples due every 50 steps; after the resume the history held steps `[0, 100, 110]` and the samples had no step 50.
+- **Where:** M14, `image/lora_stage.py`, `_train`; IMG-1.2, RUN-1.2
+- **Cause:** after each chunk of steps the stage checks for a pause first, then does the work due at that step (validation, samples, checkpoint). A pause landing exactly on a due step checkpointed and stopped before that work; the resumed run continued from the step and trained on to the next boundary, so the work was skipped for good. One point missing from the loss curve and the sample slider; the weights were not affected.
+- **Fix:** on resume, the stage first does the validation and samples due at the resume step if the history and the samples folder do not have them. Pausing stays as quick as before, which matters for the heat pause (RUN-1.6). A bundle's `run.py` never pauses, so it is unaffected.
+- **Guard:** `test_E037_a_pause_on_a_validation_step_keeps_that_validation_and_samples` (the pause is aimed at step 50 by `stratal.testing.lora_pause_at`). It failed before the fix with `[0, 100, 110]` and passes after it, on the card with the tiny SD, alongside the rest of IMG-1.2, IMG-1.3's report and IMG-1.4's round trip (10 passed).
+- **Status:** verified
+
 ### E-036 — A LoRA run hung for good after an NVIDIA driver error
 
 - **Date:** 2026-12-08

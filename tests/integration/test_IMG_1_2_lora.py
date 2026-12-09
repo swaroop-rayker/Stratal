@@ -42,6 +42,8 @@ pytestmark = [pytest.mark.integration, pytest.mark.torch, pytest.mark.usefixture
 
 PULLED = Path("/data/models/sd-1.5")
 OOM_MODULE = "stratal.testing.lora_oom"
+PAUSE_AT_MODULE = "stratal.testing.lora_pause_at"
+PAUSE_AT_ENV = "STRATAL_TEST_LORA_PAUSE_AT"  # lora_pause_at's; not imported: it patches
 CONFIG = {
     "epochs": 2,
     "seed": 7,
@@ -262,6 +264,39 @@ def test_IMG_1_2_a_paused_run_resumes_and_matches_one_never_paused(
         [h["val_loss"] for h in expected], abs=1e-4
     )
     print(f"IMG-1.2: paused at {at:,} of {total:,}; validation losses {got}")
+
+
+def test_E037_a_pause_on_a_validation_step_keeps_that_validation_and_samples(
+    runner: Runner, tmp_path: Path, tiny_sd: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """E-037: a pause that lands exactly on step 50, where a validation and samples are due,
+    stopped before them, and the resumed run went on to step 100, so step 50 was missing
+    from the history and the samples. ``lora_pause_at`` aims the pause at step 50."""
+    del tiny_sd
+    api = PipelineApi(runner)
+    version = _split(runner, tmp_path / "src", "lora-pause-50")
+    extra = os.environ["STRATAL_EXTRA_STAGES"]
+    monkeypatch.setenv("STRATAL_EXTRA_STAGES", f"{extra},{PAUSE_AT_MODULE}")
+    job_id = _start(
+        api, runner, version, epochs=10, sample_every_steps=50, checkpoint_every_steps=100_000
+    )
+    monkeypatch.setenv(PAUSE_AT_ENV, f"{job_id}:50")
+    runner.run_queued()
+    runner.collect()
+    assert runner.job(job_id)["state"] == "paused"
+    assert any("Paused at step 50 of 110" in m for m in _messages(runner, job_id, "pause"))
+
+    monkeypatch.setenv("STRATAL_EXTRA_STAGES", extra)
+    monkeypatch.delenv(PAUSE_AT_ENV)
+    assert api.client.post(f"/api/v1/jobs/{job_id}/resume").status_code == 202
+    runner.queue.extend(api.queued)
+    api.queued.clear()
+    runner.run_queued()
+    runner.collect()
+    assert runner.job(job_id)["state"] == "completed"
+    assert [h["step"] for h in _history(job_id)] == [0, 50, 100, 110]
+    steps = [s["step"] for s in api.client.get(f"/api/v1/jobs/{job_id}/samples").json()["items"]]
+    assert steps == [0, 50, 100, 110], steps
 
 
 def test_IMG_1_2_out_of_memory_fails_cleanly_and_a_retry_completes(
