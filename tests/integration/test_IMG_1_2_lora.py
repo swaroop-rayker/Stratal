@@ -11,7 +11,11 @@ the real tokenizer, so nothing is downloaded. Skipped when ``sd-1.5`` is not pul
 Markers ``integration`` and ``torch``: run in the GPU image with the stack up.
 """
 
+import json
+import os
+import re
 import shutil
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -29,7 +33,7 @@ from stratal.pretrained.catalog import STAMP, get_model, model_dir  # noqa: E402
 from stratal.pretrained.status import models_dir  # noqa: E402
 from stratal.registry import store  # noqa: E402
 from stratal.runtime.context import CRASH_AT_ENV  # noqa: E402
-from stratal.testing.harness import Runner  # noqa: E402
+from stratal.testing.harness import Runner, wait_until  # noqa: E402
 from stratal.testing.pipeline import PipelineApi  # noqa: E402
 from stratal.testing.synthetic import make_image_folder  # noqa: E402
 from stratal.testing.tiny_sd import save_tiny_sd  # noqa: E402
@@ -37,6 +41,7 @@ from stratal.testing.tiny_sd import save_tiny_sd  # noqa: E402
 pytestmark = [pytest.mark.integration, pytest.mark.torch, pytest.mark.usefixtures("fake_units")]
 
 PULLED = Path("/data/models/sd-1.5")
+OOM_MODULE = "stratal.testing.lora_oom"
 CONFIG = {
     "epochs": 2,
     "seed": 7,
@@ -173,6 +178,131 @@ def test_IMG_1_2_a_second_run_reuses_the_encode_cache(
     encode = next(s for s in job["stages"] if s["name"] == "encode")
     assert encode["cache_hit"] is True
     assert any("(reused)" in m for m in _messages(runner, second, "cache"))
+
+
+def _version_row(job_id: str) -> ModelVersion | None:
+    with Session(get_engine()) as session:
+        row = store.run_version(session, job_id)
+        if row is not None:
+            session.expunge(row)
+        return row
+
+
+def _history(job_id: str) -> list[dict[str, Any]]:
+    """From the version's row: retention may already have removed an older run's files."""
+    row = _version_row(job_id)
+    assert row is not None and row.state == "trained", row
+    return list(row.history or [])
+
+
+def test_IMG_1_2_a_paused_run_resumes_and_matches_one_never_paused(
+    runner: Runner, tmp_path: Path, tiny_sd: Path
+) -> None:
+    """The same run twice: once straight through, once paused by ``POST /pause`` just after
+    its validation at step 50 and resumed. The pause keeps a checkpoint and a ``partial``
+    version; the resume starts at the paused step; the validation losses at every step match
+    the unpaused run's within 1e-4 (rule 13; S-15: GPU kernels are not bit-for-bit).
+
+    110 steps, not more: measured 2026-12-09, three identical unpaused runs of this tiny
+    UNet at 1e-3 agree within 2e-5 up to step 150, then drift apart by up to 0.0021 by
+    step 200, where the loss falls fastest. The drift is the kernels', not the pause's."""
+    del tiny_sd
+    api = PipelineApi(runner)
+    version = _split(runner, tmp_path / "src", "lora-pause")
+    # 10 epochs of 11 rows; only the pause writes a checkpoint.
+    long = {"epochs": 10, "checkpoint_every_steps": 100_000, "checkpoint_every_s": 3600}
+
+    straight = _start(api, runner, version, **long)
+    runner.run_queued()
+    runner.collect()
+    assert runner.job(straight)["state"] == "completed"
+
+    paused = _start(api, runner, version, **long)
+    spool = get_settings().data_dir / "jobs" / paused / "events.jsonl"
+
+    def validated_at_50() -> bool:
+        if not spool.is_file():
+            return False
+        lines = [json.loads(line) for line in spool.read_text(encoding="utf-8").splitlines()]
+        return any(
+            e.get("substage") == "validate" and "at step 50" in str(e.get("message", ""))
+            for e in lines
+        )
+
+    thread = runner.run_in_thread()
+    wait_until(validated_at_50, timeout_s=180, what="the validation at step 50")
+    assert api.client.post(f"/api/v1/jobs/{paused}/pause").status_code == 202
+    thread.join(300)
+    runner.collect()
+    assert runner.job(paused)["state"] == "paused"
+    said = _messages(runner, paused, "pause")
+    found = re.search(r"Paused at step ([\d,]+) of ([\d,]+)", " ".join(said))
+    assert found, said
+    at, total = (int(g.replace(",", "")) for g in found.groups())
+    assert 50 <= at < total, (at, total)
+    row = _version_row(paused)
+    assert row is not None and row.state == "partial" and row.weights_kind == "adapter"
+    assert list((get_settings().data_dir / "jobs" / paused / "checkpoints").glob("ckpt-*"))
+
+    assert api.client.post(f"/api/v1/jobs/{paused}/resume").status_code == 202
+    runner.queue.extend(api.queued)
+    api.queued.clear()
+    runner.run_queued()
+    runner.collect()
+    assert runner.job(paused)["state"] == "completed"
+    assert any(
+        f"Resuming at step {at:,} of {total:,}" in m for m in _messages(runner, paused, "resume")
+    )
+    based = [m for m in _messages(runner, paused, "validate") if "of the base" in m]
+    assert len(based) == 1, "the base is measured once; the checkpoint keeps it"
+
+    expected, got = _history(straight), _history(paused)
+    assert [h["step"] for h in got] == [h["step"] for h in expected]
+    assert [h["val_loss"] for h in got] == pytest.approx(
+        [h["val_loss"] for h in expected], abs=1e-4
+    )
+    print(f"IMG-1.2: paused at {at:,} of {total:,}; validation losses {got}")
+
+
+def test_IMG_1_2_out_of_memory_fails_cleanly_and_a_retry_completes(
+    runner: Runner, tmp_path: Path, tiny_sd: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A genuine CUDA out-of-memory error at the first training step (``lora_oom`` lowers
+    PyTorch's cap in the stage's process; ADR-0026 rule 19). The job fails with
+    ``gpu_oom``, the reason names the peak and the cap, the suggested action a smaller rank
+    (batch 1, rank 8); no version is trained. The retry, without the lowered cap, takes the
+    GPU lease at once and completes: the failure gave back the card and the lease."""
+    del tiny_sd
+    api = PipelineApi(runner)
+    version = _split(runner, tmp_path / "src", "lora-oom")
+    extra = os.environ["STRATAL_EXTRA_STAGES"]
+    monkeypatch.setenv("STRATAL_EXTRA_STAGES", f"{extra},{OOM_MODULE}")
+    job_id = _start(api, runner, version, epochs=1)
+    runner.run_queued()
+    runner.collect()
+    job = runner.job(job_id)
+    assert job["state"] == "failed", job
+    error = job["error"]
+    assert error["code"] == "gpu_oom", error
+    assert re.search(r"Out of GPU memory while training: peak \d+ of \d+ MiB", error["reason"])
+    assert "rank 4 (it was 8)" in error["suggested_action"], error
+    row = _version_row(job_id)
+    assert row is None or row.state != "trained"
+    stages = {s["name"]: s["status"] for s in job["stages"]}
+    assert stages["encode"] == "completed", stages
+
+    monkeypatch.setenv("STRATAL_EXTRA_STAGES", extra)
+    retried = api.client.post(f"/api/v1/jobs/{job_id}/retry")
+    assert retried.status_code == 202, retried.text
+    runner.queue.extend(api.queued)
+    api.queued.clear()
+    started = time.monotonic()
+    runner.run_queued()
+    runner.collect()
+    assert runner.job(job_id)["state"] == "completed"
+    assert time.monotonic() - started < 60, "the lease was free (gpu_lease waits up to 60 s)"
+    row = _version_row(job_id)
+    assert row is not None and row.state == "trained"
 
 
 def test_IMG_1_2_a_lora_needs_an_image_caption_split(runner: Runner, tmp_path: Path) -> None:
