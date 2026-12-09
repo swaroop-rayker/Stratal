@@ -61,7 +61,7 @@
 
 ### Import (K8)
 
-11. **Upload:** `POST /bundles/{id}/import`, multipart, one file, at most 200 MB. `api` streams it to `bundles/<id>-import.zip` and never holds it in memory (its limit is 400 MiB). Then it queues an `import` job, one stage `lora_import`, on the GPU queue (the smoke test needs the card), and returns `202`.
+11. **Upload:** `POST /bundles/{id}/import`, the zip itself as the request body (`application/zip`; amended from multipart, see *As built*), at most 200 MB. `api` streams it to `bundles/<id>-import.zip` and never holds it in memory (its limit is 400 MiB). Then it queues an `import` job, one stage `lora_import`, on the GPU queue (the smoke test needs the card), and returns `202`.
 12. **The checks, in this order; the first failure refuses the import** with `bundle_invalid` (422 in the job's error and on the row), a `reason` and a suggested action:
 
     | `reason` | Refused when |
@@ -104,7 +104,7 @@
   - Rule 9: the row is written when the zip is ready, not when the export is requested (`exported` is its first state); until then the ID is in the job's stage config.
   - Rule 15: the automated test runs `run.py` as a separate process with Python's isolated mode, no Stratal environment, the hub offline and every outbound connection sent to a closed port, inside the GPU test container (a test cannot start containers). The stricter form was checked by hand once: the real coco1k bundle's `run.py --tiny` in `docker run --network none` with only the unzipped folder mounted, 788 steps, then `--resume` from step 500 giving the same validation losses.
 - **Import** (rules 11–14), 2026-12-05: `POST /bundles/{id}/import` (`stratal.api.bundles`), `create_import_job`, the `lora_import` stage (`stratal.bundles.import_stage`), the checks (`stratal.bundles.checks`), `bundle_invalid` (`stratal.core.errors.BundleInvalid`); `report_after_lora` also queues the report after an import.
-  - **Rule 11 amended, the owner's choice (2026-12-05, "raw zip body"):** the upload is the request body itself, `application/zip`, streamed to disk with the 200 MB cap; not multipart, which would have needed a new dependency (python-multipart). The browser sends the chosen file as the body.
+  - **Rule 11 amended, the owner's choice** (relayed by a side chat on 2026-12-05 as "raw zip body"; confirmed by the owner on 2026-12-09: "yes, the zip file itself as the request body"): the upload is the request body itself, `application/zip`, streamed to disk with the 200 MB cap; not multipart, which would have needed a new dependency (python-multipart). The browser sends the chosen file as the body.
   - Rule 12: `unexpected_file` also refuses a missing or repeated file (exactly the three files, once each). `shape_mismatch` builds the base's UNet from its config on PyTorch's meta device, adds a LoRA of the bundle's rank and compares names and shapes: nothing of the upload decides what is expected.
   - Rule 13: the smoke image is kept as `jobs/<job>/samples/smoke/0.png` for SCR-04. The local validation loss uses the split's encode cache when it exists, else encodes the 64 rows then.
   - A refusal sets the remote run `refused` with its `refusal`; a later upload can still import it. The upload is deleted after the job either way.
