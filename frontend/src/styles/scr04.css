@@ -1,8 +1,12 @@
 /* SCR-04 live job view, copied from docs/design/screens/SCR-04_v1.html (G2 approved
    2026-11-15), scoped under .scr04: the mockup's own component variants (tile with chart,
    timeline segment, log grids, table density, large pill), then the screen. Tokens only. */
-.content:has(> .scr04) { padding: var(--sp-4) var(--sp-5); overflow: hidden; }
-.scr04 { display: flex; flex-direction: column; gap: var(--sp-3); height: 100%; min-height: 0; }
+/* The page fills the window and the activity log takes the rest; when a run's charts and
+   samples need more than the window (a LoRA run), the page scrolls instead of cutting off
+   the resource tiles and the log (owner, 2026-12-09). */
+.content:has(> .scr04) { padding: var(--sp-4) var(--sp-5); overflow-x: hidden; overflow-y: auto; }
+.scr04 { display: flex; flex-direction: column; gap: var(--sp-3); min-height: 100%; }
+.scr04 > * { flex-shrink: 0; }
 .scr04 .select { display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--h-sm); padding: 0 var(--sp-2); border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-sunken); font-size: var(--fs-12); color: var(--text-primary); }
 .scr04 .select svg.i { width: 12px; height: 12px; color: var(--text-secondary); }
 .scr04 .t th { text-align: left; font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); background: var(--surface-raised); padding: var(--sp-2) var(--sp-3); border-bottom: var(--bw) solid var(--border); white-space: nowrap; }
@@ -46,7 +50,7 @@
 .scr04 .prog { display: grid; grid-template-columns: 1fr 48px 220px 140px; gap: var(--sp-4); align-items: center; font: var(--fs-12) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-secondary); }
 .scr04 .prog b { color: var(--text-primary); font-weight: var(--fw-medium); } .scr04 .prog .r { text-align: right; }
 .scr04 .res { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--sp-2); }
-.scr04 .logbox { display: flex; flex-direction: column; min-height: 0; flex: 1; border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface); overflow: hidden; }
+.scr04 .logbox { display: flex; flex-direction: column; min-height: 240px; flex: 1 1 0; border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface); overflow: hidden; }
 .scr04 .loghead { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: var(--bw) solid var(--border); }
 .scr04 .loghead h2 { margin: 0; font-size: var(--fs-13); font-weight: var(--fw-semibold); }
 .scr04 .logbox .log { border: 0; border-radius: 0; flex: 1; }
