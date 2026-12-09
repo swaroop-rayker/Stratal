@@ -60,6 +60,13 @@ You need Docker Desktop (WSL2 backend) and git. Python runs only inside containe
 | Regenerate the frontend's API types after an API change | `docker compose run --rm frontend-tools npm run api:types` |
 | Keep Windows awake while jobs or tests run | `.\host\stratal-host.ps1` |
 
+### Training an image LoRA on Colab (IMG-1.4, ADR-0027)
+
+1. **Models → Train a model…**, a captioned split, *Image LoRA*, then *Kaggle/Colab bundle* and **Export bundle**.
+2. On the export job's page: **Download bundle** and **Colab notebook**. Put the zip in Google Drive (any folder) or keep it on the laptop.
+3. In Colab: **File → Upload notebook**, then **Runtime → Run all**. Allow Drive when Colab asks, or pick the zip when the notebook asks. About 10–15 minutes on the free T4.
+4. Save the `rr_…-output.zip` it downloads into **`.\imports`**. Within a minute Stratal imports it (the same eight checks as an upload) and moves the file to `.\imports\done\`, or to `.\imports\refused\` with a `.txt` giving the reason. Or upload it on **Models → Import LoRA…**
+
 ## Benchmarks (NFR-3)
 
 Measured on 2026-11-15 on the RTX 4050 Laptop GPU (6 GB) in the M4 demo (`job_0006`): 1,000 COCO 2017 images through the whole phase-1 pipeline as one job, in about 2 minutes 20 seconds. Florence-2-base with `<CAPTION>`, fp16, three beams, batch 16; CLIP ViT-B/32.

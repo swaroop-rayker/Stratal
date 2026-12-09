@@ -153,6 +153,16 @@ A6. **Order:** S-16 first, by hand: done 2026-12-09 ([report](../spikes/S-16-rem
 
 A7. **What S-16 measured that this relies on:** Colab's free T4 runs 8-bit AdamW; Python 3.13 works; SD 1.5's download and hash check work from Colab; `run.py` took 531 s for 788 steps on the T4 (after the download). So the notebook's run is about 10–15 minutes from *Run all*, mostly unattended.
 
+### As built (M14b, 2026-12-09)
+
+- **A1, A2:** `stratal.bundles.notebook` (`make_notebook`, `render`, `notebook_problems`) and `GET /bundles/{id}/colab.ipynb`; seven code cells and one text cell, as frame D of the approved sheet. README's Colab section gains the notebook. Tested by `test_IMG_1_4_notebook.py` (5: nbformat, T4, the ID and hash, rule 7's scan, every code cell valid Python) and `test_IMG_1_4_the_notebook_endpoint_serves_this_bundles_notebook`.
+- **A3:** `stratal.bundles.drop_folder.DropFolder`, called by `beat`'s `stratal.pickup_imports` every `imports_every_s` (30 s). `ImportStageConfig` gains `source` and `dropped`; the job's spec records both; the stage logs "Picked up from the drop folder: …"; a refusal records them too. A file being imported waits for the job; a second file for the same run waits until the first is done (then it is refused when the run is already imported). Tested by `test_IMG_1_4_drop_folder.py` (3, the real database) and `test_IMG_1_4_AC2_the_round_trip_through_the_drop_folder` (the card).
+- **What differs from the addendum and the sheet, for the owner:**
+  - `beat` also mounts the data volume (it had none): copying a result into `bundles/` needs it.
+  - The drop folder's path for the screens comes with `GET /remote-runs` (`drop_folder`), not from `GET /settings` as the sheet's region notes said: the settings endpoint holds editable sections, and this is a fixed fact of the deployment (`STRATAL_IMPORTS_DIR_SHOWN`).
+  - `GET /remote-runs` gains `importing` for any running import, so the dialog shows an upload's import too ("Importing the upload · check n of 8"), not only a pickup.
+  - The Colab card's time is the export view's estimate plus 2 to 7 minutes (the install and SD 1.5's download): coco1k reads "about 10–15 min", as drawn.
+
 ### Alternatives
 
 - **Google Drive API from Stratal** (upload the bundle, collect `output.zip`): saves two file moves but needs the owner's Google token on the laptop and outbound calls Stratal never makes; Colab still needs a click. Rejected for the same reason as Kaggle's API.
