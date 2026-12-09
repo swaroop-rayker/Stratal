@@ -846,6 +846,7 @@ export function VersionScreen() {
         <RowDrawer
           versionId={v.version_id}
           row={openRow}
+          images={IMAGE_TYPES.has(v.dtype ?? null)}
           threshold={threshold}
           onClose={() => { set({ row: null }); }}
           onMove={(delta) => {

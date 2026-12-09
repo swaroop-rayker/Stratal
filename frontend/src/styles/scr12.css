@@ -144,3 +144,52 @@
 .scr12 .au-tool .t tr:last-child td { border-bottom: 0; }
 .scr12 .au-tool .t th.r, .scr12 .au-tool .t td.r { text-align: right; } .scr12 .au-tool .t td.r { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .scr12 .au-tool .t td.wrap { white-space: normal; min-width: 220px; overflow-wrap: anywhere; } .scr12 .au-tool .t td.muted { color: var(--text-muted); }
+
+/* Generate (M14; SCR-12generate_v1, G2 2026-12-04). live: the square is a button opening the
+   viewer, with the image inside; the popover reuses au-pop. */
+.scr12 .gen-row { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 256px)); gap: var(--sp-3); }
+.scr12 .gen-img { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.scr12 .gen-img .ph { display: block; width: 100%; aspect-ratio: 1; padding: 0; border-radius: var(--r-md); border: var(--bw) solid var(--border); background: var(--surface-sunken); overflow: hidden; cursor: zoom-in; }
+.scr12 .gen-img .ph img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.scr12 .gen-img .ph:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.scr12 .gen-img .ph.wait { border-style: dashed; border-color: var(--border-strong); display: grid; place-items: center; color: var(--text-muted); cursor: default; }
+.scr12 .gen-img .ph.wait svg.i { width: 22px; height: 22px; }
+.scr12 .gen-img .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); font: var(--fs-11) var(--font-mono); color: var(--text-muted); }
+.scr12 .gen-img .meta > span:first-child { white-space: nowrap; }
+.scr12 .gen-img .meta b { font-weight: var(--fw-medium); color: var(--text-secondary); }
+.scr12 .gen-img .meta .spacer { flex: 1; }
+.scr12 .gen-img .meta .btn { padding: 0 6px; }
+.scr12 .gen-prog { display: flex; flex-direction: column; gap: var(--sp-2); }
+.scr12 .gen-prog .line { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); }
+.scr12 .gen-prog .line b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.scr12 .gen-prog .line .pulse { color: var(--state-running); margin-right: 0; }
+.scr12 .gen-prog .line .num { color: var(--text-primary); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.scr12 .gen-prog .progress { width: 320px; }
+.scr12 .gen-prog .sub { margin: 0; }
+.scr12 .gen-under { gap: var(--sp-2); }
+.scr12 .gen-settings { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); }
+.scr12 .gen-count .btn { height: var(--h-sm); min-width: 28px; padding: 0 var(--sp-2); font: var(--fs-12) var(--font-mono); }
+.scr12 .gen-size { font: var(--fs-11) var(--font-mono); color: var(--text-muted); }
+.scr12 .gen-dot { width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--accent); display: inline-block; }
+.scr12 .gen-pop { width: 380px; }
+.scr12 .gen-pop .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.scr12 .gen-pop .input { height: var(--h-md); }
+.scr12 .gen-pop textarea.input { height: 52px; resize: none; padding: var(--sp-1) var(--sp-2); font: var(--fs-13) var(--font-ui); }
+.scr12 .gen-pop small { font-size: var(--fs-11); font-weight: var(--fw-regular); color: var(--text-muted); }
+.scr12 .gen-pop label.bad small { color: var(--danger); }
+.scr12 .gen-pop label.bad .input { border-color: var(--danger); }
+.scr12 .gen-pop-foot { display: flex; align-items: center; gap: var(--sp-2); border-top: var(--bw) solid var(--border); padding-top: var(--sp-2); }
+.scr12 .gen-pop-foot .fixed { font: var(--fs-11) var(--font-mono); color: var(--text-muted); }
+.scr12 .gen-pop-foot .spacer { flex: 1; }
+.scr12 .gen-alt { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); border-top: var(--bw) solid var(--border); padding-top: var(--sp-2); }
+.gen-big { display: flex; flex-direction: column; gap: var(--sp-2); }
+.gen-big img { display: block; width: 100%; height: auto; aspect-ratio: 1; border-radius: var(--r-md); border: var(--bw) solid var(--border); }
+.gen-big .sub { margin: 0; font-size: var(--fs-11); color: var(--text-muted); }
+.gen-view-meta { font-size: var(--fs-12); color: var(--text-secondary); }
+a.gen-dl { text-decoration: none; }
+/* At 1024 px (SCR-12generate_v1 frame D): the modes keep only the chosen one's label, and the
+   images' actions are icons, their names in tooltips and for screen readers. */
+@media (max-width: 1180px) {
+  .scr12 .ch-mode .btn:not([aria-pressed="true"]) .lbl { display: none; }
+  .scr12 .gen-img .meta .lbl { display: none; }
+}

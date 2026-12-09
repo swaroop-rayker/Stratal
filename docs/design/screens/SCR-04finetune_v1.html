@@ -1,0 +1,792 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SCR-04 fine-tuning (LoRA run, export, import) — hi-fi mockup v1</title>
+<style>
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap; src: url("../../../assets/fonts/IBMPlexSans-Regular.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap; src: url("../../../assets/fonts/IBMPlexSans-Medium.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap; src: url("../../../assets/fonts/IBMPlexSans-SemiBold.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("../../../assets/fonts/JetBrainsMono-Regular.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 500; font-display: swap; src: url("../../../assets/fonts/JetBrainsMono-Medium.woff2") format("woff2"); }
+/* ============================================================================
+   TOKENS: copied unchanged from docs/design/system-preview.html (design system v1).
+   ========================================================================== */
+:root {
+  --bg: #0e1116; --surface: #161a22; --surface-raised: #1d222c; --surface-sunken: #0a0d11;
+  --border: #2a313d; --border-strong: #66728a;
+  --text-primary: #e6e9ef; --text-secondary: #a9b1bf; --text-muted: #8a93a3;
+  --accent: #a596ff; --accent-hover: #b9adff; --accent-soft: #a596ff24; --on-accent: #14102e;
+  --success: #3fb97f; --warning: #e0a23a; --danger: #f4737b; --info: #58a6f0; --on-danger: #2b0b0e;
+  --success-soft: #3fb97f22; --warning-soft: #e0a23a22; --danger-soft: #f4737b22; --info-soft: #58a6f022;
+  --state-queued: #98a2b3; --state-running: #58a6f0; --state-paused: #e0a23a;
+  --state-completed: #3fb97f; --state-failed: #f4737b; --state-cancelled: #8a93a3; --state-stalled: #e58ad6;
+  --res-cpu: #5aa9f5; --res-ram: #3cc4b4; --res-gpu: #a3d35c; --res-vram: #f29e4c; --res-temp: #f4737b;
+  --shadow-1: 0 1px 2px #00000066; --shadow-2: 0 4px 12px #00000080; --shadow-3: 0 12px 32px #000000a6;
+  --scrim: #05070ab3; --focus: #a596ff;
+  --font-ui: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px; --fs-24: 24px;
+  --lh-tight: 1.25; --lh-normal: 1.5; --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px; --sp-16: 64px;
+  --r-xs: 2px; --r-sm: 4px; --r-md: 6px; --r-lg: 10px; --r-pill: 999px; --bw: 1px; --focus-width: 2px;
+  --h-sm: 24px; --h-md: 32px; --h-lg: 40px;
+  --z-sticky: 100; --z-drawer: 200; --z-modal: 300; --z-toast: 400; --z-tooltip: 500;
+  --dur-fast: 80ms; --dur-base: 160ms; --dur-slow: 240ms; --ease: cubic-bezier(.2, 0, 0, 1);
+}
+[data-theme="light"] {
+  --bg: #f5f6f8; --surface: #ffffff; --surface-raised: #ffffff; --surface-sunken: #eceef2;
+  --border: #d9dde4; --border-strong: #79828f;
+  --text-primary: #171b22; --text-secondary: #4a5361; --text-muted: #5f6877;
+  --accent: #5a45d6; --accent-hover: #4a36c2; --accent-soft: #5a45d61a; --on-accent: #ffffff;
+  --success: #177a4b; --warning: #8a5800; --danger: #c22f3d; --info: #1c69bd; --on-danger: #ffffff;
+  --success-soft: #177a4b1a; --warning-soft: #8a58001a; --danger-soft: #c22f3d1a; --info-soft: #1c69bd1a;
+  --state-queued: #566070; --state-running: #1c69bd; --state-paused: #8a5800;
+  --state-completed: #177a4b; --state-failed: #c22f3d; --state-cancelled: #5f6877; --state-stalled: #a8348f;
+  --res-cpu: #1f6fc4; --res-ram: #0b7d70; --res-gpu: #4d7a12; --res-vram: #b0560a; --res-temp: #c2364a;
+  --shadow-1: 0 1px 2px #171b221f; --shadow-2: 0 4px 12px #171b2224; --shadow-3: 0 12px 32px #171b2233;
+  --scrim: #171b2266; --focus: #5a45d6;
+}
+@media (prefers-reduced-motion: reduce) { :root { --dur-fast: 0ms; --dur-base: 0ms; --dur-slow: 0ms; } .pulse, .skeleton, .spinner { animation: none !important; } }
+
+/* ============================================================================ design-system components (from the preview, unchanged) */
+* { box-sizing: border-box; }
+html { background: var(--bg); color-scheme: dark; } [data-theme="light"] { color-scheme: light; }
+body { margin: 0; background: var(--bg); color: var(--text-primary); font: var(--fw-regular) var(--fs-13)/var(--lh-normal) var(--font-ui); }
+.mono, code, kbd, .num { font-family: var(--font-mono); } .num { font-variant-numeric: tabular-nums; }
+svg.i { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+:focus-visible, .is-focus { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); height: var(--h-md); padding: 0 var(--sp-3); border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text-primary); font: var(--fw-medium) var(--fs-13)/1 var(--font-ui); cursor: pointer; white-space: nowrap; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
+.btn.danger { background: transparent; border-color: var(--danger); color: var(--danger); }
+.btn.danger:hover, .btn.danger.is-hover { background: var(--danger); color: var(--on-danger); }
+.btn.sm { height: var(--h-sm); padding: 0 var(--sp-2); font-size: var(--fs-12); }
+.btn[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--text-primary); position: relative; z-index: 1; }
+.select { display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--h-sm); padding: 0 var(--sp-2); border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-sunken); font-size: var(--fs-12); color: var(--text-primary); }
+.select svg.i { width: 12px; height: 12px; color: var(--text-secondary); }
+.spinner { width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: var(--r-pill); animation: spin .7s linear infinite; display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.table-wrap { border: var(--bw) solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+table.t { width: 100%; border-collapse: collapse; font-size: var(--fs-13); }
+.t th { text-align: left; font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); background: var(--surface-raised); padding: var(--sp-2) var(--sp-3); border-bottom: var(--bw) solid var(--border); white-space: nowrap; }
+.t td { padding: 0 var(--sp-3); border-bottom: var(--bw) solid var(--border); height: 36px; white-space: nowrap; }
+.t tr:last-child td { border-bottom: 0; }
+.t .r { text-align: right; } .t td.r { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.t td.id { font-family: var(--font-mono); font-size: var(--fs-12); }
+.t tr.total td { background: var(--surface-raised); font-weight: var(--fw-semibold); }
+.pill { display: inline-flex; align-items: center; gap: var(--sp-1); height: 20px; padding: 0 var(--sp-2) 0 6px; border-radius: var(--r-pill); font: var(--fw-medium) var(--fs-11)/1 var(--font-ui); letter-spacing: .02em; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); border: var(--bw) solid color-mix(in srgb, var(--c) 40%, transparent); white-space: nowrap; }
+.pill svg.i { width: 12px; height: 12px; }
+.pill.queued { --c: var(--state-queued); } .pill.running { --c: var(--state-running); } .pill.completed { --c: var(--state-completed); } .pill.failed { --c: var(--state-failed); } .pill.cancelled { --c: var(--state-cancelled); }
+.pill.lg { height: 24px; font-size: var(--fs-12); padding: 0 var(--sp-3) 0 var(--sp-2); }
+.pulse { width: 6px; height: 6px; border-radius: var(--r-pill); background: currentColor; animation: pulse 1.4s var(--ease) infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+.badge { display: inline-flex; align-items: center; gap: var(--sp-1); height: 18px; padding: 0 6px; border-radius: var(--r-xs); font: var(--fw-medium) var(--fs-11)/1 var(--font-mono); background: var(--surface-raised); color: var(--text-secondary); border: var(--bw) solid var(--border); }
+.badge.err { color: var(--danger); background: var(--danger-soft); border-color: transparent; } .badge.warn { color: var(--warning); background: var(--warning-soft); border-color: transparent; } .badge.info { color: var(--info); background: var(--info-soft); border-color: transparent; }
+.progress { height: 8px; border-radius: var(--r-pill); background: var(--surface-sunken); border: var(--bw) solid var(--border); overflow: hidden; }
+.progress > i { display: block; height: 100%; width: var(--p, 0%); background: var(--c, var(--state-running)); }
+kbd { display: inline-block; min-width: 20px; padding: 0 5px; text-align: center; font-size: var(--fs-11); line-height: 18px; border: var(--bw) solid var(--border-strong); border-bottom-width: 2px; border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text-secondary); }
+.tile { background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-3); min-width: 0; border-top: 2px solid var(--res, var(--border)); }
+.tile .k { font-size: var(--fs-11); letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); display: flex; gap: var(--sp-2); align-items: center; }
+.tile .k i { width: 8px; height: 8px; border-radius: var(--r-xs); background: var(--res); }
+.tile .v { font: var(--fw-medium) var(--fs-20)/1.2 var(--font-mono); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.tile .v small { font-size: var(--fs-12); color: var(--text-muted); font-weight: var(--fw-regular); }
+.tile .d { font: var(--fs-11) var(--font-mono); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.tile svg.ch { display: block; width: 100%; height: 46px; margin-top: var(--sp-2); }
+.tile.unavailable .v { color: var(--text-muted); font-family: var(--font-ui); font-size: var(--fs-14); }
+.ch .grid { stroke: var(--border); stroke-width: 1; }
+.timeline { display: flex; gap: 2px; height: 40px; }
+.seg { flex: var(--w, 1); min-width: 112px; display: flex; flex-direction: column; justify-content: center; padding: 0 var(--sp-2); border-radius: var(--r-sm); background: color-mix(in srgb, var(--c) 18%, transparent); border: var(--bw) solid color-mix(in srgb, var(--c) 45%, transparent); color: var(--text-primary); font-size: var(--fs-11); line-height: 1.3; cursor: pointer; overflow: hidden; }
+.seg b { display: flex; gap: var(--sp-1); align-items: center; font-weight: var(--fw-medium); color: var(--c); font-size: var(--fs-12); } .seg span { font-family: var(--font-mono); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.seg svg.i { width: 12px; height: 12px; }
+.seg.pending { --c: var(--border-strong); border-style: dashed; background: transparent; } .seg[aria-current=true] { box-shadow: 0 0 0 2px var(--focus); }
+.seg.completed { --c: var(--state-completed); } .seg.running { --c: var(--state-running); } .seg.failed { --c: var(--state-failed); }
+.log { background: var(--surface-sunken); border: var(--bw) solid var(--border); border-radius: var(--r-md); font: var(--fs-12)/1.7 var(--font-mono); overflow: hidden; }
+.log > div { display: grid; grid-template-columns: 72px 52px 84px 1fr; gap: var(--sp-3); padding: 0 var(--sp-3); white-space: nowrap; }
+.log > div:hover { background: var(--accent-soft); }
+.log .ts, .log .st { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.log .lv-INFO { color: var(--info); } .log .lv-WARN { color: var(--warning); } .log .lv-ERROR { color: var(--danger); } .log .lv-DEBUG { color: var(--text-muted); }
+.log .why { grid-column: 4; color: var(--text-secondary); white-space: normal; font-family: var(--font-ui); padding-bottom: var(--sp-1); }
+.log .why b { color: var(--text-primary); }
+.log .warn { background: var(--warning-soft); } .log .error { background: var(--danger-soft); }
+.log.jobs > div { grid-template-columns: 72px 72px 52px 84px 1fr; } .log.jobs .why { grid-column: 5; }
+.log.narrow > div { grid-template-columns: 64px 48px 1fr; white-space: normal; } .log.narrow .why { grid-column: 3; }
+.modal { width: 460px; max-width: 100%; background: var(--surface-raised); border: var(--bw) solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-3); }
+.modal > header { padding: var(--sp-4) var(--sp-4) 0; font: var(--fw-semibold) var(--fs-16) var(--font-ui); display: flex; gap: var(--sp-2); align-items: center; }
+.modal > header svg.i { color: var(--danger); }
+.modal > div { padding: var(--sp-3) var(--sp-4); color: var(--text-secondary); font-size: var(--fs-13); }
+.modal > div b { color: var(--text-primary); }
+.modal > footer { padding: var(--sp-3) var(--sp-4); display: flex; justify-content: flex-end; gap: var(--sp-2); border-top: var(--bw) solid var(--border); }
+.drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 520px; background: var(--surface-raised); border-left: var(--bw) solid var(--border); box-shadow: var(--shadow-3); z-index: var(--z-drawer); display: flex; flex-direction: column; }
+.state { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: var(--sp-2); padding: var(--sp-6) var(--sp-4); border: var(--bw) dashed var(--border-strong); border-radius: var(--r-md); }
+.state > svg.i { width: 28px; height: 28px; color: var(--text-muted); } .state b { font-size: var(--fs-14); } .state p { margin: 0; font-size: var(--fs-12); color: var(--text-secondary); }
+.state.err { border-style: solid; border-color: color-mix(in srgb, var(--danger) 50%, transparent); background: var(--danger-soft); } .state.err > svg.i { color: var(--danger); }
+.skeleton { display: inline-block; height: 12px; border-radius: var(--r-sm); background: linear-gradient(90deg, var(--surface-raised) 25%, var(--border) 50%, var(--surface-raised) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+.tip { position: absolute; padding: var(--sp-1) var(--sp-2); background: var(--text-primary); color: var(--bg); border-radius: var(--r-sm); font-size: var(--fs-12); box-shadow: var(--shadow-2); z-index: var(--z-tooltip); max-width: 280px; }
+
+/* ============================================================================ SCR-01 shell (approved v1, unchanged) */
+.frame { position: relative; width: 1280px; background: var(--bg); color: var(--text-primary); border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); overflow: hidden; }
+.frame.compact { width: 1024px; }
+.shell { display: grid; grid-template-columns: 216px 1fr; grid-template-rows: 48px 1fr 28px; height: 100%; }
+.shell.rail { grid-template-columns: 56px 1fr; }
+.side { grid-row: 1 / 3; display: flex; flex-direction: column; gap: 2px; padding: var(--sp-3) var(--sp-2); background: var(--surface); border-right: var(--bw) solid var(--border); }
+.brand { display: flex; align-items: center; gap: var(--sp-2); height: var(--h-sm); padding: 0 var(--sp-2); margin-bottom: var(--sp-4); font-weight: var(--fw-semibold); font-size: var(--fs-14); } .brand svg.i { width: 18px; height: 18px; color: var(--accent); }
+.group { margin: var(--sp-3) var(--sp-2) var(--sp-1); font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
+.nav { display: flex; align-items: center; gap: var(--sp-2); height: var(--h-md); padding: 0 var(--sp-2); border-radius: var(--r-sm); color: var(--text-secondary); font-weight: var(--fw-medium); }
+.nav[aria-current=page] { background: var(--accent-soft); color: var(--text-primary); box-shadow: inset 2px 0 0 var(--accent); } .nav kbd { margin-left: auto; }
+.top { grid-column: 2; display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-4); background: var(--bg); border-bottom: var(--bw) solid var(--border); }
+.crumbs { display: flex; align-items: center; gap: var(--sp-1); color: var(--text-muted); } .crumbs b { color: var(--text-primary); font-weight: var(--fw-semibold); } .crumbs svg.i { width: 12px; height: 12px; } .crumbs .mono { color: var(--text-primary); font-size: var(--fs-12); }
+.spacer { flex: 1; }
+.jobind { display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--h-md); padding: 0 var(--sp-2) 0 var(--sp-1); border: var(--bw) solid var(--border); border-radius: var(--r-pill); background: var(--surface); font: var(--fs-12) var(--font-ui); } .jobind .stage { color: var(--text-secondary); } .jobind svg.i { color: var(--text-muted); } .jobind .progress { height: 6px; width: 80px; }
+.jobind.idle { background: transparent; color: var(--text-secondary); }
+.status { grid-column: 1 / 3; display: flex; align-items: stretch; background: var(--surface); border-top: var(--bw) solid var(--border); font: var(--fs-11) var(--font-mono); color: var(--text-secondary); }
+.m { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); border-right: var(--bw) solid var(--border); white-space: nowrap; } .m .sq { width: 8px; height: 8px; border-radius: var(--r-xs); background: var(--res); } .m b { color: var(--text-primary); font-weight: var(--fw-medium); } .m small { color: var(--text-muted); }
+.conn { margin-left: auto; border-right: 0; border-left: var(--bw) solid var(--border); color: var(--text-muted); } .conn .live { color: var(--success); display: inline-flex; gap: var(--sp-1); align-items: center; }
+
+/* ============================================================================ SCR-04 (tokens only) */
+.content { grid-column: 2; position: relative; overflow: hidden; padding: var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); background: var(--bg); }
+.jhead { display: flex; align-items: center; gap: var(--sp-3); }
+.jhead h1 { margin: 0; font: var(--fw-semibold) var(--fs-20)/var(--lh-tight) var(--font-mono); }
+.jhead .sub { color: var(--text-muted); font-size: var(--fs-12); white-space: nowrap; } .jhead .sub .mono { color: var(--text-secondary); }
+.activity { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--surface); border: var(--bw) solid var(--border); border-left: 3px solid var(--c, var(--state-running)); border-radius: var(--r-md); }
+.activity .msg { font: var(--fw-medium) var(--fs-14) var(--font-mono); color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.activity .msg svg.i { color: var(--state-running); vertical-align: -2px; margin-right: var(--sp-1); }
+.stage-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: var(--r-xs); font: var(--fs-12) var(--font-mono); color: var(--text-secondary); border: var(--bw) solid var(--border); background: var(--surface-raised); flex: none; }
+.prog { display: grid; grid-template-columns: 1fr 48px 220px 140px; gap: var(--sp-4); align-items: center; font: var(--fs-12) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.prog b { color: var(--text-primary); font-weight: var(--fw-medium); } .prog .r { text-align: right; }
+.res { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--sp-2); }
+.logbox { display: flex; flex-direction: column; min-height: 0; flex: 1; border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface); overflow: hidden; }
+.loghead { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: var(--bw) solid var(--border); }
+.loghead h2 { margin: 0; font-size: var(--fs-13); font-weight: var(--fw-semibold); }
+.logbox .log { border: 0; border-radius: 0; flex: 1; }
+.group-btns { display: inline-flex; } .group-btns .btn { border-radius: 0; margin-left: -1px; } .group-btns .btn:first-child { border-radius: var(--r-sm) 0 0 var(--r-sm); margin-left: 0; } .group-btns .btn:last-child { border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.failure { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3) var(--sp-4); background: var(--danger-soft); border: var(--bw) solid color-mix(in srgb, var(--danger) 50%, transparent); border-left: 3px solid var(--danger); border-radius: var(--r-md); }
+.failure > svg.i { color: var(--danger); width: 18px; height: 18px; margin-top: 2px; }
+.failure h2 { margin: 0; font-size: var(--fs-14); font-weight: var(--fw-semibold); display: flex; align-items: center; gap: var(--sp-2); }
+.failure p { margin: var(--sp-1) 0 0; font-size: var(--fs-13); color: var(--text-secondary); } .failure p b { color: var(--text-primary); }
+.kv { display: grid; grid-template-columns: 110px 1fr; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-12); } .kv > span:nth-child(odd) { color: var(--text-muted); } .kv .mono { color: var(--text-primary); }
+.dhead { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-bottom: var(--bw) solid var(--border); } .dhead h2 { margin: 0; font: var(--fw-semibold) var(--fs-16) var(--font-mono); }
+.dbody { padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); overflow: hidden; }
+.chartbox { background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-3); }
+.chartbox svg { display: block; width: 100%; height: 100px; }
+.legend-s { display: flex; gap: var(--sp-4); font-size: var(--fs-11); color: var(--text-secondary); margin-bottom: var(--sp-1); } .legend-s i { display: inline-block; width: 10px; height: 2px; margin-right: var(--sp-1); vertical-align: middle; background: var(--c); } .legend-s i.dash { background: repeating-linear-gradient(to right, var(--c) 0 4px, transparent 4px 7px); }
+.note { font-size: var(--fs-12); color: var(--text-muted); margin: 0; }
+.scrim { position: absolute; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: var(--z-modal); }
+
+/* ============================================================================ document chrome */
+.doc { max-width: 1340px; margin: 0 auto; padding: var(--sp-6) var(--sp-8) var(--sp-16); }
+.doc > header { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) 0; margin-bottom: var(--sp-4); background: var(--bg); border-bottom: var(--bw) solid var(--border); }
+.doc > header h1 { font-size: var(--fs-20); line-height: var(--lh-tight); margin: 0; }
+.doc > h2 { font-size: var(--fs-16); margin: var(--sp-10) 0 var(--sp-2); }
+.doc > p, .doc li { color: var(--text-secondary); max-width: 92ch; }
+.cap { font-size: var(--fs-12); color: var(--text-muted); margin: var(--sp-2) 0 0; max-width: 1280px; }
+.n { position: absolute; z-index: var(--z-tooltip); width: 20px; height: 20px; border-radius: var(--r-pill); background: var(--text-primary); color: var(--bg); font: var(--fw-semibold) var(--fs-11)/20px var(--font-ui); text-align: center; box-shadow: 0 0 0 2px var(--accent); }
+body.no-notes .n { display: none; }
+table.legend { width: 1280px; border-collapse: collapse; margin-top: var(--sp-3); background: var(--surface); border: var(--bw) solid var(--border); }
+.legend th, .legend td { text-align: left; vertical-align: top; padding: var(--sp-2) var(--sp-3); border-bottom: var(--bw) solid var(--border); font-size: var(--fs-12); }
+.legend th { font-size: var(--fs-11); text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); background: var(--surface-raised); }
+.legend td .n { position: static; display: inline-block; }
+.changes { background: var(--surface); border: var(--bw) solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); max-width: 1280px; } .changes li { color: var(--text-primary); margin: var(--sp-1) 0; }
+
+/* ============================================================================ SCR-04 v2 additions (tokens only)
+   Data-viz categorical 1 and 2 copied unchanged from design system v1 (train = cat-1, validation = cat-2). */
+:root { --cat-1: #5aa9f5; --cat-2: #f29e4c; }
+[data-theme="light"] { --cat-1: #1f6fc4; --cat-2: #b0560a; }
+.pill.paused { --c: var(--state-paused); } .pill.stalled { --c: var(--state-stalled); }
+.jhead .sub .why { color: var(--text-secondary); }
+.epochs { display: flex; gap: 3px; height: 34px; }
+.ep { flex: 1; min-width: 30px; position: relative; border-radius: var(--r-sm); display: flex; align-items: flex-end; padding: 2px 5px; font: var(--fs-11) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-secondary); background: color-mix(in srgb, var(--c) 18%, transparent); border: var(--bw) solid color-mix(in srgb, var(--c) 45%, transparent); }
+.ep.completed { --c: var(--state-completed); } .ep.running { --c: var(--state-running); color: var(--text-primary); border-width: 2px; } .ep.pending { --c: var(--state-queued); background: transparent; border-style: dashed; }
+.ep .ck { position: absolute; top: -5px; right: -4px; width: 9px; height: 9px; transform: rotate(45deg); border: var(--bw) solid var(--text-secondary); background: var(--bg); }
+.ep .ck.kept { background: var(--text-primary); border-color: var(--text-primary); }
+.ep.gap { --c: var(--state-paused); flex: 0 0 52px; border-style: dashed; justify-content: center; align-items: center; color: var(--c); }
+.eplegend { display: flex; gap: var(--sp-4); font-size: var(--fs-11); color: var(--text-muted); }
+.eplegend .ck { display: inline-block; width: 8px; height: 8px; transform: rotate(45deg); border: var(--bw) solid var(--text-secondary); margin-right: var(--sp-2); }
+.eplegend .ck.kept { background: var(--text-primary); border-color: var(--text-primary); }
+.tcharts { display: grid; grid-template-columns: 2fr 2fr 1fr 1fr 1fr; gap: var(--sp-2); }
+.tchart { background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-3); min-width: 0; }
+.tchart .k { font-size: var(--fs-11); letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); display: flex; gap: var(--sp-2); align-items: center; }
+.tchart .k .spacer { flex: 1; }
+.tchart .v { font: var(--fw-medium) var(--fs-20)/1.2 var(--font-mono); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.tchart .d { font: var(--fs-11) var(--font-mono); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.tchart .d b { color: var(--text-secondary); font-weight: var(--fw-medium); }
+.tchart svg.ch { display: block; width: 100%; height: 58px; margin-top: var(--sp-2); }
+.tchart svg .grid, .tile svg .grid { stroke: var(--border); stroke-width: 1; }
+.series { display: flex; gap: var(--sp-3); font-size: var(--fs-11); color: var(--text-secondary); }
+.series i { display: inline-block; width: 10px; height: 2px; margin-right: var(--sp-1); vertical-align: middle; background: var(--c); }
+.series i.dot { width: 6px; height: 6px; border-radius: var(--r-pill); }
+.banner { display: flex; gap: var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); background: color-mix(in srgb, var(--c) 12%, transparent); border: var(--bw) solid color-mix(in srgb, var(--c) 45%, transparent); border-left: 3px solid var(--c); border-radius: var(--r-md); }
+.banner.paused { --c: var(--state-paused); } .banner.stalled { --c: var(--state-stalled); }
+.banner > svg.i { color: var(--c); width: 18px; height: 18px; flex: none; }
+.banner h2 { margin: 0; font-size: var(--fs-14); font-weight: var(--fw-semibold); }
+.banner p { margin: 2px 0 0; font-size: var(--fs-13); color: var(--text-secondary); } .banner p b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.bench { display: grid; grid-template-columns: 48px 1fr 120px; gap: var(--sp-2) var(--sp-3); align-items: center; font: var(--fs-12) var(--font-mono); color: var(--text-secondary); max-width: 640px; }
+.bench b { color: var(--text-primary); font-weight: var(--fw-medium); }
+/* Approved at SCR-04's G3 (2026-11-17), in the built app since, missing from the v1 mockups:
+   in light, state-coloured text on its own tint is mixed 80 % toward text-primary. */
+[data-theme="light"] .pill, [data-theme="light"] .seg b, [data-theme="light"] .ep.gap { color: color-mix(in srgb, var(--c) 80%, var(--text-primary)); }
+/* PROPOSED in this step, for the owner's approval (a design-system extension):
+   in light, a semantic badge's text on its own soft tint gets the same mix, and labels on a
+   tinted panel use text-secondary, as on tinted log rows. Measured: error badge 3.86 → 5.03:1,
+   failure-panel labels 4.48 → 6.19:1. */
+[data-theme="light"] .badge.err { color: color-mix(in srgb, var(--danger) 80%, var(--text-primary)); }
+[data-theme="light"] .badge.warn { color: color-mix(in srgb, var(--warning) 80%, var(--text-primary)); }
+[data-theme="light"] .badge.info { color: color-mix(in srgb, var(--info) 80%, var(--text-primary)); }
+[data-theme="light"] .badge.ok { color: color-mix(in srgb, var(--success) 80%, var(--text-primary)); }
+[data-theme="light"] .failure .kv > span:nth-child(odd) { color: var(--text-secondary); }
+
+/* ============================================================================ SCR-04 fine-tuning additions (M14, tokens only)
+   Series: validation loss = categorical 2 (dots joined by a dashed line, as SCR-04 v2); the base's
+   validation loss = text-secondary, long dashes; training loss = categorical 1. Image placeholders
+   reuse SCR-12 Generate's (approved 2026-12-04). */
+.ft-tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--sp-2); }
+.ft-tiles .tchart .v { font-size: var(--fs-16); }
+.ft-tiles .tchart .k { white-space: nowrap; letter-spacing: .04em; }
+.ft-tiles .tchart .d { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ft-noisy { display: inline-flex; align-items: center; gap: 2px; height: 16px; padding: 0 3px; border-radius: var(--r-xs); border: var(--bw) solid var(--border); font: var(--fs-11) var(--font-ui); letter-spacing: 0; text-transform: none; color: var(--text-secondary); }
+.ft-main { display: grid; grid-template-columns: 1fr 560px; gap: var(--sp-2); }
+.ft-charts { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.ft-charts .tchart svg.ch.big { height: 132px; }
+.ft-charts .tchart svg.ch.small { height: 44px; }
+.ft-axis { display: flex; justify-content: space-between; font: var(--fs-11) var(--font-mono); color: var(--text-muted); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.series i.base { background: repeating-linear-gradient(to right, var(--text-secondary) 0 6px, transparent 6px 9px); }
+.ft-samples { background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.ft-samples .k { font-size: var(--fs-11); letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); display: flex; gap: var(--sp-2); align-items: center; }
+.ft-samples .k b { font: var(--fw-medium) var(--fs-12) var(--font-mono); letter-spacing: 0; text-transform: none; color: var(--text-primary); }
+.ft-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); }
+.ft-img { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ft-img .ph { width: 100%; aspect-ratio: 1; border-radius: var(--r-sm); border: var(--bw) solid var(--border); background: radial-gradient(circle at 70% 30%, var(--c1), transparent 55%), linear-gradient(160deg, var(--a), var(--b)); }
+.ft-img .ph.wait { background: var(--surface-sunken); border-style: dashed; border-color: var(--border-strong); display: grid; place-items: center; color: var(--text-muted); }
+.ft-img .cap { margin: 0; font-size: var(--fs-11); color: var(--text-secondary); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ft-slider { display: grid; grid-template-columns: auto 1fr auto; gap: var(--sp-3); align-items: center; font: var(--fs-11) var(--font-mono); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ft-track { position: relative; height: 22px; }
+.ft-track::before { content: ""; position: absolute; left: 0; right: 0; top: 10px; height: 2px; border-radius: var(--r-pill); background: var(--border-strong); }
+.ft-track .fill { position: absolute; left: 0; top: 10px; height: 2px; width: var(--p); background: var(--accent); border-radius: var(--r-pill); }
+.ft-track .tick { position: absolute; top: 7px; width: 2px; height: 8px; margin-left: -1px; background: var(--border-strong); left: var(--p); }
+.ft-track .thumb { position: absolute; top: 3px; left: var(--p); width: 16px; height: 16px; margin-left: -8px; border-radius: var(--r-pill); background: var(--surface-raised); border: 2px solid var(--accent); box-shadow: 0 0 0 3px var(--focus); }
+.ft-track .lbl { position: absolute; top: 20px; transform: translateX(-50%); left: var(--p); font-size: var(--fs-11); color: var(--text-muted); }
+.ft-slider b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.ft-result { display: flex; gap: var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); background: var(--surface); border: var(--bw) solid var(--border); border-left: 3px solid var(--state-completed); border-radius: var(--r-md); }
+.ft-result > svg.i { color: var(--state-completed); width: 18px; height: 18px; flex: none; }
+.ft-result h2 { margin: 0; font-size: var(--fs-14); font-weight: var(--fw-semibold); }
+.ft-result p { margin: 2px 0 0; font-size: var(--fs-13); color: var(--text-secondary); } .ft-result p b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.ft-result .acts { margin-left: auto; display: flex; gap: var(--sp-2); flex: none; }
+.ft-empty { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); height: 100%; min-height: 120px; border: var(--bw) dashed var(--border-strong); border-radius: var(--r-md); color: var(--text-muted); font-size: var(--fs-12); }
+/* the export and import jobs */
+.ft-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.ft-card { background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.ft-card h2 { margin: 0; font-size: var(--fs-13); font-weight: var(--fw-semibold); display: flex; align-items: center; gap: var(--sp-2); }
+.ft-card h2 .spacer { flex: 1; }
+.ft-card p { margin: 0; font-size: var(--fs-12); color: var(--text-secondary); }
+.ft-card ol { margin: 0; padding-left: var(--sp-5); font-size: var(--fs-12); color: var(--text-secondary); line-height: 1.6; }
+.ft-card ol b, .ft-card p b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.ft-card code, .ft-checks code { font: var(--fs-11) var(--font-mono); color: var(--text-primary); background: var(--surface-sunken); border: var(--bw) solid var(--border); border-radius: var(--r-xs); padding: 0 3px; }
+.ft-bundle { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-4); background: var(--surface); border: var(--bw) solid var(--border); border-left: 3px solid var(--state-completed); border-radius: var(--r-md); }
+.ft-bundle > svg.i { width: 22px; height: 22px; color: var(--state-completed); flex: none; }
+.ft-bundle .name { font: var(--fw-medium) var(--fs-14) var(--font-mono); }
+.ft-bundle .meta { font: var(--fs-12) var(--font-mono); color: var(--text-muted); font-variant-numeric: tabular-nums; } .ft-bundle .meta b { color: var(--text-secondary); font-weight: var(--fw-medium); }
+.ft-bundle .acts { margin-left: auto; display: flex; gap: var(--sp-2); align-items: center; }
+.ft-next { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: var(--bw) solid color-mix(in srgb, var(--info) 45%, transparent); background: var(--info-soft); border-radius: var(--r-md); font-size: var(--fs-13); color: var(--text-primary); }
+.ft-next svg.i { color: var(--info); flex: none; }
+.ft-next b { font-weight: var(--fw-semibold); }
+.ft-held { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-3); font: var(--fs-12) var(--font-mono); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.ft-held span:nth-child(even) { text-align: right; color: var(--text-muted); }
+.ft-checks { list-style: none; margin: 0; padding: 0; border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface); overflow: hidden; }
+.ft-checks li { display: grid; grid-template-columns: 20px 132px 88px 1fr; gap: var(--sp-3); align-items: start; padding: 6px var(--sp-3); border-bottom: var(--bw) solid var(--border); font-size: var(--fs-12); }
+.ft-checks li:last-child { border-bottom: 0; }
+.ft-checks li, .ft-card li { max-width: none; }
+.ft-checks svg.i { width: 14px; height: 14px; margin-top: 1px; }
+.ft-checks .code { font-family: var(--font-mono); color: var(--text-primary); }
+.ft-checks .rs { font-weight: var(--fw-medium); }
+.ft-checks .what { color: var(--text-secondary); }
+.ft-checks .pass svg.i, .ft-checks .pass .rs { color: var(--success); }
+.ft-checks .fail { background: var(--danger-soft); }
+.ft-checks .fail svg.i, .ft-checks .fail .rs { color: var(--danger); }
+.ft-checks .fail .what b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.ft-checks .skip svg.i, .ft-checks .skip .rs, .ft-checks .skip .code, .ft-checks .skip .what { color: var(--text-muted); }
+.ft-checks .run svg.i, .ft-checks .run .rs { color: var(--state-running); }
+.ft-smoke { display: grid; grid-template-columns: 176px 1fr; gap: var(--sp-4); align-items: start; }
+.ft-smoke .ph { width: 176px; aspect-ratio: 1; border-radius: var(--r-md); border: var(--bw) solid var(--border); background: radial-gradient(circle at 70% 30%, var(--c1), transparent 55%), linear-gradient(160deg, var(--a), var(--b)); }
+.ft-link { color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 2px; font-family: var(--font-mono); }
+[data-theme="light"] .ft-checks .pass svg.i, [data-theme="light"] .ft-checks .pass .rs { color: color-mix(in srgb, var(--success) 80%, var(--text-primary)); }
+[data-theme="light"] .ft-checks .fail svg.i, [data-theme="light"] .ft-checks .fail .rs { color: color-mix(in srgb, var(--danger) 80%, var(--text-primary)); }
+/* 1024 */
+.compact .ft-tiles { grid-template-columns: repeat(3, 1fr); }
+.compact .ft-main { grid-template-columns: 1fr; }
+</content>
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 16 16"><path d="M5.5 3.5v9l7-4.5z" fill="currentColor"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+  <symbol id="i-ban" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M3.8 3.8l8.4 8.4"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 2.5l6 10.5H2zM8 6.5v3M8 11.2v.3"/></symbol>
+  <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v4M8 5v.3"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 16 16"><path d="M8 2.5l6 3-6 3-6-3zM2 8.5l6 3 6-3M2 11.5l6 3 6-3"/></symbol>
+  <symbol id="i-db" viewBox="0 0 16 16"><ellipse cx="8" cy="4" rx="5" ry="1.8"/><path d="M3 4v8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V4M3 8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8"/></symbol>
+  <symbol id="i-list" viewBox="0 0 16 16"><path d="M6 4h7M6 8h7M6 12h7M3 4h.3M3 8h.3M3 12h.3"/></symbol>
+  <symbol id="i-down" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 3v2.5h-2.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.2"/><path d="M3.5 10.5h-1v-8h8v1"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 16 16"><path d="M5.5 3.5v9M10.5 3.5v9" stroke-width="2.2"/></symbol>
+</svg>
+  <symbol id="i-image" viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="1"/><circle cx="6" cy="6.5" r="1.2"/><path d="M2.5 11.5l3.5-3 2.5 2 2-1.5 3 2.5"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 16 16"><path d="M3 13l7-7M9 4.5l2.5 2.5M11 2v2M13.5 4.5h-2M13.5 7.5l-1-1M6.5 2.5l1 1"/></symbol>
+  <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.5v8M4.5 7l3.5 3.5L11.5 7M3 13.5h10"/></symbol>
+  <symbol id="i-package" viewBox="0 0 16 16"><path d="M8 2l5.5 3v6L8 14l-5.5-3V5zM2.5 5L8 8l5.5-3M8 8v6M5.2 3.5l5.5 3"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 16 16"><path d="M8 10.5v-8M4.5 6L8 2.5 11.5 6M3 13.5h10"/></symbol>
+  <symbol id="i-dash" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" stroke-dasharray="2.2 1.8"/><path d="M5.5 8h5"/></symbol>
+</svg>
+<div class="doc">
+<header>
+  <svg class="i" style="width:18px;height:18px;color:var(--accent)"><use href="#i-layers"/></svg>
+  <h1>SCR-04 fine-tuning — the LoRA run, the export job, the import job · hi-fi mockup v1</h1>
+  <span class="badge">Gate 2 · M14</span>
+  <span class="spacer"></span>
+  <button class="btn sm" id="notes" aria-pressed="true">Hide annotations</button>
+  <button class="btn sm" id="theme" aria-pressed="false">Switch to light</button>
+</header>
+
+<p>SCREENS.md v8 §3e (approved 2026-12-04) on top of the approved SCR-04 v2 training view (<span class="mono">SCR-04v2_v1.html</span>), inside the SCR-01 shell, with design system v1's tokens and components only. Requirements: IMG-1.2 (the run), IMG-1.4 (the export and the import), MON-3.1 (the fine-tuning row), REG-1.3 (the registered adapter). Straight to hi-fi, as agreed for M14. Numbers are realistic for coco10k (7,893 train images) at this laptop's measured 0.55 s a step; charts are static SVG here and ECharts in the app.</p>
+
+<div class="changes">
+<b>Decisions made in this step, for review</b>
+<ul>
+<li><b>Timeline:</b> the two stages are SCR-04's existing stage segments (<span class="mono">encode</span>, <span class="mono">lora</span>), not epoch segments: a LoRA run is usually one epoch, so epoch segments would show one long bar. The run's progress is in steps, in the progress row.</li>
+<li><b>Six metric tiles</b> in one row above the charts: validation loss (with the base's beside it), training loss with a <span class="ft-noisy">noisy</span> tag and the reason in its tooltip, learning rate, step time, VRAM headroom, adapter size. They reuse the training chart tile without its sparkline.</li>
+<li><b>Charts:</b> the validation loss is the large chart (categorical 2, dots joined by a dashed line, as in SCR-04 v2); the base's validation loss is a <i>long-dashed text-secondary line</i>, named in the key, so it is not told apart by colour alone. The training loss is the small chart under it (categorical 1).</li>
+<li><b>Samples</b> sit beside the charts (560 px, four 128 px images). The step slider stops only at steps that have samples; step 0 is labelled "base". New component use: the design system's slider, at <span class="mono">--h-sm</span>, no new tokens.</li>
+<li><b>The export and import jobs</b> use the same job page: header, activity, progress, the stage segment, log. Their result goes where a training run shows its charts: a bundle card with <i>Download bundle</i> (primary), the two platforms' steps side by side, and an info strip for the next step. The import shows ADR-0027 rule 12's eight checks as a list with an icon <i>and</i> a word for each (passed, failed, not reached).</li>
+<li><b>New icons:</b> <span class="mono">image</span>, <span class="mono">download</span> and <span class="mono">wand</span> come from SCR-12 Generate (approved); <span class="mono">package</span>, <span class="mono">upload</span> and <span class="mono">dash-circle</span> (not reached) are new, drawn on the same 16 px grid and stroke.</li>
+</ul>
+</div>
+
+<!-- ===================================================================== A -->
+<h2>A · A LoRA run, step 1,200 of 7,893 (dark)</h2>
+<div class="frame" style="height:1010px">
+  <div class="shell">
+    <nav class="side" aria-label="Main">
+      <div class="brand"><svg class="i"><use href="#i-layers"/></svg>Stratal</div>
+      <div class="group">Data</div><a class="nav"><svg class="i"><use href="#i-db"/></svg>Datasets<kbd>g d</kbd></a>
+      <div class="group">Jobs</div><a class="nav" aria-current="page"><svg class="i"><use href="#i-list"/></svg>Jobs<kbd>g j</kbd></a>
+      <div class="group">Models</div><a class="nav"><svg class="i"><use href="#i-package"/></svg>Models<kbd>g m</kbd></a>
+    </nav>
+    <header class="top"><div class="crumbs"><b>Jobs</b><svg class="i"><use href="#i-chevron"/></svg><span class="mono">job_0241</span></div><span class="spacer"></span>
+      <span class="jobind"><span class="pill running"><i class="pulse"></i>Running</span><span class="mono">job_0241</span><span class="stage">lora</span><span class="progress"><i style="--p:15%"></i></span><span class="num">15%</span><svg class="i"><use href="#i-chevron"/></svg></span></header>
+    <main class="content">
+      <div class="jhead"><h1>job_0241</h1><span class="pill running lg" role="status"><i class="pulse"></i>Running</span><span class="sub">train · <span class="mono">Image LoRA</span> on <span class="mono">ds_7d02e9b14c3a</span> (coco10k) · base <span class="mono">sd-1.5@451f4fe</span> · rank 8 · attempt 1 · <span class="mono">12m 51s</span></span><span class="spacer"></span><button class="btn"><svg class="i"><use href="#i-pause"/></svg>Pause</button><button class="btn danger"><svg class="i"><use href="#i-ban"/></svg>Cancel job</button></div>
+      <div class="activity" aria-live="polite"><span class="stage-tag">lora</span><span class="msg"><svg class="i"><use href="#i-play"/></svg>Step 1,200/7,893 · loss 0.1213 · lr 1.0e-4 · rank 8 · fp16 · 8-bit AdamW</span></div>
+      <div class="prog"><span class="progress"><i style="--p:15%"></i></span><b class="r">15%</b><span>step <b>1,200</b> / 7,893 · <b>0.55</b> s/step</span><span class="r">ETA <b>1h 01m</b></span></div>
+      <div class="timeline" role="list" aria-label="Stages">
+        <div class="seg completed" role="listitem" style="--w:1"><b><svg class="i"><use href="#i-check"/></svg>encode · cached</b><span>7,893 + 64 images · 1,412 MB (reused)</span></div>
+        <div class="seg running" role="listitem" aria-current="true" style="--w:3"><b><svg class="i"><use href="#i-play"/></svg>lora · 15%</b><span>step 1,200 / 7,893 · checkpoint at 1,000 kept</span></div>
+      </div>
+      <div class="ft-tiles">
+        <div class="tchart"><div class="k">Validation loss</div><div class="v">0.1104</div><div class="d">base <b>0.1162</b> · −0.0058</div></div>
+        <div class="tchart"><div class="k">Training loss <span class="ft-noisy" title="Noisy: each step draws a new noise level, so single steps vary a lot. A moving average over the last 30 s.">noisy <svg class="i" style="width:10px;height:10px"><use href="#i-info"/></svg></span></div><div class="v">0.1213</div><div class="d">moving average, 30 s</div></div>
+        <div class="tchart"><div class="k">Learning rate</div><div class="v">1.0e-4</div><div class="d">constant</div></div>
+        <div class="tchart"><div class="k">Step time</div><div class="v">0.55 s</div><div class="d">p95 0.61 s · batch 1</div></div>
+        <div class="tchart"><div class="k">VRAM headroom</div><div class="v">1.9 GB</div><div class="d">peak 3.6 of 5.5 GB</div></div>
+        <div class="tchart"><div class="k">Adapter size</div><div class="v">6.4 MB</div><div class="d">3.19 M params · fp16</div></div>
+      </div>
+      <div class="ft-main">
+        <div class="ft-charts">
+          <div class="tchart"><div class="k">Validation loss<span class="spacer"></span><span class="series"><span><i class="dot" style="--c:var(--cat-2)"></i>LoRA</span><span><i class="base"></i>base (step 0)</span></span></div>
+            <svg class="ch big" viewBox="0 0 100 132" preserveAspectRatio="none" role="img" aria-label="Validation loss falls from the base's 0.1162 to 0.1104 at step 1,000"><line class="grid" x1="0" y1="44" x2="100" y2="44"/><line class="grid" x1="0" y1="98" x2="100" y2="98"/><line x1="0" y1="31" x2="100" y2="31" stroke="var(--text-secondary)" stroke-width="1.2" stroke-dasharray="7 4" vector-effect="non-scaling-stroke"/><polyline fill="none" stroke="var(--cat-2)" stroke-width="1.4" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" points="1,31 20,41 40,56 60,76 80,94"/><g fill="var(--cat-2)"><circle cx="1" cy="31" r="1.6"/><circle cx="20" cy="41" r="1.6"/><circle cx="40" cy="56" r="1.6"/><circle cx="60" cy="76" r="1.6"/><circle cx="80" cy="94" r="1.6"/></g></svg>
+            <div class="ft-axis"><span>0</span><span>250</span><span>500</span><span>750</span><span>1,000</span><span>steps · y 0.108–0.118</span></div></div>
+          <div class="tchart"><div class="k">Training loss<span class="ft-noisy">noisy</span><span class="spacer"></span><span class="series"><span><i style="--c:var(--cat-1)"></i>moving average</span></span></div>
+            <svg class="ch small" viewBox="0 0 100 44" preserveAspectRatio="none" role="img" aria-label="Training loss, noisy, between 0.11 and 0.14"><line class="grid" x1="0" y1="22" x2="100" y2="22"/><polyline fill="none" stroke="var(--cat-1)" stroke-width="1.2" vector-effect="non-scaling-stroke" points="0,14 4,26 8,18 12,30 16,12 20,24 24,20 28,33 32,16 36,27 40,22 44,31 48,15 52,25 56,19 60,29 64,21 68,34 72,17 76,26 80,23 84,30 88,20 92,27 96,24"/></svg></div>
+        </div>
+        <section class="ft-samples" aria-label="Samples">
+          <div class="k">Samples<span class="spacer" style="flex:1"></span>at step <b>1,000</b> · seed 0 · 25 steps</div>
+          <div class="ft-row">
+            <div class="ft-img"><div class="ph" role="img" aria-label="Sample at step 1,000: a man riding a wave on top of a surfboard" style="--a:var(--res-cpu);--b:var(--surface-sunken);--c1:var(--res-ram)"></div><span class="cap">A man riding a wave on top of a surfboard.</span></div>
+            <div class="ft-img"><div class="ph" role="img" aria-label="Sample: a plate of food with broccoli and rice" style="--a:var(--res-gpu);--b:var(--surface-sunken);--c1:var(--res-vram)"></div><span class="cap">A plate of food with broccoli and rice.</span></div>
+            <div class="ft-img"><div class="ph" role="img" aria-label="Sample: a giraffe standing next to a tree in a field" style="--a:var(--res-vram);--b:var(--surface-sunken);--c1:var(--res-gpu)"></div><span class="cap">A giraffe standing next to a tree in a field.</span></div>
+            <div class="ft-img"><div class="ph" role="img" aria-label="Sample: a red double-decker bus driving down a city street" style="--a:var(--res-temp);--b:var(--surface-sunken);--c1:var(--res-cpu)"></div><span class="cap">A red double-decker bus driving down a city street.</span></div>
+          </div>
+          <div class="ft-slider"><span>Step</span>
+            <div class="ft-track" role="slider" aria-label="Sample step" aria-valuemin="0" aria-valuemax="1000" aria-valuenow="1000" aria-valuetext="step 1,000" tabindex="0"><i class="fill" style="--p:100%"></i><i class="tick" style="--p:0%"></i><i class="tick" style="--p:50%"></i><i class="tick" style="--p:100%"></i><i class="thumb" style="--p:100%"></i></div>
+            <span><b>1,000</b> · next at 1,500</span></div>
+          <div class="ft-axis" style="padding:0 140px 0 36px"><span>0 · base</span><span>500</span><span>1,000</span></div>
+        </section>
+      </div>
+      <div class="res">
+        <div class="tile" style="--res:var(--res-cpu)"><div class="k"><i></i>CPU</div><div class="v">9<small>%</small></div><div class="d">encoded: no loader</div></div>
+        <div class="tile" style="--res:var(--res-ram)"><div class="k"><i></i>RAM</div><div class="v">5.2<small> / 9.7 GB</small></div><div class="d">job RSS 2.3 GB</div></div>
+        <div class="tile" style="--res:var(--res-gpu)"><div class="k"><i></i>GPU</div><div class="v">97<small>%</small></div><div class="d">memory controller 61%</div></div>
+        <div class="tile" style="--res:var(--res-vram)"><div class="k"><i></i>VRAM</div><div class="v">3.9<small> / 6.0 GB</small></div><div class="d">torch alloc 2.9 · rsv 3.6</div></div>
+        <div class="tile" style="--res:var(--res-temp)"><div class="k"><i></i>GPU temp · power</div><div class="v">74<small> °C</small></div><div class="d">48 W · pauses at 83 °C</div></div>
+      </div>
+      <section class="logbox" aria-label="Activity log">
+        <div class="loghead"><h2>Activity</h2><span class="group-btns"><button class="btn sm" aria-pressed="true">This job</button><button class="btn sm">All jobs</button></span><span class="select">Level: INFO and above<svg class="i"><use href="#i-down"/></svg></span><span class="spacer"></span><button class="btn sm ghost"><svg class="i"><use href="#i-pause"/></svg>Auto-scroll on</button></div>
+        <div class="log" role="log" aria-live="polite">
+          <div><span class="ts">15:04:12</span><span class="lv-INFO">INFO</span><span class="st">lora</span><span>Step 1,200/7,893 · loss 0.1213</span></div>
+          <div><span class="ts">15:02:21</span><span class="lv-INFO">INFO</span><span class="st">lora</span><span>Samples at step 1,000: 4 images</span></div>
+          <div><span class="ts">15:02:14</span><span class="lv-INFO">INFO</span><span class="st">lora</span><span>Validation loss 0.1104 (base 0.1162) at step 1,000</span></div>
+          <div><span class="ts">15:02:10</span><span class="lv-INFO">INFO</span><span class="st">lora</span><span>Step 1,000/7,893 · saving adapter (19.3 MB, 212 ms)</span></div>
+          <div><span class="ts">14:52:47</span><span class="lv-INFO">INFO</span><span class="st">lora</span><span>Gradient checkpointing on · fp16 · 8-bit AdamW · 3.19 M trainable parameters · 1 epoch(s), 7,893 steps, 7,893 updates</span></div>
+          <div><span class="ts">14:52:31</span><span class="lv-INFO">INFO</span><span class="st">lora</span><span>Loaded base SD 1.5 UNet + LoRA rank 8 to GPU (1.8 GB, 6.2 s) · VRAM 0.4 → 2.2 GB</span></div>
+        </div>
+      </section>
+    </main>
+    <footer class="status"><span class="m" style="--res:var(--res-cpu)"><i class="sq"></i>CPU <b>9%</b></span><span class="m" style="--res:var(--res-ram)"><i class="sq"></i>RAM <b>5.2</b><small>/ 9.7 GB</small></span><span class="m" style="--res:var(--res-gpu)"><i class="sq"></i>GPU <b>97%</b></span><span class="m" style="--res:var(--res-vram)"><i class="sq"></i>VRAM <b>3.9</b><small>/ 6.0 GB</small></span><span class="m" style="--res:var(--res-temp)"><i class="sq"></i>GPU <b>74 °C</b></span><span class="m conn"><span class="live"><svg class="i" style="width:12px;height:12px"><use href="#i-check"/></svg>live</span>· 1 s</span></footer>
+  </div>
+  <span class="n" style="left:226px;top:66px">1</span>
+  <span class="n" style="left:226px;top:112px">2</span>
+  <span class="n" style="left:226px;top:150px">3</span>
+  <span class="n" style="left:226px;top:184px">4</span>
+  <span class="n" style="left:226px;top:236px">5</span>
+  <span class="n" style="left:226px;top:316px">6</span>
+  <span class="n" style="left:690px;top:316px">7</span>
+  <span class="n" style="left:226px;top:610px">8</span>
+  <span class="n" style="left:226px;top:690px">9</span>
+</div>
+<table class="legend">
+<tr><th></th><th>Region</th><th>Shows</th><th>Fed by</th><th>Updates</th></tr>
+<tr><td><span class="n">1</span></td><td>Header</td><td>Job, state pill, "Image LoRA" on the split version (the dataset's slug), the base and its revision, rank, attempt, elapsed; Pause and Cancel as in SCR-04 v2</td><td><span class="mono">GET /jobs/{id}</span>, <span class="mono">job</span> messages; <span class="mono">POST /jobs/{id}/pause</span>, <span class="mono">/cancel</span></td><td>live</td></tr>
+<tr><td><span class="n">2</span></td><td>Activity line</td><td>The latest <span class="mono">train</span> message with the run's fixed facts (MON-1.2, MON-3.1)</td><td>events, substage <span class="mono">train</span></td><td>live</td></tr>
+<tr><td><span class="n">3</span></td><td>Progress</td><td>Steps, epoch, seconds a step, ETA (from the median step time); fixed columns</td><td>stage <span class="mono">step</span>, <span class="mono">total</span>; metric <span class="mono">update_s</span></td><td>live</td></tr>
+<tr><td><span class="n">4</span></td><td>Stages</td><td><span class="mono">encode</span>, then <span class="mono">lora</span>. A cache hit says "cached" and the cache message; the <span class="mono">lora</span> segment names the kept checkpoint (RUN-1.3)</td><td>the job's stages (<span class="mono">cache_hit</span>); events, substages <span class="mono">cache</span>, <span class="mono">checkpoint</span></td><td>live</td></tr>
+<tr><td><span class="n">5</span></td><td>Metric tiles</td><td>Validation loss and the base's (step 0), training loss (moving average, tagged <i>noisy</i>, the reason in a tooltip), learning rate, step time, VRAM headroom against the 0.85 cap, adapter size and trainable parameters</td><td>metrics <span class="mono">val_loss</span>, <span class="mono">base_val_loss</span>, <span class="mono">loss</span>, <span class="mono">learning_rate</span>, <span class="mono">update_s</span>, <span class="mono">vram_headroom_mb</span>, <span class="mono">trainable_parameters</span></td><td>live, ≤ 1 s</td></tr>
+<tr><td><span class="n">6</span></td><td>Charts</td><td>Validation loss over steps (large) with the base dashed; training loss below (small). Each has a table view (RUN-1.8)</td><td><span class="mono">GET /jobs/{id}/history</span>, then events</td><td>live</td></tr>
+<tr><td><span class="n">7</span></td><td>Samples</td><td>The 4 fixed prompts at the latest sample step; the slider steps back through earlier ones to 0 (the base). An image opens SCR-12's full-size viewer, read-only</td><td><span class="mono">GET /jobs/{id}/samples</span> <i>planned</i> (lists <span class="mono">samples/step-&lt;n&gt;/</span>); substage <span class="mono">samples</span> adds a step</td><td>on each sample step</td></tr>
+<tr><td><span class="n">8</span></td><td>Resources</td><td>As SCR-04 v2; CPU says there is no loader (the images are encoded)</td><td><span class="mono">sample</span> messages</td><td>live, 1 s</td></tr>
+<tr><td><span class="n">9</span></td><td>Activity log</td><td>As SCR-04 v2: load, setup, validation, checkpoint, sample, pause, resume and register lines, in the stage's own words</td><td>events</td><td>live</td></tr>
+</table>
+
+<h2>A · in light</h2>
+<div data-theme="light" style="width:max-content">
+<div class="frame" style="height:560px">
+  <div class="shell">
+    <nav class="side"><div class="brand"><svg class="i"><use href="#i-layers"/></svg>Stratal</div><div class="group">Jobs</div><a class="nav" aria-current="page"><svg class="i"><use href="#i-list"/></svg>Jobs<kbd>g j</kbd></a></nav>
+    <header class="top"><div class="crumbs"><b>Jobs</b><svg class="i"><use href="#i-chevron"/></svg><span class="mono">job_0241</span></div></header>
+    <main class="content">
+      <div class="jhead"><h1>job_0241</h1><span class="pill running lg"><i class="pulse"></i>Running</span><span class="sub">train · <span class="mono">Image LoRA</span> on <span class="mono">ds_7d02e9b14c3a</span> (coco10k)</span><span class="spacer"></span><button class="btn"><svg class="i"><use href="#i-pause"/></svg>Pause</button><button class="btn danger"><svg class="i"><use href="#i-ban"/></svg>Cancel job</button></div>
+      <div class="timeline"><div class="seg completed" style="--w:1"><b><svg class="i"><use href="#i-check"/></svg>encode · cached</b><span>7,893 + 64 images · 1,412 MB (reused)</span></div><div class="seg running" style="--w:3"><b><svg class="i"><use href="#i-play"/></svg>lora · 15%</b><span>step 1,200 / 7,893</span></div></div>
+      <div class="ft-tiles">
+        <div class="tchart"><div class="k">Validation loss</div><div class="v">0.1104</div><div class="d">base <b>0.1162</b></div></div>
+        <div class="tchart"><div class="k">Training loss <span class="ft-noisy">noisy</span></div><div class="v">0.1213</div><div class="d">moving average</div></div>
+        <div class="tchart"><div class="k">Learning rate</div><div class="v">1.0e-4</div><div class="d">constant</div></div>
+        <div class="tchart"><div class="k">Step time</div><div class="v">0.55 s</div><div class="d">p95 0.61 s</div></div>
+        <div class="tchart"><div class="k">VRAM headroom</div><div class="v">1.9 GB</div><div class="d">peak 3.6 of 5.5 GB</div></div>
+        <div class="tchart"><div class="k">Adapter size</div><div class="v">6.4 MB</div><div class="d">fp16</div></div>
+      </div>
+      <div class="ft-main">
+        <div class="ft-charts">
+          <div class="tchart"><div class="k">Validation loss<span class="spacer"></span><span class="series"><span><i class="dot" style="--c:var(--cat-2)"></i>LoRA</span><span><i class="base"></i>base (step 0)</span></span></div>
+            <svg class="ch big" viewBox="0 0 100 132" preserveAspectRatio="none"><line class="grid" x1="0" y1="44" x2="100" y2="44"/><line class="grid" x1="0" y1="98" x2="100" y2="98"/><line x1="0" y1="31" x2="100" y2="31" stroke="var(--text-secondary)" stroke-width="1.2" stroke-dasharray="7 4" vector-effect="non-scaling-stroke"/><polyline fill="none" stroke="var(--cat-2)" stroke-width="1.4" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" points="1,31 20,41 40,56 60,76 80,94"/><g fill="var(--cat-2)"><circle cx="1" cy="31" r="1.6"/><circle cx="20" cy="41" r="1.6"/><circle cx="40" cy="56" r="1.6"/><circle cx="60" cy="76" r="1.6"/><circle cx="80" cy="94" r="1.6"/></g></svg></div>
+        </div>
+        <section class="ft-samples">
+          <div class="k">Samples<span style="flex:1"></span>at step <b>1,000</b></div>
+          <div class="ft-row">
+            <div class="ft-img"><div class="ph" style="--a:var(--res-cpu);--b:var(--surface-sunken);--c1:var(--res-ram)"></div><span class="cap">A man riding a wave on top of a surfboard.</span></div>
+            <div class="ft-img"><div class="ph" style="--a:var(--res-gpu);--b:var(--surface-sunken);--c1:var(--res-vram)"></div><span class="cap">A plate of food with broccoli and rice.</span></div>
+            <div class="ft-img"><div class="ph" style="--a:var(--res-vram);--b:var(--surface-sunken);--c1:var(--res-gpu)"></div><span class="cap">A giraffe standing next to a tree in a field.</span></div>
+            <div class="ft-img"><div class="ph" style="--a:var(--res-temp);--b:var(--surface-sunken);--c1:var(--res-cpu)"></div><span class="cap">A red double-decker bus driving down a city street.</span></div>
+          </div>
+          <div class="ft-slider"><span>Step</span><div class="ft-track"><i class="fill" style="--p:100%"></i><i class="tick" style="--p:0%"></i><i class="tick" style="--p:50%"></i><i class="tick" style="--p:100%"></i><i class="thumb" style="--p:100%"></i></div><span><b>1,000</b> · next at 1,500</span></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+</div>
+
+<!-- ===================================================================== B -->
+<h2>B · The first run on a split: encoding (cache miss), then a slider moved back to the base</h2>
+<div class="frame" style="height:470px">
+  <div class="shell">
+    <nav class="side"><div class="brand"><svg class="i"><use href="#i-layers"/></svg>Stratal</div><div class="group">Jobs</div><a class="nav" aria-current="page"><svg class="i"><use href="#i-list"/></svg>Jobs<kbd>g j</kbd></a></nav>
+    <header class="top"><div class="crumbs"><b>Jobs</b><svg class="i"><use href="#i-chevron"/></svg><span class="mono">job_0239</span></div></header>
+    <main class="content">
+      <div class="jhead"><h1>job_0239</h1><span class="pill running lg" role="status"><i class="pulse"></i>Running</span><span class="sub">train · <span class="mono">Image LoRA</span> on <span class="mono">ds_7d02e9b14c3a</span> (coco10k) · attempt 1 · <span class="mono">2m 40s</span></span><span class="spacer"></span><button class="btn danger"><svg class="i"><use href="#i-ban"/></svg>Cancel job</button></div>
+      <div class="activity" aria-live="polite"><span class="stage-tag">encode</span><span class="msg"><svg class="i"><use href="#i-play"/></svg>Encoding images · 3,210 of 7,957 · VAE latents and CLIP text, fp16</span></div>
+      <div class="prog"><span class="progress"><i style="--p:40%"></i></span><b class="r">40%</b><span>image <b>3,210</b> / 7,957 · <b>21</b>/s</span><span class="r">ETA <b>3m 46s</b></span></div>
+      <div class="timeline"><div class="seg running" aria-current="true" style="--w:1"><b><svg class="i"><use href="#i-play"/></svg>encode · 40%</b><span>3,210 / 7,957 images</span></div><div class="seg pending" style="--w:3"><b>lora</b><span>7,893 steps · about 1h 12m</span></div></div>
+      <div class="ft-main" style="flex:1">
+        <div class="ft-empty"><svg class="i"><use href="#i-clock"/></svg>The charts and tiles start with the lora stage, after the base's validation loss.</div>
+        <div class="ft-empty"><svg class="i"><use href="#i-image"/></svg>Samples appear at step 0 (the base), then every 500 steps.</div>
+      </div>
+    </main>
+  </div>
+  <span class="n" style="left:226px;top:112px">1</span>
+  <span class="n" style="left:226px;top:206px">2</span>
+  <span class="n" style="left:226px;top:262px">3</span>
+</div>
+<table class="legend">
+<tr><th></th><th>Region</th><th>Shows</th><th>Fed by</th><th>Updates</th></tr>
+<tr><td><span class="n">1</span></td><td>Activity</td><td>"Encoding images · n of N", then "Encoding N captions", then "Encoded … in s (k enlarged to 512 px), MB"; Pause is hidden while encoding (the encode stage is not pausable; Cancel is)</td><td>events, substages <span class="mono">images</span>, <span class="mono">captions</span>, <span class="mono">saved</span></td><td>live</td></tr>
+<tr><td><span class="n">2</span></td><td>Stages</td><td>The pending <span class="mono">lora</span> segment says its steps and the estimate from SCR-09</td><td>the job's stages and config</td><td>live</td></tr>
+<tr><td><span class="n">3</span></td><td>Empty states</td><td>What will appear and when, in place of the charts and the samples</td><td>—</td><td>—</td></tr>
+</table>
+
+<div class="ft-samples" style="width:560px;margin-top:var(--sp-4)">
+  <div class="k">Samples<span style="flex:1"></span>at step <b>0 · base</b> · LoRA off</div>
+  <div class="ft-row">
+    <div class="ft-img"><div class="ph" style="--a:var(--res-ram);--b:var(--surface-sunken);--c1:var(--res-cpu)"></div><span class="cap">A man riding a wave on top of a surfboard.</span></div>
+    <div class="ft-img"><div class="ph" style="--a:var(--res-vram);--b:var(--surface-sunken);--c1:var(--res-temp)"></div><span class="cap">A plate of food with broccoli and rice.</span></div>
+    <div class="ft-img"><div class="ph" style="--a:var(--res-gpu);--b:var(--surface-sunken);--c1:var(--res-ram)"></div><span class="cap">A giraffe standing next to a tree in a field.</span></div>
+    <div class="ft-img"><div class="ph" style="--a:var(--res-cpu);--b:var(--surface-sunken);--c1:var(--res-temp)"></div><span class="cap">A red double-decker bus driving down a city street.</span></div>
+  </div>
+  <div class="ft-slider"><span>Step</span><div class="ft-track"><i class="fill" style="--p:0%"></i><i class="tick" style="--p:0%"></i><i class="tick" style="--p:50%"></i><i class="tick" style="--p:100%"></i><i class="thumb" style="--p:0%"></i></div><span><b>0</b> · <kbd>←</kbd><kbd>→</kbd></span></div>
+</div>
+<p class="cap">The slider moved to step 0: the heading says "base · LoRA off". Arrow keys move one sample step; <kbd>Home</kbd> and <kbd>End</kbd> go to the base and the latest. A new sample step does not move a slider the person has moved back.</p>
+
+<!-- ===================================================================== C -->
+<h2>C · Paused, and completed</h2>
+<div class="frame" style="height:250px">
+  <div class="shell">
+    <nav class="side"><div class="brand"><svg class="i"><use href="#i-layers"/></svg>Stratal</div><div class="group">Jobs</div><a class="nav" aria-current="page"><svg class="i"><use href="#i-list"/></svg>Jobs<kbd>g j</kbd></a></nav>
+    <header class="top"><div class="crumbs"><b>Jobs</b><svg class="i"><use href="#i-chevron"/></svg><span class="mono">job_0241</span></div></header>
+    <main class="content">
+      <div class="jhead"><h1>job_0241</h1><span class="pill paused lg" role="status"><svg class="i"><use href="#i-pause"/></svg>Paused</span><span class="sub">train · <span class="mono">Image LoRA</span> on <span class="mono">ds_7d02e9b14c3a</span> · <span class="mono">31m 04s</span> run</span><span class="spacer"></span><button class="btn primary"><svg class="i"><use href="#i-play"/></svg>Resume</button><button class="btn danger"><svg class="i"><use href="#i-ban"/></svg>Cancel job</button></div>
+      <div class="banner paused" role="status"><svg class="i"><use href="#i-pause"/></svg><div><h2>Paused at step 3,420 of 7,893</h2><p>The checkpoint is kept (<b>19.3 MB</b>) and the GPU is free. Resume starts again at step 3,420 with the same noise and order (ADR-0026 rule 13).</p></div></div>
+    </main>
+  </div>
+</div>
+<div class="frame" style="height:300px;margin-top:var(--sp-4)">
+  <div class="shell">
+    <nav class="side"><div class="brand"><svg class="i"><use href="#i-layers"/></svg>Stratal</div><div class="group">Jobs</div><a class="nav" aria-current="page"><svg class="i"><use href="#i-list"/></svg>Jobs<kbd>g j</kbd></a></nav>
+    <header class="top"><div class="crumbs"><b>Jobs</b><svg class="i"><use href="#i-chevron"/></svg><span class="mono">job_0241</span></div></header>
+    <main class="content">
+      <div class="jhead"><h1>job_0241</h1><span class="pill completed lg" role="status"><svg class="i"><use href="#i-check"/></svg>Completed</span><span class="sub">train · <span class="mono">Image LoRA</span> on <span class="mono">ds_7d02e9b14c3a</span> · <span class="mono">1h 14m</span></span><span class="spacer"></span><button class="btn"><svg class="i"><use href="#i-refresh"/></svg>Retry</button></div>
+      <div class="ft-result" role="status"><svg class="i"><use href="#i-check"/></svg><div><h2>Registered <a class="ft-link">mv_0f9312383fca</a> · SD 1.5 · LoRA · coco10k</h2><p>Adapter <b>6.4 MB</b> on <span class="mono">sd-1.5@451f4fe</span>; validation loss <b>0.1079</b> against the base's <b>0.1162</b>; checkpoints removed (38.6 MB).</p></div><div class="acts"><button class="btn"><svg class="i"><use href="#i-package"/></svg>Open on Models</button><button class="btn primary"><svg class="i"><use href="#i-wand"/></svg>Generate with this LoRA</button></div></div>
+      <div class="ft-next" role="status"><svg class="i"><use href="#i-clock"/></svg><span>Before/after report: <a class="ft-link">job_0242</a> queued, about 20 min. It appears on the adapter's page on Models.</span></div>
+    </main>
+  </div>
+</div>
+<p class="cap">Completed keeps the tiles, charts and samples of frame A below the result (not drawn here); the samples' last step is the final one, 7,893.</p>
+
+<!-- ===================================================================== D -->
+<h2>D · Failed: out of GPU memory</h2>
+<div class="frame" style="height:300px">
+  <div class="shell">
+    <nav class="side"><div class="brand"><svg class="i"><use href="#i-layers"/></svg>Stratal</div><div class="group">Jobs</div><a class="nav" aria-current="page"><svg class="i"><use href="#i-list"/></svg>Jobs<kbd>g j</kbd></a></nav>
+    <header class="top"><div class="crumbs"><b>Jobs</b><svg class="i"><use href="#i-chevron"/></svg><span class="mono">job_0244</span></div></header>
+    <main class="content">
+      <div class="jhead"><h1>job_0244</h1><span class="pill failed lg" role="status"><svg class="i"><use href="#i-x"/></svg>Failed</span><span class="sub">train · <span class="mono">Image LoRA</span> on <span class="mono">ds_7d02e9b14c3a</span> · rank 16 · batch 2 · <span class="mono">1m 38s</span></span><span class="spacer"></span></div>
+      <div class="failure" role="alert"><svg class="i"><use href="#i-alert"/></svg><div style="flex:1"><h2>Out of GPU memory while stepping <span class="badge err">gpu_oom</span></h2><p>Peak <b>4,790 of 4,787 MiB</b> (rank 16, batch 2). Nothing was registered; no checkpoint was written before step 1.</p>
+        <div class="kv" style="margin-top:var(--sp-2)"><span>Suggested</span><span>Train with batch_size 1 (it was 2). If that fails too: rank 4, then a bundle (IMG-1.4).</span><span>Stage</span><span class="mono">lora · step 0 of 15,786</span></div></div>
+        <div style="display:flex;flex-direction:column;gap:var(--sp-2)"><button class="btn primary"><svg class="i"><use href="#i-refresh"/></svg>Start again with batch_size 1</button><button class="btn">Open the log</button></div></div>
+    </main>
+  </div>
+</div>
+<p class="cap">As SCR-04 v2's out-of-memory panel: the primary action is the first suggestion (LoraOutOfMemory: a smaller batch, then a smaller rank, then a bundle). It opens SCR-09 with that one field changed, for a look before starting.</p>
+
+<!-- ===================================================================== E -->
+<h2>E · The export job: writing the bundle, then done (dark)</h2>
+<div class="frame" style="height:330px">
+  <div class="shell">
+    <nav class="side"><div class="brand"><svg class="i"><use href="#i-layers"/></svg>Stratal</div><div class="group">Jobs</div><a class="nav" aria-current="page"><svg class="i"><use href="#i-list"/></svg>Jobs<kbd>g j</kbd></a></nav>
+    <header class="top"><div class="crumbs"><b>Jobs</b><svg class="i"><use href="#i-chevron"/></svg><span class="mono">job_0246</span></div></header>
+    <main class="content">
+      <div class="jhead"><h1>job_0246</h1><span class="pill running lg" role="status"><i class="pulse"></i>Running</span><span class="sub">export · bundle for <span class="mono">rr_3c91d07a5e12</span> · <span class="mono">ds_7d02e9b14c3a</span> (coco10k) · CPU · <span class="mono">1m 12s</span></span><span class="spacer"></span><button class="btn danger"><svg class="i"><use href="#i-ban"/></svg>Cancel job</button></div>
+      <div class="activity" aria-live="polite"><span class="stage-tag">bundle</span><span class="msg"><svg class="i"><use href="#i-play"/></svg>Writing images · 4,210 of 7,957 · 512 px centre squares, JPEG 92</span></div>
+      <div class="prog"><span class="progress"><i style="--p:53%"></i></span><b class="r">53%</b><span>image <b>4,210</b> / 7,957 · <b>58</b> images/s · 251 MB so far</span><span class="r">ETA <b>1m 05s</b></span></div>
+      <div class="timeline"><div class="seg running" aria-current="true"><b><svg class="i"><use href="#i-play"/></svg>bundle · 53%</b><span>images, then captions, code, README and the manifest; then the scan</span></div></div>
+    </main>
+  </div>
+</div>
+
+<div class="frame" style="height:540px;margin-top:var(--sp-4)">
+  <div class="shell">
+    <nav class="side"><div class="brand"><svg class="i"><use href="#i-layers"/></svg>Stratal</div><div class="group">Jobs</div><a class="nav" aria-current="page"><svg class="i"><use href="#i-list"/></svg>Jobs<kbd>g j</kbd></a><div class="group">Models</div><a class="nav"><svg class="i"><use href="#i-package"/></svg>Models<kbd>g m</kbd></a></nav>
+    <header class="top"><div class="crumbs"><b>Jobs</b><svg class="i"><use href="#i-chevron"/></svg><span class="mono">job_0246</span></div></header>
+    <main class="content">
+      <div class="jhead"><h1>job_0246</h1><span class="pill completed lg" role="status"><svg class="i"><use href="#i-check"/></svg>Completed</span><span class="sub">export · bundle for <span class="mono">rr_3c91d07a5e12</span> · <span class="mono">ds_7d02e9b14c3a</span> (coco10k) · <span class="mono">2m 21s</span></span><span class="spacer"></span></div>
+      <div class="ft-bundle"><svg class="i"><use href="#i-package"/></svg><div><div class="name">rr_3c91d07a5e12.zip</div><div class="meta"><b>482 MB</b> · 7,893 train and 64 validation images · SHA-256 <b>9f4e…c21a</b> <button class="btn ghost sm" aria-label="Copy the SHA-256"><svg class="i"><use href="#i-copy"/></svg></button></div></div>
+        <div class="acts"><span class="meta" style="font:var(--fs-12) var(--font-mono);color:var(--text-muted)">remote run <b style="color:var(--text-primary);font-weight:var(--fw-medium)">rr_3c91d07a5e12</b></span><button class="btn ghost sm" aria-label="Copy the remote run ID"><svg class="i"><use href="#i-copy"/></svg></button><button class="btn primary"><svg class="i"><use href="#i-download"/></svg>Download bundle</button></div></div>
+      <div class="ft-next"><svg class="i"><use href="#i-info"/></svg><span>When it finishes, upload <b class="mono">output.zip</b> on <b>Models → Import LoRA…</b> It waits there as "exported, waiting for its result".</span></div>
+      <div class="ft-two">
+        <section class="ft-card"><h2>On Kaggle<span class="spacer"></span><span class="badge">T4 or P100 · about 1h 20m</span></h2>
+          <ol><li>Datasets → <b>New dataset</b>, upload the zip.</li><li>New notebook: add the dataset, <b>Accelerator: GPU T4</b>, <b>Internet on</b> (to fetch SD 1.5).</li><li>Run <code>!cd /kaggle/input/rr-3c91d07a5e12 &amp;&amp; pip install -r requirements.txt &amp;&amp; python run.py --out /kaggle/working</code></li><li>Download <b>output.zip</b> from the notebook's Output.</li></ol></section>
+        <section class="ft-card"><h2>On Colab<span class="spacer"></span><span class="badge">T4 · about 1h 20m</span></h2>
+          <ol><li>Put the zip in Google Drive; new notebook, <b>Runtime → T4 GPU</b>.</li><li>Mount Drive, unzip, <code>pip install -r requirements.txt</code>.</li><li>Run <code>python run.py</code>. After a disconnect: <code>python run.py --resume</code> (checkpoints are in <code>work/</code>).</li><li>Download <b>output.zip</b>.</li></ol></section>
+      </div>
+      <div class="ft-two">
+        <section class="ft-card"><h2>What it holds</h2>
+          <div class="ft-held"><span>images/ · 7,893 · validation/ · 64</span><span>478.6 MB</span><span>captions.jsonl</span><span>1.2 MB</span><span>run.py, stratal_lora/ (5 files), requirements.txt</span><span>74 KB</span><span>manifest.json, README.md, ATTRIBUTION.txt</span><span>38 KB</span></div></section>
+        <section class="ft-card"><h2><svg class="i" style="color:var(--success)"><use href="#i-check"/></svg>Checked before it was offered</h2>
+          <p>No weights, settings, certificates, database rows, original images or host paths in any file (ADR-0027 rule 7). SD 1.5 is downloaded by <code>run.py</code> at <b>451f4fe</b> and checked against the manifest's hashes.</p></section>
+      </div>
+    </main>
+  </div>
+  <span class="n" style="left:226px;top:112px">1</span>
+  <span class="n" style="left:226px;top:176px">2</span>
+  <span class="n" style="left:226px;top:222px">3</span>
+  <span class="n" style="left:226px;top:420px">4</span>
+</div>
+<table class="legend">
+<tr><th></th><th>Region</th><th>Shows</th><th>Fed by</th><th>Updates</th></tr>
+<tr><td><span class="n">1</span></td><td>Bundle card</td><td>The zip's name, size, image counts, SHA-256 (copy), the remote run's ID (copy), <i>Download bundle</i> (streamed). Running: the activity line and progress per image instead (top frame)</td><td><span class="mono">GET /jobs/{id}</span>; the <span class="mono">remote_runs</span> row through <span class="mono">GET /remote-runs/{id}</span> <i>planned</i>; <span class="mono">GET /bundles/{id}/download</span> <i>planned</i></td><td>on completion</td></tr>
+<tr><td><span class="n">2</span></td><td>Next step</td><td>Where the result goes back, in the words of SCREENS §3e</td><td>—</td><td>—</td></tr>
+<tr><td><span class="n">3</span></td><td>Platform steps</td><td>The README's steps in short form, one card each; the full README is in the zip</td><td>static text with the bundle's ID filled in</td><td>—</td></tr>
+<tr><td><span class="n">4</span></td><td>Contents and scan</td><td>What the zip holds by group, with bytes; that the rule 7 scan passed (a failed scan fails the job, with the file named)</td><td>the job's result metrics</td><td>on completion</td></tr>
+</table>
+
+<h2>E · done, in light</h2>
+<div data-theme="light" style="width:max-content">
+<div class="frame" style="height:330px">
+  <div class="shell">
+    <nav class="side"><div class="brand"><svg class="i"><use href="#i-layers"/></svg>Stratal</div><div class="group">Jobs</div><a class="nav" aria-current="page"><svg class="i"><use href="#i-list"/></svg>Jobs<kbd>g j</kbd></a></nav>
+    <header class="top"><div class="crumbs"><b>Jobs</b><svg class="i"><use href="#i-chevron"/></svg><span class="mono">job_0246</span></div></header>
+    <main class="content">
+      <div class="jhead"><h1>job_0246</h1><span class="pill completed lg"><svg class="i"><use href="#i-check"/></svg>Completed</span><span class="sub">export · bundle for <span class="mono">rr_3c91d07a5e12</span></span></div>
+      <div class="ft-bundle"><svg class="i"><use href="#i-package"/></svg><div><div class="name">rr_3c91d07a5e12.zip</div><div class="meta"><b>482 MB</b> · 7,893 train and 64 validation images</div></div><div class="acts"><button class="btn primary"><svg class="i"><use href="#i-download"/></svg>Download bundle</button></div></div>
+      <div class="ft-next"><svg class="i"><use href="#i-info"/></svg><span>When it finishes, upload <b class="mono">output.zip</b> on <b>Models → Import LoRA…</b></span></div>
+      <div class="ft-two"><section class="ft-card"><h2>On Kaggle</h2><ol><li>Datasets → <b>New dataset</b>, upload the zip.</li></ol></section><section class="ft-card"><h2>On Colab</h2><ol><li>Put the zip in Google Drive; <b>Runtime → T4 GPU</b>.</li></ol></section></div>
+    </main>
+  </div>
+</div>
+</div>
+
+<!-- ===================================================================== F -->
+<h2>F · The import job: checking, then passed and registered (dark)</h2>
+<div class="frame" style="height:580px">
+  <div class="shell">
+    <nav class="side"><div class="brand"><svg class="i"><use href="#i-layers"/></svg>Stratal</div><div class="group">Jobs</div><a class="nav" aria-current="page"><svg class="i"><use href="#i-list"/></svg>Jobs<kbd>g j</kbd></a><div class="group">Models</div><a class="nav"><svg class="i"><use href="#i-package"/></svg>Models<kbd>g m</kbd></a></nav>
+    <header class="top"><div class="crumbs"><b>Jobs</b><svg class="i"><use href="#i-chevron"/></svg><span class="mono">job_0251</span></div></header>
+    <main class="content">
+      <div class="jhead"><h1>job_0251</h1><span class="pill completed lg" role="status"><svg class="i"><use href="#i-check"/></svg>Completed</span><span class="sub">import · <span class="mono">output.zip</span> (6.5 MB) for <span class="mono">rr_3c91d07a5e12</span> · GPU · <span class="mono">1m 02s</span></span><span class="spacer"></span></div>
+      <div class="ft-result" role="status"><svg class="i"><use href="#i-check"/></svg><div><h2>Registered <a class="ft-link">mv_7b21c4d9e0a3</a> · SD 1.5 · LoRA · coco10k · trained remotely</h2><p>Adapter <b>6.4 MB</b> on <span class="mono">sd-1.5@451f4fe</span>, trained on a <b>Tesla T4</b>. Validation loss <b>0.1081</b> as reported, <b>0.1083</b> measured here; the base's <b>0.1162</b>.</p></div><div class="acts"><button class="btn"><svg class="i"><use href="#i-package"/></svg>Open on Models</button><button class="btn primary"><svg class="i"><use href="#i-wand"/></svg>Generate with this LoRA</button></div></div>
+      <div class="ft-two" style="grid-template-columns:1fr 420px">
+        <ol class="ft-checks" aria-label="Import checks, in order">
+          <li class="pass"><svg class="i"><use href="#i-check"/></svg><span class="code">unsafe_zip</span><span class="rs">passed</span><span class="what">3 entries, no links or absolute paths, ratio 1.1</span></li>
+          <li class="pass"><svg class="i"><use href="#i-check"/></svg><span class="code">unexpected_file</span><span class="rs">passed</span><span class="what">adapter_model.safetensors, adapter_config.json, result.json</span></li>
+          <li class="pass"><svg class="i"><use href="#i-check"/></svg><span class="code">not_safetensors</span><span class="rs">passed</span><span class="what">a valid safetensors file, 256 tensors</span></li>
+          <li class="pass"><svg class="i"><use href="#i-check"/></svg><span class="code">unknown_bundle</span><span class="rs">passed</span><span class="what">rr_3c91d07a5e12, not imported before</span></li>
+          <li class="pass"><svg class="i"><use href="#i-check"/></svg><span class="code">config_mismatch</span><span class="rs">passed</span><span class="what">rank 8, alpha 8, 4 attention targets, base 451f4fe</span></li>
+          <li class="pass"><svg class="i"><use href="#i-check"/></svg><span class="code">shape_mismatch</span><span class="rs">passed</span><span class="what">names and shapes match SD 1.5's UNet at rank 8</span></li>
+          <li class="pass"><svg class="i"><use href="#i-check"/></svg><span class="code">bad_values</span><span class="rs">passed</span><span class="what">fp32, no NaN or Inf</span></li>
+          <li class="pass"><svg class="i"><use href="#i-check"/></svg><span class="code">smoke_failed</span><span class="rs">passed</span><span class="what">one image in 9.8 s, not blank; local validation loss 0.1083</span></li>
+        </ol>
+        <section class="ft-card"><h2>Smoke image</h2>
+          <div class="ft-smoke"><div class="ph" role="img" aria-label="Smoke image: a kitchen with wooden cabinets and a white stove" style="--a:var(--res-ram);--b:var(--surface-sunken);--c1:var(--res-vram)"></div>
+            <p>"A kitchen with wooden cabinets and a white stove."<br><span class="mono">seed 0 · 25 steps · 512 px</span><br><br>The first validation caption of the bundle. It must finish and not be one flat colour; the loss is measured, not compared.</p></div></section>
+      </div>
+      <div class="ft-next"><svg class="i"><use href="#i-clock"/></svg><span>Before/after report: <a class="ft-link">job_0252</a> queued, about 20 min.</span></div>
+    </main>
+  </div>
+  <span class="n" style="left:226px;top:112px">1</span>
+  <span class="n" style="left:226px;top:196px">2</span>
+  <span class="n" style="left:820px;top:196px">3</span>
+  <span class="n" style="left:226px;top:520px">4</span>
+</div>
+<table class="legend">
+<tr><th></th><th>Region</th><th>Shows</th><th>Fed by</th><th>Updates</th></tr>
+<tr><td><span class="n">1</span></td><td>Result</td><td>The registered version as a link to SCR-11, "trained remotely", the remote GPU, the reported and the local validation loss beside the base's; <i>Generate with this LoRA</i> opens SCR-12</td><td><span class="mono">GET /jobs/{id}</span> (<span class="mono">model_version_id</span>), the version's metrics</td><td>on completion</td></tr>
+<tr><td><span class="n">2</span></td><td>Checks</td><td>ADR-0027 rule 12's eight checks in their order, each with an icon and a word: passed, checking (spinner), failed (with the reason and the suggestion, frame G), not reached. What each found, in a line</td><td>events, substage <span class="mono">check</span> (one per check, its <span class="mono">reason</span> code) <i>planned</i></td><td>live</td></tr>
+<tr><td><span class="n">3</span></td><td>Smoke image</td><td>The one image of rule 13 with its prompt, seed and steps; opens full size</td><td><span class="mono">GET /jobs/{id}/samples</span> <i>planned</i> (<span class="mono">samples/smoke/</span>)</td><td>on that check</td></tr>
+<tr><td><span class="n">4</span></td><td>Next</td><td>The <span class="mono">img_compare</span> job that follows, as after a local run</td><td><span class="mono">report_after</span>'s job</td><td>live</td></tr>
+</table>
+<p class="cap">While checking, the list shows the finished checks, the current one with a spinner and the word "checking", and the rest "not reached" in muted text; the result card and the smoke image appear when they exist.</p>
+
+<!-- ===================================================================== G -->
+<h2>G · The import refused (dark), and in light</h2>
+<div class="frame" style="height:560px">
+  <div class="shell">
+    <nav class="side"><div class="brand"><svg class="i"><use href="#i-layers"/></svg>Stratal</div><div class="group">Jobs</div><a class="nav" aria-current="page"><svg class="i"><use href="#i-list"/></svg>Jobs<kbd>g j</kbd></a></nav>
+    <header class="top"><div class="crumbs"><b>Jobs</b><svg class="i"><use href="#i-chevron"/></svg><span class="mono">job_0249</span></div></header>
+    <main class="content">
+      <div class="jhead"><h1>job_0249</h1><span class="pill failed lg" role="status"><svg class="i"><use href="#i-x"/></svg>Failed</span><span class="sub">import · <span class="mono">output.zip</span> (12.8 MB) for <span class="mono">rr_3c91d07a5e12</span> · <span class="mono">4s</span></span><span class="spacer"></span></div>
+      <div class="failure" role="alert"><svg class="i"><use href="#i-alert"/></svg><div style="flex:1"><h2>The upload was refused: shape_mismatch <span class="badge err">bundle_invalid</span></h2><p>The tensors are a rank-16 LoRA; this bundle trains rank 8. Nothing was registered and the remote run still waits for its result.</p>
+        <div class="kv" style="margin-top:var(--sp-2)"><span>Suggested</span><span>Upload the output.zip that this bundle's run.py wrote, unchanged.</span></div></div>
+        <button class="btn primary"><svg class="i"><use href="#i-upload"/></svg>Upload another output.zip</button></div>
+      <ol class="ft-checks" aria-label="Import checks, in order">
+        <li class="pass"><svg class="i"><use href="#i-check"/></svg><span class="code">unsafe_zip</span><span class="rs">passed</span><span class="what">3 entries, no links or absolute paths</span></li>
+        <li class="pass"><svg class="i"><use href="#i-check"/></svg><span class="code">unexpected_file</span><span class="rs">passed</span><span class="what">the three expected files</span></li>
+        <li class="pass"><svg class="i"><use href="#i-check"/></svg><span class="code">not_safetensors</span><span class="rs">passed</span><span class="what">a valid safetensors file, 256 tensors</span></li>
+        <li class="pass"><svg class="i"><use href="#i-check"/></svg><span class="code">unknown_bundle</span><span class="rs">passed</span><span class="what">rr_3c91d07a5e12</span></li>
+        <li class="pass"><svg class="i"><use href="#i-check"/></svg><span class="code">config_mismatch</span><span class="rs">passed</span><span class="what">adapter_config.json says rank 8</span></li>
+        <li class="fail"><svg class="i"><use href="#i-x"/></svg><span class="code">shape_mismatch</span><span class="rs">failed</span><span class="what"><b>down_blocks.0.attentions.0…to_q.lora_A.weight</b> is [16, 320], expected [8, 320]; 256 of 256 tensors differ</span></li>
+        <li class="skip"><svg class="i"><use href="#i-dash"/></svg><span class="code">bad_values</span><span class="rs">not reached</span><span class="what">—</span></li>
+        <li class="skip"><svg class="i"><use href="#i-dash"/></svg><span class="code">smoke_failed</span><span class="rs">not reached</span><span class="what">—</span></li>
+      </ol>
+    </main>
+  </div>
+</div>
+<p class="cap"><i>Upload another output.zip</i> opens Models → <i>Import LoRA…</i> with this remote run chosen. The remote run's row records the refusal (<span class="mono">refusal</span>: code and reason) and stays "exported".</p>
+
+<div data-theme="light" style="width:max-content;margin-top:var(--sp-4)">
+<div class="frame" style="height:420px">
+  <div class="shell">
+    <nav class="side"><div class="brand"><svg class="i"><use href="#i-layers"/></svg>Stratal</div><div class="group">Jobs</div><a class="nav" aria-current="page"><svg class="i"><use href="#i-list"/></svg>Jobs<kbd>g j</kbd></a></nav>
+    <header class="top"><div class="crumbs"><b>Jobs</b><svg class="i"><use href="#i-chevron"/></svg><span class="mono">job_0249</span></div></header>
+    <main class="content">
+      <div class="jhead"><h1>job_0249</h1><span class="pill failed lg"><svg class="i"><use href="#i-x"/></svg>Failed</span><span class="sub">import · <span class="mono">output.zip</span> for <span class="mono">rr_3c91d07a5e12</span></span></div>
+      <div class="failure"><svg class="i"><use href="#i-alert"/></svg><div style="flex:1"><h2>The upload was refused: shape_mismatch <span class="badge err">bundle_invalid</span></h2><p>The tensors are a rank-16 LoRA; this bundle trains rank 8.</p></div><button class="btn primary"><svg class="i"><use href="#i-upload"/></svg>Upload another output.zip</button></div>
+      <ol class="ft-checks">
+        <li class="pass"><svg class="i"><use href="#i-check"/></svg><span class="code">config_mismatch</span><span class="rs">passed</span><span class="what">adapter_config.json says rank 8</span></li>
+        <li class="fail"><svg class="i"><use href="#i-x"/></svg><span class="code">shape_mismatch</span><span class="rs">failed</span><span class="what"><b>…to_q.lora_A.weight</b> is [16, 320], expected [8, 320]</span></li>
+        <li class="skip"><svg class="i"><use href="#i-dash"/></svg><span class="code">bad_values</span><span class="rs">not reached</span><span class="what">—</span></li>
+        <li class="skip"><svg class="i"><use href="#i-dash"/></svg><span class="code">smoke_failed</span><span class="rs">not reached</span><span class="what">—</span></li>
+      </ol>
+    </main>
+  </div>
+</div>
+</div>
+
+<!-- ===================================================================== H -->
+<h2>H · Frame A at 1024 px</h2>
+<div class="frame compact" style="height:690px">
+  <div class="shell rail">
+    <nav class="side" aria-label="Main"><div class="brand" style="padding:0;justify-content:center"><svg class="i"><use href="#i-layers"/></svg></div><a class="nav" style="justify-content:center"><svg class="i"><use href="#i-db"/></svg></a><a class="nav" aria-current="page" style="justify-content:center"><svg class="i"><use href="#i-list"/></svg></a><a class="nav" style="justify-content:center"><svg class="i"><use href="#i-package"/></svg></a></nav>
+    <header class="top"><div class="crumbs"><b>Jobs</b><svg class="i"><use href="#i-chevron"/></svg><span class="mono">job_0241</span></div><span class="spacer"></span><span class="jobind"><span class="pill running"><i class="pulse"></i>Running</span><span class="mono">job_0241</span><span class="num">15%</span></span></header>
+    <main class="content">
+      <div class="jhead"><h1>job_0241</h1><span class="pill running lg"><i class="pulse"></i>Running</span><span class="sub">Image LoRA on <span class="mono">ds_7d02e9b14c3a</span></span><span class="spacer"></span><button class="btn"><svg class="i"><use href="#i-pause"/></svg>Pause</button><button class="btn danger"><svg class="i"><use href="#i-ban"/></svg>Cancel</button></div>
+      <div class="prog" style="grid-template-columns:1fr 48px 160px 110px"><span class="progress"><i style="--p:15%"></i></span><b class="r">15%</b><span>step <b>1,200</b> / 7,893</span><span class="r">ETA <b>1h 01m</b></span></div>
+      <div class="timeline"><div class="seg completed" style="--w:1"><b><svg class="i"><use href="#i-check"/></svg>encode · cached</b><span>1,412 MB (reused)</span></div><div class="seg running" style="--w:2"><b><svg class="i"><use href="#i-play"/></svg>lora · 15%</b><span>step 1,200 / 7,893</span></div></div>
+      <div class="ft-tiles">
+        <div class="tchart"><div class="k">Validation loss</div><div class="v">0.1104</div><div class="d">base <b>0.1162</b></div></div>
+        <div class="tchart"><div class="k">Training loss <span class="ft-noisy">noisy</span></div><div class="v">0.1213</div><div class="d">moving average</div></div>
+        <div class="tchart"><div class="k">Learning rate</div><div class="v">1.0e-4</div><div class="d">constant</div></div>
+        <div class="tchart"><div class="k">Step time</div><div class="v">0.55 s</div><div class="d">p95 0.61 s</div></div>
+        <div class="tchart"><div class="k">VRAM headroom</div><div class="v">1.9 GB</div><div class="d">peak 3.6 of 5.5 GB</div></div>
+        <div class="tchart"><div class="k">Adapter size</div><div class="v">6.4 MB</div><div class="d">fp16</div></div>
+      </div>
+      <div class="ft-main">
+        <div class="tchart"><div class="k">Validation loss<span class="spacer"></span><span class="series"><span><i class="dot" style="--c:var(--cat-2)"></i>LoRA</span><span><i class="base"></i>base</span></span></div>
+          <svg class="ch" style="height:90px" viewBox="0 0 100 132" preserveAspectRatio="none"><line class="grid" x1="0" y1="44" x2="100" y2="44"/><line class="grid" x1="0" y1="98" x2="100" y2="98"/><line x1="0" y1="31" x2="100" y2="31" stroke="var(--text-secondary)" stroke-width="1.2" stroke-dasharray="7 4" vector-effect="non-scaling-stroke"/><polyline fill="none" stroke="var(--cat-2)" stroke-width="1.4" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" points="1,31 20,41 40,56 60,76 80,94"/></svg></div>
+        <section class="ft-samples">
+          <div class="k">Samples<span style="flex:1"></span>at step <b>1,000</b></div>
+          <div class="ft-row" style="grid-template-columns:repeat(4,120px)">
+            <div class="ft-img"><div class="ph" style="--a:var(--res-cpu);--b:var(--surface-sunken);--c1:var(--res-ram)"></div></div>
+            <div class="ft-img"><div class="ph" style="--a:var(--res-gpu);--b:var(--surface-sunken);--c1:var(--res-vram)"></div></div>
+            <div class="ft-img"><div class="ph" style="--a:var(--res-vram);--b:var(--surface-sunken);--c1:var(--res-gpu)"></div></div>
+            <div class="ft-img"><div class="ph" style="--a:var(--res-temp);--b:var(--surface-sunken);--c1:var(--res-cpu)"></div></div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+<p class="cap">At 1024 the rail replaces the sidebar (as every screen), the tiles wrap to two rows of three, the samples go under the charts, captions move into each image's tooltip, and the activity line and resource tiles stay (not drawn) above and below.</p>
+
+<h2>Accessibility notes for implementation</h2>
+<ul>
+<li>Both charts have a table view with the same numbers; the base is named in the key and drawn with long dashes, so it never depends on colour.</li>
+<li>The sample slider is a real <span class="mono">input type="range"</span> with <span class="mono">aria-valuetext</span> ("step 1,000", "step 0, the base"); each image's alternative text is its prompt and step.</li>
+<li>Import checks are an ordered list; each item says its state in words. The current one is announced through <span class="mono">aria-live="polite"</span>; a refusal is <span class="mono">role="alert"</span>, once.</li>
+<li><i>Download bundle</i> is a link with the file's size in its accessible name ("Download bundle, 482 MB").</li>
+<li>Keyboard order on the export result: Download, copy SHA-256, copy remote run ID, then the steps.</li>
+</ul>
+</div>
+<script>
+(function () {
+  var root = document.documentElement, btn = document.getElementById('theme');
+  function set(light) { root.setAttribute('data-theme', light ? 'light' : 'dark'); btn.textContent = light ? 'Switch to dark' : 'Switch to light'; btn.setAttribute('aria-pressed', String(light)); }
+  btn.addEventListener('click', function () { set(root.getAttribute('data-theme') !== 'light'); });
+  if (location.hash === '#light') set(true);
+  var notes = document.getElementById('notes');
+  notes.addEventListener('click', function () { var off = document.body.classList.toggle('no-notes'); notes.textContent = off ? 'Show annotations' : 'Hide annotations'; notes.setAttribute('aria-pressed', String(!off)); });
+})();
+</script>
+</body>
+</html>

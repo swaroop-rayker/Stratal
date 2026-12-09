@@ -19,6 +19,12 @@ export function VersionLabel({ state }: { state: ModelVersion["state"] }) {
   );
 }
 
+/** A version's or lineage's main metric with its name: val acc, or an image LoRA's val loss. */
+export function mainMetric(value: number | null | undefined, name: string | null | undefined): string {
+  if (value === null || value === undefined) return "—";
+  return name === "val_loss" ? `val loss ${value.toFixed(4)}` : `val acc ${metric(value)}`;
+}
+
 export function metric(value: number | null | undefined): string {
   return value === null || value === undefined ? DASH : `${(100 * value).toFixed(1)}%`;
 }

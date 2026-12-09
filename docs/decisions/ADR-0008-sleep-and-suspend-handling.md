@@ -34,6 +34,12 @@ Additions to the decision:
 7. **The watchdog must recognise a sleep** before declaring a job dead: a heartbeat that is stale by exactly the length of a detected sleep is not a failure.
 8. The recovery layer stays as designed. One clean run does not cover hibernate, battery, or a sleep in the middle of a large allocation.
 
+## Amended on 2026-12-09: test runs count as work
+
+The M14 full gate (`check.ps1 -Gpu`) slept from 16:05 to 18:22 with the host script running. The script asked only the API, and the gate's tests run in `docker compose run` containers against `stratal_test`, so the API reported no active jobs.
+
+9. **Prevent** now also holds the keep-awake request while any one-off container of the `stratal` Compose project is running (labels `com.docker.compose.project=stratal` and `com.docker.compose.oneoff=True`). This covers the test gate, the acceptance suites and GPU scripts. If Docker cannot be reached, it counts as no runs. The cost is that an idle `docker compose run dev sh` that is left open holds the laptop awake until it exits.
+
 ## Alternatives
 
 | Option | Why not |

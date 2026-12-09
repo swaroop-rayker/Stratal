@@ -375,7 +375,7 @@ class ReviewItem(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-REPORT_KINDS = ("phase1_dataset", "retrieval", "caption_compare")
+REPORT_KINDS = ("phase1_dataset", "retrieval", "caption_compare", "img_compare")
 
 
 class EvalReport(Base):
@@ -395,6 +395,12 @@ class EvalReport(Base):
     job_id: Mapped[str | None] = mapped_column(
         Text, ForeignKey("jobs.id", name="fk_eval_reports_job")
     )
+    model_version_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey("model_versions.id", ondelete="CASCADE", name="fk_eval_reports_model_version"),
+    )
+    """An ``img_compare`` report's adapter (IMG-1.3, ADR-0026 rule 25); ``version_id`` is then
+    the split whose test captions were the prompts."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -498,6 +504,16 @@ class ModelVersion(Base):
         Text, ForeignKey("studies.id", name="fk_model_versions_study")
     )
     """The study whose best trial this is (HPO, ADR-0018 rule 7); null for an ordinary run."""
+    remote_run_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "remote_runs.id",
+            name="fk_model_versions_remote_run",
+            ondelete="SET NULL",
+            use_alter=True,
+        ),
+    )
+    """For an adapter trained remotely from a bundle and imported (IMG-1.4, ADR-0027 rule 14)."""
 
 
 STUDY_KINDS = ("classical", "deep")
@@ -662,7 +678,7 @@ class ModelTemplate(Base):
 # -- chat (M12, ADR-0021 rule 9, DATA_MODEL §4.16) ------------------------------------
 
 CHAT_ROLES = ("user", "assistant")
-CHAT_MODES = ("auto", "llm", "rag", "images")
+CHAT_MODES = ("auto", "llm", "rag", "images", "generate")  # generate: M14, ADR-0026 rule 28
 REQUEST_STATUSES = ("ok", "refused", "failed", "stopped")
 
 
@@ -740,3 +756,96 @@ class ChatMessage(Base):
         Uuid, ForeignKey("inference_requests.id", ondelete="SET NULL")
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# -- generated images (M14, IMG-1.1, ADR-0026 rules 26 and 27, DATA_MODEL §4.17) ----------
+
+
+class Generation(Base):
+    """One generation request and its images, in ``generated/<id>/<n>.png``. Deleted with
+    its conversation, or by the purge; not a blob, so the blob sweep never touches it."""
+
+    __tablename__ = "generations"
+    __table_args__ = (
+        Index("ix_generations_created", text("created_at DESC")),
+        Index("ix_generations_session", "session_id"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    """``gen_`` + 12 hex."""
+    job_id: Mapped[str | None] = mapped_column(Text, ForeignKey("jobs.id", ondelete="SET NULL"))
+    session_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("chat_sessions.id", ondelete="CASCADE")
+    )
+    prompt: Mapped[str] = mapped_column(Text)
+    negative_prompt: Mapped[str] = mapped_column(Text, server_default="")
+    seed: Mapped[int] = mapped_column(BigInteger)
+    images: Mapped[int] = mapped_column(Integer)
+    steps: Mapped[int] = mapped_column(Integer)
+    guidance: Mapped[float] = mapped_column(Float)
+    scheduler: Mapped[str] = mapped_column(Text)
+    size: Mapped[int] = mapped_column(Integer)
+    base_model: Mapped[str] = mapped_column(Text)
+    """``<catalog name>@<revision>``."""
+    adapter_version_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("model_versions.id", ondelete="SET NULL")
+    )
+    files: Mapped[list[Any] | None] = mapped_column(JSONB)
+    """Each ``{n, path, sha256, bytes, seed}``; null until the images exist."""
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    """The adapter's lineage name (kept when its version is deleted), cold start, stop."""
+    seconds: Mapped[float | None] = mapped_column(Float)
+    peak_vram_reserved_mb: Mapped[float | None] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+REMOTE_RUN_STATES = ("exported", "imported", "refused")
+
+
+class RemoteRun(Base):
+    """One remote-offload bundle and what came back from it (IMG-1.4, ADR-0027 rule 9). The
+    export job completes when the zip exists; the run then waits here for its result. The row
+    outlives the zip (deleted by the purge), as REG-2.7 keeps metadata."""
+
+    __tablename__ = "remote_runs"
+    __table_args__ = (
+        CheckConstraint(_one_of("state", REMOTE_RUN_STATES), name="ck_remote_runs_state"),
+        Index("ix_remote_runs_created", text("created_at DESC")),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    """``rr_`` + 12 hex: the bundle's ID, in its manifest and its result."""
+    export_job_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("jobs.id", ondelete="SET NULL", name="fk_remote_runs_export_job")
+    )
+    dataset_version_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "dataset_versions.version_id",
+            name="fk_remote_runs_dataset_version",
+            ondelete="SET NULL",
+        ),
+    )
+    """The split it was exported from; null once the purge deleted that version (the row stays,
+    ADR-0027 rule 10)."""
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    """The full ``LoraConfig``, seed drawn."""
+    seed: Mapped[int] = mapped_column(BigInteger)
+    base_model: Mapped[str] = mapped_column(Text)
+    """``<catalog name>@<revision>``."""
+    bundle_path: Mapped[str | None] = mapped_column(Text)
+    """``bundles/<id>.zip`` under the data folder; null once the purge deleted it."""
+    bundle_bytes: Mapped[int] = mapped_column(BigInteger)
+    bundle_sha256: Mapped[str] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(Text, server_default="exported")
+    import_job_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("jobs.id", ondelete="SET NULL", name="fk_remote_runs_import_job")
+    )
+    version_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("model_versions.id", ondelete="SET NULL", name="fk_remote_runs_version")
+    )
+    """The imported adapter."""
+    refusal: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    """The last refused import: ``{reason, detail, suggested_action}``."""
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    imported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -214,8 +214,9 @@ def test_MON_3_1_a_routed_request_says_where_it_went() -> None:
 # ------------------------------------------------------------------ fallbacks (K7)
 
 
-@pytest.mark.parametrize(("route", "phase"), [("image_gen", "phase 4"), ("translator", "phase 5")])
+@pytest.mark.parametrize(("route", "phase"), [("translator", "phase 5")])
 def test_LLM_3_2_a_route_not_built_names_its_phase(route: str, phase: str) -> None:
+    """Since M14 only ``translator`` is unavailable: ``image_gen`` hands off (ADR-0026 r29)."""
     setup = Setup()
     with pytest.raises(StratalError, match=phase) as caught:
         setup.ask(route)
@@ -385,3 +386,17 @@ def test_NFR_7_a_routed_request_opens_no_connection(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(socket.socket, "connect", refuse)
     assert _names(Setup().ask("llm"))[-1] == "done"
     assert attempts == []
+
+
+@pytest.mark.torch
+def test_IMG_1_1_auto_hands_image_requests_to_generate() -> None:
+    """ADR-0026 rule 29: the service's ``image_gen`` route answers with one ``handoff``, and
+    the API makes the images; no model in ``inference`` is asked. (The service's module
+    needs PyTorch: it runs in ``worker-gpu``.)"""
+    pytest.importorskip("torch")
+    from stratal.inference.__main__ import auto_handlers
+
+    handlers = auto_handlers(None, None, None, None, None)  # type: ignore[arg-type]
+    request = AutoRequest(question="a lighthouse at dusk", messages=[])
+    events = list(handlers.routes["image_gen"](request))
+    assert events == [{"event": "handoff", "to": "generate", "prompt": "a lighthouse at dusk"}]

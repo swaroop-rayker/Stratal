@@ -1,5 +1,6 @@
 // SCR-11 frame C: one version and everything that made it (REG-1.1); a version whose
-// weights retention deleted keeps its metadata and offers Re-train (REG-2.7).
+// weights retention deleted keeps its metadata and offers Re-train (REG-2.7). An image LoRA
+// (M14) shows its delta, its validation loss and its before/after report (IMG-1.3).
 import { useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router";
 
@@ -7,7 +8,8 @@ import { usePin, useRetrain, useVersionDetail } from "../../api/registry";
 import { Drawer } from "../../components/Drawer";
 import { ErrorState } from "../../components/states";
 import { Badge, Button, Icon, Skeleton } from "../../components/ui";
-import { clock, DASH } from "../../lib/format";
+import { bytes, clock, DASH } from "../../lib/format";
+import { ImgReport } from "./ImgReport";
 import { VersionLabel } from "./parts";
 import { TaskMetrics } from "./TaskMetrics";
 
@@ -33,6 +35,10 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
   // The parent: the lineage's base, or since M11 a trained version, maybe in another lineage
   // (RUN-1.10; SCR-11 v2 frame E).
   const parent = useVersionDetail(v?.parent_version_id ?? null).data;
+  // An image LoRA (M14, M14-sheets_v1 frame F): a delta on SD 1.5, with its before/after report.
+  const imageLora = v?.weights_kind === "adapter" && (v.base_model ?? "").startsWith("sd-1.5@");
+  const metrics = (v?.metrics ?? {}) as Record<string, unknown>;
+  const loss = (k: string) => (typeof metrics[k] === "number" ? (metrics[k]).toFixed(4) : "—");
   return (
     <Drawer
       open={versionId !== null}
@@ -44,7 +50,7 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
           {v ? <VersionLabel state={v.state} /> : null}
         </h2>
       }
-      width={560}
+      width={imageLora ? 600 : 560}
       returnFocus={() => document.querySelector<HTMLElement>(`tr[data-version="${last.current ?? ""}"]`)}
     >
       <div className="scr11 in-dialog" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
@@ -119,6 +125,16 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
                   </span>
                 </>
               ) : null}
+              {imageLora ? (
+                <>
+                  <span>Trained</span>
+                  <span>{v.remote_run_id ? <>remotely{typeof metrics.gpu === "string" ? ` on a ${metrics.gpu}` : ""} · <span className="mono">{v.remote_run_id}</span></> : "here, on this laptop"}</span>
+                  <span>Weights</span>
+                  <span className="mono">delta on {(v.base_model ?? "").replace(/@(.{7}).*/, "@$1")} · {bytes(v.weights_bytes)}</span>
+                  <span>Validation loss</span>
+                  <span className="mono">{v.remote_run_id ? `${loss("remote_val_loss")} reported · ${loss("val_loss")} here` : loss("val_loss")} · base {loss("base_val_loss")}</span>
+                </>
+              ) : null}
               <span>Config hash</span>
               <span className="mono" title={v.config_hash}>{short(v.config_hash)}</span>
               {v.study_id ? (
@@ -130,12 +146,14 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
               <span>Retention</span>
               <span>{v.retention_reason}</span>
             </div>
-            <TaskMetrics
+            {imageLora ? (
+              <ImgReport versionId={v.id} canBuild={v.state === "trained" && v.weights_status === "present"} />
+            ) : <TaskMetrics
               version={v}
               onRetrain={v.weights_status === "weights_deleted" || v.state !== "trained" ? null : () => {
                 retrain.mutate(v.id, { onSuccess: (job) => void navigate(`/jobs/${job.id}`) });
               }}
-            />
+            />}
             <pre className="code">{JSON.stringify(v.config, null, 2)}</pre>
             <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
               {v.state === "trained" ? (
@@ -149,13 +167,19 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
                   {v.pinned ? "Unpin" : "Pin"}
                 </Button>
               ) : null}
-              <Button
-                size="sm"
-                disabled={v.weights_status !== "present" || v.state === "partial"}
-                onClick={() => { onTry(v.id); }}
-              >
-                Try it
-              </Button>
+              {imageLora ? (
+                v.state === "trained" && v.weights_status === "present" ? (
+                  <Link className="btn sm primary" to={`/chat?lora=${v.id}`}><Icon name="wand" />Generate with this LoRA</Link>
+                ) : null
+              ) : (
+                <Button
+                  size="sm"
+                  disabled={v.weights_status !== "present" || v.state === "partial"}
+                  onClick={() => { onTry(v.id); }}
+                >
+                  Try it
+                </Button>
+              )}
               {v.state === "trained" && v.weights_status === "present" && (v.config as { model?: { kind?: string } } | null)?.model && (v.config as { model: { kind?: string } }).model.kind !== "sklearn" ? (
                 // RUN-1.10: a trained network starts a run from its weights (SCR-09 v2, decision 1).
                 <Button size="sm" onClick={() => { void navigate(`/runs/new?init_from=${v.id}`); }}>
@@ -163,7 +187,7 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
                   Fine-tune…
                 </Button>
               ) : null}
-              {v.state === "trained" && v.dataset_version_id ? (
+              {v.state === "trained" && v.dataset_version_id && !imageLora ? (
                 // EVAL-1.3: compare with the other versions scored on this version's split.
                 <Button size="sm" onClick={() => { void navigate(`/models/compare?split=${v.dataset_version_id ?? ""}&v=${v.id}`); }}>
                   <Icon name="grid" />

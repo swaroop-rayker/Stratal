@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { ApiError, api, call, unreachable, type Problem, type Schemas } from "./client";
 
-export type ChatMode = "auto" | "llm" | "rag" | "images";
+export type ChatMode = "auto" | "llm" | "rag" | "images" | "generate";
 export type SessionSummary = Schemas["SessionSummary"];
 export type SessionOut = Schemas["SessionOut"];
 export type MessageOut = Schemas["MessageOut"];
@@ -85,6 +85,49 @@ export interface AnswerDetails {
   unverified?: string[];
   /** RAG's passages with no written answer: why the LLM could not write one. */
   unanswered?: { code: string; detail: string };
+  /** Generate (IMG-1.1, ADR-0026 rules 28–31): the images, and while they are made the step. */
+  generation?: Generated;
+  progress?: GenerateProgress;
+  /** Auto: the router handed the message to Generate (rule 29). */
+  handoff?: { to: string; prompt: string };
+  /** Auto: Search images and Generate were each other's runner-up (rule 30). */
+  alternative?: { mode: ChatMode };
+}
+
+/** Generate's settings (SCREENS.md v8, *Settings…*); the message is the prompt. */
+export interface GenerateSettings {
+  negative_prompt?: string;
+  seed?: number;
+  images?: number;
+  steps?: number;
+  guidance?: number;
+  adapter_version_id?: string;
+}
+
+export interface GeneratedImage {
+  n: number;
+  seed: number;
+  url: string;
+}
+
+/** The ``generated`` event: the images and the settings that made them. */
+export interface Generated {
+  generation_id: string;
+  images: GeneratedImage[];
+  steps?: number;
+  guidance?: number;
+  scheduler?: string;
+  negative_prompt?: string;
+  adapter?: string | null;
+  seconds?: number | null;
+  peak_vram_reserved_mb?: number | null;
+}
+
+export interface GenerateProgress {
+  step: number;
+  total: number;
+  images: number;
+  activity: string | null;
 }
 
 export interface ChatRequest {
@@ -97,6 +140,8 @@ export interface ChatRequest {
   model?: string;
   /** Auto: an image to describe, base64. */
   image_b64?: string;
+  /** Generate's settings; Auto's hand-off uses the defaults. */
+  generate?: GenerateSettings;
 }
 
 export type ChatEvent =
@@ -109,6 +154,10 @@ export type ChatEvent =
   | { name: "images"; data: AnswerDetails }
   | { name: "tool"; data: LookUp }
   | { name: "checked"; data: { unverified: string[]; look_ups: number } }
+  | { name: "progress"; data: GenerateProgress }
+  | { name: "generated"; data: Generated }
+  | { name: "handoff"; data: { to: string; prompt: string } }
+  | { name: "alternative"; data: { mode: ChatMode } }
   | { name: "done"; data: Partial<RequestTimings> }
   | { name: "error"; data: Problem };
 
@@ -142,6 +191,39 @@ export function useChatSources() {
   return useQuery({
     queryKey: chatKeys.sources,
     queryFn: () => call(() => api.GET("/api/v1/chat/sources")),
+  });
+}
+
+/** A trained LoRA of SD 1.5, for Generate's *Settings…* (ADR-0026 rule 6): its lineage's
+ * latest trained version. A LoRA lineage's model is ``{name: "lora", base: "sd-1.5"}``. */
+export interface SdLora {
+  version_id: string;
+  name: string;
+}
+
+export function useSdLoras(enabled: boolean) {
+  return useQuery({
+    queryKey: ["models", "sd-loras"],
+    enabled,
+    queryFn: async (): Promise<SdLora[]> => {
+      const page = await call(() => api.GET("/api/v1/models", { params: { query: { state: "trained", limit: 200 } } }));
+      return page.items
+        .filter((l) => {
+          const spec = l.model as { name?: string; base?: string };
+          return spec.name === "lora" && spec.base === "sd-1.5" && l.latest_version_id;
+        })
+        .map((l) => ({ version_id: l.latest_version_id ?? "", name: l.name }));
+    },
+  });
+}
+
+/** A conversation's generations, to say what its deletion takes (rule 27). */
+export function useSessionGenerations(sessionId: string | undefined) {
+  return useQuery({
+    queryKey: ["generations", "session", sessionId ?? ""],
+    enabled: sessionId !== undefined,
+    queryFn: () =>
+      call(() => api.GET("/api/v1/generations", { params: { query: { session_id: sessionId ?? null, limit: 500 } } })),
   });
 }
 

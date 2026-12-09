@@ -925,8 +925,8 @@ Newest entries go at the bottom of their section. All entries below date from th
 
 **Sleep handling** — [ADR-0008](decisions/ADR-0008-sleep-and-suspend-handling.md)
 - **What:** A PowerShell script on Windows keeps the laptop awake during jobs and reports sleep and resume.
-- **How:** It polls the API, holds a keep-awake request while jobs are active, and posts power events.
-- **Why:** Containers cannot see or prevent Windows sleep, and the laptop has only Modern Standby (BUG4).
+- **How:** It polls the API, holds a keep-awake request while jobs are active or a `docker compose run` container of the project is running (v2, 2026-12-09), and posts power events.
+- **Why:** Containers cannot see or prevent Windows sleep, and the laptop has only Modern Standby (BUG4). The test gate runs in one-off containers against its own database, which the API never sees; the M14 gate slept for 2 h 17 min before v2.
 
 ## Models
 
@@ -998,3 +998,28 @@ Newest entries go at the bottom of their section. All entries below date from th
 - **What:** The owner's original spec is stored unmodified beside SPEC.md.
 - **How:** Copied from the session transcript by script, not retyped; a second script compares SPEC.md against it.
 - **Why:** "Nothing from my input may be dropped; flag anything you reworded" has to be checkable.
+
+**Image generation** — [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md) (IMG-1.1; M14)
+- **What:** Text to image with SD 1.5, as a short `generate` job on the GPU, its images kept as PNGs with the settings that make them again.
+- **How:** `POST /generations` refuses at once when another GPU job is in the way, otherwise queues a one-stage job; the stage loads the fp16 pipeline offline with DPM-Solver++, makes all images in one batch with one generator per image (`seed + i`), writes PNGs under `generated/<id>/`, and records them in a `generations` row; the process exits, which gives the card back.
+- **Why:** Spike S-14: 1.4 GB of host memory while generating, too much to hold SD in `inference`; a job costs a 10 s cold start, and per-image seeds make every image reproducible on its own.
+
+**Image LoRA training** — [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md) (IMG-1.2; M14)
+- **What:** A LoRA of SD 1.5's UNet trained on a split of image-caption pairs, stored as a few-MB adapter on the downloaded base.
+- **How:** A `train` job with two GPU stages: `encode` caches latents and caption states once per split; `lora` trains with the fp16 UNet, gradient checkpointing, an fp32 LoRA and 8-bit AdamW, every random choice from (seed, step), a fixed validation loss, samples, and checkpoints a retry resumes from.
+- **Why:** Spike S-15: 2.1 GB and 0.3 s a step at 512 px, so a real run fits the laptop; the cache keeps the VAE and text encoder off the card while training, and seeded steps make a resume replay exactly what it missed.
+
+**The image LoRA's before/after report** — [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md) (IMG-1.3, OC-19; M14)
+- **What:** Whether a LoRA changed the pictures, measured: CLIP scores of base and LoRA images on the same test captions and seeds, compared pair by pair.
+- **How:** One GPU job queued after every LoRA run (or on demand): SD 1.5 with the LoRA off, then on, each caption with each seed; CLIP ViT-B/32 against the prompt and against the real photo; `compare_generations` for the means, the paired difference and its interval; a grid of 8.
+- **Why:** The training loss says little and the validation loss measures noise prediction, not pictures. The same prompt and seed on both sides isolate the LoRA's effect; pairing removes the prompt-to-prompt spread.
+
+**The LoRA screens** — [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md) (IMG-1.2, IMG-1.3, REG-1.3; M14)
+- **What:** Training an image LoRA from the app: the drawer's *Image LoRA* kind, SCR-09's setup with an estimate, SCR-04's run view with samples, SCR-11's adapters and their before/after report.
+- **How:** The setup posts the form to `POST /jobs/validate` for rows, steps, cache, VRAM and time before anything starts; the run view reads the `lora` stage's events and `GET /jobs/{id}/samples`; the version drawer shows the report in SCR-06's look. Step times and the parameter count are measured constants, not models.
+- **Why:** A LoRA run is an hour of the only GPU: seeing its cost first, and its validation loss against the base's while it runs, is what makes the hour worth spending or stopping. Measured numbers are honest where a model of the UNet would only look precise.
+
+**Remote-offload bundles** — [ADR-0027](decisions/ADR-0027-remote-offload-bundles.md) (IMG-1.4; M14)
+- **What:** Train an image LoRA on a free remote GPU (Kaggle or Colab) and bring the result back, with Stratal's own training code and its checks.
+- **How:** An export job writes one zip: the split's images and captions, the pinned requirements, `run.py` and the training modules copied unchanged, a manifest of hashes; it is scanned before it is offered. `run.py` downloads SD 1.5 at the pinned revision, trains, and writes `output.zip`. The upload is checked in a fixed order (zip safety, files, safetensors, bundle, config, shapes, values, a test image), then registered as an adapter with its remote run.
+- **Why:** The laptop takes an hour of its only GPU per LoRA; a free T4 takes it instead. Copying the code, not rewriting it, keeps the two sides the same; checking everything the upload claims, in an order where the cheap checks come first, keeps an untrusted file from reaching the model.

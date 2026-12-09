@@ -284,6 +284,29 @@ function Goes({ plan, fresh }: { plan: PurgePlan; fresh: Set<string> | null }) {
           ))}</tbody>
         </table></div>
       ) : null}
+      {/* M14 (SCREENS v8): generated images, encode caches and bundles as lines with their bytes. */}
+      {plan.generations.map((g) => (
+        <div key="generations" className="table-wrap"><table className="t">
+          <thead><tr><th>Generated images</th><th>Made</th><th className="r">Folders</th></tr></thead>
+          <tbody><tr><td>{plural(g.count, "request", "requests")}</td><td>{stamp(g.first)} to {stamp(g.last)}</td><td className="r">{bytes(g.bytes)}</td></tr></tbody>
+        </table></div>
+      ))}
+      {plan.encode_caches.length > 0 ? (
+        <div className="table-wrap"><table className="t">
+          <thead><tr><th>Encode cache</th><th>Why</th><th className="r">Size</th></tr></thead>
+          <tbody>{plan.encode_caches.map((c) => (
+            <tr key={c.path}><td className="id">{c.split_version_id ?? c.path.split("/").pop()}</td><td className="k-why">{c.why}</td><td className="r">{bytes(c.bytes)}</td></tr>
+          ))}</tbody>
+        </table></div>
+      ) : null}
+      {plan.bundles.length > 0 ? (
+        <div className="table-wrap"><table className="t">
+          <thead><tr><th>Bundle</th><th>State</th><th>Why</th><th className="r">Zip</th></tr></thead>
+          <tbody>{plan.bundles.map((b) => (
+            <tr key={b.id}><td className="id">{b.id}.zip</td><td>{b.state}</td><td className="k-why">{b.why} · the remote run stays</td><td className="r">{bytes(b.bytes)}</td></tr>
+          ))}</tbody>
+        </table></div>
+      ) : null}
       {plan.pretrained.length > 0 ? (
         <div className="table-wrap"><table className="t">
           <thead><tr><th>Model</th><th>Role</th><th className="r">On disk</th></tr></thead>

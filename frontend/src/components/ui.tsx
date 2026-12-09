@@ -8,7 +8,8 @@ export type IconName =
   | "alert" | "back" | "ban" | "branch" | "chart" | "chat" | "check" | "chevron" | "clip" | "clock" | "copy"
   | "db" | "down" | "eye" | "folder" | "grid" | "heart" | "hourglass" | "image" | "info" | "keys"
   | "layers" | "list" | "more" | "note" | "pause" | "pin" | "play" | "plus" | "refresh"
-  | "report" | "route" | "search" | "send" | "sliders" | "sort" | "stop" | "theme" | "x";
+  | "report" | "route" | "search" | "send" | "sliders" | "sort" | "stop" | "theme" | "x"
+  | "wand" | "download" | "seed" | "package" | "upload" | "dash";
 
 export function Icon({ name, className, style }: {
   name: IconName;

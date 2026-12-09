@@ -334,10 +334,21 @@ def _on_disk(version: ModelVersion) -> int:
 
 
 def _main_metric(version: ModelVersion) -> float | None:
+    return _metric_of(version)[1]
+
+
+def _metric_of(version: ModelVersion) -> tuple[str | None, float | None]:
+    """The version's main metric and its name: validation accuracy, or for an adapter
+    without one its validation loss (an image LoRA, IMG-1.2)."""
     if version.metrics is None:
-        return None
+        return None, None
     value = version.metrics.get(MAIN_METRIC)
-    return float(value) if isinstance(value, int | float) else None
+    if isinstance(value, int | float):
+        return MAIN_METRIC, float(value)
+    loss = version.metrics.get("val_loss")
+    if version.weights_kind == "adapter" and isinstance(loss, int | float):
+        return "val_loss", float(loss)
+    return None, None
 
 
 def _versions_by_lineage(
@@ -386,10 +397,12 @@ def _version_row(
         "dataset_version_id": version.dataset_version_id,
         "config_hash": version.config_hash,
         "main_metric": _main_metric(version),
+        "main_metric_name": _metric_of(version)[0],
         "note": version.note,
         "created_at": iso(version.created_at),
         "trained_at": iso(version.trained_at),
         "weights_deleted_by_job_id": version.weights_deleted_by_job_id,
+        "remote_run_id": version.remote_run_id,
     }
 
 
@@ -425,6 +438,7 @@ def _lineage_summary(
         "latest_version_id": latest.id if latest else None,
         "latest_state": latest.state if latest else None,
         "main_metric": _main_metric(latest) if latest else None,
+        "main_metric_name": _metric_of(latest)[0] if latest else None,
         "weights_bytes": sum(_on_disk(v) for v in versions),
         "checkpoint_bytes": checkpoint_bytes,
         "created_at": iso(lineage.created_at),

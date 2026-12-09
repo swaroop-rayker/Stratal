@@ -254,7 +254,7 @@ describe("SCR-09", () => {
     renderAt("/runs/new?from=job_0067&batch_size=64&version=ds_a");
 
     expect(await screen.findByText(/Prefilled from/)).toBeInTheDocument();
-    expect(screen.getByDisplayValue("64")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("64")).toBeInTheDocument();
     expect(screen.getByDisplayValue("30")).toBeInTheDocument();
     expect(screen.getByText(/batch_size was 128 in/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "GPU" })).toHaveAttribute("aria-pressed", "true");

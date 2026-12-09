@@ -1,6 +1,6 @@
 # ADR-0015 — Model registry and weight retention
 
-**Status:** Accepted by the owner on 2026-11-17, as proposed (M8). Addendum A (parents of fine-tuned versions) accepted by the owner on 2026-11-20 ("Approve both").
+**Status:** Accepted by the owner on 2026-11-17, as proposed (M8). Addendum A (parents of fine-tuned versions) accepted by the owner on 2026-11-20 ("Approve both"). Addendum B (adapters on a pulled base, for every base) accepted by the owner on 2026-12-04 ("Approve as proposed").
 
 ## Context
 
@@ -78,3 +78,45 @@
 - `retention.in_use` and the facts given to `policy.plan_lineage` change; no schema change. The dry run (REG-2.9) shows the new reasons, e.g. "in use: job_0103 starts from it" and "parent of mv_… (weights present)".
 - `test_REG_2_8_*` gains: a queued fine-tune's parent is blocked before the job starts; a parent whose only child's weights were deleted is deleted; a cross-lineage parent is blocked. `test_RUN_1_10_*` covers rule 4's refusal.
 - With the default `keep_intermediate = 0`, fine-tuning the latest version and training again leaves the parent deletable once the child that holds it is gone.
+
+## Addendum B — Adapters on a pulled base, for every base (REG-1.3, REG-2.8; M14 K10), proposed 2026-12-04
+
+**Status:** Accepted by the owner on 2026-12-04, as proposed ("Approve as proposed"). It applies M14's K10 (approved 2026-12-02). Most of K10 was built early, for QLoRA, by [ADR-0014](ADR-0014-training-jobs.md) Addendum B rules 12 and 13 (M13b). This addendum makes those rules the registry's, for any pulled base, and adds what SD 1.5's LoRA brings: adapters used by generation. Imported adapters (IMG-1.4) are ADR-0027's (not yet written).
+
+### Context
+
+- **Built in M13b** (migration `af86e8281ea3`): `model_versions.weights_kind` (`full`, `adapter`, `pulled`) and `base_model` (`<catalog name>@<revision>`), with their checks; a `pulled` base row whose `weights_path` points into `models/` and counts for nothing on the lineage's disk; `adapter` versions holding only PEFT's files; the purge's refusal to remove a pulled model while adapters on it hold weights; `/predict` refusing adapters (`adapter_not_servable`).
+- **Already general:** the purge's refusal and the disk report match the base by name and revision, not by model.
+- **Still written for the LLM:** `/predict`'s message says "an adapter of the LLM"; ADR-0014 Addendum B states the rules for QLoRA only.
+- **New with M14** ([ADR-0026](ADR-0026-image-generation-and-lora.md)): SD 1.5 LoRA lineages; a `generate` job or an `img_compare` report may use an adapter while it runs; `sd-1.5` is the second pulled base.
+
+### Decision
+
+1. **Every pulled base works the same way.** A lineage trained on a pulled model (role `llm_base` or `image_gen`) has a `pulled` base row: `weights_kind = pulled`, `base_model` its name and revision, `weights_path` its folder under `models/`. Each run's version is an `adapter` holding only the adapter's files (REG-1.3.AC1: MBs). ADR-0014 Addendum B rules 12 and 13 are this rule for QLoRA.
+2. **Lineages** are keyed by base model and revision, the stage (`qlora`, `lora`) and the dataset's slug, and named "<base display> · <method> · <dataset>": "Qwen3-1.7B · QLoRA · dolly15k", "SD 1.5 · LoRA · coco10k".
+3. **In use, widened again (REG-2.8a).** On top of Addendum A rule 2, an adapter version is in use while:
+   - a `generate` job that names it (`adapter_version_id`) is queued or running;
+   - an `img_compare` report job on it is queued, running or paused.
+
+   Retention and the purge refuse to delete its weights then, naming the job.
+4. **The pulled base is the adapters' parent (REG-2.8b).** Removing a pulled model (REG-1.5) or purging it is refused while any `adapter` on it has weights `present`, `deleting`, or is a `partial` run. The refusal names the adapters. A lineage's purge removes its rows and adapter folders, never `models/`. (As built for QLoRA; now stated for every base.)
+5. **An adapter is used only on its exact base.** Generation, `img_compare` and *Re-train* check the adapter's `base_model` against the catalog's current entry for that name. If the catalog's revision has changed (a new pin, pulled again), the adapter is refused with `validation_error` at `loc: ["adapter_version_id"]`, naming both revisions; the adapter itself is kept.
+6. **`/predict` refuses any adapter or pulled base** with `adapter_not_servable`, and its message names what the base is used through: chat for an `image_gen` base ("use Generate with this adapter"), nothing yet for `llm_base` (ADR-0014 Addendum B rule 17).
+7. **Disk use (REG-2.11):** a lineage counts its adapters and checkpoints; its pulled base shows as "pulled, <size>, shared" and is not added. The `encode` cache (ADR-0026 rule 11) is counted under the split version it was made from, not the lineage, since several lineages may share it.
+8. **Retention (REG-2.1, REG-2.2)** treats adapter versions like any other version: the latest is kept, intermediate ones follow `keep_intermediate`, pins hold. A `pulled` base is never deleted by retention, and its files are not the registry's anyway.
+9. **Generated images do not hold an adapter.** Deleting an adapter's weights leaves the generations made with it; their row keeps the adapter's name (ADR-0026 rule 27).
+
+### Alternatives
+
+| Option | Why not |
+|---|---|
+| Copy the base into each lineage | 2 to 4 GB per lineage; REG-1.3 forbids it |
+| Merge the LoRA into the base for each version | A full copy again, and the adapter's few MB lost |
+| Protect a pulled model by pinning it | Pins are the owner's own choice (REG-2.5) and name versions, not files under `models/` |
+| Let a generation keep the adapter alive after it ends | A finished image does not need the weights; only a running job does |
+
+### Consequences
+
+- No schema change: M13b's migration already has the columns and checks. `retention.in_use` reads two more job kinds; `/predict`'s message and the lineage naming become general.
+- `test_REG_1_3_*`: an SD 1.5 adapter version is MBs with no copy of the base; `test_REG_2_8_*` gains: a queued generation's adapter is blocked; SD 1.5's removal and purge are refused while an adapter on it has weights; an adapter of another revision is refused by generation.
+- SCR-11 shows an adapter as "delta on SD 1.5 @451f4fe · 6.4 MB" (M14's K13, with its G1 and G2).

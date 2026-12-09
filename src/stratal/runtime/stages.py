@@ -18,6 +18,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from stratal.bundles.config import BundleStageConfig
+from stratal.bundles.import_config import ImportStageConfig
 from stratal.core.errors import StratalError, ValidationFailed
 from stratal.data import registry
 from stratal.data.chunk_stage import run_chunk
@@ -50,7 +52,9 @@ from stratal.eval.caption_report import (
     TextEncoder,
     assemble_caption_report,
 )
+from stratal.eval.img_compare_config import ImgCompareConfig
 from stratal.eval.report import OWNER_STATS, EvaluateConfig, ReportStats, assemble_phase1_report
+from stratal.image.config import GenerateStageConfig
 from stratal.label import review as reviews
 from stratal.label.filter_stage import FilterConfig, FilterRule, run_filter
 from stratal.label.filtering import filter_decisions
@@ -66,7 +70,7 @@ from stratal.mon.sink import EventSink
 from stratal.runtime.context import JobContext
 from stratal.runtime.gpu_lease import gpu_lease
 from stratal.storage.derivations import KIND_CLIP_IMAGE, PgDerivationCache
-from stratal.train.config import QloraConfig, TrainConfig
+from stratal.train.config import LoraStageConfig, QloraConfig, TrainConfig
 
 Queue = Literal["cpu", "gpu"]
 
@@ -1000,6 +1004,67 @@ def _run_qlora(run: StageRun) -> StageResult:
 
 
 register(StageDef("qlora", "gpu", QloraConfig, _run_qlora))
+
+
+def _run_generate(run: StageRun) -> StageResult:
+    """One generation request's images (IMG-1.1, ADR-0026). diffusers loads only here."""
+    from stratal.image import generate_stage
+
+    return generate_stage.run_generate(run)
+
+
+register(StageDef("generate", "gpu", GenerateStageConfig, _run_generate))
+
+
+def _run_encode(run: StageRun) -> StageResult:
+    """An image LoRA's cache of latents and caption states (IMG-1.2, ADR-0026 rule 11)."""
+    from stratal.image import encode_stage
+
+    return encode_stage.run_encode(run)
+
+
+def _run_lora(run: StageRun) -> StageResult:
+    """An image LoRA of SD 1.5 (IMG-1.2, ADR-0026 rules 12 to 21)."""
+    from stratal.image import lora_stage
+
+    return lora_stage.run_lora(run)
+
+
+register(StageDef("encode", "gpu", LoraStageConfig, _run_encode))
+register(StageDef("lora", "gpu", LoraStageConfig, _run_lora))
+
+
+def _run_bundle(run: StageRun) -> StageResult:
+    """An image LoRA's remote-offload bundle (IMG-1.4, ADR-0027 rules 1-10)."""
+    from stratal.bundles.export_stage import run_bundle
+
+    return run_bundle(run)
+
+
+register(StageDef("bundle", "cpu", BundleStageConfig, _run_bundle))
+
+
+def _run_import(run: StageRun) -> StageResult:
+    """A remote run's result checked, tried and registered (IMG-1.4, ADR-0027 rules 11-14)."""
+    from stratal.bundles.import_stage import run_import
+
+    return run_import(run)
+
+
+register(StageDef("lora_import", "gpu", ImportStageConfig, _run_import))
+
+
+def _run_img_compare(run: StageRun) -> StageResult:
+    """An image LoRA's before/after report (IMG-1.3, ADR-0026 rules 22-25)."""
+    from stratal.eval.img_compare import compare_generations
+    from stratal.eval.img_compare_stage import open_clip, run_img_compare
+
+    return run_img_compare(run, compare=compare_generations, open_clip_=open_clip)
+
+
+run_img_compare_stage = _run_img_compare
+"""The real runner, for tests that put it back after a fake."""
+register(StageDef("img_compare", "gpu", ImgCompareConfig, _run_img_compare))
 
 
 def _run_train_classical(run: StageRun) -> StageResult:

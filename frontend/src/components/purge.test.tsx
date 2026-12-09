@@ -9,11 +9,11 @@ import { stubApi } from "../test/api";
 import { FakeSource } from "../test/eventsource";
 import { PurgeDialog } from "./purge";
 
-const COUNTS = { datasets: 0, versions: 0, jobs: 0, lineages: 0, model_versions: 0, pretrained: 0, blocked: 0 };
+const COUNTS = { datasets: 0, versions: 0, jobs: 0, lineages: 0, model_versions: 0, pretrained: 0, generations: 0, encode_caches: 0, bundles: 0, blocked: 0 };
 
 function plan(extra: Partial<PurgePlan>): PurgePlan {
   return {
-    datasets: [], versions: [], jobs: [], lineages: [], model_versions: [], pretrained: [], blocked: [],
+    datasets: [], versions: [], jobs: [], lineages: [], model_versions: [], pretrained: [], generations: [], encode_caches: [], bundles: [], blocked: [],
     counts: COUNTS, bytes_to_free: 0, blob_bytes_estimate: 0, sweep: false, token: "tok-1-aaaaaaaaaaaa", ...extra,
   };
 }
@@ -106,6 +106,23 @@ describe("PurgeDialog", () => {
     expect(screen.getByRole("button", { name: /Delete 3/ })).toBeEnabled();
     expect(queued).not.toHaveBeenCalled();
     expect(calls.filter((c) => c.url.pathname === "/api/v1/purge/run")).toHaveLength(1);
+  });
+
+  test("test_IMG_1_4_a_split_s_bundles_and_encode_caches_show_as_lines", async () => {
+    stubApi({
+      "/api/v1/purge/plan": plan({
+        versions: [version("ds_5eb29915668d", "selected")],
+        encode_caches: [{ path: "cache/lora-encode/abc.safetensors", split_version_id: "ds_5eb29915668d", bytes: 152_000_000, why: "its split ds_5eb29915668d goes" }],
+        bundles: [{ id: "rr_e8173bfc2db4", state: "imported", bytes: 72_579_992, created_at: AT, why: "its split ds_5eb29915668d goes" }],
+        generations: [{ count: 3, bytes: 2_000_000, first: AT, last: AT }],
+        counts: { ...COUNTS, versions: 1, encode_caches: 1, bundles: 1, generations: 3 }, bytes_to_free: 226_000_000, sweep: true,
+      }),
+    });
+    show({ versions: ["ds_5eb29915668d"] } as never);
+    expect(await screen.findByText("rr_e8173bfc2db4.zip")).toBeInTheDocument();
+    expect(screen.getByText(/the remote run stays/)).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Encode cache" })).toBeInTheDocument();
+    expect(screen.getByText("3 requests")).toBeInTheDocument();
   });
 
   test("test_DATA_3_6_nothing_to_delete_disables_the_button", async () => {

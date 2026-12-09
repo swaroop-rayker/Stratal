@@ -185,8 +185,8 @@ describe("SCR-11 frame D", () => {
 });
 
 const EMPTY_PLAN = {
-  datasets: [], versions: [], jobs: [], lineages: [], model_versions: [], pretrained: [], blocked: [],
-  counts: { datasets: 0, versions: 0, jobs: 0, lineages: 0, model_versions: 0, pretrained: 0, blocked: 0 },
+  datasets: [], versions: [], jobs: [], lineages: [], model_versions: [], pretrained: [], generations: [], encode_caches: [], bundles: [], blocked: [],
+  counts: { datasets: 0, versions: 0, jobs: 0, lineages: 0, model_versions: 0, pretrained: 0, generations: 0, encode_caches: 0, bundles: 0, blocked: 0 },
   bytes_to_free: 0, blob_bytes_estimate: 0, sweep: false, token: "tok-aaaaaaaaaaaa",
 };
 
@@ -195,7 +195,7 @@ function pretrained(name: string, role: string, extra: Record<string, unknown> =
     name, display: name.toUpperCase(), role, uses: `Used by ${role} (LABEL-1.1)`, stops: `${role} stages`,
     repo_id: `org/${name}`, revision: "353689b859fc0000", licence: "MIT", purpose: "", catalog_bytes: 1_879_963_278,
     weights_bytes: 1_879_963_278, files: 7, pulled: true, pulled_at: "2026-11-15T12:54:32Z", disk_bytes: 1_879_963_610,
-    folder: `models/${name}`, pull_command: `docker compose run --rm dev python -m stratal.cli models pull ${name}`, ...extra,
+    folder: `models/${name}`, pull_command: `docker compose run --rm dev python -m stratal.cli models pull ${name}`, adapters: [], ...extra,
   };
 }
 

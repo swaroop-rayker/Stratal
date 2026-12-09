@@ -87,6 +87,7 @@ export function isTraining(job: Pick<Job, "kind">): boolean {
 /** The model a training job trains (`kind: train`), or null for other jobs. */
 export function trainingModel(job: Job): string | null {
   if (!isTraining(job)) return null;
+  if (job.stages.some((s) => s.name === "lora")) return "Image LoRA";
   const model = (job.stages[0]?.config as { model?: { name?: unknown } } | undefined)?.model;
   return typeof model?.name === "string" ? model.name : null;
 }
@@ -121,4 +122,14 @@ export function suggestedBatch(job: Job): number | null {
   if (error?.code !== "gpu_oom") return null;
   const found = /reduce batch size from \d+ → (\d+)/.exec(error.reason ?? "");
   return found ? Number(found[1]) : null;
+}
+
+/** An image LoRA that ran out of GPU memory: the one setting its error suggests changing,
+ * a smaller batch first, then a smaller rank (LoraOutOfMemory.suggestion, ADR-0026 rule 19). */
+export function loraSuggestion(job: Job): { field: "batch_size" | "rank"; value: number } | null {
+  if (job.kind !== "train" || !job.stages.some((s) => s.name === "lora")) return null;
+  const error = job.error ?? failedStage(job)?.error ?? null;
+  if (error?.code !== "gpu_oom") return null;
+  const found = /Train with (batch_size|rank) (\d+)/.exec(error.suggested_action ?? "");
+  return found ? { field: found[1] as "batch_size" | "rank", value: Number(found[2]) } : null;
 }

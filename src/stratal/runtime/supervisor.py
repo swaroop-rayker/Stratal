@@ -41,6 +41,7 @@ from stratal.runtime.jobs import (
     Enqueue,
     after_commit,
     cancel_unfinished_stages,
+    report_after_lora,
     retention_after_run,
 )
 from stratal.runtime.states import transition
@@ -413,6 +414,7 @@ def run_stage(
     log.info("stage_finished", job_id=job_id, stage=held.stage, exit_code=code, outcome=outcome)
     _backfill(job_id, settings)
     cleanup = _retention_after(job_id) if outcome in ("completed", "cancelled") else None
+    report = _report_after(job_id) if outcome == "completed" else None
     if outcome != "superseded":
         with contextlib.suppress(Exception):
             if following is None or outcome == "paused" or following.job_id != job_id:
@@ -425,6 +427,9 @@ def run_stage(
         if cleanup is not None:
             after_commit(bus, cleanup.job_id)
             enqueue(cleanup)
+        if report is not None:
+            after_commit(bus, report.job_id)
+            enqueue(report)
     with contextlib.suppress(Exception):
         bus.close()
     return outcome
@@ -439,6 +444,19 @@ def _retention_after(job_id: str) -> Enqueue | None:
             return retention_after_run(session, job) if job is not None else None
     except Exception as exc:
         log.warning("retention_not_queued", job_id=job_id, reason=str(exc))
+        return None
+
+
+def _report_after(job_id: str) -> Enqueue | None:
+    """Queue an image LoRA's before/after report once its run has completed (IMG-1.3,
+    ADR-0026 rule 22). A failure here never changes the run's outcome; the report can be
+    built on demand."""
+    try:
+        with Session(get_engine()) as session, session.begin():
+            job = session.get(Job, job_id)
+            return report_after_lora(session, job) if job is not None else None
+    except Exception as exc:
+        log.warning("report_not_queued", job_id=job_id, reason=str(exc))
         return None
 
 

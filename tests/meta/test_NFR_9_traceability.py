@@ -143,3 +143,24 @@ def test_NFR_9_every_phase_3_p0_requirement_has_a_named_test() -> None:
 
     assert phase_3_p0 == ["LLM-1.1", "LLM-2.1", "LLM-2.2", "LLM-3.1"]
     assert not untested, f"phase-3 P0 requirements with no named test: {untested}"
+
+
+def test_NFR_9_every_phase_4_p0_requirement_has_a_named_test() -> None:
+    """M14's acceptance check (MILESTONES.md, M14): no phase-4 P0 requirement (IMG-1.1,
+    IMG-1.2) without a ``test_<ID>_*`` test; the P1 ones (IMG-1.3, IMG-1.4) have theirs too.
+    Whether they pass is checked by running the suite."""
+    requirements = _requirements()
+    names = _test_names()
+    phase_4 = sorted(r for r, (_, phase) in requirements.items() if phase == "4")
+    p0 = [r for r in phase_4 if requirements[r][0] == "P0"]
+
+    untested = [
+        rid
+        for rid in phase_4
+        if not any(
+            name.startswith(f"test_{rid.replace('-', '_').replace('.', '_')}_") for name in names
+        )
+    ]
+
+    assert p0 == ["IMG-1.1", "IMG-1.2"]
+    assert not untested, f"phase-4 requirements with no named test: {untested}"

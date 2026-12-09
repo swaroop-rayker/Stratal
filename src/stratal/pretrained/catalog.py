@@ -22,7 +22,7 @@ from typing import Literal
 
 from stratal.core.errors import ModelNotAllowed, ModelNotPulled
 
-Role = Literal["captioner", "clip", "llm", "embedding", "llm_base"]
+Role = Literal["captioner", "clip", "llm", "embedding", "llm_base", "image_gen"]
 WEIGHT_SUFFIXES = (".safetensors", ".gguf")
 """The weight formats allowed: neither can carry code (NFR-8)."""
 STAMP = "stratal-model.json"
@@ -235,6 +235,69 @@ CATALOG = _catalog(
                 "tokenizer_config.json", 9732, git_oid="417d038a63fa3de29cfde265caedae14d1a58d92"
             ),
             ModelFile("vocab.json", 2776833, git_oid="4783fe10ac3adce15ac8f358ef5462739852c569"),
+        ),
+    ),
+    PretrainedModel(
+        name="sd-1.5",
+        repo_id="stable-diffusion-v1-5/stable-diffusion-v1-5",
+        revision="451f4fe16113bff5a5d2269ed5ad43b0592e9a14",
+        role="image_gen",
+        display="Stable Diffusion 1.5 (fp16)",
+        licence="CreativeML OpenRAIL-M",
+        purpose=(
+            "Text-to-image and its LoRA (IMG-1.1, IMG-1.2; M14 K1, approved 2026-12-02): the"
+            " diffusers folders in fp16, without the safety checker. The licence's use"
+            " restrictions carry to its adapters and images"
+        ),
+        files=(
+            ModelFile("README.md", 14461, git_oid="2a5ba19664aab2052c4ea484e737dff9aca1aa69"),
+            ModelFile(
+                "feature_extractor/preprocessor_config.json",
+                342,
+                git_oid="5294955ff7801083f720b34b55d0f1f51313c5c5",
+            ),
+            ModelFile("model_index.json", 541, git_oid="daf7e2e2dfc64fb437a2b44525667111b00cb9fc"),
+            ModelFile(
+                "scheduler/scheduler_config.json",
+                308,
+                git_oid="82d05b0e688d7ea94675678646c427907419346e",
+            ),
+            ModelFile(
+                "text_encoder/config.json", 617, git_oid="4d3e873ab5086ad989f407abd50fdce66db8d657"
+            ),
+            ModelFile(
+                "text_encoder/model.fp16.safetensors",
+                246144864,
+                sha256="77795e2023adcf39bc29a884661950380bd093cf0750a966d473d1718dc9ef4e",
+            ),
+            ModelFile(
+                "tokenizer/merges.txt", 524619, git_oid="76e821f1b6f0a9709293c3b6b51ed90980b3166b"
+            ),
+            ModelFile(
+                "tokenizer/special_tokens_map.json",
+                472,
+                git_oid="2c2130b544c0c5a72d5d00da071ba130a9800fb2",
+            ),
+            ModelFile(
+                "tokenizer/tokenizer_config.json",
+                806,
+                git_oid="5ba7bf706515bc60487ad0e1816b4929b82542d6",
+            ),
+            ModelFile(
+                "tokenizer/vocab.json", 1059962, git_oid="469be27c5c010538f845f518c4f5e8574c78f7c8"
+            ),
+            ModelFile("unet/config.json", 743, git_oid="1a02ee8abc93e840ffbcb2d68b66ccbcb74b3ab3"),
+            ModelFile(
+                "unet/diffusion_pytorch_model.fp16.safetensors",
+                1719125304,
+                sha256="c83908253f9a64d08c25fc90874c9c8aef9a329ce1ca5fb909d73b0c83d1ea21",
+            ),
+            ModelFile("vae/config.json", 547, git_oid="55d78924fee13e4220f24320127c5f16284e13b9"),
+            ModelFile(
+                "vae/diffusion_pytorch_model.fp16.safetensors",
+                167335342,
+                sha256="4fbcf0ebe55a0984f5a5e00d8c4521d52359af7229bb4d81890039d2aa16dd7c",
+            ),
         ),
     ),
     PretrainedModel(

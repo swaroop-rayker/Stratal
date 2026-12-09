@@ -35,6 +35,46 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-038 — A bundle stopped on Colab: its preinstalled torchao is too old for PEFT
+
+- **Date:** 2026-12-09
+- **Seen:** in S-16, the owner's Colab run of bundle `rr_f6a2f96a0761` (T4, Python 3.13). `run.py` checked the bundle and the GPU, downloaded and checked SD 1.5, encoded 852 images, then stopped when the LoRA was added: `ImportError: Found an incompatible version of torchao. Found version 0.10.0, but only versions above 0.16.0 are supported`, from `peft/import_utils.py`.
+- **Where:** M14, the bundle's `run.py` and its pinned PEFT 0.21.3; IMG-1.4, ADR-0027 rules 5 and 6
+- **Cause:** Colab ships torchao 0.10.0. PEFT 0.21.3 asks whether torchao is available each time it makes a LoRA layer, and raises instead of answering "no" when an installed torchao is older than 0.16. The LoRA never uses torchao. Stratal's own images have no torchao, so local runs and the automated round trip never met it.
+- **Fix:** `run.py` checks installed packages before anything is downloaded (`check_packages`): an installed torchao older than 0.16 stops it with one line naming the fix, `pip uninstall -y torchao`. It does not uninstall anything itself (the runtime is the owner's). README's Colab steps say the same. In S-16 the owner ran the uninstall by hand and the run completed.
+- **Guard:** `test_IMG_1_4_run_py_stops_on_an_old_torchao_with_the_fix` and `test_IMG_1_4_run_py_accepts_no_torchao_or_a_new_one` (`tests/unit/test_IMG_1_4_run_checks.py`); the round trip on the card still passes.
+- **Status:** verified (the guard passes; the real clash was seen and worked around on Colab)
+
+### E-037 — A LoRA run paused on a validation step never took that validation
+
+- **Date:** 2026-12-09
+- **Seen:** found while writing IMG-1.2's pause test, by reading the `lora` stage. Reproduced on the card with the tiny SD: paused exactly at step 50 of 110, with validation and samples due every 50 steps; after the resume the history held steps `[0, 100, 110]` and the samples had no step 50.
+- **Where:** M14, `image/lora_stage.py`, `_train`; IMG-1.2, RUN-1.2
+- **Cause:** after each chunk of steps the stage checks for a pause first, then does the work due at that step (validation, samples, checkpoint). A pause landing exactly on a due step checkpointed and stopped before that work; the resumed run continued from the step and trained on to the next boundary, so the work was skipped for good. One point missing from the loss curve and the sample slider; the weights were not affected.
+- **Fix:** on resume, the stage first does the validation and samples due at the resume step if the history and the samples folder do not have them. Pausing stays as quick as before, which matters for the heat pause (RUN-1.6). A bundle's `run.py` never pauses, so it is unaffected.
+- **Guard:** `test_E037_a_pause_on_a_validation_step_keeps_that_validation_and_samples` (the pause is aimed at step 50 by `stratal.testing.lora_pause_at`). It failed before the fix with `[0, 100, 110]` and passes after it, on the card with the tiny SD, alongside the rest of IMG-1.2, IMG-1.3's report and IMG-1.4's round trip (10 passed).
+- **Status:** verified
+
+### E-036 — A LoRA run hung for good after an NVIDIA driver error
+
+- **Date:** 2026-12-08
+- **Seen:** the phase-4 acceptance run's coco10k LoRA (`job_0260`, 7,870 steps) stopped at step 3,866 at 22:49:17 IST. The watchdog marked it `stalled` after 300 s. Fifty minutes later its child process was still alive: one thread at 100 % of a core in user code, the GPU at 0 % with 2,738 MiB held, no new events. Cancelling it freed the card.
+- **Where:** M14, `worker-gpu`, the `lora` stage; RUN-1.7, NFR-3
+- **Cause:** at 22:49:18 Windows logged `nvlddmkm` event 153, "Error occurred on GPUID: 100": the NVIDIA driver hit an error, and the CUDA call in progress never returned (PyTorch waits for the GPU by spinning on the CPU). It was not memory: the stage's own memory (`rss_anon_mb` in its events) stayed at about 1.5 GB, then drifted down as some went to swap. It was not sleep: the three standby entries that evening were the screen turning off (`Reason=12`, `SleepEntered=false`, on AC, lid open), and training kept its pace through them. The same event was logged once before, on 2026-11-24, with nothing running that noticed.
+- **Fix:** none in code. Stratal did what RUN-1.7 asks: it marked the job stalled and left it to a person, who cancels it (or, for a run with a checkpoint, cancels and starts again). Automatic recovery (killing a stalled GPU child and retrying from its checkpoint) would change RUN-1.7 and is the owner's to decide.
+- **Guard:** `test_RUN_1_7_*` (a silent stage is marked stalled). Nothing can bring back a driver error on demand.
+- **Status:** open (the driver's cause is unknown; watch for event 153 again)
+
+### E-035 — Purging a split that had an exported bundle would have failed
+
+- **Date:** 2026-12-08
+- **Seen:** while adding bundles to the purge (M14, ADR-0024 with ADR-0027), before any owner purge: `remote_runs.dataset_version_id` was a plain foreign key, so deleting a split that a bundle had been exported from would have failed the whole purge with a foreign-key violation.
+- **Where:** M14, `purge/run.py` and the `remote_runs` table; IMG-1.4, REG-2
+- **Cause:** the table was made (migration `46ab381ace98`) with the run's split required, as if a bundle could not outlive its data. A remote run's row is its record, though: what was sent, when and what came back, and the imported adapter's lineage points at it.
+- **Fix:** migration `9c1d2e4f6a7b`: the column is nullable with `ON DELETE SET NULL`. A purged split takes its encode caches and its bundle files (`bundles/<run>.zip` and the uploaded result), and the row stays with no split; importing into a run whose split is gone is refused (409). In `596d6be`.
+- **Guard:** `test_IMG_1_4_a_purged_split_takes_its_bundles_and_caches_and_the_run_row_stays`.
+- **Status:** verified (integration tests, 2026-12-08)
+
 ### E-034 — The downloaded-models list failed after a new model role
 
 - **Seen:** 2026-12-03, by the owner on SCR-11 `/models`: "Downloaded models could not be loaded", `internal_error` (`req_a108eb1a1a22`); `GET /pretrained-models` returned 500 on every call.
@@ -260,6 +300,7 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 - **Cause:** The laptop was in Modern Standby from 11:09 to 13:17 (System log, events 506 and 507). After it woke, WSL's virtual GPU device no longer had the adapter. Spike S-03 (M0) found no such loss after a short standby, so this depends on how long or deep the standby is, or on the dGPU being powered down meanwhile.
 - **Fix:** Restart WSL (`wsl --shutdown`, then start Docker Desktop again). Prevention is ADR-0008's: keep the laptop awake while jobs run (`host/stratal-host.ps1`).
 - **Again on 2026-11-19:** after Modern Standby periods from 16:02 to 16:32 (events 506 and 507), recreating the containers for M9's demo failed the same way. A GPU container that was already running (the torch test suite) kept its GPU to the end; only new containers lost it. Fixed with the owner's OK by the same restart; the demo run then trained on the GPU.
+- **Again on 2026-12-05:** between the LoRA screens and the bundles work (M14), `docker compose --profile gpu up -d` failed the same way. Fixed with the owner's OK by the same restart; the stack came back with the card's 6,141 MiB.
 - **Guard:** none automatic yet. A GPU job started in this state fails at once with `cuda_unavailable` and says what to do; the supervisor's sleep detection puts the suspend on the timeline (BUG4).
 - **Status:** open
 

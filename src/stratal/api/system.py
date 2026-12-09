@@ -85,7 +85,13 @@ def config_schemas() -> Json:
 
 @router.get("/config/schemas/{name}", tags=["config"])
 def config_schema(name: str) -> Json:
-    """JSON Schema of one stage's config, for a generated form."""
+    """JSON Schema of one stage's config, for a generated form. ``lora`` is the request's
+    ``LoraConfig`` (SCR-09's form, IMG-1.2), not the stage's resolved config, which adds the
+    drawn seed and the split version."""
+    if name == "lora":
+        from stratal.train.config import LoraConfig
+
+        return LoraConfig.model_json_schema()
     stage = stage_registry.get_stage(name)
     if stage is None:
         raise NotFound(

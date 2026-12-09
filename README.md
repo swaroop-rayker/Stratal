@@ -58,7 +58,7 @@ You need Docker Desktop (WSL2 backend) and git. Python runs only inside containe
 | Open the web UI | http://127.0.0.1:5173 (the `frontend` service, started with the stack) |
 | Frontend checks (also in `check.ps1`) | `docker compose run --rm frontend-tools sh -c "npm run typecheck && npm run lint && npm test && npm run build"` |
 | Regenerate the frontend's API types after an API change | `docker compose run --rm frontend-tools npm run api:types` |
-| Keep Windows awake while jobs run | `.\host\stratal-host.ps1` |
+| Keep Windows awake while jobs or tests run | `.\host\stratal-host.ps1` |
 
 ## Benchmarks (NFR-3)
 
@@ -150,6 +150,22 @@ On SCR-08 a CNN was built layer by layer from the palette on the CIFAR-10 split 
 - **The test set is the agent's.** The owner asked the agent to write it, and `routing_report`, on 2026-12-02. Its author had seen the router's dev set and mistakes, so 47 of 50 is weaker evidence than an independent set (ADR-0025, *As built*).
 - **Refined captions do not match their images better** (LABEL-1.7): on coco1k, mean CLIP score 0.302 refined against 0.314 raw, paired difference −0.012 (95 % −0.014 to −0.010). The LLM drops the objects that tie a caption to its picture.
 - **Rebuilt for this run.** coco1k, coco10k and stratal-docs were deleted on 2026-12-01 and rebuilt from `sources/`; the 128-token index came back with its old ID, `ds_710b60b40962`.
+
+### Phase-4 acceptance (M14, 2026-12-09)
+
+`tests/acceptance/test_M14_img_acceptance.py` ran on the live stack, through the API as the screens do, with SD 1.5 (fp16) on the GPU: 3 of 3 passed in 2 h 18 min.
+
+| Requirement | Measured |
+|---|---|
+| **IMG-1.1** (a 512 px image within the VRAM limit) | The same request twice gave **the same image, bit for bit** (SHA-256 `7e77b7424400…`); one image in about 14 s, 8 s of it loading SD 1.5 |
+| **IMG-1.2** (a LoRA on the phase-1 dataset) | coco10k's split, rank 8, one epoch: **7,870 steps in 56 min** (0.43 s a step), the encode cache reused (1.4 GB); a 6.4 MB adapter, `mv_801689365f40`. Validation loss 0.14409 for the base, **0.14395** after training |
+| **IMG-1.3** (before/after, CLIP score) | Report 31, 200 pairs (100 test captions × 2 seeds), 22.5 min. CLIP score to the prompt: base 0.3414, LoRA 0.3334, **difference −0.0080** (95 % −0.0122 to −0.0038; better 60, same 23, worse 117). CLIP score to the real photo: **+0.0333** (95 % +0.0251 to +0.0415; better 132, worse 52). The grid is stored |
+| **NFR-4** (as OC-22) | Two coco1k runs with one seed: validation loss **0.145518 and 0.145518** (gap 0.0000 %; 2 % allowed); CLIP-score means 0.3425 and 0.3416 (gap **0.00089**; 0.005 allowed); the same encode cache |
+| **NFR-1** (VRAM under 5.5 GB) | The card peaked at **3.6 GB** generating and training, **4.2 GB** building the report |
+| **NFR-2** (RAM under 9 GB) | The WSL VM peaked at **4.4 GB** |
+
+- **The LoRA moves SD 1.5 very little.** One epoch at rank 8 and learning rate 1e-4 lowers the validation loss by 0.1 %. Its pictures look more like COCO's photos (+0.033) and match their captions slightly less (−0.008). The requirements ask for the report, not for an improvement; stronger settings are a question for later.
+- **The first attempt, on 2026-12-08, hung** at step 3,866 after an NVIDIA driver error (ERRORS E-036). This run is the second, the next day.
 
 ## Documentation
 

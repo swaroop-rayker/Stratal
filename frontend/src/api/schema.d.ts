@@ -99,9 +99,10 @@ export interface paths {
         put?: never;
         /**
          * Validate Train
-         * @description Check a network's run as ``POST /jobs`` would, and create nothing (RUN-1.10). A
-         *     fine-tune's mismatches come back in ``checks`` and ``freeze_problems``, all at once;
-         *     any other problem is the same ``422`` as ``POST /jobs``.
+         * @description Check a network's run, or an image LoRA's, as ``POST /jobs`` would, and create nothing
+         *     (RUN-1.10, IMG-1.2). A fine-tune's mismatches come back in ``checks`` and
+         *     ``freeze_problems``, all at once; an image LoRA's estimate in ``lora``; any other problem
+         *     is the same ``422`` as ``POST /jobs``.
          */
         post: operations["validate_train_api_v1_jobs_validate_post"];
         delete?: never;
@@ -219,6 +220,67 @@ export interface paths {
         };
         /** Job Events */
         get: operations["job_events_api_v1_jobs__job_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Samples
+         * @description An image LoRA run's samples (MON-3.1, ADR-0026 rule 16): the 4 fixed prompts at each
+         *     sample step, step 0 being the base. Empty for any other job.
+         */
+        get: operations["job_samples_api_v1_jobs__job_id__samples_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/samples/{step}/{index}.png": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Sample Image
+         * @description One sample image (PNG), by its step and its prompt's index.
+         */
+        get: operations["job_sample_image_api_v1_jobs__job_id__samples__step___index__png_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/smoke.png": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Smoke Image
+         * @description An import job's smoke image (IMG-1.4, ADR-0027 rule 13), once the check has passed.
+         */
+        get: operations["job_smoke_image_api_v1_jobs__job_id__smoke_png_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -714,7 +776,9 @@ export interface paths {
         };
         /**
          * Config Schema
-         * @description JSON Schema of one stage's config, for a generated form.
+         * @description JSON Schema of one stage's config, for a generated form. ``lora`` is the request's
+         *     ``LoraConfig`` (SCR-09's form, IMG-1.2), not the stage's resolved config, which adds the
+         *     drawn seed and the split version.
          */
         get: operations["config_schema_api_v1_config_schemas__name__get"];
         put?: never;
@@ -1028,6 +1092,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/model-versions/{version_id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Model Reports
+         * @description A model version's reports, newest first (``img_compare`` for an adapter), and the
+         *     report job still building, if any.
+         */
+        get: operations["list_model_reports_api_v1_model_versions__version_id__reports_get"];
+        put?: never;
+        /**
+         * Build Img Compare
+         * @description Queue the before/after report of a trained SD 1.5 adapter (IMG-1.3): base against
+         *     LoRA on its split's test captions, scored by CLIP. ``422`` for anything but such an
+         *     adapter with its weights.
+         */
+        post: operations["build_img_compare_api_v1_model_versions__version_id__reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{report_id}/grid.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Report Grid
+         * @description An ``img_compare`` report's grid: base above, LoRA below (rule 24).
+         */
+        get: operations["get_report_grid_api_v1_reports__report_id__grid_jpg_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/models": {
         parameters: {
             query?: never;
@@ -1320,8 +1431,9 @@ export interface paths {
         put?: never;
         /**
          * Chat
-         * @description Ask the LLM (LLM-1.1). The answer streams as server-sent events: ``session``,
-         *     ``meta``, ``token``…, ``done``; or ``error`` with a problem document.
+         * @description Ask the LLM (LLM-1.1), or generate (IMG-1.1). The answer streams as server-sent
+         *     events: ``session``, ``meta``, ``token``…, ``done``; for *Generate*, ``meta``,
+         *     ``progress``…, ``generated``, ``done``; or ``error`` with a problem document.
          */
         post: operations["chat_api_v1_chat_post"];
         delete?: never;
@@ -1662,11 +1774,173 @@ export interface paths {
         /**
          * Pretrained Models
          * @description The downloaded models (REG-1.5): every allow-list entry, pulled or not, with what
-         *     uses it and the bytes it holds.
+         *     uses it, the adapters trained on it (REG-1.3) and the bytes it holds.
          */
         get: operations["pretrained_models_api_v1_pretrained_models_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/generations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Generations */
+        get: operations["list_generations_api_v1_generations_get"];
+        put?: never;
+        /**
+         * Create Generation
+         * @description Queue one request's images (IMG-1.1). The seed is drawn and stored when left out.
+         */
+        post: operations["create_generation_api_v1_generations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/generations/{generation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Generation */
+        get: operations["get_generation_api_v1_generations__generation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/generations/{generation_id}/images/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Generated Image
+         * @description One image, a PNG. Its bytes never change once written, so it is cached for good.
+         */
+        get: operations["get_generated_image_api_v1_generations__generation_id__images__n__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bundles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export Bundle
+         * @description Queue an ``export`` job for an image LoRA's bundle (rule 1). ``422`` for anything but a
+         *     split of image-caption pairs, or an invalid ``lora``. The remote run's ID is its stage's
+         *     ``config.remote_run_id``; its row appears when the zip is ready.
+         */
+        post: operations["export_bundle_api_v1_bundles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Remote Runs
+         * @description Every exported bundle, newest first; ``state=exported`` for those waiting for their
+         *     result (SCR-09, SCR-11's *Import LoRA…*).
+         */
+        get: operations["list_remote_runs_api_v1_remote_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote-runs/{remote_run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Remote Run */
+        get: operations["get_remote_run_api_v1_remote_runs__remote_run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bundles/{remote_run_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Bundle
+         * @description The bundle's zip, streamed (rule 2). ``404`` once the purge deleted it.
+         */
+        get: operations["download_bundle_api_v1_bundles__remote_run_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bundles/{remote_run_id}/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Bundle
+         * @description Upload a remote run's ``output.zip`` as the request body (``application/zip``, at
+         *     most 200 MB; rule 11, amended: a raw body, not multipart). It is streamed to
+         *     ``bundles/<id>-import.zip``, never held in memory, and an ``import`` job checks it on the
+         *     GPU queue (rules 12–14). ``409`` when the run is already imported or being imported;
+         *     ``422 bundle_invalid`` (``unsafe_zip``) when the body is over the limit.
+         */
+        post: operations["import_bundle_api_v1_bundles__remote_run_id__import_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1696,6 +1970,15 @@ export interface components {
             /** Accepted */
             accepted: number;
             interval: components["schemas"]["Interval"];
+        };
+        /** AdapterOn */
+        AdapterOn: {
+            /** Version Id */
+            version_id: string;
+            /** Lineage Id */
+            lineage_id: string;
+            /** Lineage Name */
+            lineage_name: string;
         };
         /**
          * Add
@@ -1798,6 +2081,18 @@ export interface components {
              */
             eps: number;
         };
+        /**
+         * BundleRequest
+         * @description ``POST /bundles``: a split of image-caption pairs and a LoRA's settings.
+         */
+        BundleRequest: {
+            /**
+             * Dataset Version
+             * @description A split of image-caption pairs, e.g. ds_7d02e9b14c3a.
+             */
+            dataset_version: string;
+            lora?: components["schemas"]["LoraConfig"];
+        };
         /** ChatRequest */
         ChatRequest: {
             /**
@@ -1807,10 +2102,10 @@ export interface components {
             session_id?: string | null;
             /**
              * Mode
-             * @description Auto lets the router pick (LLM-3.1); LLM answers from the model alone; RAG from an index version, with citations; Images searches a labelled version (SCR-12, SCREENS.md v5 and v7).
+             * @description Auto lets the router pick (LLM-3.1); LLM answers from the model alone; RAG from an index version, with citations; Images searches a labelled version; Generate makes images from the message with SD 1.5 (SCR-12, SCREENS.md v5, v7, v8).
              * @enum {string}
              */
-            mode: "auto" | "llm" | "rag" | "images";
+            mode: "auto" | "llm" | "rag" | "images" | "generate";
             /** Message */
             message: string;
             /** Index Version Id */
@@ -1827,6 +2122,8 @@ export interface components {
              * @description In Auto: an image to describe, a JPEG, PNG or WebP file of at most 8 MB, base64-encoded. It is not stored; the message keeps a thumbnail (ADR-0025 rule 9).
              */
             image_b64?: string | null;
+            /** @description Generate's settings (SCREENS.md v8, *Settings…*), also used when Auto hands a message to Generate; the defaults when left out (ADR-0026 rule 2). */
+            generate?: components["schemas"]["GenerateSettings"] | null;
         };
         /** ChatSources */
         ChatSources: {
@@ -2678,6 +2975,162 @@ export interface components {
             type: "gru";
         };
         /**
+         * GenerateRequest
+         * @description ``POST /generations``.
+         */
+        GenerateRequest: {
+            /** Prompt */
+            prompt: string;
+            /**
+             * Negative Prompt
+             * @default
+             */
+            negative_prompt: string;
+            /**
+             * Seed
+             * @description Drawn and stored when left out.
+             */
+            seed?: number | null;
+            /**
+             * Images
+             * @default 1
+             */
+            images: number;
+            /**
+             * Steps
+             * @default 25
+             */
+            steps: number;
+            /**
+             * Guidance
+             * @default 7.5
+             */
+            guidance: number;
+            /**
+             * Size
+             * @description 512 only in M14.
+             * @default 512
+             */
+            size: number;
+            /**
+             * Adapter Version Id
+             * @description A trained adapter version on SD 1.5 (rule 6).
+             */
+            adapter_version_id?: string | null;
+            /**
+             * Session Id
+             * @description The chat session it belongs to, if any (rule 27).
+             */
+            session_id?: string | null;
+        };
+        /**
+         * GenerateSettings
+         * @description What *Settings…* holds on SCR-12 (SCREENS.md v8); the message is the prompt.
+         */
+        GenerateSettings: {
+            /**
+             * Negative Prompt
+             * @default
+             */
+            negative_prompt: string;
+            /** Seed */
+            seed?: number | null;
+            /**
+             * Images
+             * @default 1
+             */
+            images: number;
+            /**
+             * Steps
+             * @default 25
+             */
+            steps: number;
+            /**
+             * Guidance
+             * @default 7.5
+             */
+            guidance: number;
+            /** Adapter Version Id */
+            adapter_version_id?: string | null;
+        };
+        /** GeneratedFile */
+        GeneratedFile: {
+            /** N */
+            n: number;
+            /** Seed */
+            seed: number;
+            /** Bytes */
+            bytes: number;
+            /** Sha256 */
+            sha256: string;
+            /** Url */
+            url: string;
+        };
+        /** GenerationAccepted */
+        GenerationAccepted: {
+            generation: components["schemas"]["GenerationView"];
+            job: components["schemas"]["Job"];
+        };
+        /** GenerationList */
+        GenerationList: {
+            /** Items */
+            items: components["schemas"]["GenerationView"][];
+        };
+        /** GenerationView */
+        GenerationView: {
+            /** Id */
+            id: string;
+            /** Job Id */
+            job_id: string | null;
+            /** Job State */
+            job_state: string | null;
+            /** Session Id */
+            session_id: string | null;
+            /** Prompt */
+            prompt: string;
+            /** Negative Prompt */
+            negative_prompt: string;
+            /** Seed */
+            seed: number;
+            /** Images */
+            images: number;
+            /** Steps */
+            steps: number;
+            /** Guidance */
+            guidance: number;
+            /** Scheduler */
+            scheduler: string;
+            /** Size */
+            size: number;
+            /** Base Model */
+            base_model: string;
+            /** Adapter Version Id */
+            adapter_version_id: string | null;
+            /** Adapter */
+            adapter: string | null;
+            /** Files */
+            files: components["schemas"]["GeneratedFile"][];
+            /** Seconds */
+            seconds: number | null;
+            /** Load S */
+            load_s: number | null;
+            /** Peak Vram Reserved Mb */
+            peak_vram_reserved_mb: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** GenerationsTarget */
+        GenerationsTarget: {
+            /**
+             * Before
+             * @description Only those made before this time; null for all.
+             */
+            before?: string | null;
+        };
+        /**
          * GlobalAvgPool
          * @description Mean over the spatial axes of an image, or over the positions of a sequence.
          */
@@ -2832,6 +3285,37 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /**
+         * ImgCompareRequest
+         * @description ``POST /model-versions/{id}/reports``: the report's settings; the defaults are K7's.
+         */
+        ImgCompareRequest: {
+            /**
+             * Prompts
+             * @default 100
+             */
+            prompts: number;
+            /**
+             * Seeds
+             * @default 2
+             */
+            seeds: number;
+            /**
+             * Seed
+             * @default 0
+             */
+            seed: number;
+            /**
+             * Steps
+             * @default 25
+             */
+            steps: number;
+            /**
+             * Guidance
+             * @default 7.5
+             */
+            guidance: number;
         };
         /** IndexChoice */
         IndexChoice: {
@@ -3231,6 +3715,166 @@ export interface components {
             default: boolean;
         };
         /**
+         * LoraConfig
+         * @description Settings for an image LoRA of SD 1.5 (IMG-1.2, ADR-0026 rule 12). Every field is
+         *     recorded with the run (NFR-4). Fixed, not fields: LoRA on the UNet's attention
+         *     projections, the UNet in fp16 with gradient checkpointing, fp16 autocast, 8-bit AdamW.
+         */
+        LoraConfig: {
+            /**
+             * Base
+             * @description The allow-listed base (role image_gen).
+             * @default sd-1.5
+             * @constant
+             */
+            readonly base: "sd-1.5";
+            /**
+             * Rank
+             * @description LoRA rank (S-15: barely changes time or memory).
+             * @default 8
+             * @enum {integer}
+             */
+            rank: 4 | 8 | 16;
+            /**
+             * Alpha
+             * @description LoRA's scale is alpha / rank.
+             * @default 8
+             */
+            alpha: number;
+            /**
+             * Size
+             * @description 512 only in M14.
+             * @default 512
+             * @constant
+             */
+            readonly size: 512;
+            /**
+             * Batch Size
+             * @description Images per step.
+             * @default 1
+             */
+            batch_size: number;
+            /**
+             * Accumulate
+             * @description Steps per optimizer update.
+             * @default 1
+             */
+            accumulate: number;
+            /**
+             * Epochs
+             * @description Passes over the encoded train rows.
+             * @default 1
+             */
+            epochs: number;
+            /**
+             * Learning Rate
+             * @description Peak learning rate.
+             * @default 0.0001
+             */
+            learning_rate: number;
+            /**
+             * Schedule
+             * @description 'cosine' anneals to zero after the warm-up.
+             * @default constant
+             * @enum {string}
+             */
+            schedule: "constant" | "cosine";
+            /**
+             * Warmup Steps
+             * @description Optimizer updates of linear warm-up.
+             * @default 0
+             */
+            warmup_steps: number;
+            /**
+             * Weight Decay
+             * @default 0.01
+             */
+            weight_decay: number;
+            /**
+             * Seed
+             * @description Drawn and stored when left out.
+             */
+            seed?: number | null;
+            /**
+             * Checkpoint Every S
+             * @description A checkpoint whenever this many seconds pass.
+             * @default 300
+             */
+            checkpoint_every_s: number;
+            /**
+             * Checkpoint Every Steps
+             * @description And every this many steps.
+             * @default 500
+             */
+            checkpoint_every_steps: number;
+            /**
+             * Validate Every Steps
+             * @description The fixed validation loss (rule 15).
+             * @default 250
+             */
+            validate_every_steps: number;
+            /**
+             * Sample Every Steps
+             * @description 4 sample images (rule 16); 0: only at the end.
+             * @default 500
+             */
+            sample_every_steps: number;
+            /**
+             * Algorithm Version
+             * @default 1
+             */
+            readonly algorithm_version: number;
+        };
+        /**
+         * LoraEstimateView
+         * @description An image LoRA run before it starts (IMG-1.2; SCR-09's estimate). Timings are this
+         *     laptop's, measured on earlier runs.
+         */
+        LoraEstimateView: {
+            /** Train Rows */
+            train_rows: number;
+            /** Validation Rows */
+            validation_rows: number;
+            /** Steps */
+            steps: number;
+            /** Updates */
+            updates: number;
+            /** Trainable Parameters */
+            trainable_parameters: number;
+            /** Adapter Bytes */
+            adapter_bytes: number;
+            /** Cache Hit */
+            cache_hit: boolean;
+            /** Cache Bytes */
+            cache_bytes: number | null;
+            /** Encode Seconds */
+            encode_seconds: number;
+            /** Train Seconds */
+            train_seconds: number;
+            /** Seconds */
+            seconds: number;
+            /** Step Seconds */
+            step_seconds: number;
+            vram: components["schemas"]["LoraVramView"];
+        };
+        /** LoraVramView */
+        LoraVramView: {
+            /** Unet Bytes */
+            unet_bytes: number;
+            /** Lora Bytes */
+            lora_bytes: number;
+            /** Rest Bytes */
+            rest_bytes: number;
+            /** Total Bytes */
+            total_bytes: number;
+            /** Cap Bytes */
+            cap_bytes: number;
+            /** Card Bytes */
+            card_bytes: number;
+            /** Fits */
+            fits: boolean;
+        };
+        /**
          * Marker
          * @description One tuned field: a range with a scale, or choices (HPO-1.1).
          */
@@ -3350,6 +3994,8 @@ export interface components {
             latest_state: ("base" | "partial" | "trained") | null;
             /** Main Metric */
             main_metric: number | null;
+            /** Main Metric Name */
+            main_metric_name?: ("val_accuracy" | "val_loss") | null;
             /** Weights Bytes */
             weights_bytes: number;
             /** Checkpoint Bytes */
@@ -3386,6 +4032,8 @@ export interface components {
             latest_state: ("base" | "partial" | "trained") | null;
             /** Main Metric */
             main_metric: number | null;
+            /** Main Metric Name */
+            main_metric_name?: ("val_accuracy" | "val_loss") | null;
             /** Weights Bytes */
             weights_bytes: number;
             /** Checkpoint Bytes */
@@ -3476,6 +4124,8 @@ export interface components {
             config_hash: string;
             /** Main Metric */
             main_metric: number | null;
+            /** Main Metric Name */
+            main_metric_name?: ("val_accuracy" | "val_loss") | null;
             /** Note */
             note: string | null;
             /** Created At */
@@ -3484,6 +4134,8 @@ export interface components {
             trained_at: string | null;
             /** Weights Deleted By Job Id */
             weights_deleted_by_job_id: string | null;
+            /** Remote Run Id */
+            remote_run_id?: string | null;
             /**
              * Retention Action
              * @enum {string}
@@ -3533,6 +4185,8 @@ export interface components {
             config_hash: string;
             /** Main Metric */
             main_metric: number | null;
+            /** Main Metric Name */
+            main_metric_name?: ("val_accuracy" | "val_loss") | null;
             /** Note */
             note: string | null;
             /** Created At */
@@ -3541,6 +4195,8 @@ export interface components {
             trained_at: string | null;
             /** Weights Deleted By Job Id */
             weights_deleted_by_job_id: string | null;
+            /** Remote Run Id */
+            remote_run_id?: string | null;
             /**
              * Retention Action
              * @enum {string}
@@ -3723,6 +4379,25 @@ export interface components {
             /** By */
             by: string[];
         };
+        /**
+         * PlanBundle
+         * @description A remote-offload bundle's zip going; its remote run stays (M14, ADR-0027 rule 10).
+         */
+        PlanBundle: {
+            /** Id */
+            id: string;
+            /** State */
+            state: string;
+            /** Bytes */
+            bytes: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Why */
+            why: string;
+        };
         /** PlanCheckpoint */
         PlanCheckpoint: {
             /** Job Id */
@@ -3746,6 +4421,21 @@ export interface components {
             model_versions: number;
             /** Pretrained */
             pretrained: number;
+            /**
+             * Generations
+             * @default 0
+             */
+            generations: number;
+            /**
+             * Encode Caches
+             * @default 0
+             */
+            encode_caches: number;
+            /**
+             * Bundles
+             * @default 0
+             */
+            bundles: number;
             /** Blocked */
             blocked: number;
         };
@@ -3770,6 +4460,40 @@ export interface components {
             main_metric: number | null;
             /** Created At */
             created_at: string | null;
+        };
+        /**
+         * PlanEncodeCache
+         * @description An image LoRA's encode cache going (M14).
+         */
+        PlanEncodeCache: {
+            /** Path */
+            path: string;
+            /** Split Version Id */
+            split_version_id: string | null;
+            /** Bytes */
+            bytes: number;
+            /** Why */
+            why: string;
+        };
+        /**
+         * PlanGenerations
+         * @description Generated images going, summed (M14, ADR-0026 rule 27).
+         */
+        PlanGenerations: {
+            /** Count */
+            count: number;
+            /** Bytes */
+            bytes: number;
+            /**
+             * First
+             * Format: date-time
+             */
+            first: string;
+            /**
+             * Last
+             * Format: date-time
+             */
+            last: string;
         };
         /** PlanJob */
         PlanJob: {
@@ -4000,6 +4724,11 @@ export interface components {
             folder: string;
             /** Pull Command */
             pull_command: string;
+            /**
+             * Adapters
+             * @default []
+             */
+            adapters: components["schemas"]["AdapterOn"][];
         };
         /** PreviewRequest */
         PreviewRequest: {
@@ -4099,6 +4828,21 @@ export interface components {
             model_versions: components["schemas"]["PlanModelVersion"][];
             /** Pretrained */
             pretrained: components["schemas"]["PlanPretrained"][];
+            /**
+             * Generations
+             * @default []
+             */
+            generations: components["schemas"]["PlanGenerations"][];
+            /**
+             * Encode Caches
+             * @default []
+             */
+            encode_caches: components["schemas"]["PlanEncodeCache"][];
+            /**
+             * Bundles
+             * @default []
+             */
+            bundles: components["schemas"]["PlanBundle"][];
             /** Blocked */
             blocked: components["schemas"]["PlanBlocked"][];
             counts: components["schemas"]["PlanCounts"];
@@ -4148,6 +4892,18 @@ export interface components {
              * @description Catalog names of downloaded models: their files only.
              */
             pretrained?: string[];
+            /** @description Generated images (M14, ADR-0026 rule 27): all, or those made before a date. Rows and folders; a running generation is kept. */
+            generations?: components["schemas"]["GenerationsTarget"] | null;
+            /**
+             * Encode Caches
+             * @description Image LoRA encode caches (M14): all, or those whose split version is gone. A purged split's caches go with it anyway.
+             */
+            encode_caches?: ("all" | "orphaned") | null;
+            /**
+             * Bundles
+             * @description Remote-offload bundle zips (M14, ADR-0027 rule 10): all, or those already imported. Their remote runs stay; a purged split's bundles go with it anyway.
+             */
+            bundles?: ("all" | "imported") | null;
         };
         /**
          * QloraConfig
@@ -4360,6 +5116,53 @@ export interface components {
             /** Share */
             share: number;
         };
+        /** RemoteRunList */
+        RemoteRunList: {
+            /** Items */
+            items: components["schemas"]["RemoteRunView"][];
+        };
+        /** RemoteRunView */
+        RemoteRunView: {
+            /** Id */
+            id: string;
+            /** Export Job Id */
+            export_job_id: string | null;
+            /** Dataset Version Id */
+            dataset_version_id: string | null;
+            /** Dataset */
+            dataset: string | null;
+            /** Config */
+            config: {
+                [key: string]: unknown;
+            };
+            /** Seed */
+            seed: number;
+            /** Base Model */
+            base_model: string;
+            /** Bundle Bytes */
+            bundle_bytes: number;
+            /** Bundle Sha256 */
+            bundle_sha256: string;
+            /** Downloadable */
+            downloadable: boolean;
+            /** State */
+            state: string;
+            /** Import Job Id */
+            import_job_id: string | null;
+            /** Version Id */
+            version_id: string | null;
+            /** Refusal */
+            refusal: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Imported At */
+            imported_at: string | null;
+        };
         /** RemovedReason */
         RemovedReason: {
             /** Reason Code */
@@ -4381,6 +5184,8 @@ export interface components {
             review_session_id: string | null;
             /** Job Id */
             job_id: string | null;
+            /** Model Version Id */
+            model_version_id?: string | null;
             /** Created At */
             created_at: string;
             /** Report */
@@ -4411,6 +5216,12 @@ export interface components {
             review: components["schemas"]["ReportReview"] | null;
         } & {
             [key: string]: unknown;
+        };
+        /** ReportList */
+        ReportList: {
+            /** Items */
+            items: components["schemas"]["Report"][];
+            building?: components["schemas"]["Job"] | null;
         };
         /** ReportRejections */
         ReportRejections: {
@@ -4876,6 +5687,18 @@ export interface components {
              * @default false
              */
             dry_run: boolean;
+        };
+        /** SampleList */
+        SampleList: {
+            /** Items */
+            items: components["schemas"]["SampleStep"][];
+        };
+        /** SampleStep */
+        SampleStep: {
+            /** Step */
+            step: number;
+            /** Prompts */
+            prompts: string[];
         };
         /** SaveSettings */
         SaveSettings: {
@@ -5714,11 +6537,13 @@ export interface components {
             classical?: components["schemas"]["ClassicalConfig"] | null;
             /** @description QLoRA of the LLM on a split of instruction pairs (LLM-5.1, ADR-0014 Addendum B); it runs on the GPU queue. Give this, 'config' or 'classical'. */
             qlora?: components["schemas"]["QloraConfig"] | null;
+            /** @description An image LoRA of SD 1.5 on a split of image-caption pairs (IMG-1.2, ADR-0026 rules 9-21): stages encode and lora, on the GPU queue. */
+            lora?: components["schemas"]["LoraConfig"] | null;
         };
         /**
          * TrainValidation
-         * @description What ``POST /jobs`` would make of a network's run, without making it (RUN-1.10,
-         *     ADR-0014 Addendum A rule 12).
+         * @description What ``POST /jobs`` would make of a network's run, or an image LoRA's, without making
+         *     it (RUN-1.10, ADR-0014 Addendum A rule 12; IMG-1.2).
          */
         TrainValidation: {
             /** Parent Version Id */
@@ -5733,6 +6558,7 @@ export interface components {
             /** Frozen Parameters */
             frozen_parameters: number;
             memory: components["schemas"]["Memory"] | null;
+            lora?: components["schemas"]["LoraEstimateView"] | null;
         };
         /** TrainedModel */
         TrainedModel: {
@@ -6365,6 +7191,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_samples_api_v1_jobs__job_id__samples_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_sample_image_api_v1_jobs__job_id__samples__step___index__png_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                step: number;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_smoke_image_api_v1_jobs__job_id__smoke_png_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
                 };
             };
             /** @description Validation Error */
@@ -7682,6 +8603,101 @@ export interface operations {
             };
         };
     };
+    list_model_reports_api_v1_model_versions__version_id__reports_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    build_img_compare_api_v1_model_versions__version_id__reports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ImgCompareRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_report_grid_api_v1_reports__report_id__grid_jpg_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_models_api_v1_models_get: {
         parameters: {
             query?: {
@@ -8814,6 +9830,294 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PretrainedList"];
+                };
+            };
+        };
+    };
+    list_generations_api_v1_generations_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description One conversation's. */
+                session_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerationList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_generation_api_v1_generations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerationAccepted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_generation_api_v1_generations__generation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                generation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerationView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_generated_image_api_v1_generations__generation_id__images__n__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                generation_id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_bundle_api_v1_bundles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BundleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_remote_runs_api_v1_remote_runs_get: {
+        parameters: {
+            query?: {
+                state?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteRunList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_remote_run_api_v1_remote_runs__remote_run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                remote_run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteRunView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_bundle_api_v1_bundles__remote_run_id__download_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                remote_run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_bundle_api_v1_bundles__remote_run_id__import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                remote_run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/zip": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

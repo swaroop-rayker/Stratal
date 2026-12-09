@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **v7 approved by the owner on 2026-12-01** (phase 3, M13: LLM-3.1, LLM-3.2, LLM-4.1, LABEL-1.6, LABEL-1.7; ADR-0025): §3d, open point 10. **v6 approved by the owner on 2026-11-29**: M12c, housekeeping and model choice (DATA-3.6, DATA-3.7, RUN-1.11, REG-3.1, REG-1.5, LLM-1.2, a slice of UI-1.1; ADR-0024): §3c, open point 9. **v5 approved by the owner on 2026-11-27** (phase 3, M12: SCR-12's phase-3 slice, corpora and indexes on SCR-02 and SCR-03, the retrieval report on SCR-06, Flow 5 in steps, Flow 7; open point 8). **v4, amended on 2026-11-24 at the owner's request, the amendment approved the same day**: the *Start pipeline* drawer, type first (DATA-1.4, DATA-5.2, DATA-7.1; M11b scope, commit `3c9e48e`; open point 7). **v4 approved by the owner on 2026-11-24** (tabular transforms, M11b, DATA-7.1–7.5: SCR-15 the transform editor, SCR-03's *Columns* tab and *Transform…* action, Flow 6; open point 6). **v3, approved by the owner on 2026-11-20** (Gate 1 revision: choosing the model kind after the split — the *Train a model* drawer, SCR-03, SCR-08, SCR-09, SCR-11, Flow 4 steps 1–3; open point 5). v2 approved by the owner on 2026-11-17 (phase-2 screens detailed in §3a, Flow 4 in steps, Flow 3's phase-2 part). v1 approved 2026-11-15. Changes from here on are new versions and need approval |
+| Status | **v8 approved by the owner on 2026-12-04** (phase 4, M14: IMG-1.1–1.4, REG-1.3; ADR-0026, ADR-0027, ADR-0015 Addendum B): §3e, Flows 8 and 9, open point 11. **v7 approved by the owner on 2026-12-01** (phase 3, M13: LLM-3.1, LLM-3.2, LLM-4.1, LABEL-1.6, LABEL-1.7; ADR-0025): §3d, open point 10. **v6 approved by the owner on 2026-11-29**: M12c, housekeeping and model choice (DATA-3.6, DATA-3.7, RUN-1.11, REG-3.1, REG-1.5, LLM-1.2, a slice of UI-1.1; ADR-0024): §3c, open point 9. **v5 approved by the owner on 2026-11-27** (phase 3, M12: SCR-12's phase-3 slice, corpora and indexes on SCR-02 and SCR-03, the retrieval report on SCR-06, Flow 5 in steps, Flow 7; open point 8). **v4, amended on 2026-11-24 at the owner's request, the amendment approved the same day**: the *Start pipeline* drawer, type first (DATA-1.4, DATA-5.2, DATA-7.1; M11b scope, commit `3c9e48e`; open point 7). **v4 approved by the owner on 2026-11-24** (tabular transforms, M11b, DATA-7.1–7.5: SCR-15 the transform editor, SCR-03's *Columns* tab and *Transform…* action, Flow 6; open point 6). **v3, approved by the owner on 2026-11-20** (Gate 1 revision: choosing the model kind after the split — the *Train a model* drawer, SCR-03, SCR-08, SCR-09, SCR-11, Flow 4 steps 1–3; open point 5). v2 approved by the owner on 2026-11-17 (phase-2 screens detailed in §3a, Flow 4 in steps, Flow 3's phase-2 part). v1 approved 2026-11-15. Changes from here on are new versions and need approval |
 | Builds on | [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) v1 (Gate 0, approved 2026-11-15) |
 | Data sources | Endpoints are from [API.md](API.md). Phase-2 screens name the endpoints their milestone adds (*planned*). Phase-3 to phase-5 interfaces are not specified yet, so those screens are outlines and are detailed at their phase kickoff |
 | Approvals | Logged in [design/APPROVALS.md](design/APPROVALS.md) |
@@ -25,15 +25,15 @@ This file lists every screen with its purpose, the requirements it serves, the d
 | SCR-01 | App shell and navigation | (wraps all) | 1 | all; UI-2.1 slice, MON-1.4, MON-2.1 | M6 |
 | SCR-02 | Datasets and versions | `/datasets`, `/datasets/:slug` | 1 | DATA-3.1, DATA-3.2, DATA-3.4, UI-2.1; DATA-1.4, DATA-5.2 (*Start pipeline* drawer, v4); DATA-5.3, LLM-2.1 (corpora, v5); DATA-3.6, DATA-3.7 (deleting, versions by run, v6) | M6; drawer type first in M11b; corpus types in M12; deleting and runs in M12c |
 | SCR-03 | Version detail and lineage | `/versions/:version_id` | 1 (UI-2.2 part in 2) | DATA-3.3, DATA-2.1, DATA-2.2, DATA-6.1, DATA-5.1, UI-2.1, UI-2.2; DATA-3.5, DATA-2.3; DATA-7.5 (*Columns*); DATA-5.3, LLM-2.1 (documents, chunks, indexes, v5) | M6; v2 additions in M11; *Columns* tab in M11b; corpora in M12 |
-| SCR-04 | Live job view | `/jobs/:job_id` | 1 | MON-4.1, MON-4.2, MON-4.3, MON-1.1–1.5, MON-2.1, 2.3, 2.4, 2.5, MON-3.1; RUN-1.1/1.2 slice | M6 |
+| SCR-04 | Live job view | `/jobs/:job_id` | 1 | MON-4.1, MON-4.2, MON-4.3, MON-1.1–1.5, MON-2.1, 2.3, 2.4, 2.5, MON-3.1; RUN-1.1/1.2 slice; IMG-1.2, IMG-1.4 (the fine-tuning view, export and import, v8) | M6; fine-tuning, export and import in M14 |
 | SCR-05 | Labeling review | `/reviews/:review_id` | 1 | LABEL-1.5 | M6 |
 | SCR-06 | Eval report | `/versions/:version_id/report` | 1 (EVAL-1.2 in 2; retrieval in 3) | EVAL-1.1, EVAL-1.2; LLM-2.2, LLM-2.3 (the retrieval report, v5) | M6; retrieval report in M12 |
 | SCR-07 | Jobs list and queue control | `/jobs` | phase-1 slice, completed in 2 ([open point 1](#6-open-points-for-the-owner)) | RUN-1.1, RUN-1.2; RUN-1.11 (deleting history by period, v6) | slice in M6; pause, resume and queue control in M8; deleting in M12c |
 | SCR-08 | Model builder canvas | `/models/build` | 2 | BUILD-1.1–1.9, UI-2.3, DATA-5.5 | M9 |
-| SCR-09 | Training config and HPO setup | `/runs/new` | 2 | BUILD-1.2, BUILD-1.3, HPO-1.1–1.4, ML-1.1, ML-1.4, RUN-1.9, UI-2.3 | M9–M10 |
+| SCR-09 | Training config and HPO setup | `/runs/new` | 2 | BUILD-1.2, BUILD-1.3, HPO-1.1–1.4, ML-1.1, ML-1.4, RUN-1.9, UI-2.3; IMG-1.2, IMG-1.4 (an image LoRA, here or as a bundle, v8) | M9–M10; image LoRA in M14 |
 | SCR-10 | HPO results | `/studies/:study_id` | 2 | HPO-1.3, HPO-1.4, HPO-1.5 | M10 |
-| SCR-11 | Model registry and comparison | `/models`, `/models/:lineage` | 2 (adapters in 4) | REG-1.1–1.4, REG-2.1–2.11, EVAL-1.2, EVAL-1.3, EVAL-1.4; REG-3.1, REG-1.5 (deleting, the downloaded models; `/models` redesigned, v6) | M8, M11; M12c |
-| SCR-12 | Chat (manual and auto mode) | `/chat`, `/chat/:session_id` | 3 (a slice, v5), completed in 5 | UI-1.1, LLM-1.1, LLM-2.1, LLM-2.3, LLM-2.4, LLM-3.1, LLM-3.2, IMG-1.1, TRANS-1.1, NFR-6; LLM-1.2 (sessions by period, v6) | manual mode (*LLM*, *RAG*, *Images*) in M12; the LLM picker and sessions by period in M12c; *Auto* in M13; the rest in M14–M15 |
+| SCR-11 | Model registry and comparison | `/models`, `/models/:lineage` | 2 (adapters in 4) | REG-1.1–1.4, REG-2.1–2.11, EVAL-1.2, EVAL-1.3, EVAL-1.4; REG-3.1, REG-1.5 (deleting, the downloaded models; `/models` redesigned, v6); REG-1.3, IMG-1.3, IMG-1.4 (adapters, the before/after report, *Import LoRA…*, v8) | M8, M11; M12c; adapters in M14 |
+| SCR-12 | Chat (manual and auto mode) | `/chat`, `/chat/:session_id` | 3 (a slice, v5), completed in 5 | UI-1.1, LLM-1.1, LLM-2.1, LLM-2.3, LLM-2.4, LLM-3.1, LLM-3.2, IMG-1.1, TRANS-1.1, NFR-6; LLM-1.2 (sessions by period, v6) | manual mode (*LLM*, *RAG*, *Images*) in M12; the LLM picker and sessions by period in M12c; *Auto* in M13; *Generate* in M14 (v8); translation in M15 |
 | SCR-13 | System monitor | `/system` | 2 | MON-2.1–2.7, MON-3.2, MON-3.3, MON-4.4, MON-4.5, RUN-1.6 | M11 |
 | SCR-14 | Settings | `/settings` | 2 | UI-2.3; thresholds for MON-2.2, MON-2.6, RUN-1.6, RUN-1.7; REG-2.3, REG-2.4; LLM-2.3 (the abstention threshold, v5) | M8–M11; retrieval section in M12 |
 | SCR-15 | Transform editor (v4) | `/versions/:version_id/transform` | 2 | DATA-7.1–7.5, UI-2.3 | M11b |
@@ -62,6 +62,8 @@ Phase-1 navigation shows Data and Jobs only. Jobs opens the SCR-07 slice.
 **Into chat and retrieval (v5).** SCR-12 opens from the sidebar's *Chat*, or from an index version on SCR-03 with *Ask this index* (`/chat?index=ds_…`). A citation opens SCR-03 on the cited chunk (`/versions/:id?row=<row key>`). *Build the retrieval report* on an index version leads to SCR-06 (`?kind=retrieval`), and SCR-06's threshold action to SCR-14's retrieval section.
 
 **Into a transform (v4).** SCR-15 has no sidebar entry. It is opened from SCR-03 on a table's raw version (*Transform…*), or on a version made by a transform, or downstream of one, with *Edit the transform…* (open point 6b); *Run* leads to SCR-04, and the output version back to SCR-03.
+
+**Into generation (v8).** SCR-12's *Generate* mode, or *Generate with this LoRA* on an adapter's page in SCR-11, which opens SCR-12 with the adapter chosen. An image LoRA starts from the *Train a model* drawer like any run; a bundle's result comes back through SCR-11's *Import LoRA…*.
 
 **Into training (v3).** SCR-11 and SCR-03 open the *Train a model* drawer; it leads to SCR-08 (a network) or straight to SCR-09 (a classical model). *Train again…* (SCR-11), *Start a run from the best configuration* (SCR-10) and *Start again with N* (SCR-04) keep going straight to SCR-09.
 
@@ -567,6 +569,70 @@ States: not built, building (progress from the job), built, no CLIP vectors (the
 
 SCR-02's *Start pipeline* drawer lists `refine` with its own switch, as `transform` has; SCR-04 shows it like any stage, with progress per caption and cache hits; SCR-13's load and unload events include the captioner's.
 
+## 3e. Image generation, LoRA and bundles (v8, M14)
+
+From [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md), [ADR-0027](decisions/ADR-0027-remote-offload-bundles.md) and [ADR-0015](decisions/ADR-0015-model-registry-and-retention.md) Addendum B (all accepted 2026-12-04), and the kickoff's K13. **Additions to screens that exist; no new screen** (K13: none for bundles either), and nothing uses a colour outside the design system. Endpoints marked *planned* are specified in API.md as they are built.
+
+### SCR-12 — Generate, and *Auto* handing off
+
+| Region | Added | Source | Live |
+|---|---|---|---|
+| Composer | A fifth segment, *Generate* (*Auto* · *LLM* · *RAG* · *Search images* · *Generate*): *Images* is renamed *Search images*. In *Generate*, a row under the box: images (1–4, default 1) and *Settings…* | `POST /chat` with `mode: generate` *planned* | |
+| *Settings…* | A small popover: negative prompt, seed (empty = drawn), steps (25), guidance (7.5), and *LoRA* (none, or an SD 1.5 adapter by its lineage and version, latest first). Size shows "512 × 512" as text, not a field. The values stay for the session; *Reset* restores the defaults | `GET /models?weights_kind=adapter&base=sd-1.5` *planned* | |
+| Progress | In the answer, while it runs: "Loading SD 1.5 (fp16)…", then "2 images · step 18 of 25" with a progress bar, and *Stop*. One line per request: its images are made in one batch (ADR-0026 rule 5; *amended with the Gate 2 approval, 2026-12-04*) | the generation's `progress` events *planned* | yes |
+| Images | The images in a row of up to 4, each 256 px, opening a full-size viewer. Under each: its seed; *Download* (PNG); *Again* (same prompt and settings, a new seed drawn); *Use this seed* (fills *Settings…*) | the `image` events, `GET /generations/{id}/images/{n}` *planned* | yes |
+| Answer footer | Generate · SD 1.5 (+ the LoRA's name) · DPM-Solver++ 25 steps · guidance 7.5 · cold start 10.1 s · 13.4 s in all · VRAM peak 3.3 GB | `done`; `inference_requests` | yes |
+| Route line (*Auto*) | "Auto → Generate" when the router chose `image_gen`; the generation follows as above | the `route` and `handoff` events *planned* | yes |
+| Alternative offer | When *Search images* and *Generate* were each other's runner-up: under the answer, *Search instead* or *Generate instead*, which resends the message in that mode | `details.alternative` *planned* | |
+| GPU busy | "The GPU is in use by job_0231 (lora, step 1,200 of 7,900). Try again when it ends.", the job a link; nothing is queued (ADR-0026 rule 8) | `gpu_busy` | |
+
+**States.** *Loading the model* (the cold start, about 10 s; the first generation of a session says why it takes longer); *generating* (as above); *stopped* (the images finished so far are kept, marked "stopped"); *GPU busy*; *model not pulled* ("SD 1.5 is not downloaded", with the pull command); *adapter refused* (its base revision differs, ADR-0015 Addendum B rule 5); *out of memory* (the error's suggestion: fewer images); *failed*. Empty state: a fifth line, "Generate makes images from a description". Keyboard: `Alt+5` for *Generate*. A deleted conversation deletes its images; the confirmation says how many.
+
+### The *Train a model* drawer and SCR-09 — an image LoRA
+
+| Where | Added | Source |
+|---|---|---|
+| Drawer, step 2 | For a split version of an image dataset with captions: a kind *Image LoRA (SD 1.5)*, "Teaches Stable Diffusion this dataset's look from its captions." Greyed, with its reason, when SD 1.5 is not downloaded ("Download SD 1.5 first: the command") or the version has no captions ("Run label first") | `GET /dataset-types`, `GET /pretrained-models` |
+| SCR-09, the form | Generated from `LoraConfig`'s schema (UI-2.3): rank, alpha, epochs, learning rate, schedule, batch size, accumulation, seed, and an *Advanced* fold with checkpoint, validation and sample intervals. Fixed facts as text, not fields: "SD 1.5 @451f4fe · 512 px · UNet attention · fp16 · gradient checkpointing · 8-bit AdamW" | `GET /schemas/lora` *planned* |
+| SCR-09, the estimate | Steps, the time at 0.3 s a step on this laptop ("about 40 min an epoch"), the encode cache's size (and "cached already" when it exists), VRAM about 3.4 GB | `POST /jobs/validate` |
+| SCR-09, where | *Where to train:* **This laptop** (the default) or **Kaggle/Colab bundle**. The second changes the button to *Export bundle* and shows: what the bundle holds and its size, "You will upload the result back on Models → *Import LoRA…*", and "N bundles exported, waiting for their result" (a link to that list) | `POST /jobs` or `POST /bundles` *planned* |
+
+States: the version not suitable (the reason and the stage to run); SD 1.5 missing; the GPU busy (the run queues, as any training); validation errors at their fields.
+
+### SCR-04 — the fine-tuning view, the export and the import
+
+**A LoRA run** (a `train` job, stages `encode` and `lora`). It is the training view with MON-3.1's Fine-tuning row:
+
+| Region | Shows | Source | Live |
+|---|---|---|---|
+| Timeline | `encode` then `lora`; `encode` shows "Cached: 7,893 images, 1.4 GB (reused)" when it was a cache hit | the job | yes |
+| Activity | "Loading base SD 1.5 + LoRA rank 8", "Gradient checkpointing on · fp16 · 8-bit AdamW", "Step 400 of 7,900 · saving adapter", "Validation loss 0.1104 (base 0.1162)", "Samples at step 500" | events | yes |
+| Metric tiles | Validation loss (and the base's), training loss (a moving average, labelled "noisy: varies with the noise level drawn"), learning rate, step time, VRAM headroom, adapter size | progress events | yes |
+| Validation chart | The validation loss over steps, the base's as a dashed line; training loss on its own small chart below | `GET /jobs/{id}/history` | yes |
+| Samples | The 4 fixed prompts in a row, for the latest sample step; a step slider goes back through earlier ones (0 = the base). Each opens full size | `GET /jobs/{id}/samples` *planned* | yes |
+
+**The export job** (`export`, stage `bundle`): progress per image; when done, the bundle's size and *Download bundle*, then the README's steps for Kaggle and for Colab in short form, the remote run's ID, and "When it finishes, upload `output.zip` on Models → *Import LoRA…*".
+
+**The import job** (`import`, stage `lora_import`): ADR-0027 rule 12's checks as a list, each passed, failed (with its reason and suggested action) or not reached; then the smoke image; then the registered version as a link to SCR-11.
+
+### SCR-11 — adapters, the before/after report, import, dependants
+
+| Where | Added | Source |
+|---|---|---|
+| Version rows | An adapter shows "delta on SD 1.5 @451f4fe · 6.4 MB" and "trained here" or "trained remotely" | `GET /models/{lineage}` (`weights_kind`, `base_model`, `remote_run_id`) |
+| Adapter's page | *Generate with this LoRA*, which opens SCR-12 in *Generate* with the adapter chosen. *Try it* (`/predict`) is not shown for adapters | |
+| Before/after report | Two tiles, mean CLIP score to the prompt, base and LoRA, and the difference with its 95 % interval; the same for the real-photo measure; better, same and worse counts; both distributions on one axis (patterns as well as colour); the 8-prompt grid, base above and LoRA below. *Build* when there is none, *Rebuild* otherwise | `GET /models/versions/{id}/reports?kind=img_compare` *planned* |
+| `/models`, header | *Import LoRA…*: a dialog listing the exported bundles waiting for a result (ID, dataset, when exported), each with *Upload output.zip*; it starts the import job and opens it on SCR-04 | `GET /remote-runs`, `POST /bundles/{id}/import` *planned* |
+| `/models`, *Downloaded* | SD 1.5's row says "used by 3 adapters" (links); its *Remove* is refused while they hold weights, the refusal naming them | `GET /pretrained-models`, `POST /purge/plan` |
+
+Report states: not built, building (progress from the job, about 20 min), built, error. The import dialog's states: none waiting ("Export a bundle from *Train a model* first"), uploading (a bar), refused (the reason).
+
+### Other screens touched by v8, with no new region
+
+- **The purge dialog** (v6) lists generated images, bundles and encode caches as lines with their bytes.
+- **SCR-13**'s load and unload events include SD 1.5's, with VRAM before and after.
+- **SCR-07** lists the new kinds (`generate`, `export`, `import`) and filters by them.
+
 ## 4. Later screens (outline)
 
 Detailed at each phase kickoff, when their interfaces are specified. Listed now so the shell and the phase-1 screens leave room.
@@ -582,7 +648,7 @@ Detailed at each phase kickoff, when their interfaces are specified. Listed now 
 | SCR-13 | The machine over time, beyond one job | Resource history, alerts with the action taken (MON-2.6, 2.7), bottleneck diagnostics (MON-3.2), load and unload events with VRAM before and after (MON-3.3), two runs overlaid (MON-4.4), trends across past jobs (MON-4.5) | Pick a time range; pick jobs to compare; open a job |
 | SCR-14 | Defaults and thresholds | Sampling intervals, alert thresholds, temperature limit, stall timeout, retention defaults and overrides, theme — all as schema-generated forms | Edit and save, with validation from the API |
 
-**Not yet placed.** Remote-offload bundles (IMG-1.4) have no screen in SPEC §9.4; decided at the phase-4 kickoff. *Placed in v5:* corpora and indexes are dataset versions on SCR-02 and SCR-03, and hit@k is SCR-06's retrieval report (M12 decisions 7 and 8).
+**Placed in v8:** remote-offload bundles (IMG-1.4) have no screen of their own: they are chosen on SCR-09, followed on SCR-04 and imported on SCR-11 (§3e, K13). *Placed in v5:* corpora and indexes are dataset versions on SCR-02 and SCR-03, and hit@k is SCR-06's retrieval report (M12 decisions 7 and 8).
 
 ## 5. Core flows
 
@@ -679,6 +745,31 @@ The M11b demo on the wine table (MILESTONES.md, M11b *Done when*), from its raw 
 | 5 | SCR-08 → SCR-09 → SCR-04 | finds `magnesium` going through an `Embedding` in the input block and `ash` absent from the input; trains | `POST /model-specs/validate`, `POST /jobs` (kind `train`) |
 | 6 | SCR-11 → SCR-03 | opens the trained version's dataset version and follows the lineage back to raw | `GET /model-versions/{id}`, `GET /versions/{id}/lineage` |
 
+### Flow 8 — Split → image LoRA → samples → before/after → generate (v8, M14)
+
+On coco10k's split version (`ds_…`, about 7,900 accepted train rows with Florence-2 captions); SD 1.5 pulled.
+
+| # | Screen | The person… | Behind it |
+|---|---|---|---|
+| 1 | SCR-03 → drawer | clicks *Train a model…*, picks *Image LoRA (SD 1.5)* | `GET /dataset-types`, `GET /pretrained-models` |
+| 2 | SCR-09 | keeps rank 8, 1 epoch, *This laptop*; reads "about 40 min, cache 1.4 GB, VRAM 3.4 GB"; clicks *Start* | `POST /jobs/validate`, `POST /jobs` (`kind: train`, `lora`) |
+| 3 | SCR-04 | watches `encode` (about 15 min the first time), then `lora`: the validation loss against the base's dashed line, the 4 samples at steps 500, 1,000, … | `GET /jobs/{id}/stream`, `/history`, `/samples` |
+| 4 | SCR-04 | pauses it at step 3,000 (a checkpoint is written), resumes later; it continues at step 3,000 | `POST /jobs/{id}/pause`, `/resume` |
+| 5 | SCR-11 | opens the new adapter: "delta on SD 1.5 @451f4fe · 6.4 MB"; the before/after report builds by itself (about 20 min) | the `img_compare` report job |
+| 6 | SCR-11 | reads the two CLIP tiles and the interval, the counts, the grid | `GET …/reports?kind=img_compare` |
+| 7 | SCR-11 → SCR-12 | clicks *Generate with this LoRA*, types "a kitchen with a cat on the counter", gets the image in about 13 s; *Again* for another seed | `POST /chat` (`mode: generate`, `adapter_version_id`) |
+
+### Flow 9 — The remote round trip (v8, M14; IMG-1.4, S-16)
+
+| # | Screen | The person… | Behind it |
+|---|---|---|---|
+| 1 | SCR-09 | as Flow 8 step 2, but *Kaggle/Colab bundle*, on coco1k; clicks *Export bundle* | `POST /bundles` → the `export` job |
+| 2 | SCR-04 | sees the bundle built (about 50 MB), clicks *Download bundle* | `GET /bundles/{id}/download` |
+| 3 | (Kaggle or Colab) | uploads the zip, runs the README's two cells, waits for training, downloads `output.zip` | `run.py`; nothing in Stratal |
+| 4 | SCR-11 | clicks *Import LoRA…*, picks the waiting bundle, uploads `output.zip` | `POST /bundles/{id}/import` → the `import` job |
+| 5 | SCR-04 | watches the checks pass one by one and the smoke image appear | the job's events |
+| 6 | SCR-11 | sees the adapter "trained remotely", its before/after report building | as Flow 8 steps 5–6 |
+
 ## 6. Open points for the owner
 
 1. **Finding jobs in phase 1.** SCR-07 is tagged phase 2 (RUN-1.1, RUN-1.2), but phase 1 already has job states, cancel and retry (CL-04). Without SCR-07 a past job is reached only from a version's "creating job" link or the shell's active-job indicator. Two options:
@@ -747,6 +838,16 @@ The M11b demo on the wine table (MILESTONES.md, M11b *Done when*), from its raw 
 
    **Decided 2026-12-01 by the owner: the recommended option in each of (a) to (e)** ("Approved, all three"). *Auto* by default for a new chat; *Answer with…*; tool results folded; RAG's sources without the LLM in *Auto* only; straight to hi-fi.
 
+11. **M14's additions (v8).**
+   - **(a) Where a bundle's result is uploaded.** *Recommended:* *Import LoRA…* on `/models`, listing the bundles waiting, as K13 planned; SCR-09 only counts them, with a link. The alternative puts the upload on the export job's page in SCR-04, which is harder to find days later.
+   - **(b) Samples on SCR-04.** *Recommended:* the latest sample step, with a slider back through earlier ones (step 0 is the base). The alternative shows every sample step at once, a long grid on a 7,900-step run.
+   - **(c) The training loss.** *Recommended:* shown, smaller, below the validation loss, labelled "noisy", since S-15 showed it says little; the validation loss is the main chart. The alternative hides it.
+   - **(d) Generation settings in chat.** *Recommended:* behind *Settings…*, with only the number of images always visible, so *Generate* looks like the other modes. The alternative shows seed, steps and guidance always.
+   - **(e) Renaming *Images* to *Search images*.** *Recommended:* yes, as K13 says, so *Search images* and *Generate* cannot be confused. The alternative keeps *Images*.
+   - **(f) Gate 2.** *Recommended:* straight to hi-fi, as for M13 (additions to approved screens): `SCR-12generate_v1.html` first, then `SCR-04finetune_v1.html` (the fine-tuning view, export and import jobs), then one sheet `M14-sheets_v1.html` for the drawer, SCR-09 and SCR-11. Each shows all its states in both themes. The alternative is low-fi first for each.
+
+   **Decided 2026-12-04 by the owner: the recommended option in each of (a) to (f)** ("Approved"). *Import LoRA…* on `/models`, SCR-09 only counting; the latest samples with a step slider; the validation loss the main chart, the training loss smaller and labelled noisy; generation settings behind *Settings…*; *Images* renamed *Search images*; straight to hi-fi in the order SCR-12, SCR-04, then the sheet.
+
 ## Revision history
 
 | Version | Date | Changes |
@@ -758,3 +859,4 @@ The M11b demo on the wine table (MILESTONES.md, M11b *Done when*), from its raw 
 | v6 | 2026-11-29 | M12c, housekeeping and model choice (DATA-3.6, DATA-3.7, RUN-1.11, REG-3.1, REG-1.5, LLM-1.2, UI-1.1's slice; ADR-0024): §3c with the shared parts (row checkbox, group header, bulk bar, the generalised deletion warning, toasts, periods), the controls per screen (SCR-02, SCR-07, SCR-11's lineage page, SCR-12's sessions and composer) and SCR-11 `/models` redesigned with *Downloaded*; the inventory rows of SCR-02, SCR-07, SCR-11 and SCR-12; open point 9 (a)–(e). Approved by the owner the same day, with the recommended option in each of point 9's choices |
 | v4 | 2026-11-24 | Tabular transforms (M11b, DATA-7.1–7.5; kickoff K8, ADR-0019 Addendum B rules 32–33): SCR-15, the transform editor at `/versions/:version_id/transform` (operations list generated from the stage's schema, column fields per step, the resulting schema, a 50-row preview from the stage's own code, *Run*), with its states; SCR-03's *Columns* tab for any tabular version (kind, role, encoding, missing, distinct, distribution) and its *Transform…* / *Edit the transform…* action, always opening on the raw version; the inventory row and navigation map; the screens the new stage touches without a new region; Flow 6, the wine demo; open point 6 (a)–(e). Approved by the owner the same day, with the recommended option in each of point 6's choices. **Amended the same day** at the owner's request (MILESTONES.md M11b scope, `3c9e48e`): the *Start pipeline* drawer, type first (the type before the stages, only its stages in its order, the stop, `transform` reachable, `dataset_type` always sent); the inventory's SCR-02 row; Flow 1 step 1; open point 7 (a)–(d). The amendment approved by the owner the same day, with the recommended option in each of point 7's choices |
 | v7 | 2026-12-01 | Phase 3, M13 (LLM-3.1, LLM-3.2, LLM-4.1, LABEL-1.6, LABEL-1.7; ADR-0025): §3d with SCR-12's *Auto* mode, attached image, route line, fallbacks and tool results; SCR-03's refined captions; SCR-06's caption comparison; open point 10 (a)–(e). Approved by the owner the same day, with the recommended option in each of point 10's choices |
+| v8 | 2026-12-04 | Phase 4, M14 (IMG-1.1–1.4, REG-1.3; ADR-0026, ADR-0027, ADR-0015 Addendum B; kickoff K13): §3e with SCR-12's *Generate* mode and *Auto*'s hand-off (*Images* renamed *Search images*), the drawer's *Image LoRA (SD 1.5)* and SCR-09's form with *This laptop* or *Kaggle/Colab bundle*, SCR-04's fine-tuning view and the export and import jobs, SCR-11's adapters, before/after report, *Import LoRA…* and dependants; the inventory rows of SCR-04, SCR-09, SCR-11 and SCR-12; Flows 8 and 9; open point 11 (a)–(f). Approved by the owner the same day, with the recommended option in each of point 11's choices |

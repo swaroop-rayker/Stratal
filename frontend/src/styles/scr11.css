@@ -169,3 +169,29 @@
 .scr11 .try-answer .try-bar > i { display: block; height: 100%; width: var(--p); min-width: 1px; background: var(--cat-1); }
 .scr11 .try-served { font: var(--fs-11) var(--font-mono); color: var(--text-secondary); }
 .scr11 .cmp-pick td:last-child { white-space: normal; min-width: 140px; }
+
+/* ============================================================================ M14: image LoRA adapters (M14-sheets_v1 frames F, F2; G2 2026-12-04) */
+.scr11 .where-tag { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: var(--r-xs); border: var(--bw) solid var(--border); font: var(--fs-11) var(--font-ui); color: var(--text-secondary); white-space: nowrap; }
+.scr11 .ir { display: flex; flex-direction: column; gap: var(--sp-3); }
+.scr11 .ir > header { display: flex; align-items: center; gap: var(--sp-2); }
+.scr11 .ir > header h3 { margin: 0; font-size: var(--fs-13); font-weight: var(--fw-semibold); }
+.scr11 .ir > header .sub { font-size: var(--fs-11); color: var(--text-muted); }
+.scr11 .ir > header .spacer { flex: 1; }
+.scr11 .ir-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+.scr11 .ir-tile { background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.scr11 .ir-tile .k { font-size: var(--fs-11); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); }
+.scr11 .ir-tile .pair { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--sp-2); font: var(--fs-12) var(--font-mono); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.scr11 .ir-tile .pair b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.scr11 .ir-tile .v { font: var(--fw-medium) var(--fs-16)/1.3 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.scr11 .ir-tile .ci { font: var(--fs-11) var(--font-mono); color: var(--text-muted); }
+.scr11 .ir-tile .say { font-size: var(--fs-12); color: var(--text-secondary); }
+.scr11 .ir-counts { display: flex; gap: var(--sp-4); font: var(--fs-12) var(--font-mono); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.scr11 .ir-counts b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.scr11 .ir-counts .muted { color: var(--text-muted); }
+.scr11 .ir-grid { display: grid; grid-template-columns: 44px 1fr; gap: var(--sp-1); align-items: stretch; padding: 0; border: 0; background: none; cursor: zoom-in; text-align: left; color: inherit; font: inherit; }
+.scr11 .ir-grid .lab { display: grid; grid-template-rows: 1fr 1fr; align-items: center; justify-items: end; font-size: var(--fs-11); color: var(--text-secondary); }
+.scr11 .ir-grid img { display: block; width: 100%; height: auto; border-radius: var(--r-sm); border: var(--bw) solid var(--border); background: var(--surface-sunken); }
+.scr11 .ir-grid:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.scr11 .ir-building { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: var(--bw) dashed var(--border-strong); border-radius: var(--r-md); font-size: var(--fs-12); color: var(--text-secondary); }
+.scr11 .ir-building b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.ir-captions { margin: 0; padding-left: var(--sp-5); font-size: var(--fs-12); color: var(--text-secondary); columns: 2; }

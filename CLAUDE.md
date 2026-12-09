@@ -92,7 +92,7 @@ Run from `D:\Stratal` in PowerShell. Everything executes in containers.
 | Same, plus the timing benchmarks (NFR-11; needs a quiet machine) | `.\scripts\check.ps1 -Bench` |
 | Phase-1 acceptance on the live stack (over an hour on new images; NFR-1, NFR-2, NFR-3) | `docker compose run --rm dev pytest -q -s -m acceptance tests/acceptance` (`STRATAL_ACCEPTANCE_SOURCE` picks the folder, default `coco20k`) |
 | Scale check on the live stack: every path that reads a table, on a synthetic 2,000,000-row table (NFR-2; about 10 min the first time, writes 134 MB to `sources/scale-2m/`) | `docker compose --profile gpu up -d`, then `docker compose run --rm dev pytest -q -s -rxX -m acceptance tests/acceptance/test_NFR_2_scale.py` |
-| Keep Windows awake while jobs run; report sleeps | `.\host\stratal-host.ps1` |
+| Keep Windows awake while jobs or `docker compose run` containers (tests, scripts) run; report sleeps | `.\host\stratal-host.ps1` |
 | One tool | `docker compose run --rm --no-deps dev ruff check .` (or `ruff format .`, `pyright`, `pytest -q`) |
 | Integration tests | `docker compose run --rm dev pytest -q -m "integration and not benchmark"` |
 | Tests that need scikit-learn, skops, Optuna or sacreBLEU (marker `ml`; skipped in dev) | `docker compose run --rm --no-deps -v ./src:/app/src:ro -v ./tests:/app/tests:ro worker-cpu sh -c "pytest -q -m 'ml and not integration' tests/unit/test_ML_*.py tests/unit/test_EVAL_1_2_*.py tests/unit/test_LLM_3_1_test_set.py"`; with the stack up, integration ones: `docker compose run --rm -v ./src:/app/src:ro -v ./tests:/app/tests:ro worker-cpu pytest -q -m 'ml and integration' tests/integration` |

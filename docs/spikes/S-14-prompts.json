@@ -1,0 +1,85 @@
+{
+ "source": "coco1k split ds_5eb29915668d, test split, accepted, first 20 by row_key",
+ "prompts": [
+  {
+   "row_key": "000000000127.jpg",
+   "caption": "A piece of cake and a cup of coffee on a table."
+  },
+  {
+   "row_key": "000000000542.jpg",
+   "caption": "A group of people standing around an old airplane."
+  },
+  {
+   "row_key": "000000001408.jpg",
+   "caption": "A large passenger jet sitting on top of an airport tarmac."
+  },
+  {
+   "row_key": "000000002347.jpg",
+   "caption": "A living room filled with furniture and a flat screen television."
+  },
+  {
+   "row_key": "000000002989.jpg",
+   "caption": "A butternut squash on a cutting board with a knife."
+  },
+  {
+   "row_key": "000000004079.jpg",
+   "caption": "A vase with a plant in it sitting on a table."
+  },
+  {
+   "row_key": "000000004266.jpg",
+   "caption": "A group of people skiing down a snow covered slope."
+  },
+  {
+   "row_key": "000000004275.jpg",
+   "caption": "A man riding a skateboard down the side of a street."
+  },
+  {
+   "row_key": "000000004592.jpg",
+   "caption": "A woman jumping in the air to hit a tennis ball."
+  },
+  {
+   "row_key": "000000005278.jpg",
+   "caption": "A blue and yellow train pulling into a train station."
+  },
+  {
+   "row_key": "000000005325.jpg",
+   "caption": "A woman pushing a man in a wheelchair under an umbrella."
+  },
+  {
+   "row_key": "000000006541.jpg",
+   "caption": "A man throwing a frisbee in a field with trees in the background."
+  },
+  {
+   "row_key": "000000006920.jpg",
+   "caption": "A person riding a snowboard down a snow covered slope."
+  },
+  {
+   "row_key": "000000007159.jpg",
+   "caption": "A group of people skiing down a snow covered slope."
+  },
+  {
+   "row_key": "000000007202.jpg",
+   "caption": "A white stove top oven sitting in a kitchen next to a sink."
+  },
+  {
+   "row_key": "000000007260.jpg",
+   "caption": "A group of people playing tennis on a grass court."
+  },
+  {
+   "row_key": "000000007852.jpg",
+   "caption": "Two fire trucks parked next to each other in front of a building."
+  },
+  {
+   "row_key": "000000008065.jpg",
+   "caption": "A baseball player swinging a bat at a ball."
+  },
+  {
+   "row_key": "000000008830.jpg",
+   "caption": "A toilet sitting in the middle of a forest."
+  },
+  {
+   "row_key": "000000009413.jpg",
+   "caption": "A cat sitting on top of a refrigerator in a kitchen."
+  }
+ ]
+}

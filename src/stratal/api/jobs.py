@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -188,9 +189,42 @@ class FreezeProblem(BaseModel):
     code: str
 
 
+class LoraVramView(BaseModel):
+    unet_bytes: int
+    """The UNet's fp16 weights, frozen."""
+    lora_bytes: int
+    """The LoRA in fp32, its gradients and 8-bit AdamW's states."""
+    rest_bytes: int
+    """Activations, the sample step's VAE and text encoder, the CUDA context."""
+    total_bytes: int
+    cap_bytes: int
+    card_bytes: int
+    fits: bool
+
+
+class LoraEstimateView(BaseModel):
+    """An image LoRA run before it starts (IMG-1.2; SCR-09's estimate). Timings are this
+    laptop's, measured on earlier runs."""
+
+    train_rows: int
+    validation_rows: int
+    steps: int
+    updates: int
+    trainable_parameters: int
+    adapter_bytes: int
+    cache_hit: bool
+    """The encode cache for this split, base and size exists: the encode stage reuses it."""
+    cache_bytes: int | None
+    encode_seconds: float
+    train_seconds: float
+    seconds: float
+    step_seconds: float
+    vram: LoraVramView
+
+
 class TrainValidation(BaseModel):
-    """What ``POST /jobs`` would make of a network's run, without making it (RUN-1.10,
-    ADR-0014 Addendum A rule 12)."""
+    """What ``POST /jobs`` would make of a network's run, or an image LoRA's, without making
+    it (RUN-1.10, ADR-0014 Addendum A rule 12; IMG-1.2)."""
 
     parent_version_id: str | None
     checks: list[FineTuneCheck]
@@ -202,23 +236,74 @@ class TrainValidation(BaseModel):
     memory: Memory | None
     """The builder's estimate (ADR-0017 rule 7), gradients and optimizer state counted for
     trainable parameters only; ``None`` for a reference model."""
+    lora: LoraEstimateView | None = None
+    """Set for an image LoRA: its rows, steps, encode cache, VRAM and time (IMG-1.2)."""
+
+
+def _validate_lora(request: TrainRequest, session: Db) -> TrainValidation:
+    from dataclasses import asdict
+
+    from stratal.data import registry
+    from stratal.image.lora_estimate import estimate
+    from stratal.registry import store
+
+    assert request.lora is not None
+    try:
+        version = registry.get_version(session, request.dataset_version)
+    except NotFound as exc:
+        raise ValidationFailed(
+            f"dataset_version {request.dataset_version!r} is not a known dataset version.",
+            suggested_action="List versions with GET /datasets/{slug}/versions and use one.",
+            errors=[{"loc": ["dataset_version"], "msg": "unknown version", "code": "not_found"}],
+        ) from exc
+    job_service.check_lora(request.lora, version)
+    found = estimate(session, get_settings().data_dir, request.lora, version.version_id)
+    dataset = session.get(Dataset, version.dataset_id)
+    slug = dataset.slug if dataset is not None else "?"
+    from stratal.pretrained.catalog import get_model
+
+    base = get_model(request.lora.base)
+    lineage_id, _ = store.lineage_key(
+        model_spec={"name": "lora", "base": base.name, "revision": base.revision},
+        dataset_slug=slug,
+        input_shape=[],
+        classes=[],
+    )
+    existing = session.get(ModelLineage, lineage_id)
+    return TrainValidation(
+        parent_version_id=None,
+        checks=[],
+        lineage=LineagePlace(
+            id=lineage_id,
+            name=existing.name if existing is not None else f"SD 1.5 · LoRA · {slug}",
+            joins=existing is not None,
+        ),
+        freeze_problems=[],
+        trainable_parameters=found.trainable_parameters,
+        frozen_parameters=0,
+        memory=None,
+        lora=LoraEstimateView.model_validate(asdict(found)),
+    )
 
 
 @router.post("/jobs/validate", tags=["jobs"], response_model=TrainValidation)
 def validate_train(request: TrainRequest, session: Db) -> TrainValidation:
-    """Check a network's run as ``POST /jobs`` would, and create nothing (RUN-1.10). A
-    fine-tune's mismatches come back in ``checks`` and ``freeze_problems``, all at once;
-    any other problem is the same ``422`` as ``POST /jobs``."""
+    """Check a network's run, or an image LoRA's, as ``POST /jobs`` would, and create nothing
+    (RUN-1.10, IMG-1.2). A fine-tune's mismatches come back in ``checks`` and
+    ``freeze_problems``, all at once; an image LoRA's estimate in ``lora``; any other problem
+    is the same ``422`` as ``POST /jobs``."""
     from stratal.build.io import graph_report, version_io
     from stratal.data import registry
     from stratal.registry import store
     from stratal.train import finetune
 
+    if request.lora is not None:
+        return _validate_lora(request, session)
     if request.config is None:
         raise ValidationFailed(
-            "Only a network's run is validated here; a classical model or a QLoRA run always "
-            "starts fresh.",
-            suggested_action="Send 'config', not 'classical' or 'qlora'.",
+            "Only a network's run or an image LoRA is validated here; a classical model or a "
+            "QLoRA run always starts fresh.",
+            suggested_action="Send 'config' or 'lora', not 'classical' or 'qlora'.",
             errors=[
                 {
                     "loc": ["classical" if request.classical is not None else "qlora"],
@@ -424,6 +509,72 @@ def job_events(
         tail=tail,
     )
     return _page(rows, limit, tail=tail)
+
+
+class SampleStep(BaseModel):
+    step: int
+    """0 is the base, before training, with the LoRA off."""
+    prompts: list[str]
+    """The prompts, in the order of the images ``0.png``, ``1.png``…"""
+
+
+class SampleList(BaseModel):
+    items: list[SampleStep]
+    """Every sample step the run wrote so far, oldest first."""
+
+
+def _samples_dir(session: Session, job_id: str) -> Any:
+    if session.get(Job, job_id) is None:
+        raise NotFound(f"No job {job_id!r}.", suggested_action="List jobs with GET /jobs.")
+    return get_settings().data_dir / "jobs" / job_id / "samples"
+
+
+@router.get("/jobs/{job_id}/samples", tags=["jobs"], response_model=SampleList)
+def job_samples(job_id: str, session: Db) -> SampleList:
+    """An image LoRA run's samples (MON-3.1, ADR-0026 rule 16): the 4 fixed prompts at each
+    sample step, step 0 being the base. Empty for any other job."""
+    import json
+
+    folder = _samples_dir(session, job_id)
+    items: list[SampleStep] = []
+    for step_dir in sorted(folder.glob("step-*")) if folder.is_dir() else []:
+        prompts_file = step_dir / "prompts.json"
+        if not prompts_file.is_file() or not step_dir.name[5:].isdigit():
+            continue  # written last: a step without it is still being made
+        prompts = json.loads(prompts_file.read_text(encoding="utf-8"))
+        items.append(SampleStep(step=int(step_dir.name[5:]), prompts=[str(p) for p in prompts]))
+    return SampleList(items=items)
+
+
+@router.get(
+    "/jobs/{job_id}/samples/{step}/{index}.png",
+    tags=["jobs"],
+    response_class=FileResponse,
+    responses={200: {"content": {"image/png": {}}}},
+)
+def job_sample_image(job_id: str, step: int, index: int, session: Db) -> FileResponse:
+    """One sample image (PNG), by its step and its prompt's index."""
+    path = _samples_dir(session, job_id) / f"step-{step:07d}" / f"{index}.png"
+    if step < 0 or index < 0 or not path.is_file():
+        raise NotFound(
+            f"Job {job_id} has no sample {index} at step {step}.",
+            suggested_action="List them with GET /jobs/{job_id}/samples.",
+        )
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+
+
+@router.get(
+    "/jobs/{job_id}/smoke.png",
+    tags=["jobs"],
+    response_class=FileResponse,
+    responses={200: {"content": {"image/png": {}}}},
+)
+def job_smoke_image(job_id: str, session: Db) -> FileResponse:
+    """An import job's smoke image (IMG-1.4, ADR-0027 rule 13), once the check has passed."""
+    path = _samples_dir(session, job_id) / "smoke" / "0.png"
+    if not path.is_file():
+        raise NotFound(f"Job {job_id} has no smoke image.", suggested_action="Wait for its check.")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
 
 
 @router.get("/jobs/{job_id}/telemetry", tags=["jobs"], response_model=schemas.Telemetry)

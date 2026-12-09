@@ -144,6 +144,36 @@ describe("SCR-03 Columns tab", () => {
     expect(table.querySelector("img")).toBeNull();
     expect(screen.queryByRole("group", { name: "View" })).not.toBeInTheDocument();  });
 
+  test.each([
+    ["tabular", "power.txt#0000001"],
+    ["labelled_text", "reviews.csv#0000001"],
+    ["instruction_pairs", "dolly.jsonl#0000001"],
+  ])("test_DATA_7_5_a_%s_rows_drawer_shows_no_image", async (dtype, key) => {
+    // The owner, 2026-12-09: a table's row opened a drawer with a broken image box.
+    const v = version("ds_6b6b00c0ffee", "split", null, { dtype });
+    const row = {
+      row_key: key, status: "accepted", reason_code: null, reason_detail: null, size_bytes: 185, split: "train",
+      dup_of: null, width: null, height: null, derived_width: null, derived_height: null, phash: null, sha256: "c".repeat(64),
+    };
+    stubApi({ ...routes(v, [], COLUMNS), [`/api/v1/versions/${v.version_id}/rows`]: { items: [row], matched: 1, next_cursor: null } });
+    renderAt(`/versions/${v.version_id}?row=${encodeURIComponent(key)}`);
+    const drawer = await screen.findByRole("dialog", { name: new RegExp(key.replace(/[.#]/g, "\\$&")) });
+    expect(within(drawer).queryByRole("img", { name: /Image of/ })).not.toBeInTheDocument();
+    expect(drawer.querySelector(".photo")).toBeNull();
+  });
+
+  test("test_DATA_7_5_an_image_rows_drawer_shows_its_image", async () => {
+    const images = version("ds_3f6fcc420a27", "split", null, { dtype: "labelled_images" });
+    const row = {
+      row_key: "cat/1.png", status: "accepted", reason_code: null, reason_detail: null, size_bytes: 2048, split: null,
+      dup_of: null, width: 64, height: 64, derived_width: null, derived_height: null, phash: null, sha256: "d".repeat(64),
+    };
+    stubApi({ ...routes(images, [], COLUMNS), [`/api/v1/versions/${images.version_id}/rows`]: { items: [row], matched: 1, next_cursor: null } });
+    renderAt(`/versions/${images.version_id}?row=${encodeURIComponent("cat/1.png")}`);
+    const drawer = await screen.findByRole("dialog", { name: /cat\/1\.png/ });
+    expect(within(drawer).getByRole("img", { name: "Image of cat/1.png" })).toBeInTheDocument();
+  });
+
   test("test_DATA_5_2_a_texts_rows_have_no_thumbnail_but_images_do", async () => {
     const text = version("ds_5a5a00c0ffee", "split", null, { dtype: "labelled_text" });
     const rows = { items: [{ row_key: "reviews.csv#0000001", status: "accepted", reason_code: null, reason_detail: null, size_bytes: 512, split: null, dup_of: null }], matched: 1, next_cursor: null };

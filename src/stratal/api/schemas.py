@@ -568,6 +568,8 @@ class Report(_Model):
     kind: str
     review_session_id: str | None
     job_id: str | None
+    model_version_id: str | None = None
+    """``img_compare``: the adapter compared with its base (IMG-1.3)."""
     created_at: str
     report: ReportBody | dict[str, Any]
     """``phase1_dataset``: :class:`ReportBody`; ``retrieval``: hit@k, missed questions,
@@ -617,6 +619,8 @@ class ModelLineage(_Model):
     latest_state: VersionState | None
     main_metric: float | None
     """``val_accuracy`` of the latest version, until EVAL-1.2's task metrics exist."""
+    main_metric_name: Literal["val_accuracy", "val_loss"] | None = None
+    """What ``main_metric`` is: an image LoRA's is ``val_loss`` (IMG-1.2)."""
     weights_bytes: int
     """Weights on disk by the registry's records: base, trained and intermediate versions."""
     checkpoint_bytes: int
@@ -649,11 +653,14 @@ class ModelVersion(_Model):
     dataset_version_id: str | None
     config_hash: str
     main_metric: float | None
+    main_metric_name: Literal["val_accuracy", "val_loss"] | None = None
     note: str | None
     created_at: str
     trained_at: str | None
     weights_deleted_by_job_id: str | None
     """The retention job that deleted the weights (REG-2.9)."""
+    remote_run_id: str | None = None
+    """Set for an adapter trained remotely from a bundle and imported (IMG-1.4)."""
     retention_action: Literal["keep", "delete", "blocked", "none"]
     """What the next cleanup does to it under the saved settings: ``delete`` means it
     goes then; ``blocked`` that the policy would delete it but it is in use or a parent."""

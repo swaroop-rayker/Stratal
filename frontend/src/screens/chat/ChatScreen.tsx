@@ -6,6 +6,8 @@
 // in the composer (UI-1.1's slice); sheet M12c-controls_v1, G2 2026-11-29.
 // v7 (M13): Auto mode, an attached image and fallbacks (LLM-3.1, LLM-3.2); mockup
 // SCR-12auto_v1, G2 2026-12-01. Their parts are in auto.tsx.
+// v8 (M14): Generate, and Auto handing picture requests to it (IMG-1.1; ADR-0026 rules 28–31);
+// mockup SCR-12generate_v1, G2 2026-12-04. Its parts are in generate.tsx.
 import { useQueryClient } from "@tanstack/react-query";
 import { type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -16,6 +18,7 @@ import {
   type ChatEvent,
   type ChatMode,
   type ChatSources,
+  type GenerateSettings,
   type MessageOut,
   type RequestTimings,
   type SessionSummary,
@@ -27,6 +30,8 @@ import {
   useChatSession,
   useChatSessions,
   useChatSources,
+  useSdLoras,
+  useSessionGenerations,
 } from "../../api/chat";
 import { ApiError, type Problem } from "../../api/client";
 import { Modal } from "../../components/Modal";
@@ -52,12 +57,23 @@ import {
   routeLabel,
 } from "./auto";
 import { CheckedText, LookUps } from "./assistant";
+import {
+  AlternativeOffer,
+  DEFAULT_SETTINGS,
+  GenerateControls,
+  GeneratedImages,
+  type Settings,
+  asRequest,
+  generationFacts,
+  vramPeak,
+} from "./generate";
 
 const PLACEHOLDER: Record<ChatMode, string> = {
   auto: "Ask anything, or attach an image…",
   llm: "Message the model…",
   rag: "Ask about the documents…",
   images: "Describe the images to find…",
+  generate: "Describe the picture…",
 };
 const MARKER = /\[(\d+(?:\s*,\s*\d+)*)\]/g;
 const LOADING_AFTER_MS = 1200;
@@ -86,11 +102,12 @@ const seconds = (ms: number | null | undefined) =>
   ms === null || ms === undefined ? "–" : `${(ms / 1000).toFixed(ms < 1000 ? 2 : 1)} s`;
 
 function asMode(value: string | null | undefined): ChatMode {
-  return value === "auto" || value === "rag" || value === "images" ? value : "llm";
+  return value === "auto" || value === "rag" || value === "images" || value === "generate" ? value : "llm";
 }
 
 /** What answered: the mode, or in Auto the route taken. */
 function kindOf(a: Answer): string | undefined {
+  if (a.mode === "generate") return "image_gen";
   if (a.mode !== "auto") return a.mode;
   return a.timings.route ?? a.details.route?.route;
 }
@@ -123,7 +140,7 @@ function storedAnswers(messages: MessageOut[]): Answer[] {
 }
 
 function shortModel(t: Timings): string {
-  const name = (t.model ?? "").replace(/-q4km$/, "");
+  const name = t.model === "sd-1.5" ? "SD 1.5" : (t.model ?? "").replace(/-q4km$/, "");
   return t.revision ? `${name} · ${t.revision.slice(0, 7)}` : name;
 }
 
@@ -142,7 +159,7 @@ export function ChatScreen() {
   const session = useChatSession(sessionId, awaitingStore);
   const sources = useChatSources();
   const active = useActiveJobs();
-  const [mode, setMode] = useState<ChatMode>(search.get("index") ? "rag" : "auto");
+  const [mode, setMode] = useState<ChatMode>(search.get("index") ? "rag" : search.get("lora") ? "generate" : "auto");
   const [indexId, setIndexId] = useState<string | undefined>(search.get("index") ?? undefined);
   const [imagesId, setImagesId] = useState<string | undefined>(undefined);
   const [draft, setDraft] = useState("");
@@ -156,6 +173,9 @@ export function ChatScreen() {
   const [attached, setAttached] = useState<Attached | null>(null);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
+  const [genCount, setGenCount] = useState(1);
+  const [genSettings, setGenSettings] = useState<Settings>(() => ({ ...DEFAULT_SETTINGS, adapter_version_id: search.get("lora") ?? "" }));
+  const loras = useSdLoras(mode === "generate");
   const picker = useRef<HTMLInputElement>(null);
   const abort = useRef<AbortController | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -183,8 +203,14 @@ export function ChatScreen() {
       if (last.mode === "images" && last.details.version_id) setImagesId(last.details.version_id);
     }
   }
-  const gpuJob = (active.data?.items ?? []).find((job) =>
-    job.stages.some((s) => s.queue === "gpu" && s.status === "running"),
+  // The person's own generation is not "another job" in its way (found live, G3 2026-12-04).
+  const ownJob = (live?.timings as { job_id?: string } | undefined)?.job_id;
+  const generating = live?.streaming === true && (live.mode === "generate" || live.details.handoff !== undefined);
+  const gpuJob = (active.data?.items ?? []).find(
+    (job) =>
+      job.id !== ownJob &&
+      !(generating && job.kind === "generate") &&
+      job.stages.some((s) => s.queue === "gpu" && s.status === "running"),
   );
 
   useEffect(() => {
@@ -192,7 +218,7 @@ export function ChatScreen() {
   }, [answers.length, live?.text, live?.details, live?.problem, live?.streaming]);
 
   const send = useCallback(
-    async (text: string, as: ChatMode, image?: { image: AttachedImage; b64: string }) => {
+    async (text: string, as: ChatMode, image?: { image: AttachedImage; b64: string }, generate?: GenerateSettings) => {
       const message = text.trim();
       if (!message || live?.streaming) return;
       const controller = new AbortController();
@@ -203,7 +229,7 @@ export function ChatScreen() {
       setAttached(null);
       setAttachError(null);
       // In Auto the wait is for the model only once the router has chosen one that loads.
-      let timer = as === "auto" ? 0 : window.setTimeout(() => { setLoadingModel(as !== "images"); }, LOADING_AFTER_MS);
+      let timer = as === "auto" || as === "generate" ? 0 : window.setTimeout(() => { setLoadingModel(as !== "images"); }, LOADING_AFTER_MS);
       let target = sessionId;
       const update = (change: (a: Answer) => Answer) => { setLive((a) => (a ? change(a) : a)); };
       const onEvent = (event: ChatEvent) => {
@@ -241,6 +267,18 @@ export function ChatScreen() {
           case "checked":
             update((a) => ({ ...a, details: { ...a.details, unverified: event.data.unverified } }));
             break;
+          case "progress":
+            update((a) => ({ ...a, details: { ...a.details, progress: event.data } }));
+            break;
+          case "generated":
+            update((a) => ({ ...a, details: { ...a.details, generation: event.data } }));
+            break;
+          case "handoff":
+            update((a) => ({ ...a, details: { ...a.details, handoff: event.data } }));
+            break;
+          case "alternative":
+            update((a) => ({ ...a, details: { ...a.details, alternative: event.data } }));
+            break;
           case "done":
             update((a) => ({ ...a, timings: { ...a.timings, ...event.data } }));
             break;
@@ -259,6 +297,7 @@ export function ChatScreen() {
             labelled_version_id: as === "images" || as === "auto" ? chosenImages : undefined,
             model: as === "images" ? undefined : chosenModel,
             image_b64: as === "auto" ? image?.b64 : undefined,
+            generate: as === "generate" ? (generate ?? asRequest(genSettings, genCount)) : undefined,
           },
           onEvent,
           controller.signal,
@@ -280,7 +319,7 @@ export function ChatScreen() {
         }
       }
     },
-    [answers.length, chosenImages, chosenIndex, chosenModel, client, live?.streaming, navigate, sessionId],
+    [answers.length, chosenImages, chosenIndex, chosenModel, client, genCount, genSettings, live?.streaming, navigate, sessionId],
   );
 
   // Once the conversation has stored this answer, the live copy goes. A request refused
@@ -316,7 +355,7 @@ export function ChatScreen() {
         event.preventDefault();
         stop();
       }
-      if (event.altKey && ["1", "2", "3", "4"].includes(event.key)) {
+      if (event.altKey && ["1", "2", "3", "4", "5"].includes(event.key)) {
         event.preventDefault();
         const picked = MODES[Number(event.key) - 1];
         if (picked) setMode(picked.mode);
@@ -364,6 +403,22 @@ export function ChatScreen() {
       return;
     }
     void send(a.question, as, as === "auto" && a.image && a.imageB64 ? { image: a.image, b64: a.imageB64 } : undefined);
+  };
+  // Generate's per-image actions (SCREENS.md v8): the same settings with a new seed, or the seed
+  // put in *Settings…* for the next request.
+  const again = (a: Answer) => {
+    const g = a.details.generation;
+    void send(a.question, "generate", undefined, {
+      images: g?.images.length ?? 1,
+      steps: g?.steps ?? genSettings.steps,
+      guidance: g?.guidance ?? genSettings.guidance,
+      ...(g?.negative_prompt ? { negative_prompt: g.negative_prompt } : {}),
+    });
+  };
+  const useSeed = (seed: number) => {
+    setMode("generate");
+    setGenSettings((s) => ({ ...s, seed: String(seed) }));
+    box.current?.focus();
   };
   const attachFor = (question: string) => {
     setMode("auto");
@@ -440,9 +495,9 @@ export function ChatScreen() {
                 <ErrorState error={session.error} title="This conversation could not be loaded" onRetry={() => void session.refetch()} />
               ) : null}
               {answers.map((a) => (
-                <Turn key={a.key} answer={a} onAsk={askAgain} onAttach={attachFor} />
+                <Turn key={a.key} answer={a} onAsk={askAgain} onAttach={attachFor} onAgain={again} onUseSeed={useSeed} />
               ))}
-              {live ? <Turn answer={live} onAsk={askAgain} onAttach={attachFor} /> : null}
+              {live ? <Turn answer={live} onAsk={askAgain} onAttach={attachFor} onAgain={again} onUseSeed={useSeed} /> : null}
               <div ref={bottom} />
             </div>
           </div>
@@ -455,6 +510,8 @@ export function ChatScreen() {
                 The GPU is in use by <Link className="mono" to={`/jobs/${gpuJob.id}`}>{gpuJob.id}</Link> ({gpuJob.kind}).{" "}
                 {mode === "auto" ? (
                   <>In <i>Auto</i>, RAG gives the passages it finds and image search still works; other answers wait for it.</>
+                ) : mode === "generate" ? (
+                  <>Generating does not wait for it: try again when it ends, or pause it.</>
                 ) : (
                   <>LLM and RAG answers wait for it; questions below the threshold and <i>Images</i> still work.</>
                 )}
@@ -496,9 +553,9 @@ export function ChatScreen() {
           <div className="row">
             <span className="group-btns ch-mode" role="group" aria-label="Mode">
               {MODES.map((m) => (
-                <button key={m.mode} type="button" className="btn" aria-pressed={mode === m.mode} onClick={() => { setMode(m.mode); }}>
+                <button key={m.mode} type="button" className="btn" aria-pressed={mode === m.mode} aria-label={m.label} title={m.label} onClick={() => { setMode(m.mode); }}>
                   <Icon name={m.icon} />
-                  {m.label}
+                  <span className="lbl">{m.label}</span>
                 </button>
               ))}
             </span>
@@ -529,7 +586,7 @@ export function ChatScreen() {
               onChange={(e) => { attach(e.target.files?.[0]); e.target.value = ""; }}
             />
             <VersionPicker mode={mode} sources={sources.data} index={chosenIndex} images={chosenImages} onIndex={setIndexId} onImages={setImagesId} />
-            {mode === "images" || mode === "auto" ? null : (
+            {mode === "images" || mode === "auto" || mode === "generate" ? null : (
               <span className="ch-model">
                 <label htmlFor="chat-model">Model</label>
                 <select id="chat-model" value={chosenModel ?? ""} disabled={llms.length === 0} onChange={(e) => { setModelName(e.target.value); }}>
@@ -544,10 +601,19 @@ export function ChatScreen() {
               </span>
             )}
             <span className="hint">
-              <Kbd>/</Kbd> to type · <Kbd>Alt</Kbd>
-              <Kbd>1</Kbd>–<Kbd>4</Kbd> mode
+              {mode === "auto" ? null : (
+                <>
+                  <Kbd>/</Kbd> to type ·{" "}
+                </>
+              )}
+              <Kbd>Alt</Kbd>
+              <Kbd>1</Kbd>–<Kbd>5</Kbd>
+              {mode === "auto" ? null : " mode"}
             </span>
           </div>
+          {mode === "generate" ? (
+            <GenerateControls count={genCount} onCount={setGenCount} settings={genSettings} onSettings={setGenSettings} loras={loras.data} />
+          ) : null}
           {mode === "auto" ? (
             <AttachedRow image={attached} error={attachError} onRemove={() => { setAttached(null); setAttachError(null); }} />
           ) : null}
@@ -729,7 +795,12 @@ function VersionPicker({ mode, sources, index, images, onIndex, onImages }: {
 
 type Ask = (answer: Answer, mode: ChatMode) => void;
 
-function Turn({ answer, onAsk, onAttach }: { answer: Answer; onAsk: Ask; onAttach: (question: string) => void }) {
+interface GenerateActions {
+  onAgain: (answer: Answer) => void;
+  onUseSeed: (seed: number) => void;
+}
+
+function Turn({ answer, onAsk, onAttach, onAgain, onUseSeed }: { answer: Answer; onAsk: Ask; onAttach: (question: string) => void } & GenerateActions) {
   const choosing = answer.mode === "auto" && answer.streaming && !answer.details.route && !answer.problem;
   return (
     <>
@@ -738,7 +809,15 @@ function Turn({ answer, onAsk, onAttach }: { answer: Answer; onAsk: Ask; onAttac
         {answer.question}
       </div>
       {answer.mode === "auto" ? <RouteLine details={answer.details} streaming={answer.streaming} /> : null}
-      {choosing ? null : answer.problem && !answer.text ? (
+      {choosing ? null : answer.problem?.code === "gpu_busy" && kindOf(answer) === "image_gen" ? (
+        <div className="ch-a">
+          <div className="au-fall" role="alert">
+            <Icon name="alert" />
+            <span>{answer.problem.detail} {answer.problem.suggested_action}</span>
+          </div>
+          <Footer answer={answer} onAsk={onAsk} />
+        </div>
+      ) : answer.problem && !answer.text && !answer.details.generation ? (
         <Refusal
           problem={answer.problem}
           onRetry={() => { onAsk(answer, answer.mode); }}
@@ -748,7 +827,7 @@ function Turn({ answer, onAsk, onAttach }: { answer: Answer; onAsk: Ask; onAttac
       ) : answer.details.abstained ? (
         <Abstention answer={answer} onAsk={onAsk} />
       ) : (
-        <AnswerBubble answer={answer} onAsk={onAsk} />
+        <AnswerBubble answer={answer} onAsk={onAsk} onAgain={onAgain} onUseSeed={onUseSeed} />
       )}
     </>
   );
@@ -838,7 +917,7 @@ function lastSections(path: string): string {
   return path.split(" › ").slice(1).join(" › ") || path;
 }
 
-function AnswerBubble({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
+function AnswerBubble({ answer, onAsk, onAgain, onUseSeed }: { answer: Answer; onAsk: Ask } & GenerateActions) {
   const [open, setOpen] = useState(false);
   const [focus, setFocus] = useState<number | null>(null);
   const given = answer.details.sources ?? answer.details.citations ?? [];
@@ -858,7 +937,16 @@ function AnswerBubble({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
   return (
     <div className="ch-a">
       <FallbackNote details={answer.details} />
-      {kind === "images" && answer.details.images ? (
+      {kind === "image_gen" ? (
+        <GeneratedImages
+          details={answer.details}
+          streaming={answer.streaming}
+          wanted={(answer.timings as { images?: number }).images ?? 1}
+          prompt={answer.question}
+          onAgain={() => { onAgain(answer); }}
+          onUseSeed={onUseSeed}
+        />
+      ) : kind === "images" && answer.details.images ? (
         <>
           <p>
             {answer.details.images.length} images in <span className="mono">{answer.details.version_id}</span> nearest to “{answer.question}”
@@ -901,7 +989,7 @@ function AnswerBubble({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
         </p>
       ) : null}
       {problem ? <FailedPartWay code={problem.code} detail={problem.detail} onRetry={() => { onAsk(answer, answer.mode); }} /> : null}
-      {answer.details.stopped ? (
+      {answer.details.stopped && kind !== "image_gen" ? (
         <span className="ch-stopped">
           <Icon name="stop" />
           {answer.text ? "Stopped" : "Stopped before the first token"}
@@ -938,6 +1026,7 @@ function AnswerBubble({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
       ) : null}
       {kind === "rag" && !answer.streaming && answer.details.uncited ? <p className="sub">No source cited.</p> : null}
       <Footer answer={answer} onAsk={onAsk} />
+      <AlternativeOffer alternative={answer.details.alternative} onPick={(mode) => { onAsk(answer, mode); }} />
     </div>
   );
 }
@@ -1008,11 +1097,14 @@ function Footer({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
   const { route: choice, fallback } = answer.details;
   const took = answer.details.abstained ? "RAG · abstained" : (routeLabel(kind) || t.route);
   const route = answer.mode === "auto" ? `Auto · ${took ?? ""}` : took;
-  const firstToken = kind !== "images" && kind !== "captioner" && !answer.details.abstained && !answer.details.unanswered;
+  const firstToken = kind !== "images" && kind !== "captioner" && kind !== "image_gen" && !answer.details.abstained && !answer.details.unanswered;
   return (
     <div className="ch-foot">
       <span className="route">{route}</span>
       {t.model && !answer.details.abstained ? <span>{shortModel(t)}</span> : null}
+      {generationFacts(answer.details).map((fact) => (
+        <span key={fact}>{fact}</span>
+      ))}
       {t.device ? <span>{t.device.toUpperCase()}</span> : null}
       {fallback && fallback.to !== "sources" ? (
         <span>
@@ -1037,6 +1129,7 @@ function Footer({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
           {answer.details.stopped ? "stopped at" : "total"} <b>{seconds(t.total_ms)}</b>
         </span>
       )}
+      {vramPeak(answer.details) ? <span>{vramPeak(answer.details)}</span> : null}
       {t.tokens_per_s ? (
         <span>
           <b>{Math.round(t.tokens_per_s)}</b> tok/s
@@ -1154,8 +1247,23 @@ function DeleteSession({ session, onClose, onDeleted }: {
         </>
       }
     >
-      “<b>{session?.title}</b>” and its messages are removed. The requests&apos; timings stay, for NFR-6. This cannot be undone.
+      “<b>{session?.title}</b>” and its messages are removed
+      <GeneratedCount sessionId={session?.id} />. The requests&apos; timings stay, for NFR-6. This cannot be undone.
       {problem ? <ErrorState error={problem} title="It could not be deleted" /> : null}
     </Modal>
+  );
+}
+
+/** ", and its 4 generated images (2.0 MB)": what a conversation's deletion also takes. */
+function GeneratedCount({ sessionId }: { sessionId: string | undefined }) {
+  const generations = useSessionGenerations(sessionId);
+  const files = (generations.data?.items ?? []).flatMap((g) => g.files);
+  if (!files.length) return null;
+  const bytes = files.reduce((sum, f) => sum + f.bytes, 0);
+  return (
+    <>
+      , with <b>{files.length === 1 ? "1 generated image" : `${String(files.length)} generated images`}</b> (
+      {(bytes / 2 ** 20).toFixed(1)} MB)
+    </>
   );
 }

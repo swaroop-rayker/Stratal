@@ -41,7 +41,13 @@ from stratal.runtime.states import (
     record_creation,
     transition,
 )
-from stratal.train.config import QloraConfig, TrainConfig, TrainRequest
+from stratal.train.config import (
+    LoraConfig,
+    LoraStageConfig,
+    QloraConfig,
+    TrainConfig,
+    TrainRequest,
+)
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{1,62}$")
 
@@ -405,6 +411,8 @@ def create_train_job(session: Session, request: TrainRequest) -> tuple[Job, Enqu
         return _create_classical_job(session, request.classical, version)
     if request.qlora is not None:
         return _create_qlora_job(session, request.qlora, version)
+    if request.lora is not None:
+        return _create_lora_job(session, request.lora, version)
     assert request.config is not None
     resolved = check_network(session, version, request.config)
     return _create_network_job(session, version, resolved, kind="train", spec={"kind": "train"})
@@ -673,6 +681,159 @@ def _create_qlora_job(
         dataset_id=version.dataset_id,
         input_version_id=version_id,
         queues={"qlora": "gpu"},
+    )
+
+
+def check_lora(config: LoraConfig, version: DatasetVersion) -> None:
+    """Refuse an image LoRA on anything but a split of image-caption pairs, or on a base
+    that is not pulled: a run never downloads (NFR-7). Shared by ``POST /jobs`` and
+    ``POST /jobs/validate``."""
+    from stratal.core.errors import ModelNotPulled
+    from stratal.core.settings import get_settings
+    from stratal.pretrained.catalog import local_path
+    from stratal.pretrained.status import models_dir
+
+    version_id = version.version_id
+    if version.dtype != stage_registry.IMAGE_CAPTION or version.stage != "split":
+        made = f"a {version.stage} version of type {version.dtype or 'none'}"
+        raise ValidationFailed(
+            f"Version {version_id} is {made}; an image LoRA needs a split of image-caption "
+            "pairs (the label stage gives the captions).",
+            suggested_action="Run an image-caption pipeline through label and split, and train "
+            "on its split version.",
+            errors=[
+                FieldProblem(
+                    loc=["lora", "dataset_version"],
+                    msg="not an image-caption split",
+                    code="invalid",
+                )
+            ],
+        )
+    try:
+        local_path(models_dir(get_settings().data_dir), config.base)
+    except ModelNotPulled as exc:
+        raise ValidationFailed(
+            exc.detail,
+            suggested_action=exc.suggested_action,
+            errors=[FieldProblem(loc=["lora", "base"], msg="not pulled", code="not_pulled")],
+        ) from exc
+
+
+def create_export_job(session: Session, request: Any) -> tuple[Job, Enqueue, str]:
+    """An ``export`` job: one ``bundle`` stage on the CPU queue (IMG-1.4, ADR-0027 rule 1).
+    The split is checked as for a local LoRA run; SD 1.5 need not be pulled here, since the
+    remote side downloads it. Returns the job, its enqueue and the remote run's ID."""
+    import secrets
+
+    from stratal.bundles.config import BundleRequest, BundleStageConfig
+
+    assert isinstance(request, BundleRequest)
+    try:
+        version = registry.get_version(session, request.dataset_version)
+    except NotFound as exc:
+        raise ValidationFailed(
+            f"dataset_version {request.dataset_version!r} is not a known dataset version.",
+            errors=[FieldProblem(loc=["dataset_version"], msg="unknown version", code="not_found")],
+        ) from exc
+    if version.dtype != stage_registry.IMAGE_CAPTION or version.stage != "split":
+        raise ValidationFailed(
+            f"Version {version.version_id} is a {version.stage} version of type "
+            f"{version.dtype or 'none'}; a bundle needs a split of image-caption pairs.",
+            suggested_action="Export from the split version of an image-caption pipeline.",
+            errors=[
+                FieldProblem(
+                    loc=["dataset_version"], msg="not an image-caption split", code="invalid"
+                )
+            ],
+        )
+    config = request.lora
+    seed = config.seed if config.seed is not None else secrets.randbelow(2**31)
+    remote_run_id = f"rr_{secrets.token_hex(6)}"
+    stage = BundleStageConfig(
+        remote_run_id=remote_run_id,
+        split_version_id=version.version_id,
+        lora={**config.model_dump(mode="json"), "seed": seed},
+    ).model_dump(mode="json")
+    dataset = session.get(Dataset, version.dataset_id)
+    job, enqueue = create_job_from_plan(
+        session,
+        kind="export",
+        spec={
+            "kind": "export",
+            "dataset": dataset.slug if dataset is not None else None,
+            "dataset_version": version.version_id,
+            "remote_run_id": remote_run_id,
+        },
+        plan=[("bundle", stage)],
+        dataset_id=version.dataset_id,
+        input_version_id=version.version_id,
+        queues={"bundle": "cpu"},
+    )
+    return job, enqueue, remote_run_id
+
+
+def create_import_job(session: Session, remote_run_id: str, upload: str) -> tuple[Job, Enqueue]:
+    """An ``import`` job: one ``lora_import`` stage on the GPU queue, which the smoke test
+    needs (IMG-1.4, ADR-0027 rule 11). ``upload`` is the saved zip, relative to the data
+    folder."""
+    from stratal.bundles.import_config import ImportStageConfig
+    from stratal.db.models import RemoteRun
+
+    row = session.get(RemoteRun, remote_run_id)
+    if row is None:
+        raise NotFound(
+            f"No remote run {remote_run_id!r}.", suggested_action="List them with GET /remote-runs."
+        )
+    stage = ImportStageConfig(remote_run_id=remote_run_id, upload=upload).model_dump(mode="json")
+    version = session.get(DatasetVersion, row.dataset_version_id)
+    dataset = session.get(Dataset, version.dataset_id) if version is not None else None
+    job, enqueue = create_job_from_plan(
+        session,
+        kind="import",
+        spec={
+            "kind": "import",
+            "dataset": dataset.slug if dataset is not None else None,
+            "remote_run_id": remote_run_id,
+            "dataset_version": row.dataset_version_id,
+        },
+        plan=[("lora_import", stage)],
+        dataset_id=version.dataset_id if version is not None else None,
+        input_version_id=row.dataset_version_id,
+        queues={"lora_import": "gpu"},
+    )
+    row.import_job_id = job.id
+    return job, enqueue
+
+
+def _create_lora_job(
+    session: Session, config: LoraConfig, version: DatasetVersion
+) -> tuple[Job, Enqueue]:
+    """An image LoRA of SD 1.5 on a split of image-caption pairs: stages ``encode`` and
+    ``lora`` on the GPU queue (IMG-1.2, ADR-0026 rules 9 and 10). The base must be pulled.
+    The seed is drawn here when left out, and stored."""
+    import secrets
+
+    check_lora(config, version)
+    version_id = version.version_id
+    seed = config.seed if config.seed is not None else secrets.randbelow(2**31)
+    resolved = LoraStageConfig.model_validate(
+        {**config.model_dump(mode="json"), "seed": seed, "split_version_id": version_id}
+    ).model_dump(mode="json")
+    dataset = session.get(Dataset, version.dataset_id)
+    spec_json: dict[str, Any] = {
+        "kind": "train",
+        "dataset": dataset.slug if dataset is not None else None,
+        "dataset_version": version_id,
+        "stages": {"encode": resolved, "lora": resolved},
+    }
+    return create_job_from_plan(
+        session,
+        kind="train",
+        spec=spec_json,
+        plan=[("encode", resolved), ("lora", resolved)],
+        dataset_id=version.dataset_id,
+        input_version_id=version_id,
+        queues={"encode": "gpu", "lora": "gpu"},
     )
 
 
@@ -1267,7 +1428,15 @@ def create_retrain_job(session: Session, version_id: str) -> tuple[Job, Enqueue]
             suggested_action="Re-train a trained version, or start a new run.",
         )
     model_spec: dict[str, Any] = dict(version.config.get("model") or {})
-    if version.weights_kind == "adapter":  # a QLoRA run (LLM-5.1, ADR-0014 Addendum B)
+    if version.weights_kind == "adapter" and "split_version_id" in version.config:
+        # an image LoRA (IMG-1.2): the same config and seed (ADR-0026 rule 12)
+        stored = {k: v for k, v in version.config.items() if k != "split_version_id"}
+        request = TrainRequest(
+            kind="train",
+            dataset_version=version.dataset_version_id,
+            lora=LoraConfig.model_validate(stored),
+        )
+    elif version.weights_kind == "adapter":  # a QLoRA run (LLM-5.1, ADR-0014 Addendum B)
         request = TrainRequest(
             kind="train",
             dataset_version=version.dataset_version_id,
@@ -1284,3 +1453,178 @@ def create_retrain_job(session: Session, version_id: str) -> tuple[Job, Enqueue]
     job, enqueue = create_train_job(session, request)
     job.spec = {**job.spec, "retrain_of": version_id}
     return job, enqueue
+
+
+# -- image generation (M14, IMG-1.1, ADR-0026 rules 1 to 8) --------------------------------
+
+GPU_JOB_STATES = ("queued", "running", "stalled")
+"""A job in one of these states with a GPU stage is in a generation's way (rule 8). A
+paused job has given the card back, so it is not."""
+
+
+def gpu_job_in_the_way(session: Session, engine: Any = None) -> str | None:
+    """The job a generation would wait for, named for ``gpu_busy`` (rule 8): the lease's
+    holder when it is a job, otherwise an active job with a GPU stage. The inference
+    service's own hold does not count: it gives the card back to any job (ADR-0016)."""
+    from stratal.runtime.gpu_lease import current_holder
+
+    if engine is not None:
+        holder = current_holder(engine)
+        if holder is not None and holder.startswith("job_"):
+            return holder
+    row = session.execute(
+        select(Job.id, Job.kind)
+        .join(JobStage, JobStage.job_id == Job.id)
+        .where(Job.state.in_(GPU_JOB_STATES), JobStage.queue == "gpu")
+        .order_by(Job.created_at)
+        .limit(1)
+    ).first()
+    return f"{row[0]} ({row[1]})" if row is not None else None
+
+
+def create_generate_job(
+    session: Session, request: Any, *, engine: Any = None
+) -> tuple[Job, Enqueue, Any]:
+    """A ``generate`` job and its ``generations`` row (rules 1, 2 and 26). Refused before
+    anything is written when SD 1.5 is not pulled, the adapter does not fit (ADR-0015
+    Addendum B rule 5), or another GPU job is in the way (rule 8)."""
+    from stratal.core.errors import GpuBusy, ModelNotPulled
+    from stratal.core.settings import get_settings
+    from stratal.db.models import Generation
+    from stratal.image.config import (
+        BASE,
+        GenerateStageConfig,
+        draw_seed,
+        new_generation_id,
+    )
+    from stratal.image.generate_stage import check_adapter
+    from stratal.pretrained.catalog import get_model, local_path
+    from stratal.pretrained.status import models_dir
+
+    data_dir = get_settings().data_dir
+    try:
+        local_path(models_dir(data_dir), BASE)
+    except ModelNotPulled as exc:
+        raise ModelNotPulled(
+            "SD 1.5 is not downloaded, so images cannot be generated.",
+            suggested_action=exc.suggested_action,
+        ) from exc
+    adapter_name: str | None = None
+    if request.adapter_version_id is not None:
+        try:
+            adapter = check_adapter(session, data_dir, request.adapter_version_id, BASE)
+        except ValidationFailed as exc:
+            raise ValidationFailed(
+                exc.detail,
+                suggested_action=exc.suggested_action,
+                errors=[FieldProblem(loc=["adapter_version_id"], msg=exc.detail, code="invalid")],
+            ) from exc
+        adapter_name = adapter.lineage_name
+    busy = gpu_job_in_the_way(session, engine)
+    if busy is not None:
+        raise GpuBusy(
+            f"The GPU is in use by {busy}. Generating does not wait for it.",
+            suggested_action="Try again when it ends, or pause it.",
+        )
+    model = get_model(BASE)
+    config = GenerateStageConfig(
+        generation_id=new_generation_id(),
+        prompt=request.prompt,
+        negative_prompt=request.negative_prompt,
+        seed=request.seed if request.seed is not None else draw_seed(),
+        images=request.images,
+        steps=request.steps,
+        guidance=request.guidance,
+        size=request.size,
+        adapter_version_id=request.adapter_version_id,
+    )
+    resolved = config.model_dump(mode="json")
+    job, first = create_job_from_plan(
+        session,
+        kind="generate",
+        spec={"kind": "generate", "stages": {"generate": resolved}},
+        plan=[("generate", resolved)],
+        queues={"generate": "gpu"},
+    )
+    generation = Generation(
+        id=config.generation_id,
+        job_id=job.id,
+        session_id=request.session_id,
+        prompt=config.prompt,
+        negative_prompt=config.negative_prompt,
+        seed=config.seed,
+        images=config.images,
+        steps=config.steps,
+        guidance=config.guidance,
+        scheduler=config.scheduler,
+        size=config.size,
+        base_model=f"{model.name}@{model.revision}",
+        adapter_version_id=config.adapter_version_id,
+        details={"adapter": adapter_name} if adapter_name else None,
+    )
+    session.add(generation)
+    session.flush()
+    return job, first, generation
+
+
+# -- the before/after report (M14, IMG-1.3, ADR-0026 rules 22 to 25) -----------------------
+
+
+def create_img_compare_job(
+    session: Session, adapter_version_id: str, config: dict[str, Any] | None = None
+) -> tuple[Job, Enqueue]:
+    """A one-stage report job on the GPU queue for a trained SD 1.5 adapter (rule 22). The
+    adapter is checked as generation checks it (ADR-0015 Addendum B rule 5)."""
+    from stratal.core.settings import get_settings
+    from stratal.db.models import ModelVersion
+    from stratal.eval.img_compare_config import ImgCompareConfig
+    from stratal.image.config import BASE
+    from stratal.image.generate_stage import check_adapter
+
+    check_adapter(session, get_settings().data_dir, adapter_version_id, BASE)
+    version = session.get(ModelVersion, adapter_version_id)
+    assert version is not None
+    try:
+        resolved = ImgCompareConfig.model_validate(
+            {**(config or {}), "adapter_version_id": adapter_version_id}
+        ).model_dump(mode="json")
+    except ValidationError as exc:
+        raise ValidationFailed(
+            "The report request did not pass validation.",
+            suggested_action="Fix the fields listed in 'errors'.",
+            errors=field_problems("img_compare", exc),
+        ) from None
+    split = version.dataset_version_id
+    dataset_id = None
+    if split is not None:
+        dataset_id = registry.get_version(session, split).dataset_id
+    plan = [("img_compare", resolved)]
+    spec: dict[str, Any] = {
+        "kind": "report",
+        "version_id": split,
+        "model_version_id": adapter_version_id,
+        "stages": dict(plan),
+    }
+    return create_job_from_plan(
+        session,
+        kind="report",
+        spec=spec,
+        plan=plan,
+        dataset_id=dataset_id,
+        input_version_id=split,
+        queues={"img_compare": "gpu"},
+    )
+
+
+def report_after_lora(session: Session, job: Job) -> Enqueue | None:
+    """Rule 22: a completed image LoRA run queues its before/after report. ``None`` for any
+    other job, or a run that registered nothing."""
+    if job.kind not in ("train", "import") or job.state != "completed":
+        return None
+    if not any(s.name in ("lora", "lora_import") for s in stages_of(session, job.id)):
+        return None
+    version = model_registry.run_version(session, job.id)
+    if version is None or version.state != "trained":
+        return None
+    _, enqueue = create_img_compare_job(session, version.id)
+    return enqueue

@@ -130,3 +130,10 @@
 .drawer .sp-note svg.i { color: var(--info); margin-top: 2px; flex: none; }
 .drawer .sp-note .btn { margin-left: auto; }
 .drawer .sp-wait { padding: var(--sp-4); text-align: center; border: var(--bw) dashed var(--border-strong); border-radius: var(--r-md); font-size: var(--fs-12); color: var(--text-secondary); }
+
+/* ============================================================================ M14 (M14-sheets_v1, G2 2026-12-04) */
+/* The rule above for the Start pipeline drawer's cards (no radio) also caught this drawer's
+   greyed cards, whose radio then pushed the title right: scoped back for the Train drawer. */
+.train-drawer .kc[aria-disabled=true] { grid-template-columns: 16px 1fr; }
+.cmdline { grid-column: 2; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-11); color: var(--text-primary); background: var(--surface-sunken); border: var(--bw) solid var(--border); border-radius: var(--r-sm); padding: 2px var(--sp-2); }
+.cmdline .mono { flex: 1; overflow-wrap: anywhere; }

@@ -83,6 +83,10 @@ def auto_handlers(
     def look_up(request: AutoRequest) -> Events:
         return assistant.start(request.question, model=request.model)
 
+    def hand_off(request: AutoRequest) -> Events:
+        """ADR-0026 rule 29: the API makes the generation; the router only says so."""
+        return iter([{"event": "handoff", "to": "generate", "prompt": request.question}])
+
     return Handlers(
         routes={
             "llm": ask_llm,
@@ -90,6 +94,7 @@ def auto_handlers(
             "images": search_images,
             "captioner": describe,
             "assistant": look_up,
+            "image_gen": hand_off,
         },
         sources_only=sources_only,
     )
