@@ -117,7 +117,7 @@
 
 ## Addendum A — A Colab notebook per bundle, and a drop folder for results (proposed)
 
-**Status:** Proposed on 2026-12-09, after the owner chose option B ("yes go with option B"). **Not approved yet:** the owner reviews it after S-16, and nothing is built before that, so what S-16 teaches goes in first. It changes IMG-1.4 (OC-23 below) and needs design gates G2 and G3 for its screen changes.
+**Status:** Proposed on 2026-12-09, after the owner chose option B ("yes go with option B"); revised the same day with what S-16 taught (v2: the zip found anywhere in Drive, Colab's old torchao handled in a visible cell, Python 3.13). **Not approved yet**; nothing is built. It changes IMG-1.4 (OC-23 below) and needs design gates G2 and G3 for its screen changes.
 
 ### Context
 
@@ -130,8 +130,8 @@
 A1. **A notebook per bundle**, made on request and not stored: `GET /bundles/{id}/colab.ipynb` returns a small notebook (nbformat 4 written as plain JSON; no new dependency) for that remote run. Its metadata asks Colab for a GPU and a T4 (`"accelerator": "GPU"`, `"colab": {"gpuType": "T4"}`), so the runtime is not chosen by hand. Its cells, in order:
    1. a text cell: what it does, the bundle ID, and SD 1.5's licence note from `ATTRIBUTION.txt`;
    2. the GPU check: prints `nvidia-smi`'s name and stops with "Runtime → Change runtime type → T4 GPU" when there is no GPU;
-   3. the bundle: a file picker (`google.colab.files.upload`) for the zip; or, when `/content/drive/MyDrive/<id>.zip` exists after the owner mounts Drive themself, that file. Its SHA-256 must equal the bundle's (`remote_runs.bundle_sha256`, written into the cell), else it stops with "This is not bundle `<id>`";
-   4. unzip to `/content/bundle`, then `pip install -q -r requirements.txt`;
+   3. the bundle: if Drive is mounted (the owner allows it once in Colab's own prompt), the first `<id>.zip` anywhere under *My Drive* (S-16's owner kept it in a folder, `collab`); otherwise a file picker (`google.colab.files.upload`) for the zip. Its SHA-256 must equal the bundle's (`remote_runs.bundle_sha256`, written into the cell), else it stops with "This is not bundle `<id>`";
+   4. unzip to `/content/bundle`; then, visibly in its own cell, `pip uninstall -y torchao` when an installed torchao is older than 0.16 (Colab ships 0.10.0, which PEFT refuses, E-038; the owner sees and runs the cell, so nothing is removed behind their back); then `pip install -q -r requirements.txt`;
    5. `python run.py`, or `python run.py --resume` when `work/checkpoints` already holds a checkpoint (a re-run after a disconnect continues by itself);
    6. the result: `output.zip` renamed `<id>-output.zip` and handed to the browser (`files.download`).
 
@@ -149,7 +149,9 @@ A4. **The screens** (G2, then G3, before they are built): SCR-04's export view g
 
 A5. **Tests:** the notebook (valid nbformat 4, the GPU metadata, the ID and hash in its cells, rule 7's scan clean, its cells call `run.py`); the watcher (a file still growing is left alone, an unknown name is ignored, a known one is imported and moved to `done/`, a refusal moved to `refused/` with its reason, a second copy of an imported run refused); the round trip of rule 15 again through the drop folder. The notebook itself can only run on Colab: S-16b, one run by the owner, like S-16.
 
-A6. **Order:** S-16 first, by hand. Anything S-16 finds wrong with the bundle is fixed before this is built. Then this addendum, if approved, as a small follow-up (M14b or the start of M15).
+A6. **Order:** S-16 first, by hand: done 2026-12-09 ([report](../spikes/S-16-remote.md)); its one bundle problem (E-038) is fixed in `run.py`, and A1's cells 3 and 4 take in the rest. If approved: OC-23 entered in SPEC, G2 mockups for A4's three changes, then the build as a small milestone (M14b) on its own branch, with S-16b to close it.
+
+A7. **What S-16 measured that this relies on:** Colab's free T4 runs 8-bit AdamW; Python 3.13 works; SD 1.5's download and hash check work from Colab; `run.py` took 531 s for 788 steps on the T4 (after the download). So the notebook's run is about 10–15 minutes from *Run all*, mostly unattended.
 
 ### Alternatives
 
