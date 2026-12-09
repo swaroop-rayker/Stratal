@@ -1,6 +1,6 @@
 # ADR-0027 — Remote offload bundles for LoRA training
 
-**Status:** Accepted by the owner on 2026-12-04, as proposed, with OC-20 ("Approve as proposed"). It applies the M14 kickoff decisions K8, K9 and K16 (approved 2026-12-02). Builds on [ADR-0026](ADR-0026-image-generation-and-lora.md) (the LoRA training it ships) and [ADR-0015](ADR-0015-model-registry-and-retention.md) Addendum B (adapters on a pulled base); keeps NFR-7 and NFR-8 as ARCHITECTURE.md §9 states them.
+**Status:** Accepted by the owner on 2026-12-04, as proposed, with OC-20 ("Approve as proposed"). Addendum A (a Colab notebook and a drop folder) is **proposed**, not accepted (2026-12-09). It applies the M14 kickoff decisions K8, K9 and K16 (approved 2026-12-02). Builds on [ADR-0026](ADR-0026-image-generation-and-lora.md) (the LoRA training it ships) and [ADR-0015](ADR-0015-model-registry-and-retention.md) Addendum B (adapters on a pulled base); keeps NFR-7 and NFR-8 as ARCHITECTURE.md §9 states them.
 
 ## Context
 
@@ -113,11 +113,61 @@
 - **The screens** (mockups `SCR-04finetune_v1` frames E–G and `M14-sheets_v1` frames C and E, G2 2026-12-04), 2026-12-05: SCR-09's *Kaggle/Colab bundle* mode (`LoraRun.tsx`), SCR-04's export and import views (`BundleView.tsx`), SCR-11's *Import LoRA…* (`ImportDialog.tsx`, the upload by `XMLHttpRequest` for its progress) and the *remote* tag. `GET /jobs/{id}/smoke.png` and `remote_run_id` on versions were added for them.
 - **A real result, checked locally (2026-12-05):** the coco1k bundle `rr_e8173bfc2db4` ran its own `run.py` and `stratal_lora` on this laptop's GPU with `--network none`, its download step pointed at the pulled SD 1.5 (which has every file but the model card the catalog lists); 788 steps, validation loss 0.1454 against the base's 0.1455, the same as the local run `job_0235`. Its `output.zip` (6.0 MB) imported through `POST /bundles/{id}/import` with all eight checks passed (`job_0240`, `mv_ebf1136ebd50`), after the tiny model's result was refused as `shape_mismatch` (`job_0239`). This stands in for nothing of S-16: a Kaggle or Colab run is still the owner's.
 
+## Addendum A — A Colab notebook per bundle, and a drop folder for results (proposed)
+
+**Status:** Proposed on 2026-12-09, after the owner chose option B ("yes go with option B"). **Not approved yet:** the owner reviews it after S-16, and nothing is built before that, so what S-16 teaches goes in first. It changes IMG-1.4 (OC-23 below) and needs design gates G2 and G3 for its screen changes.
+
+### Context
+
+- The manual round trip is about fifteen steps across Stratal, Colab and the file system (README.md's Colab section; the walkthrough of 2026-12-09). The owner asked for it to be automated for Colab.
+- What cannot be automated within this ADR's rules: free Colab has no official way to start a GPU session or run a notebook without a person, and driving Google Drive or Colab from Stratal would need the owner's Google credentials on the laptop, which rule "Stratal never logs in anywhere" forbids (and the *Alternatives* below already rejected for Kaggle's API).
+- So the aim is the fewest clicks with no credential: a notebook that does every step after *Run all*, and a folder on the laptop that imports what lands in it.
+
+### Decision
+
+A1. **A notebook per bundle**, made on request and not stored: `GET /bundles/{id}/colab.ipynb` returns a small notebook (nbformat 4 written as plain JSON; no new dependency) for that remote run. Its metadata asks Colab for a GPU and a T4 (`"accelerator": "GPU"`, `"colab": {"gpuType": "T4"}`), so the runtime is not chosen by hand. Its cells, in order:
+   1. a text cell: what it does, the bundle ID, and SD 1.5's licence note from `ATTRIBUTION.txt`;
+   2. the GPU check: prints `nvidia-smi`'s name and stops with "Runtime → Change runtime type → T4 GPU" when there is no GPU;
+   3. the bundle: a file picker (`google.colab.files.upload`) for the zip; or, when `/content/drive/MyDrive/<id>.zip` exists after the owner mounts Drive themself, that file. Its SHA-256 must equal the bundle's (`remote_runs.bundle_sha256`, written into the cell), else it stops with "This is not bundle `<id>`";
+   4. unzip to `/content/bundle`, then `pip install -q -r requirements.txt`;
+   5. `python run.py`, or `python run.py --resume` when `work/checkpoints` already holds a checkpoint (a re-run after a disconnect continues by itself);
+   6. the result: `output.zip` renamed `<id>-output.zip` and handed to the browser (`files.download`).
+
+   The cells call `run.py` and nothing else trains: the training code stays the bundle's (rule 4). The notebook holds the bundle's ID and hash only: no host path, setting, token or URL of this laptop; rule 7's scan runs on it before it is served.
+
+A2. **The bundle is not changed:** its allow-list (rule 2), `run.py` and `README.md` stay as they are, so a bundle made before this addendum still works with a notebook made after it. README gains one line naming the notebook.
+
+A3. **A drop folder for results:** `${STRATAL_IMPORTS_DIR:-./imports}` on Windows (ignored by git), mounted as `/imports` into `beat` only, read-write. `/sources` stays read-only everywhere.
+   1. Every 30 s, `beat` lists `/imports/*.zip`. A file is taken when its name starts with an exported or refused remote run's ID (`rr_` + 12 hex, as A1's download is named) and its size has not changed between two looks (a browser still writing it is left alone). Any other file is left where it is.
+   2. Taking it is exactly rule 11's upload: copied to `bundles/<id>-import.zip` with the 200 MB cap, then the same `import` job, the same eight checks (rule 12), the same registration (rule 14). Nothing in the file is read before the job's checks.
+   3. Afterwards the dropped file is moved, not deleted: to `/imports/done/` when the job imports it, to `/imports/refused/` with a `<name>.txt` holding the refusal's reason and suggested action when it is refused. An unknown or already imported ID is moved to `refused/` too, with the reason.
+   4. Each pickup is an event on the import job ("picked up from the drop folder: `<name>`") and the job records `source: "drop_folder"`.
+
+A4. **The screens** (G2, then G3, before they are built): SCR-04's export view gains *Colab notebook* beside *Download bundle*, and its Colab steps shrink to four (open the notebook in Colab, *Run all*, choose the zip, save `<id>-output.zip` into the drop folder); SCR-11's *Import LoRA…* names the drop folder as the other way in; SCR-09's "exported, waiting for its result" list shows a pickup in progress.
+
+A5. **Tests:** the notebook (valid nbformat 4, the GPU metadata, the ID and hash in its cells, rule 7's scan clean, its cells call `run.py`); the watcher (a file still growing is left alone, an unknown name is ignored, a known one is imported and moved to `done/`, a refusal moved to `refused/` with its reason, a second copy of an imported run refused); the round trip of rule 15 again through the drop folder. The notebook itself can only run on Colab: S-16b, one run by the owner, like S-16.
+
+A6. **Order:** S-16 first, by hand. Anything S-16 finds wrong with the bundle is fixed before this is built. Then this addendum, if approved, as a small follow-up (M14b or the start of M15).
+
+### Alternatives
+
+- **Google Drive API from Stratal** (upload the bundle, collect `output.zip`): saves two file moves but needs the owner's Google token on the laptop and outbound calls Stratal never makes; Colab still needs a click. Rejected for the same reason as Kaggle's API.
+- **Watch the Downloads folder** instead of a drop folder: one move fewer, but it mounts a folder full of unrelated personal files into a container. A dedicated folder exposes nothing else.
+- **Put the notebook inside the bundle:** one file fewer to download, but it changes the allow-list and every existing bundle, and Colab opens a notebook from the laptop or Drive, not from inside a zip.
+- **"Open in Colab" links** (from a GitHub gist): one click to open, but it publishes the notebook and needs a GitHub account; the notebook is small enough to upload.
+
+### Consequences
+
+- One endpoint (`GET /bundles/{id}/colab.ipynb`), one mount (`/imports` on `beat`), one setting (`STRATAL_IMPORTS_DIR`), one field on import jobs (`source`). No new table, job kind, error code or dependency.
+- `beat` gains a second small duty beside its schedules; if it is down, nothing is picked up and *Import LoRA…* still works.
+- The owner's steps for Colab become: download the notebook, open it in Colab, *Run all*, choose the zip, save the result into the drop folder.
+
 ## SPEC change (entered 2026-12-04)
 
 | ID | Changes | Proposed |
 |---|---|---|
 | OC-20 | IMG-1.4.AC1's "round trip works end to end" | Met by (a) the automated round trip of rule 15: export, `run.py` in an isolated process with no network and a tiny random model, import and registration; and (b) one real round trip on Kaggle or Colab by the owner, recorded as S-16. Two runs on different GPUs are not expected to give the same weights; NFR-4 (OC-22) applies within one machine |
+| OC-23 (proposed 2026-12-09, Addendum A; not entered in SPEC until approved) | IMG-1.4 gains AC2 | "For Colab, a bundle comes with a notebook that runs every step after *Run all*, and a result saved into the drop folder is imported without the upload dialog; Stratal holds no credential." P2. Met by A5's tests and one owner run (S-16b) |
 
 ## New dependency
 
