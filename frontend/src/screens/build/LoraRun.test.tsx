@@ -128,6 +128,26 @@ describe("SCR-09, an image LoRA", () => {
     expect(post?.body).toMatchObject({ dataset_version: SPLIT, lora: { rank: 8 } });
   });
 
+  test("test_IMG_1_4_AC2_the_bundle_card_names_the_notebook_and_a_pickup", async () => {
+    stubApi(routes(true, {
+      "/api/v1/remote-runs": {
+        drop_folder: ".\\imports",
+        items: [
+          { id: "rr_f6a2f96a0761", state: "exported", dataset: "coco1k", dataset_version_id: SPLIT, config: { rank: 8 }, created_at: "2026-12-09T16:09:00Z", bundle_bytes: 72_579_992, importing: null },
+          { id: "rr_5a0e7c21b9f4", state: "exported", dataset: "coco1k", dataset_version_id: SPLIT, config: { rank: 4 }, created_at: "2026-12-03T10:00:00Z", bundle_bytes: 51_000_000,
+            importing: { job_id: "job_0290", source: "drop_folder", dropped: "rr_5a0e7c21b9f4-output.zip", step: 6, total: 8 } },
+        ],
+      },
+    }));
+    renderAt(`/runs/new?version=${SPLIT}&kind=lora`);
+    await screen.findByText(/cached already/);
+    fireEvent.click(screen.getByRole("button", { name: "Kaggle/Colab bundle" }));
+    expect(screen.getByText(/with a Colab notebook that runs every step/)).toBeInTheDocument();
+    expect(await screen.findByText(/Bring the result back through/)).toHaveTextContent("Bring the result back through .\\imports or Import LoRA…");
+    expect(await screen.findByText(/one is being imported from the drop folder/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "job_0290" })).toHaveAttribute("href", "/jobs/job_0290");
+  });
+
   test("test_IMG_1_2_a_refused_field_shows_at_the_field", async () => {
     stubApi(routes(true, {
       "/api/v1/jobs": () => Response.json({ code: "validation_failed", status: 422, title: "x", detail: "x", errors: [{ loc: ["lora", "batch_size"], msg: "more than the train rows", code: "invalid" }] }, { status: 422 }),

@@ -17,7 +17,16 @@ export function useRemoteRuns(state: string | null = null, enabled = true) {
     queryKey: bundleKeys.runs(state),
     queryFn: () => call(() => api.GET("/api/v1/remote-runs", { params: { query: state ? { state } : {} } })),
     enabled,
+    // While an import runs (an upload, or a pickup from the drop folder), follow its checks.
+    refetchInterval: (query) => (query.state.data?.items.some((r) => r.importing) ? 2000 : false),
   });
+}
+
+/** Where to save a remote result for the drop folder (ADR-0027 Addendum A3). */
+export const DROP_FOLDER_FALLBACK = ".\\imports";
+
+export function colabUrl(id: string): string {
+  return `/api/v1/bundles/${id}/colab.ipynb`;
 }
 
 export function useRemoteRun(id: string | null) {

@@ -1,5 +1,6 @@
 // SCR-04 for the bundle jobs (M14; mockup SCR-04finetune_v1 frames E–G, G2 2026-12-04;
-// IMG-1.4, ADR-0027). An export job, when done, offers its bundle: the zip with its size and
+// IMG-1.4, ADR-0027; M14b: mockup M14b-sheet_v1 frame A, G2 2026-12-09, the Colab notebook
+// and the drop folder, IMG-1.4.AC2). An export job, when done, offers its bundle: the zip with its size and
 // hash, the remote run's ID, Download bundle, the next step, the Kaggle and Colab steps, what it
 // holds and that it passed its scan. An import job lists rule 12's checks in order (passed,
 // checking, failed with its reason, not reached), then the smoke image and the registered
@@ -8,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { downloadUrl, useRemoteRun } from "../../api/bundles";
+import { colabUrl, downloadUrl, DROP_FOLDER_FALLBACK, useRemoteRun, useRemoteRuns } from "../../api/bundles";
 import { api, call, type Job, type StreamEvent } from "../../api/client";
 import { Badge, Button, Icon } from "../../components/ui";
 import { bytes, count } from "../../lib/format";
@@ -37,7 +38,7 @@ export function checkStates(events: StreamEvent[], jobState: Job["state"]): { na
   });
 }
 
-function Copy({ text, label }: { text: string; label: string }) {
+export function Copy({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState(false);
   return (
     <Button size="sm" variant="ghost" aria-label={done ? "Copied" : label} onClick={() => { void navigator.clipboard.writeText(text).then(() => { setDone(true); }); }}>
@@ -59,6 +60,8 @@ export function ExportResult({ job }: { job: Job }) {
   const stage = stageOf(job, "bundle");
   const id = str((stage?.config as { remote_run_id?: unknown } | undefined)?.remote_run_id);
   const run = useRemoteRun(id);
+  const runs = useRemoteRuns(null, id !== null && job.state === "completed");
+  const dropFolder = runs.data?.drop_folder ?? DROP_FOLDER_FALLBACK;
   if (!id || job.state !== "completed") return null;
   const m = stage?.metrics ?? {};
   const train = num(m.train_rows);
@@ -81,19 +84,34 @@ export function ExportResult({ job }: { job: Job }) {
           <span className="meta">remote run <b>{id}</b></span>
           <Copy text={id} label="Copy the remote run ID" />
           {r?.downloadable === false ? (
-            <span className="note">The zip was deleted by the purge.</span>
+            <span className="note">The zip was deleted by the purge: export again.</span>
           ) : (
-            <a className="btn primary" href={downloadUrl(id)} download={`${id}.zip`} aria-label={`Download bundle, ${r ? bytes(r.bundle_bytes) : ""}`}>
-              <Icon name="download" />Download bundle
-            </a>
+            <>
+              <a className="btn" href={colabUrl(id)} download={`${id}-colab.ipynb`}>
+                <Icon name="note" />Colab notebook
+              </a>
+              <a className="btn primary" href={downloadUrl(id)} download={`${id}.zip`} aria-label={`Download bundle, ${r ? bytes(r.bundle_bytes) : ""}`}>
+                <Icon name="download" />Download bundle
+              </a>
+            </>
           )}
         </span>
       </div>
       <div className="bd-next" role="status">
         <Icon name="info" />
-        <span>When it finishes, upload <b className="mono">output.zip</b> on <Link to={`/models?import=${id}`}><b>Models → Import LoRA…</b></Link> It waits there as “exported, waiting for its result”.</span>
+        <span>When it finishes, save <b className="mono">{id}-output.zip</b> into the drop folder <b className="mono">{dropFolder}</b> <Copy text={dropFolder} label="Copy the drop folder's path" /> and Stratal imports it within a minute; or upload it on <Link to={`/models?import=${id}`}><b>Models → Import LoRA…</b></Link> It waits there as “exported, waiting for its result”.</span>
       </div>
       <div className="bd-two">
+        <section className="bd-card">
+          {/* S-16: run.py took 531 s for 788 steps on a T4; the notebook adds the install and SD 1.5's download. */}
+          <h2>On Colab, with the notebook<span className="spacer" /><Badge>T4{minutes ? ` · about ${String(minutes + 2)}–${String(minutes + 7)} min` : ""}</Badge></h2>
+          <ol>
+            <li><b>Download bundle</b> and <b>Colab notebook</b>; put the zip in Google Drive (any folder) or keep it on this laptop.</li>
+            <li>In Colab, <b>File → Upload notebook</b>, then <b>Runtime → Run all</b>. It asks for a T4 itself.</li>
+            <li>Allow Drive when Colab asks, or pick the zip when the notebook asks; it checks the zip is this bundle.</li>
+            <li>Save the <b className="mono">{id}-output.zip</b> it downloads into <b className="mono">{dropFolder}</b>.</li>
+          </ol>
+        </section>
         <section className="bd-card">
           <h2>On Kaggle<span className="spacer" /><Badge>T4 or P100{minutes ? ` · about ${String(minutes)} min` : ""}</Badge></h2>
           <ol>
@@ -101,15 +119,6 @@ export function ExportResult({ job }: { job: Job }) {
             <li>New notebook: add the dataset, <b>Accelerator: GPU T4</b>, <b>Internet on</b> (to fetch SD 1.5).</li>
             <li>Run <code>!cp -r /kaggle/input/{folder} /kaggle/working/bundle</code> then <code>!cd /kaggle/working/bundle &amp;&amp; pip install -q -r requirements.txt &amp;&amp; python run.py</code></li>
             <li>Download <b>output.zip</b> from the notebook’s Output.</li>
-          </ol>
-        </section>
-        <section className="bd-card">
-          <h2>On Colab<span className="spacer" /><Badge>T4{minutes ? ` · about ${String(minutes)} min` : ""}</Badge></h2>
-          <ol>
-            <li>Put the zip in Google Drive; new notebook, <b>Runtime → T4 GPU</b>.</li>
-            <li>Mount Drive, unzip, <code>pip install -r requirements.txt</code>.</li>
-            <li>Run <code>python run.py</code>. After a disconnect: <code>python run.py --resume</code> (checkpoints are in <code>work/</code>).</li>
-            <li>Download <b>output.zip</b>.</li>
           </ol>
         </section>
       </div>
@@ -125,7 +134,7 @@ export function ExportResult({ job }: { job: Job }) {
         </section>
         <section className="bd-card">
           <h2><Icon name="check" />Checked before it was offered</h2>
-          <p>No weights, settings, certificates, database rows, original images or host paths in any file (ADR-0027 rule 7). SD 1.5 is downloaded by <code>run.py</code> at its pinned revision and checked against the manifest’s hashes.</p>
+          <p>No weights, settings, certificates, database rows, original images or host paths in any file (ADR-0027 rule 7). SD 1.5 is downloaded by <code>run.py</code> at its pinned revision and checked against the manifest’s hashes. The notebook holds the bundle’s ID and hash only, and passes the same scan.</p>
         </section>
       </div>
     </>
