@@ -35,7 +35,7 @@
 | M12c | Housekeeping and model choice | – | M | Done 2026-12-01 |
 | M13 | Router, tools, caption refinement | 3 | L | Merged 2026-12-02: phase 3 accepted, tagged `phase-3`; M14's plan waits for approval |
 | M13b | QLoRA | 3 | M | Done (merged into `main` 2026-12-03; held-out loss 3.587 → 1.945 on dolly15k) |
-| M14 | Text→image and LoRA | 4 | L | In progress (started 2026-12-03; S-14, S-15, ADR-0026, ADR-0027, ADR-0015 Addendum B and OC-19 to OC-22 done 2026-12-04; SCREENS.md v8 approved; Gate 2 and owner stubs next) |
+| M14 | Text→image and LoRA | 4 | L | Merged 2026-12-09: phase 4 accepted, tagged `phase-4`; ADR-0027 Addendum A (a Colab notebook and a drop folder) proposed for after it |
 | M15 | Translation, chat UI, polish | 5 | L | Outline |
 
 ## Design gates (run alongside the backend milestones)
@@ -1090,7 +1090,7 @@ ADR-0014 Addendum B stays M13b's (QLoRA).
 - [x] Demo: generate in chat, train a LoRA and watch its samples, read the before/after, export, import (*2026-12-09, live through the UI on images rebuilt from `adca1d8`, the real SD 1.5. Chat *Generate*: "a red double-decker bus on a rainy city street at dusk", `job_0273`, seed 1791238436, 51.3 s with a 30.2 s cold load, VRAM peak 3.2 GB. A coco1k LoRA from the *Train a model* drawer and SCR-09, `job_0274`: estimate 3.3 GB under the 5.1 GB cap, 788 steps at 0.33 s, samples and validation every 200 steps watched on SCR-04; paused from SCR-04 at step 259 (VRAM back to 0.2 GB, checkpoint kept) and resumed at 259; registered `mv_ab1899d2cf3d` (6.1 MB), validation loss 0.1453 against the base's 0.1454. Its report 34 (`job_0276`, 196 pairs, 22 min) on SCR-11: CLIP to the prompt −0.0040 (95 % −0.0077 to −0.0004), to the real photo +0.0193 (+0.0111 to +0.0275), better 123, same 15, worse 58. Export from SCR-09's *Kaggle/Colab bundle*, `job_0277`: `rr_a46b6ea27950.zip`, 69.2 MB in 17 s while the report held the GPU. The bundle trained offline by its own `run.py` on this laptop (no download, SD 1.5 copied from the pull): 788 steps in 434 s, `output.zip` 6.0 MB; imported through `POST /bundles/{id}/import` (the browser pane cannot pick a file), `job_0278`: all eight checks passed, smoke image in 9.3 s, `mv_9491d29f0116` "trained remotely", validation loss 0.1460 reported, 0.1457 measured here. Two UI fixes the owner asked for during the demo: SCR-04 scrolls to its resource tiles (`f2b0940`), the row drawer shows no image for non-image versions (`b19b186`). The real Kaggle or Colab run is S-16, still the owner's*)
 - [x] Docs (ARCHITECTURE, DATA_MODEL, API, ERRORS, DECISIONS, the ADRs' As built; learning notes) (*2026-12-09: ARCHITECTURE and ERRORS (E-035, E-036) last; the learning notes' §36 and §5u written*)
 - [x] The full gate in one run (*2026-12-09, `check.ps1 -Gpu` on `b435c67`: format, lint, types, unit 872, ml 92, frontend 285, integration 309, integration (ml) 15, PyTorch 161, GPU 29; all passed. Windows slept 2 h 17 min in the PyTorch step because the host script saw no API jobs; fixed in `c63ee2e` (ADR-0008 rule 9)*)
-- [ ] Owner's OK to merge; tag `phase-4`
+- [x] Owner's OK to merge; tag `phase-4` (*2026-12-09, the owner: "Yes, merge and tag"; merged into `main` with `--no-ff` and tagged `phase-4`*)
 
 ---
 
