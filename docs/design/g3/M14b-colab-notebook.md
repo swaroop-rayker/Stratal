@@ -5,7 +5,7 @@
 | Mockup | [`screens/M14b-sheet_v1.html`](../screens/M14b-sheet_v1.html) frames A–D, G2 approved 2026-12-09 |
 | Built | `frontend/src/screens/job/BundleView.tsx` (export view), `frontend/src/screens/models/ImportDialog.tsx`, `frontend/src/screens/build/LoraRun.tsx`, `frontend/src/api/bundles.ts`, `frontend/src/styles/scr11models.css` (three rules on tokens). Backend: `GET /bundles/{id}/colab.ipynb`, `GET /remote-runs`' `importing` and `drop_folder`, `beat`'s pickup (ADR-0027 Addendum A, as built) |
 | Checked | 2026-12-09, live at 1440 × 900, dark, on the real stack rebuilt from `m14b-colab-notebook`: a fresh coco1k bundle `rr_ac4812cb8c21` (export `job_0283`); a deliberately wrong result (a zip holding `notes.txt`) saved twice into `.\imports` and picked up by `beat` (`job_0284`, `job_0285`, both refused as `unexpected_file`; the files then deleted) |
-| Status | **Waiting for the owner's sign-off** |
+| Status | **Approved by the owner, 2026-12-09**, with the four listed differences and the *Not seen live* list |
 
 ## Seen live
 

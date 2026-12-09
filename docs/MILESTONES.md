@@ -36,7 +36,7 @@
 | M13 | Router, tools, caption refinement | 3 | L | Merged 2026-12-02: phase 3 accepted, tagged `phase-3`; M14's plan waits for approval |
 | M13b | QLoRA | 3 | M | Done (merged into `main` 2026-12-03; held-out loss 3.587 → 1.945 on dolly15k) |
 | M14 | Text→image and LoRA | 4 | L | Merged 2026-12-09: phase 4 accepted, tagged `phase-4`; ADR-0027 Addendum A (a Colab notebook and a drop folder) accepted the same day for M14b |
-| M14b | Colab notebook and drop folder | 4 | S | In progress (started 2026-12-09; G2 approved; built and tested; G3 sign-off, S-16b and the gate next) |
+| M14b | Colab notebook and drop folder | 4 | S | In progress (started 2026-12-09; G2 and G3 approved; S-16b and the gate next) |
 | M15 | Translation, chat UI, polish | 5 | L | Outline |
 
 ## Design gates (run alongside the backend milestones)
@@ -1111,7 +1111,7 @@ ADR-0014 Addendum B stays M13b's (QLoRA).
 - [x] ADR-0027 Addendum A accepted; CL-21 and OC-23 in SPEC (2026-12-09)
 - [x] G2: one mockup sheet for A4's three changes approved (*2026-12-09, `screens/M14b-sheet_v1.html`, "Approved"; APPROVALS.md*)
 - [x] `test_IMG_1_4_*` for A5 (*2026-12-09: `test_IMG_1_4_notebook.py` 5, `test_IMG_1_4_drop_folder.py` 3 on the real database, `test_IMG_1_4_AC2_the_round_trip_through_the_drop_folder` on the card, 4 Vitest tests; all pass*): the notebook (valid nbformat 4, GPU metadata, ID and hash in its cells, scan clean, cells call `run.py`); the watcher (a growing file left alone, an unknown name ignored, an import moved to `done/`, a refusal to `refused/` with its reason, a second copy refused); the round trip through the drop folder
-- [ ] G3: the screens built and compared with the mockup (*built and checked live 2026-12-09, `g3/M14b-colab-notebook.md`; waiting for the owner's sign-off*)
+- [x] G3: the screens built and compared with the mockup (*2026-12-09, `g3/M14b-colab-notebook.md`, "Approved" with its four differences*)
 - [x] Docs: ARCHITECTURE (the mount, `beat`'s pickup), API.md (the endpoint, `source`), README (the Colab steps), CLAUDE.md's table (`.\imports`) (*2026-12-09, `941062d`; ADR-0027 Addendum A's as-built*)
 - [ ] S-16b: one owner run of the notebook on Colab, its result picked up from the drop folder
 - [ ] The full gate in one run
