@@ -35,7 +35,8 @@
 | M12c | Housekeeping and model choice | – | M | Done 2026-12-01 |
 | M13 | Router, tools, caption refinement | 3 | L | Merged 2026-12-02: phase 3 accepted, tagged `phase-3`; M14's plan waits for approval |
 | M13b | QLoRA | 3 | M | Done (merged into `main` 2026-12-03; held-out loss 3.587 → 1.945 on dolly15k) |
-| M14 | Text→image and LoRA | 4 | L | Merged 2026-12-09: phase 4 accepted, tagged `phase-4`; ADR-0027 Addendum A (a Colab notebook and a drop folder) proposed for after it |
+| M14 | Text→image and LoRA | 4 | L | Merged 2026-12-09: phase 4 accepted, tagged `phase-4`; ADR-0027 Addendum A (a Colab notebook and a drop folder) accepted the same day for M14b |
+| M14b | Colab notebook and drop folder | 4 | S | In progress (started 2026-12-09; ADR-0027 Addendum A accepted, CL-21 entered; G2 next) |
 | M15 | Translation, chat UI, polish | 5 | L | Outline |
 
 ## Design gates (run alongside the backend milestones)
@@ -1092,6 +1093,30 @@ ADR-0014 Addendum B stays M13b's (QLoRA).
 - [x] The full gate in one run (*2026-12-09, `check.ps1 -Gpu` on `b435c67`: format, lint, types, unit 872, ml 92, frontend 285, integration 309, integration (ml) 15, PyTorch 161, GPU 29; all passed. Windows slept 2 h 17 min in the PyTorch step because the host script saw no API jobs; fixed in `c63ee2e` (ADR-0008 rule 9)*)
 - [x] Owner's OK to merge; tag `phase-4` (*2026-12-09, the owner: "Yes, merge and tag"; merged into `main` with `--no-ff` and tagged `phase-4`*)
 
+## M14b — Colab notebook and drop folder
+
+**Size** S · **Branch** `m14b-colab-notebook` (from `main` 1b5b4c6) · **Serves** `IMG-1.4.AC2` (P2, SPEC CL-21, OC-23)
+
+**Started 2026-12-09.** The owner asked for the Colab round trip to be automated, chose option B (a notebook and a drop folder; no credential in Stratal), and approved [ADR-0027](decisions/ADR-0027-remote-offload-bundles.md) Addendum A v2 after S-16 ("Approved"). No owner units: everything is plumbing (ADR-0027 rule 17). No new dependency.
+
+**Scope** (Addendum A)
+
+- A1: `GET /bundles/{id}/colab.ipynb`, a notebook made on request: T4 metadata, the GPU check, the zip from anywhere in *My Drive* or a file picker with its SHA-256 checked, unzip, Colab's old torchao removed in a visible cell, install, `run.py` (or `--resume`), `<id>-output.zip` downloaded; rule 7's scan on it.
+- A2: the bundle unchanged; README gains one line naming the notebook.
+- A3: the drop folder `${STRATAL_IMPORTS_DIR:-./imports}` (ignored by git) on `beat` as `/imports`; a pickup every 30 s of a stable `rr_…` zip into rule 11's import job; the file moved to `done/` or `refused/` with the reason; `source: "drop_folder"` on the job.
+- A4: SCR-04's export view (*Colab notebook*, four Colab steps), SCR-11's *Import LoRA…* (the drop folder named), SCR-09's waiting list (a pickup in progress). G2, then G3.
+
+**Done when**
+
+- [x] ADR-0027 Addendum A accepted; CL-21 and OC-23 in SPEC (2026-12-09)
+- [ ] G2: one mockup sheet for A4's three changes approved
+- [ ] `test_IMG_1_4_*` for A5: the notebook (valid nbformat 4, GPU metadata, ID and hash in its cells, scan clean, cells call `run.py`); the watcher (a growing file left alone, an unknown name ignored, an import moved to `done/`, a refusal to `refused/` with its reason, a second copy refused); the round trip through the drop folder
+- [ ] G3: the screens built and compared with the mockup
+- [ ] Docs: ARCHITECTURE (the mount, `beat`'s pickup), API.md (the endpoint, `source`), README (the Colab steps), CLAUDE.md's table (`.\imports`)
+- [ ] S-16b: one owner run of the notebook on Colab, its result picked up from the drop folder
+- [ ] The full gate in one run
+- [ ] Owner's OK to merge
+
 ---
 
 ## Later phases (outline)
@@ -1104,4 +1129,5 @@ Every numbered requirement is assigned to exactly one milestone. Scope and check
 | M13 | Router and fallback, tool-calling assistant, caption refinement and comparison | LLM-3.1, 3.2, 4.1; LABEL-1.6, 1.7 |
 | M13b | QLoRA | LLM-5.1 |
 | M14 | Image generation, LoRA fine-tuning, before/after evaluation, remote offload round trip, adapters as deltas | IMG-1.1–1.4; REG-1.3 |
+| M14b | A Colab notebook per bundle and a drop-folder import | IMG-1.4.AC2 |
 | M15 | Translation serving and fine-tuning, parallel-text type, scratch vs pretrained, chat UI in manual and auto mode | TRANS-1.1, 1.2; DATA-5.4; EVAL-1.4; UI-1.1 |

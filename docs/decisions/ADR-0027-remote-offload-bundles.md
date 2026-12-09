@@ -1,6 +1,6 @@
 # ADR-0027 — Remote offload bundles for LoRA training
 
-**Status:** Accepted by the owner on 2026-12-04, as proposed, with OC-20 ("Approve as proposed"). Addendum A (a Colab notebook and a drop folder) is **proposed**, not accepted (2026-12-09). It applies the M14 kickoff decisions K8, K9 and K16 (approved 2026-12-02). Builds on [ADR-0026](ADR-0026-image-generation-and-lora.md) (the LoRA training it ships) and [ADR-0015](ADR-0015-model-registry-and-retention.md) Addendum B (adapters on a pulled base); keeps NFR-7 and NFR-8 as ARCHITECTURE.md §9 states them.
+**Status:** Accepted by the owner on 2026-12-04, as proposed, with OC-20 ("Approve as proposed"). Addendum A (a Colab notebook and a drop folder) accepted on 2026-12-09. It applies the M14 kickoff decisions K8, K9 and K16 (approved 2026-12-02). Builds on [ADR-0026](ADR-0026-image-generation-and-lora.md) (the LoRA training it ships) and [ADR-0015](ADR-0015-model-registry-and-retention.md) Addendum B (adapters on a pulled base); keeps NFR-7 and NFR-8 as ARCHITECTURE.md §9 states them.
 
 ## Context
 
@@ -117,7 +117,7 @@
 
 ## Addendum A — A Colab notebook per bundle, and a drop folder for results (proposed)
 
-**Status:** Proposed on 2026-12-09, after the owner chose option B ("yes go with option B"); revised the same day with what S-16 taught (v2: the zip found anywhere in Drive, Colab's old torchao handled in a visible cell, Python 3.13). **Not approved yet**; nothing is built. It changes IMG-1.4 (OC-23 below) and needs design gates G2 and G3 for its screen changes.
+**Status:** Accepted by the owner on 2026-12-09 ("Approved"), as v2: proposed after the owner chose option B ("yes go with option B") and revised the same day with what S-16 taught (the zip found anywhere in Drive, Colab's old torchao handled in a visible cell, Python 3.13). It adds `IMG-1.4.AC2` (SPEC CL-21, OC-23) and is built in M14b; its screen changes need design gates G2 and G3 first.
 
 ### Context
 
@@ -171,7 +171,7 @@ A7. **What S-16 measured that this relies on:** Colab's free T4 runs 8-bit AdamW
 | ID | Changes | Proposed |
 |---|---|---|
 | OC-20 | IMG-1.4.AC1's "round trip works end to end" | Met by (a) the automated round trip of rule 15: export, `run.py` in an isolated process with no network and a tiny random model, import and registration; and (b) one real round trip on Kaggle or Colab by the owner, recorded as S-16. Two runs on different GPUs are not expected to give the same weights; NFR-4 (OC-22) applies within one machine |
-| OC-23 (proposed 2026-12-09, Addendum A; not entered in SPEC until approved) | IMG-1.4 gains AC2 | "For Colab, a bundle comes with a notebook that runs every step after *Run all*, and a result saved into the drop folder is imported without the upload dialog; Stratal holds no credential." P2. Met by A5's tests and one owner run (S-16b) |
+| OC-23 (accepted 2026-12-09, Addendum A; entered in SPEC as CL-21) | IMG-1.4 gains AC2 | "For Colab, a bundle comes with a notebook that runs every step after *Run all*, and a result saved into the drop folder is imported without the upload dialog; Stratal holds no credential." P2. Met by A5's tests and one owner run (S-16b) |
 
 ## New dependency
 
