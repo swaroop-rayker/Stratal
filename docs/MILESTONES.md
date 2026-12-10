@@ -36,7 +36,7 @@
 | M13 | Router, tools, caption refinement | 3 | L | Merged 2026-12-02: phase 3 accepted, tagged `phase-3`; M14's plan waits for approval |
 | M13b | QLoRA | 3 | M | Done (merged into `main` 2026-12-03; held-out loss 3.587 → 1.945 on dolly15k) |
 | M14 | Text→image and LoRA | 4 | L | Merged 2026-12-09: phase 4 accepted, tagged `phase-4`; ADR-0027 Addendum A (a Colab notebook and a drop folder) accepted the same day for M14b |
-| M14b | Colab notebook and drop folder | 4 | S | In progress (started 2026-12-09; G2 and G3 approved; S-16b and the gate next) |
+| M14b | Colab notebook and drop folder | 4 | S | In progress (started 2026-12-09; G2, G3 and the gate done; S-16b next) |
 | M15 | Translation, chat UI, polish | 5 | L | Outline |
 
 ## Design gates (run alongside the backend milestones)
@@ -1114,7 +1114,7 @@ ADR-0014 Addendum B stays M13b's (QLoRA).
 - [x] G3: the screens built and compared with the mockup (*2026-12-09, `g3/M14b-colab-notebook.md`, "Approved" with its four differences*)
 - [x] Docs: ARCHITECTURE (the mount, `beat`'s pickup), API.md (the endpoint, `source`), README (the Colab steps), CLAUDE.md's table (`.\imports`) (*2026-12-09, `941062d`; ADR-0027 Addendum A's as-built*)
 - [ ] S-16b: one owner run of the notebook on Colab, its result picked up from the drop folder
-- [ ] The full gate in one run
+- [x] The full gate in one run (*2026-12-10, `check.ps1 -Gpu` on `fcbad8a`: format, lint, types, unit 885, ml 92, frontend 293, integration 312, integration (ml) 15, PyTorch 165, GPU 29; all passed in 2 h 15 min, no sleep*)
 - [ ] Owner's OK to merge
 
 ---
