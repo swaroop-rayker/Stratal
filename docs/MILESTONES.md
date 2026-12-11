@@ -1180,7 +1180,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [ ] `test_TRANS_1_2_*`: a LoRA run stores only the adapter; pause, resume and OOM; BLEU on test beats the base's (AC1, in the acceptance run)
 - [ ] `test_EVAL_1_4_*`: scratch and MarianMT scored on the same split, both BLEU shown (AC1)
 - [ ] `test_UI_1_1_*`: each model type answers in manual and *Auto* mode (AC1)
-- [ ] NLLB's `translate` job (Addendum A): six directions, Hindi↔Kannada through *Better* and through *Auto*, `gpu_busy` while a job holds the card (*2026-12-11: the job and chat's *Translate* (Fast and Better) built; Hindi→Kannada through *Better* passes on the card; *Auto*'s hand-off and the screens to come*)
+- [ ] NLLB's `translate` job (Addendum A): six directions, Hindi↔Kannada through *Better* and through *Auto*, `gpu_busy` while a job holds the card (*2026-12-11: the job and chat's *Translate* (Fast and Better) built; Hindi→Kannada through *Better* passes on the card; *Auto*'s hand-off, manual *Caption* and SCR-12's screens built (`b1a8e2a` and after); G3 sign-off to come*)
 - [ ] K12's polish items done
 - [ ] Phase-5 acceptance (K11) passed on the live stack
 - [ ] Docs: ARCHITECTURE, DATA_MODEL, API.md, README, CLAUDE.md's table; learning notes (not in git)

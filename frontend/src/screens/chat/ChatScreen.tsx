@@ -8,6 +8,10 @@
 // SCR-12auto_v1, G2 2026-12-01. Their parts are in auto.tsx.
 // v8 (M14): Generate, and Auto handing picture requests to it (IMG-1.1; ADR-0026 rules 28–31);
 // mockup SCR-12generate_v1, G2 2026-12-04. Its parts are in generate.tsx.
+// v9 (M15): Translate and Caption, and Auto translating (TRANS-1.1, UI-1.1; ADR-0028 rules 33–34,
+// Addendum A; ADR-0025 Addendum A); mockup SCR-12translate_v1, G2 2026-12-11. Its parts are in
+// translate.tsx.
+import * as Menu from "@radix-ui/react-dropdown-menu";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -18,11 +22,15 @@ import {
   type ChatEvent,
   type ChatMode,
   type ChatSources,
+  type Engine,
   type GenerateSettings,
+  type Language,
   type MessageOut,
   type RequestTimings,
   type SessionSummary,
   type Source,
+  type Translation,
+  type TranslateSettings,
   chatKeys,
   deleteSession,
   deleteSessions,
@@ -67,6 +75,22 @@ import {
   generationFacts,
   vramPeak,
 } from "./generate";
+import {
+  AskedBack,
+  CaptionDrop,
+  DEFAULT_CHOICE,
+  MAX_CHARS,
+  Sentences,
+  type TranslateChoice,
+  TranslateControls,
+  TranslationBody,
+  direction,
+  fastCovers,
+  scriptClass,
+  settled,
+  sourceOf,
+  translatorName,
+} from "./translate";
 
 const PLACEHOLDER: Record<ChatMode, string> = {
   auto: "Ask anything, or attach an image…",
@@ -74,11 +98,26 @@ const PLACEHOLDER: Record<ChatMode, string> = {
   rag: "Ask about the documents…",
   images: "Describe the images to find…",
   generate: "Describe the picture…",
+  translate: "Type or paste text to translate…",
+  caption: "",
 };
+const MODE_VALUES: ChatMode[] = ["auto", "llm", "rag", "images", "generate", "translate", "caption"];
 const MARKER = /\[(\d+(?:\s*,\s*\d+)*)\]/g;
 const LOADING_AFTER_MS = 1200;
 
-type Timings = Partial<RequestTimings> & { display?: string; abstained?: boolean; labelled_version_id?: string };
+type Timings = Partial<RequestTimings> & {
+  display?: string;
+  abstained?: boolean;
+  labelled_version_id?: string;
+  /** A translation's meta (ADR-0028 rule 33). */
+  engine?: Engine;
+  source?: Language;
+  target?: Language;
+  detected?: boolean;
+  how?: string | null;
+  job_id?: string;
+  sentences?: number;
+};
 
 /** One answer, live or stored. */
 interface Answer {
@@ -102,13 +141,16 @@ const seconds = (ms: number | null | undefined) =>
   ms === null || ms === undefined ? "–" : `${(ms / 1000).toFixed(ms < 1000 ? 2 : 1)} s`;
 
 function asMode(value: string | null | undefined): ChatMode {
-  return value === "auto" || value === "rag" || value === "images" || value === "generate" ? value : "llm";
+  return MODE_VALUES.find((m) => m === value) ?? "llm";
 }
 
 /** What answered: the mode, or in Auto the route taken. */
 function kindOf(a: Answer): string | undefined {
   if (a.mode === "generate") return "image_gen";
+  if (a.mode === "translate") return "translator";
+  if (a.mode === "caption") return "captioner";
   if (a.mode !== "auto") return a.mode;
+  if (a.details.handoff?.to === "translate") return "translator";
   return a.timings.route ?? a.details.route?.route;
 }
 
@@ -140,7 +182,7 @@ function storedAnswers(messages: MessageOut[]): Answer[] {
 }
 
 function shortModel(t: Timings): string {
-  const name = t.model === "sd-1.5" ? "SD 1.5" : (t.model ?? "").replace(/-q4km$/, "");
+  const name = t.model === "sd-1.5" ? "SD 1.5" : t.model === "florence-2-base" ? "Florence-2-base" : (t.model ?? "").replace(/-q4km$/, "");
   return t.revision ? `${name} · ${t.revision.slice(0, 7)}` : name;
 }
 
@@ -176,6 +218,9 @@ export function ChatScreen() {
   const [genCount, setGenCount] = useState(1);
   const [genSettings, setGenSettings] = useState<Settings>(() => ({ ...DEFAULT_SETTINGS, adapter_version_id: search.get("lora") ?? "" }));
   const loras = useSdLoras(mode === "generate");
+  const [choice, setChoice] = useState<TranslateChoice>(DEFAULT_CHOICE);
+  const [capImage, setCapImage] = useState<Attached | null>(null);
+  const [capError, setCapError] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const abort = useRef<AbortController | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -204,7 +249,7 @@ export function ChatScreen() {
     }
   }
   // The person's own generation is not "another job" in its way (found live, G3 2026-12-04).
-  const ownJob = (live?.timings as { job_id?: string } | undefined)?.job_id;
+  const ownJob = live?.timings.job_id;
   const generating = live?.streaming === true && (live.mode === "generate" || live.details.handoff !== undefined);
   const gpuJob = (active.data?.items ?? []).find(
     (job) =>
@@ -218,7 +263,7 @@ export function ChatScreen() {
   }, [answers.length, live?.text, live?.details, live?.problem, live?.streaming]);
 
   const send = useCallback(
-    async (text: string, as: ChatMode, image?: { image: AttachedImage; b64: string }, generate?: GenerateSettings) => {
+    async (text: string, as: ChatMode, image?: { image: AttachedImage; b64: string }, generate?: GenerateSettings, translate?: TranslateSettings) => {
       const message = text.trim();
       if (!message || live?.streaming) return;
       const controller = new AbortController();
@@ -228,8 +273,9 @@ export function ChatScreen() {
       setDraft("");
       setAttached(null);
       setAttachError(null);
+      if (as === "caption") setCapImage(null);
       // In Auto the wait is for the model only once the router has chosen one that loads.
-      let timer = as === "auto" || as === "generate" ? 0 : window.setTimeout(() => { setLoadingModel(as !== "images"); }, LOADING_AFTER_MS);
+      let timer = as === "llm" || as === "rag" ? window.setTimeout(() => { setLoadingModel(true); }, LOADING_AFTER_MS) : 0;
       let target = sessionId;
       const update = (change: (a: Answer) => Answer) => { setLive((a) => (a ? change(a) : a)); };
       const onEvent = (event: ChatEvent) => {
@@ -279,6 +325,14 @@ export function ChatScreen() {
           case "alternative":
             update((a) => ({ ...a, details: { ...a.details, alternative: event.data } }));
             break;
+          case "answer": {
+            const { text: translated, ...translation } = event.data;
+            update((a) => ({ ...a, text: translated, details: { ...a.details, translation } }));
+            break;
+          }
+          case "asked":
+            update((a) => ({ ...a, details: { ...a.details, asked: event.data } }));
+            break;
           case "done":
             update((a) => ({ ...a, timings: { ...a.timings, ...event.data } }));
             break;
@@ -295,9 +349,10 @@ export function ChatScreen() {
             session_id: sessionId,
             index_version_id: as === "rag" || as === "auto" ? chosenIndex : undefined,
             labelled_version_id: as === "images" || as === "auto" ? chosenImages : undefined,
-            model: as === "images" ? undefined : chosenModel,
-            image_b64: as === "auto" ? image?.b64 : undefined,
+            model: as === "images" || as === "translate" || as === "caption" ? undefined : chosenModel,
+            image_b64: as === "auto" || as === "caption" ? image?.b64 : undefined,
             generate: as === "generate" ? (generate ?? asRequest(genSettings, genCount)) : undefined,
+            translate: as === "translate" ? translate : undefined,
           },
           onEvent,
           controller.signal,
@@ -355,10 +410,14 @@ export function ChatScreen() {
         event.preventDefault();
         stop();
       }
-      if (event.altKey && ["1", "2", "3", "4", "5"].includes(event.key)) {
+      if (event.altKey && ["1", "2", "3", "4", "5", "6", "7"].includes(event.key)) {
         event.preventDefault();
         const picked = MODES[Number(event.key) - 1];
         if (picked) setMode(picked.mode);
+      }
+      if (event.altKey && event.key.toLowerCase() === "s" && swapRef.current) {
+        event.preventDefault();
+        swapRef.current();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -372,8 +431,80 @@ export function ChatScreen() {
     }
   };
 
-  const sendDraft = () => {
+  const translateRequest = (c: TranslateChoice): TranslateSettings => ({
+    target: c.to,
+    source: c.from,
+    engine: c.engine,
+  });
+  const sendDraft = (engine?: Engine) => {
+    if (mode === "translate") {
+      const c = settled(engine ? { ...choice, engine } : choice, draft);
+      if (engine) setChoice(c);
+      void send(draft, "translate", undefined, undefined, translateRequest(c));
+      return;
+    }
+    if (mode === "caption") {
+      if (capImage) void send(capImage.name, "caption", { image: capImage, b64: capImage.b64 });
+      return;
+    }
     void send(draft, mode, attached && mode === "auto" ? { image: attached, b64: attached.b64 } : undefined);
+  };
+  // Alt+S swaps the languages (SCREENS.md v9): the source becomes the target and back.
+  const swapRef = useRef<(() => void) | null>(null);
+  swapRef.current =
+    mode === "translate"
+      ? () => {
+          const now = settled(choice, draft);
+          const source = sourceOf(now, draft);
+          if (source) setChoice({ ...now, from: now.to, to: source });
+        }
+      : null;
+  const pickCaption = (file: File | null | undefined) => {
+    if (!file) return;
+    readImage(file).then(
+      (image) => { setCapImage(image); setCapError(null); },
+      (error: unknown) => { setCapImage(null); setCapError(error instanceof Error ? error.message : String(error)); },
+    );
+  };
+  // A translation's actions (SCREENS.md v9 §3f): Swap puts it in the box, the languages
+  // swapped; Try Better or Try Fast sends the question again with the other engine.
+  const translationActions: TranslationActions = {
+    onSwap: (a) => {
+      const tr = a.details.translation;
+      if (!tr) return;
+      setMode("translate");
+      setChoice({ ...choice, from: tr.target, to: tr.source });
+      setDraft(a.text);
+      box.current?.focus();
+    },
+    onOther: (a, engine) => {
+      const tr = a.details.translation;
+      const source = tr?.source ?? a.timings.source;
+      const target = tr?.target ?? a.timings.target;
+      if (!target) {
+        // A refusal stored before any meta: the text goes back in the box with the engine set.
+        setMode("translate");
+        setChoice({ ...choice, engine });
+        setDraft(a.question);
+        box.current?.focus();
+        return;
+      }
+      void send(tr ? tr.pairs.map((p) => p.source).join(" ") || a.question : a.question, "translate", undefined, undefined, { target, source, engine });
+    },
+    onInto: (a, target) => {
+      const text = a.details.asked?.text ?? a.question;
+      const source = sourceOf({ from: null, to: target, engine: "fast" }, text);
+      void send(text, "translate", undefined, undefined, { target, engine: source && !fastCovers(source, target) ? "better" : "fast" });
+    },
+    onCaptionInAuto: (a) => {
+      setMode("auto");
+      if (a.image && a.imageB64) {
+        setAttached({ ...a.image, name: a.question, bytes: Math.round((a.imageB64.length * 3) / 4), b64: a.imageB64, url: a.image.url ?? "" });
+        box.current?.focus();
+      } else {
+        attachFor("");
+      }
+    },
   };
 
   const attach = (file: File | null | undefined) => {
@@ -384,13 +515,19 @@ export function ChatScreen() {
       (error: unknown) => { setAttached(null); setAttachError(error instanceof Error ? error.message : String(error)); },
     );
   };
-  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+  const onPaste = (event: ClipboardEvent<HTMLElement>) => {
     const file = [...event.clipboardData.files].find((f) => f.type.startsWith("image/"));
     if (!file) return;
     event.preventDefault();
-    attach(file);
+    if (mode === "caption") pickCaption(file);
+    else attach(file);
   };
   const onDrag = (event: DragEvent<HTMLDivElement>) => {
+    if (mode === "caption" && event.type === "drop" && event.dataTransfer.types.includes("Files")) {
+      event.preventDefault();
+      pickCaption(event.dataTransfer.files[0]);
+      return;
+    }
     if (mode !== "auto" || !event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
     setDropping(event.type === "dragover");
@@ -398,6 +535,13 @@ export function ChatScreen() {
   };
   // An answer without its image (a stored one keeps only a thumbnail) asks for it again.
   const askAgain = (a: Answer, as: ChatMode) => {
+    if (as === "translate") {
+      // Translate instead (ADR-0025 Addendum A rule 5): the message in Translate's box.
+      setMode("translate");
+      setDraft(a.question);
+      box.current?.focus();
+      return;
+    }
     if (as === "auto" && a.image && !a.imageB64) {
       attachFor(a.question);
       return;
@@ -495,9 +639,9 @@ export function ChatScreen() {
                 <ErrorState error={session.error} title="This conversation could not be loaded" onRetry={() => void session.refetch()} />
               ) : null}
               {answers.map((a) => (
-                <Turn key={a.key} answer={a} onAsk={askAgain} onAttach={attachFor} onAgain={again} onUseSeed={useSeed} />
+                <Turn key={a.key} answer={a} onAsk={askAgain} onAttach={attachFor} onAgain={again} onUseSeed={useSeed} translation={translationActions} />
               ))}
-              {live ? <Turn answer={live} onAsk={askAgain} onAttach={attachFor} onAgain={again} onUseSeed={useSeed} /> : null}
+              {live ? <Turn answer={live} onAsk={askAgain} onAttach={attachFor} onAgain={again} onUseSeed={useSeed} translation={translationActions} /> : null}
               <div ref={bottom} />
             </div>
           </div>
@@ -512,6 +656,10 @@ export function ChatScreen() {
                   <>In <i>Auto</i>, RAG gives the passages it finds and image search still works; other answers wait for it.</>
                 ) : mode === "generate" ? (
                   <>Generating does not wait for it: try again when it ends, or pause it.</>
+                ) : mode === "translate" ? (
+                  <>Translation runs on the GPU, so it waits for it; <i>Better</i> does not queue behind it.</>
+                ) : mode === "caption" ? (
+                  <>Captioning runs on the GPU and waits for it: try again when it ends.</>
                 ) : (
                   <>LLM and RAG answers wait for it; questions below the threshold and <i>Images</i> still work.</>
                 )}
@@ -559,6 +707,7 @@ export function ChatScreen() {
                 </button>
               ))}
             </span>
+            <ModeMenu mode={mode} onMode={setMode} />
             {mode === "auto" ? (
               <>
                 <SourcesPopover
@@ -583,10 +732,10 @@ export function ChatScreen() {
               tabIndex={-1}
               aria-label="Image file"
               accept={IMAGE_TYPES.join(",")}
-              onChange={(e) => { attach(e.target.files?.[0]); e.target.value = ""; }}
+              onChange={(e) => { if (mode === "caption") pickCaption(e.target.files?.[0]); else attach(e.target.files?.[0]); e.target.value = ""; }}
             />
             <VersionPicker mode={mode} sources={sources.data} index={chosenIndex} images={chosenImages} onIndex={setIndexId} onImages={setImagesId} />
-            {mode === "images" || mode === "auto" || mode === "generate" ? null : (
+            {mode === "images" || mode === "auto" || mode === "generate" || mode === "translate" || mode === "caption" ? null : (
               <span className="ch-model">
                 <label htmlFor="chat-model">Model</label>
                 <select id="chat-model" value={chosenModel ?? ""} disabled={llms.length === 0} onChange={(e) => { setModelName(e.target.value); }}>
@@ -607,12 +756,15 @@ export function ChatScreen() {
                 </>
               )}
               <Kbd>Alt</Kbd>
-              <Kbd>1</Kbd>–<Kbd>5</Kbd>
+              <Kbd>1</Kbd>–<Kbd>7</Kbd>
               {mode === "auto" ? null : " mode"}
             </span>
           </div>
           {mode === "generate" ? (
             <GenerateControls count={genCount} onCount={setGenCount} settings={genSettings} onSettings={setGenSettings} loras={loras.data} />
+          ) : null}
+          {mode === "translate" ? (
+            <TranslateControls text={draft} choice={choice} onChange={setChoice} onUseBetter={() => { sendDraft("better"); }} />
           ) : null}
           {mode === "auto" ? (
             <AttachedRow image={attached} error={attachError} onRemove={() => { setAttached(null); setAttachError(null); }} />
@@ -624,10 +776,19 @@ export function ChatScreen() {
                 Drop the image to attach it
               </div>
             ) : null}
+            {mode === "caption" ? (
+              <CaptionDrop
+                image={capImage}
+                error={capError}
+                onBrowse={() => picker.current?.click()}
+                onFile={pickCaption}
+                onRemove={() => { setCapImage(null); setCapError(null); }}
+              />
+            ) : null}
             <textarea
-              hidden={dropping}
+              hidden={dropping || mode === "caption"}
               ref={box}
-              className="ch-box"
+              className={mode === "translate" ? `ch-box ${scriptClass(sourceOf(choice, draft) ?? undefined)}` : "ch-box"}
               aria-label="Message"
               placeholder={PLACEHOLDER[mode]}
               value={draft}
@@ -645,8 +806,12 @@ export function ChatScreen() {
               <Button
                 variant="primary"
                 className="ch-send"
-                onClick={sendDraft}
-                disabled={!draft.trim() || ragMissing || imagesMissing || llmMissing}
+                onClick={() => { sendDraft(); }}
+                disabled={
+                  mode === "caption"
+                    ? !capImage
+                    : !draft.trim() || ragMissing || imagesMissing || llmMissing || (mode === "translate" && draft.length > MAX_CHARS)
+                }
               >
                 <Icon name="send" />
                 Send
@@ -676,6 +841,34 @@ export function ChatScreen() {
 }
 
 // ---------------------------------------------------------------------------- parts
+
+/** At 1,024 px the seven segments become one menu showing the current mode (open point 12a). */
+function ModeMenu({ mode, onMode }: { mode: ChatMode; onMode: (mode: ChatMode) => void }) {
+  const current = MODES.find((m) => m.mode === mode) ?? MODES[0];
+  if (!current) return null;
+  return (
+    <Menu.Root>
+      <Menu.Trigger asChild>
+        <Button size="sm" className="ch-mode-menu" aria-label={`Mode: ${current.label}`}>
+          <Icon name={current.icon} />
+          {current.label}
+          <Icon name="down" />
+        </Button>
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content className="menu-pop" align="start" side="top" sideOffset={4}>
+          {MODES.map((m, i) => (
+            <Menu.Item key={m.mode} className="menu-item" onSelect={() => { onMode(m.mode); }}>
+              <Icon name={m.icon} />
+              {m.label}
+              <Kbd>Alt {i + 1}</Kbd>
+            </Menu.Item>
+          ))}
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}
 
 type Bulk = { kind: "ids"; ids: string[] } | { kind: "period"; key: PeriodKey; label: string; count: number };
 
@@ -795,21 +988,76 @@ function VersionPicker({ mode, sources, index, images, onIndex, onImages }: {
 
 type Ask = (answer: Answer, mode: ChatMode) => void;
 
+interface TranslationActions {
+  onSwap: (answer: Answer) => void;
+  onOther: (answer: Answer, engine: Engine) => void;
+  onInto: (answer: Answer, target: Language) => void;
+  onCaptionInAuto: (answer: Answer) => void;
+}
+
 interface GenerateActions {
   onAgain: (answer: Answer) => void;
   onUseSeed: (seed: number) => void;
 }
 
-function Turn({ answer, onAsk, onAttach, onAgain, onUseSeed }: { answer: Answer; onAsk: Ask; onAttach: (question: string) => void } & GenerateActions) {
+/** "English → Hindi, Fast" after Auto's route line, and why Better took it. */
+function translatorRoute(a: Answer): { detail?: string; reason?: string } {
+  const source = a.details.translation?.source ?? a.timings.source ?? a.details.handoff?.source;
+  const target = a.details.translation?.target ?? a.timings.target ?? a.details.handoff?.target;
+  if (!source || !target) return {};
+  const handedOff = a.details.handoff?.to === "translate";
+  return {
+    detail: `${direction(source, target)}, ${handedOff ? "Better" : "Fast"}`,
+    reason: handedOff ? `Fast has no ${direction(source, target)}` : undefined,
+  };
+}
+
+function Turn({ answer, onAsk, onAttach, onAgain, onUseSeed, translation }: {
+  answer: Answer;
+  onAsk: Ask;
+  onAttach: (question: string) => void;
+  translation: TranslationActions;
+} & GenerateActions) {
+  const [linked, setLinked] = useState<number | null>(null);
   const choosing = answer.mode === "auto" && answer.streaming && !answer.details.route && !answer.problem;
+  const kind = kindOf(answer);
+  const tr = answer.details.translation;
+  // The question's sentences are linked to the translation's when it is the text itself.
+  const linkable = answer.mode === "translate" && tr !== undefined && tr.pairs.length === tr.sentences && tr.pairs.length > 0;
+  const question = (
+    <div className={linkable ? `ch-q tr-q ${scriptClass(tr.source)}` : "ch-q"} lang={linkable ? tr.source : undefined}>
+      {answer.image && answer.mode !== "caption" ? <Thumbnail image={answer.image} /> : null}
+      {linkable ? <Sentences texts={tr.pairs.map((p) => p.source)} linked={linked} onLink={setLinked} label="Source sentence" /> : answer.question}
+    </div>
+  );
+  if (kind === "translator" || answer.details.asked) {
+    return (
+      <>
+        {question}
+        {answer.mode === "auto" ? <RouteLine details={answer.details} streaming={answer.streaming} {...translatorRoute(answer)} /> : null}
+        {choosing ? null : (
+          <TranslationTurn answer={answer} onAsk={onAsk} actions={translation} linked={linked} onLink={setLinked} />
+        )}
+      </>
+    );
+  }
+  if (answer.mode === "caption") {
+    return (
+      <>
+        {question}
+        {answer.problem && !answer.text ? (
+          <Refusal problem={answer.problem} onRetry={() => { onAsk(answer, "auto"); }} onLlm={() => { onAsk(answer, "llm"); }} onAttach={() => { translation.onCaptionInAuto(answer); }} />
+        ) : (
+          <CaptionAnswer answer={answer} onAsk={onAsk} onInAuto={() => { translation.onCaptionInAuto(answer); }} />
+        )}
+      </>
+    );
+  }
   return (
     <>
-      <div className="ch-q">
-        {answer.image ? <Thumbnail image={answer.image} /> : null}
-        {answer.question}
-      </div>
+      {question}
       {answer.mode === "auto" ? <RouteLine details={answer.details} streaming={answer.streaming} /> : null}
-      {choosing ? null : answer.problem?.code === "gpu_busy" && kindOf(answer) === "image_gen" ? (
+      {choosing ? null : answer.problem?.code === "gpu_busy" && kind === "image_gen" ? (
         <div className="ch-a">
           <div className="au-fall" role="alert">
             <Icon name="alert" />
@@ -1031,6 +1279,120 @@ function AnswerBubble({ answer, onAsk, onAgain, onUseSeed }: { answer: Answer; o
   );
 }
 
+/** A translation, live or stored: Fast's answer, Better's progress then answer, a refusal, or
+ * Auto asking back (SCREENS.md v9 §3f). */
+function TranslationTurn({ answer, onAsk, actions, linked, onLink }: {
+  answer: Answer;
+  onAsk: Ask;
+  actions: TranslationActions;
+  linked: number | null;
+  onLink: (n: number | null) => void;
+}) {
+  const tr = answer.details.translation;
+  const problem = answer.problem;
+  const engine: Engine | undefined = tr?.engine ?? answer.timings.engine ?? (answer.details.handoff?.to === "translate" ? "better" : undefined);
+  const source = tr?.source ?? answer.timings.source;
+  const target = tr?.target ?? answer.timings.target;
+  const offer = (mode: ChatMode, other?: Engine) => {
+    if (other) actions.onOther(answer, other);
+    else onAsk(answer, mode);
+  };
+  if (answer.details.asked) {
+    return (
+      <>
+        <AskedBack asked={answer.details.asked} onPick={(l) => { actions.onInto(answer, l); }} />
+        <Footer answer={answer} onAsk={onAsk} />
+      </>
+    );
+  }
+  if (problem && !tr) {
+    if (problem.code === "gpu_busy" && engine === "better") {
+      return (
+        <div className="ch-a">
+          <div className="au-fall" role="alert">
+            <Icon name="alert" />
+            <span>
+              {problem.detail}
+              {source && target && fastCovers(source, target) ? null : ` ${problem.suggested_action ?? ""}`}
+            </span>
+            {source && target && fastCovers(source, target) ? (
+              <Button size="sm" onClick={() => { actions.onOther(answer, "fast"); }}>
+                Try Fast
+              </Button>
+            ) : null}
+          </div>
+          <Footer answer={answer} onAsk={onAsk} />
+        </div>
+      );
+    }
+    return (
+      <>
+        <Refusal problem={problem} onRetry={() => { onAsk(answer, answer.mode); }} onLlm={() => { onAsk(answer, "llm"); }} onAttach={() => undefined} />
+        <AlternativeOffer alternative={answer.details.alternative} onPick={offer} />
+      </>
+    );
+  }
+  return (
+    <div className="ch-a" aria-live={answer.streaming ? "polite" : undefined}>
+      <TranslationBody
+        text={answer.text}
+        translation={tr}
+        progress={answer.details.progress}
+        streaming={answer.streaming}
+        engine={engine}
+        target={target}
+        stopped={Boolean(answer.details.stopped || tr?.stopped)}
+        how={answer.timings.how}
+        linked={linked}
+        onLink={onLink}
+        onCopy={() => { void navigator.clipboard.writeText(answer.text); }}
+        onSwap={() => { actions.onSwap(answer); }}
+        onOther={(other) => { actions.onOther(answer, other); }}
+      />
+      {problem ? <FailedPartWay code={problem.code} detail={problem.detail} onRetry={() => { onAsk(answer, answer.mode); }} /> : null}
+      <Footer answer={answer} onAsk={onAsk} />
+      <AlternativeOffer alternative={answer.details.alternative} onPick={offer} />
+    </div>
+  );
+}
+
+/** Caption's answer: the image and Florence-2's caption, with no LLM rewrite (ADR-0028 r34). */
+function CaptionAnswer({ answer, onAsk, onInAuto }: { answer: Answer; onAsk: Ask; onInAuto: () => void }) {
+  return (
+    <div className="ch-a">
+      <div className="tr-cap">
+        {answer.image ? <Thumbnail image={answer.image} /> : null}
+        {answer.streaming && !answer.text ? (
+          <p className="sub" role="status">
+            <i className="pulse" /> Describing the image… The first one after a pause loads Florence-2, which takes a few seconds.
+          </p>
+        ) : (
+          <p>{answer.text}</p>
+        )}
+      </div>
+      {answer.details.stopped ? (
+        <span className="ch-stopped">
+          <Icon name="stop" />
+          Stopped
+        </span>
+      ) : null}
+      {answer.text && !answer.streaming ? (
+        <div className="tr-acts">
+          <Button size="sm" variant="ghost" onClick={() => { void navigator.clipboard.writeText(answer.text); }}>
+            <Icon name="copy" />
+            Copy
+          </Button>
+          <Button size="sm" variant="ghost" onClick={onInAuto}>
+            <Icon name="route" />
+            Ask about it in Auto
+          </Button>
+        </div>
+      ) : null}
+      <Footer answer={answer} onAsk={onAsk} />
+    </div>
+  );
+}
+
 /** "4", "3–5" or "1, 2, 5": the numbers of the folded, uncited sources. */
 function span(sources: Source[]): string {
   const numbers = sources.map((s) => s.n);
@@ -1095,13 +1457,25 @@ function Footer({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
   if (!t.route && !answer.streaming) return null;
   const kind = kindOf(answer);
   const { route: choice, fallback } = answer.details;
-  const took = answer.details.abstained ? "RAG · abstained" : (routeLabel(kind) || t.route);
+  const took = answer.details.abstained ? "RAG · abstained" : answer.mode === "caption" ? "Caption" : (routeLabel(kind) || t.route);
   const route = answer.mode === "auto" ? `Auto · ${took ?? ""}` : took;
-  const firstToken = kind !== "images" && kind !== "captioner" && kind !== "image_gen" && !answer.details.abstained && !answer.details.unanswered;
+  const translating = kind === "translator";
+  const tr: Partial<Translation> = answer.details.translation ?? {};
+  const source = tr.source ?? t.source;
+  const target = tr.target ?? t.target;
+  const firstToken = kind !== "images" && kind !== "captioner" && kind !== "image_gen" && !translating && !answer.details.asked && !answer.details.abstained && !answer.details.unanswered;
+  const licence = tr.licence ?? (t.model?.startsWith("nllb") ? "CC-BY-NC-4.0" : undefined);
   return (
     <div className="ch-foot">
       <span className="route">{route}</span>
-      {t.model && !answer.details.abstained ? <span>{shortModel(t)}</span> : null}
+      {translating && source && target ? <span>{direction(source, target)}</span> : null}
+      {translating && t.model ? (
+        <span>{translatorName({ model: t.model, display: tr.display ?? t.display ?? t.model, revision: t.revision ?? "" })}</span>
+      ) : t.model && !answer.details.abstained ? (
+        <span>{shortModel(t)}</span>
+      ) : null}
+      {translating && licence?.includes("-NC-") ? <span className="tr-lic">{licence.replace(/^CC-BY-NC-/, "CC BY-NC ")}</span> : null}
+      {translating && (tr.detected ?? t.detected) ? <span>found from the script</span> : null}
       {generationFacts(answer.details).map((fact) => (
         <span key={fact}>{fact}</span>
       ))}
@@ -1117,13 +1491,17 @@ function Footer({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
         </span>
       ) : null}
       {t.cold_start && t.load_ms ? <span className="cold">cold start {seconds(t.load_ms)}</span> : null}
+      {translating && answer.streaming && t.job_id ? (
+        <Link className="mono" to={`/jobs/${t.job_id}`}>{t.job_id}</Link>
+      ) : null}
+      {translating && tr.sentences ? <span>{tr.sentences === 1 ? "1 sentence" : `${String(tr.sentences)} sentences`}</span> : null}
       {firstToken ? (
         <span>
           first token <b>{seconds(t.ttft_ms)}</b>
         </span>
       ) : null}
       {answer.streaming ? (
-        <span>generating…</span>
+        <span>{translating ? "translating…" : "generating…"}</span>
       ) : (
         <span>
           {answer.details.stopped ? "stopped at" : "total"} <b>{seconds(t.total_ms)}</b>

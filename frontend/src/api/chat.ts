@@ -1,11 +1,11 @@
-// Chat on SCR-12 (LLM-1.1, LLM-2.1, LLM-2.3, LLM-2.4; ADR-0021 rule 8). The answer arrives as
+// Chat on SCR-12 (LLM-1.1, LLM-2.1, LLM-2.3, LLM-2.4, UI-1.1, TRANS-1.1; ADR-0021 rule 8). The answer arrives as
 // server-sent events over a POST, so it is read with fetch and a stream reader, not EventSource
 // (which only GETs). Stopping aborts the fetch; the API stores the partial answer as "stopped".
 import { useQuery } from "@tanstack/react-query";
 
 import { ApiError, api, call, unreachable, type Problem, type Schemas } from "./client";
 
-export type ChatMode = "auto" | "llm" | "rag" | "images" | "generate";
+export type ChatMode = "auto" | "llm" | "rag" | "images" | "generate" | "translate" | "caption";
 export type SessionSummary = Schemas["SessionSummary"];
 export type SessionOut = Schemas["SessionOut"];
 export type MessageOut = Schemas["MessageOut"];
@@ -88,10 +88,53 @@ export interface AnswerDetails {
   /** Generate (IMG-1.1, ADR-0026 rules 28–31): the images, and while they are made the step. */
   generation?: Generated;
   progress?: GenerateProgress;
-  /** Auto: the router handed the message to Generate (rule 29). */
-  handoff?: { to: string; prompt: string };
-  /** Auto: Search images and Generate were each other's runner-up (rule 30). */
-  alternative?: { mode: ChatMode };
+  /** Auto: the router handed the message to Generate (rule 29) or to Better (ADR-0028 A6). */
+  handoff?: Handoff;
+  /** Auto: two routes were each other's runner-up (ADR-0026 rule 30, ADR-0025 A rule 5); or
+   * Fast was asked for Hindi↔Kannada, and Better is offered (ADR-0028 Addendum A1). */
+  alternative?: { mode: ChatMode; engine?: Engine };
+  /** Translate (ADR-0028 rule 33): everything about the translation but its text. */
+  translation?: Translation;
+  /** Auto could not tell what to translate, or into what (ADR-0025 Addendum A rule 2). */
+  asked?: { question: string; text: string | null; target: Language | null };
+}
+
+export type Language = "en" | "hi" | "kn";
+export type Engine = "fast" | "better";
+
+export interface Handoff {
+  to: string;
+  prompt?: string;
+  text?: string;
+  source?: Language;
+  target?: Language;
+  how?: string;
+}
+
+/** The ``answer`` event of a translation, and the stored ``details.translation``. */
+export interface Translation {
+  text?: string;
+  pairs: { source: string; text: string }[];
+  engine: Engine;
+  source: Language;
+  target: Language;
+  detected: boolean;
+  model: string;
+  revision: string;
+  display: string;
+  licence: string;
+  adapter_version_id: string | null;
+  sentences: number;
+  stopped: boolean;
+  how?: string | null;
+}
+
+/** Translate's row under the box (SCREENS.md v9 §3f); the message is the text. */
+export interface TranslateSettings {
+  target: Language;
+  source?: Language | null;
+  engine?: Engine;
+  adapter_version_id?: string | null;
 }
 
 /** Generate's settings (SCREENS.md v8, *Settings…*); the message is the prompt. */
@@ -126,7 +169,8 @@ export interface Generated {
 export interface GenerateProgress {
   step: number;
   total: number;
-  images: number;
+  /** Generate's only: a translation's progress counts sentences. */
+  images?: number;
   activity: string | null;
 }
 
@@ -142,6 +186,8 @@ export interface ChatRequest {
   image_b64?: string;
   /** Generate's settings; Auto's hand-off uses the defaults. */
   generate?: GenerateSettings;
+  /** Translate's settings (required in that mode). */
+  translate?: TranslateSettings;
 }
 
 export type ChatEvent =
@@ -156,8 +202,10 @@ export type ChatEvent =
   | { name: "checked"; data: { unverified: string[]; look_ups: number } }
   | { name: "progress"; data: GenerateProgress }
   | { name: "generated"; data: Generated }
-  | { name: "handoff"; data: { to: string; prompt: string } }
-  | { name: "alternative"; data: { mode: ChatMode } }
+  | { name: "handoff"; data: Handoff }
+  | { name: "alternative"; data: { mode: ChatMode; engine?: Engine } }
+  | { name: "answer"; data: Translation & { text: string } }
+  | { name: "asked"; data: NonNullable<AnswerDetails["asked"]> }
   | { name: "done"; data: Partial<RequestTimings> }
   | { name: "error"; data: Problem };
 

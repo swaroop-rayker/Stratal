@@ -200,7 +200,7 @@ describe("SCR-12 Auto", () => {
     chat.events = [["session", { session_id: SESSION, message_id: 3 }], ["done", {}]];
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Translation arrives in phase 5.");
-    expect(screen.getByText("Translation", { selector: "b" })).toBeInTheDocument();
+    expect(screen.getByText("Translate", { selector: "b" })).toBeInTheDocument();
     await act(async () => { fireEvent.click(within(alert).getByRole("button", { name: "Ask the LLM instead" })); await Promise.resolve(); });
     expect(chat.posted[0]).toMatchObject({ mode: "llm", message: "the question" });
   });

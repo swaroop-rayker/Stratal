@@ -1,0 +1,220 @@
+// SCR-12's Translate and Caption modes, and Auto translating (TRANS-1.1, UI-1.1; SCREENS.md v9
+// §3f; mockup SCR-12translate_v1): the modes, detection and the row under the box, the request,
+// Fast's answer with linked sentences, Better's progress, Hindi↔Kannada with Fast, the counter,
+// asking back, and Caption's attach area and answer.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import type { MessageOut, RequestTimings, SessionOut } from "../../api/chat";
+import { stubApi } from "../../test/api";
+import { FakeSource } from "../../test/eventsource";
+import { ChatScreen } from "./ChatScreen";
+import { detect } from "./translate";
+
+const SESSION = "cs_7d2a90b14c3e";
+const NOW = new Date().toISOString();
+const sources = { indexes: [], images: [], llms: [] };
+
+function timings(extra: Partial<RequestTimings> = {}): RequestTimings {
+  return {
+    route: "translator", model: "opus-mt-en-hi", revision: "43211ff5aa1c0b2d", device: "gpu", index_version_id: null, cold_start: false,
+    load_ms: null, ttft_ms: null, total_ms: 412, prompt_tokens: null, output_tokens: null, tokens_per_s: null, status: "ok",
+    error_code: null, routed_by: null, fallback_from: null, fallback_reason: null, ...extra,
+  };
+}
+
+const translation = {
+  pairs: [
+    { source: "A black box in your car?", text: "अपनी कार में एक ब्लैक बॉक्स?" },
+    { source: "Several states are not waiting.", text: "कई राज्य इंतजार नहीं कर रहे हैं।" },
+  ],
+  engine: "fast", source: "en", target: "hi", detected: true, model: "opus-mt-en-hi", revision: "43211ff5aa1c0b2d",
+  display: "MarianMT en→hi", licence: "CC-BY-4.0", adapter_version_id: null, sentences: 2, stopped: false, how: null,
+};
+
+function stored(question: string, answer: string, details: Record<string, unknown>, mode = "translate", request = timings()): SessionOut {
+  const base = { mode, citations: null, created_at: NOW };
+  const messages: MessageOut[] = [
+    { ...base, id: 1, role: "user", content: question, details: null, request: null },
+    { ...base, id: 2, role: "assistant", content: answer, details, request },
+  ];
+  return { id: SESSION, title: question, created_at: NOW, updated_at: NOW, messages };
+}
+
+interface Chat {
+  events: [string, unknown][];
+  hold: boolean;
+  posted: Record<string, unknown>[];
+}
+
+function open(session: SessionOut | null): Chat {
+  const chat: Chat = { events: [], hold: false, posted: [] };
+  stubApi({
+    "/api/v1/chat/sources": sources,
+    "/api/v1/chat/sessions": { items: session ? [{ id: SESSION, title: session.title, mode: "translate", created_at: NOW, updated_at: NOW }] : [] },
+    ...(session ? { [`/api/v1/chat/sessions/${SESSION}`]: session } : {}),
+    "/api/v1/jobs": { items: [], next_cursor: null, counts: {} },
+    "/api/v1/models": { items: [], next_cursor: null },
+    "/api/v1/generations": { items: [] },
+  });
+  const inner = globalThis.fetch;
+  vi.stubGlobal("fetch", vi.fn((input: Request | string, init?: RequestInit) => {
+    if (typeof input !== "string") return inner(input);
+    chat.posted.push(JSON.parse(init?.body as string) as Record<string, unknown>);
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const [name, data] of chat.events) controller.enqueue(encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`));
+        if (!chat.hold) controller.close();
+        else init?.signal?.addEventListener("abort", () => { controller.error(new DOMException("aborted", "AbortError")); });
+      },
+    });
+    return Promise.resolve(new Response(body, { headers: { "Content-Type": "text/event-stream" } }));
+  }));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[session ? `/chat/${SESSION}` : "/chat"]}>
+        <Routes>
+          <Route path="/chat/:sessionId?" element={<ChatScreen />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return chat;
+}
+
+async function type(text: string) {
+  const box = await screen.findByRole("textbox", { name: "Message" });
+  fireEvent.change(box, { target: { value: text } });
+  return box;
+}
+
+async function send(text: string) {
+  const box = await type(text);
+  await act(async () => {
+    fireEvent.keyDown(box, { key: "Enter" });
+    await Promise.resolve();
+  });
+}
+
+beforeEach(() => {
+  FakeSource.install();
+  Element.prototype.scrollIntoView = vi.fn();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("SCR-12 Translate and Caption", () => {
+  test("test_UI_1_1_translate_and_caption_are_modes_six_and_seven", async () => {
+    open(null);
+    const modes = await screen.findByRole("group", { name: "Mode" });
+    fireEvent.keyDown(window, { key: "6", altKey: true });
+    expect(within(modes).getByRole("button", { name: "Translate" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("group", { name: "Engine" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "7", altKey: true });
+    expect(within(modes).getByRole("button", { name: "Caption" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/an image \(JPEG, PNG or WebP, up to 8 MB\)/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Send/ })).toBeDisabled();
+  });
+
+  test("test_TRANS_1_1_the_script_is_detected_as_the_api_does", () => {
+    expect(detect("नमस्ते, आप कैसे हैं?")?.language).toBe("hi");
+    expect(detect("ನಮಸ್ಕಾರ")?.language).toBe("kn");
+    expect(detect("Good morning")?.language).toBe("en");
+    expect(detect("12:05 — 3/4")).toBeNull();
+  });
+
+  test("test_TRANS_1_1_translate_sends_the_direction_and_the_engine", async () => {
+    const chat = open(null);
+    fireEvent.keyDown(window, { key: "6", altKey: true });
+    await type("नमस्ते, आप कैसे हैं?");
+    expect(screen.getByRole("button", { name: /^From/ })).toHaveTextContent("Hindi(detected)");
+    expect(screen.getByRole("button", { name: /^To/ })).toHaveTextContent("English");
+    chat.events = [["session", { session_id: SESSION, message_id: 1 }]];
+    await send("नमस्ते, आप कैसे हैं?");
+    expect(chat.posted[0]).toMatchObject({ mode: "translate", message: "नमस्ते, आप कैसे हैं?", translate: { target: "en", source: null, engine: "fast" } });
+  });
+
+  test("test_TRANS_1_1_hindi_to_kannada_with_fast_offers_better_and_sends_it", async () => {
+    const chat = open(null);
+    fireEvent.keyDown(window, { key: "6", altKey: true });
+    await type("नमस्ते");
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole("button", { name: /^To/ }), { key: "Enter" });
+      await Promise.resolve();
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Kannada/ }));
+    expect(screen.getByText("Fast translates to and from English only.")).toBeInTheDocument();
+    chat.events = [["session", { session_id: SESSION, message_id: 1 }]];
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Use Better (NLLB)" }));
+      await Promise.resolve();
+    });
+    expect(chat.posted[0]).toMatchObject({ translate: { target: "kn", engine: "better" } });
+    expect(within(screen.getByRole("group", { name: "Engine" })).getByRole("button", { name: /Better/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("test_TRANS_1_1_over_2000_characters_cannot_be_sent", async () => {
+    open(null);
+    fireEvent.keyDown(window, { key: "6", altKey: true });
+    await type("word ".repeat(450));
+    expect(screen.getByText(/shorten it to send/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Send/ })).toBeDisabled();
+  });
+
+  test("test_TRANS_1_1_fast_answer_links_its_sentences_and_names_the_model", async () => {
+    open(stored("A black box in your car? Several states are not waiting.", "अपनी कार में एक ब्लैक बॉक्स? कई राज्य इंतजार नहीं कर रहे हैं।", { translation }));
+    const translated = await screen.findByLabelText(/Translated sentence 2/);
+    const source = screen.getByLabelText(/Source sentence 2/);
+    fireEvent.mouseEnter(translated);
+    expect(translated).toHaveClass("is-linked");
+    expect(screen.getByLabelText(/Source sentence 2/)).toHaveClass("is-linked");
+    expect(source.closest(".ch-q")).not.toHaveClass("tr-hi");
+    expect(translated.closest("p")).toHaveClass("tr-hi");
+    expect(screen.getByText("English → Hindi")).toBeInTheDocument();
+    expect(screen.getByText("MarianMT opus-mt-en-hi · 43211ff")).toBeInTheDocument();
+    expect(screen.getByText("found from the script")).toBeInTheDocument();
+    expect(screen.getByText("2 sentences")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try Better" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Swap" })).toBeInTheDocument();
+  });
+
+  test("test_TRANS_1_1_better_shows_loading_then_its_sentences_and_licence", async () => {
+    const chat = open(null);
+    fireEvent.keyDown(window, { key: "6", altKey: true });
+    fireEvent.click(within(screen.getByRole("group", { name: "Engine" })).getByRole("button", { name: /Better/ }));
+    chat.hold = true;
+    chat.events = [
+      ["session", { session_id: SESSION, message_id: 1 }],
+      ["meta", { route: "translator", engine: "better", model: "nllb-200-distilled-600m", revision: "a3e77be725cf", device: "gpu", cold_start: true, source: "hi", target: "kn", detected: true, job_id: "job_0301" }],
+      ["progress", { step: 0, total: 2, activity: "Loading NLLB-200 distilled 600M (fp16)…" }],
+    ];
+    await send("नमस्ते। आप कैसे हैं?");
+    expect(await screen.findByText("Loading NLLB-200 (fp16)…")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "job_0301" })).toBeInTheDocument();
+    expect(screen.getByText("CC BY-NC 4.0")).toBeInTheDocument();
+  });
+
+  test("test_UI_1_1_auto_asking_back_offers_three_targets", async () => {
+    const asked = { question: "What should I translate, and into which language?", text: null, target: null };
+    const chat = open(stored("Can you translate something?", asked.question, { asked, route: { route: "translator", by: "classifier", score: 0.7, runner_up: "rag", runner_up_score: 0.4, choose_ms: 230 } }, "auto"));
+    expect(await screen.findByText("What should I translate, and into which language?", { selector: ".lead" })).toBeInTheDocument();
+    chat.events = [["session", { session_id: SESSION, message_id: 3 }]];
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "into Kannada" }));
+      await Promise.resolve();
+    });
+    expect(chat.posted[0]).toMatchObject({ mode: "translate", message: "Can you translate something?", translate: { target: "kn", engine: "fast" } });
+  });
+
+  test("test_UI_1_1_a_stored_caption_shows_the_caption_and_its_actions", async () => {
+    const request = timings({ route: "captioner", model: "florence-2-base", revision: "00921dfa1b2c", total_ms: 1100 });
+    open(stored("kitchen.jpg", "A kitchen with a white refrigerator.", {}, "caption", request));
+    expect(await screen.findByText("A kitchen with a white refrigerator.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ask about it in Auto" })).toBeInTheDocument();
+    expect(screen.getByText("Caption", { selector: ".route" })).toBeInTheDocument();
+  });
+});

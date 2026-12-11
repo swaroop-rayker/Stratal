@@ -2125,10 +2125,10 @@ export interface components {
             session_id?: string | null;
             /**
              * Mode
-             * @description Auto lets the router pick (LLM-3.1); LLM answers from the model alone; RAG from an index version, with citations; Images searches a labelled version; Generate makes images from the message with SD 1.5 (SCR-12, SCREENS.md v5, v7, v8).
+             * @description Auto lets the router pick (LLM-3.1); LLM answers from the model alone; RAG from an index version, with citations; Images searches a labelled version; Generate makes images from the message with SD 1.5; Translate translates the message between English, Hindi and Kannada; Caption describes an attached image with Florence-2 alone (SCR-12, SCREENS.md v5, v7, v8, v9).
              * @enum {string}
              */
-            mode: "auto" | "llm" | "rag" | "images" | "generate";
+            mode: "auto" | "llm" | "rag" | "images" | "generate" | "translate" | "caption";
             /** Message */
             message: string;
             /** Index Version Id */
@@ -2142,11 +2142,13 @@ export interface components {
             model?: string | null;
             /**
              * Image B64
-             * @description In Auto: an image to describe, a JPEG, PNG or WebP file of at most 8 MB, base64-encoded. It is not stored; the message keeps a thumbnail (ADR-0025 rule 9).
+             * @description In Auto, and required in Caption: an image to describe, a JPEG, PNG or WebP file of at most 8 MB, base64-encoded. It is not stored; the message keeps a thumbnail (ADR-0025 rule 9, ADR-0028 rule 34).
              */
             image_b64?: string | null;
             /** @description Generate's settings (SCREENS.md v8, *Settings…*), also used when Auto hands a message to Generate; the defaults when left out (ADR-0026 rule 2). */
             generate?: components["schemas"]["GenerateSettings"] | null;
+            /** @description Translate's row under the box (SCREENS.md v9): the target, the source (found from the script when null), the engine and an adapter. Required in translate mode (ADR-0028 rule 33, Addendum A1). */
+            translate?: components["schemas"]["TranslateSettings"] | null;
         };
         /** ChatSources */
         ChatSources: {
@@ -2492,7 +2494,7 @@ export interface components {
              * Modality
              * @enum {string}
              */
-            modality: "image" | "tabular" | "text" | "text corpus" | "instruction pairs";
+            modality: "image" | "tabular" | "text" | "text corpus" | "instruction pairs" | "parallel text";
             /** Source Uri */
             source_uri: string | null;
             /** Created At */
@@ -4398,9 +4400,9 @@ export interface components {
             until_stage?: string | null;
             /**
              * Dataset Type
-             * @description Decides the stages and their defaults (DATA-5.2). 'image_caption': ingest to evaluate. 'labelled_images': ingest, clean, preprocess, split, with labels from class folders or a CSV. 'tabular': ingest (one CSV or Parquet table, stages.ingest.table.target required), transform (only with stages.transform.operations, on the raw version), clean_table, split. 'labelled_text': ingest (JSONL or TXT), clean_text, split, tokenize. Null: the type of 'from_version' if it has one, else image_caption.
+             * @description Decides the stages and their defaults (DATA-5.2). 'image_caption': ingest to evaluate. 'labelled_images': ingest, clean, preprocess, split, with labels from class folders or a CSV. 'tabular': ingest (one CSV or Parquet table, stages.ingest.table.target required), transform (only with stages.transform.operations, on the raw version), clean_table, split. 'labelled_text': ingest (JSONL or TXT), clean_text, split, tokenize. 'parallel_text': ingest (sentence pairs, stages.ingest.pairs_text.source_lang and target_lang required), clean_text, split (DATA-5.4). Null: the type of 'from_version' if it has one, else image_caption.
              */
-            dataset_type?: ("image_caption" | "labelled_images" | "tabular" | "labelled_text" | "text_corpus" | "instruction_pairs") | null;
+            dataset_type?: ("image_caption" | "labelled_images" | "tabular" | "labelled_text" | "text_corpus" | "instruction_pairs" | "parallel_text") | null;
         };
         /** PlanBlocked */
         PlanBlocked: {
@@ -6651,6 +6653,35 @@ export interface components {
             counts: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * TranslateSettings
+         * @description The row under SCR-12's box in *Translate* (SCREENS.md v9 §3f); the message is the text.
+         */
+        TranslateSettings: {
+            /**
+             * Target
+             * @description The language to translate into.
+             * @enum {string}
+             */
+            target: "en" | "hi" | "kn";
+            /**
+             * Source
+             * @description Null: found from the text's script (ADR-0028 rule 5).
+             */
+            source?: ("en" | "hi" | "kn") | null;
+            /**
+             * Engine
+             * @description fast: MarianMT in inference (four directions); better: NLLB-200 as a short GPU job (all six, Hindi and Kannada included; Addendum A1).
+             * @default fast
+             * @enum {string}
+             */
+            engine: "fast" | "better";
+            /**
+             * Adapter Version Id
+             * @description Fast only: a fine-tuned MarianMT adapter for this direction (rule 6).
+             */
+            adapter_version_id?: string | null;
         };
         /** TypeStage */
         TypeStage: {
