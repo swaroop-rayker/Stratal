@@ -1,0 +1,113 @@
+# pyright: basic, reportMissingImports=false
+# PyTorch is installed only in the worker images.
+"""The seq2seq training steps (TRANS-1.2, EVAL-1.4; ADR-0028 rules 18 to 20 and 29).
+
+Owner units (ADR-0012, ADR-0028 rule 41): :func:`step_pairs` and
+:func:`train_seq2seq_lora_steps`. Handed to the agent at the owner's request on 2026-12-11
+("You write them"), to the contracts below.
+
+One loop trains both kinds of seq2seq run: a LoRA on a MarianMT base (the model computes
+its own loss from ``labels``) and the scratch model (the stage passes a loss with label
+smoothing). The stage owns the model, optimizer, checkpoints and events; this module owns
+which pairs each step sees and what one step does.
+
+What spike S-17 found and the contracts build on: batch 16 at 128 tokens fits the card
+under the 0.85 cap and batch 32 spills past it; gradient clipping at 1.0 keeps the scratch
+model stable; every random choice from the seed and the step makes a resume replay the
+steps it missed.
+
+Tests: ``tests/unit/test_TRANS_1_2_seq2seq_train.py`` (dev for :func:`step_pairs`; PyTorch
+for the loop, a tiny model on the CPU).
+"""
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+STEP_SEED_FACTOR = 1_000_003
+"""A step's dropout is seeded ``seed * STEP_SEED_FACTOR + step``."""
+CLIP_NORM = 1.0
+
+
+class Seq2SeqOutOfMemory(Exception):
+    """The device ran out of memory at a step; the stage reports ``gpu_oom``."""
+
+    def __init__(self, step: int, batch_size: int) -> None:
+        super().__init__(f"Out of GPU memory at step {step} with batches of {batch_size} pairs.")
+        self.step, self.batch_size = step, batch_size
+
+
+@dataclass(frozen=True)
+class StepReport:
+    step: int
+    loss: float
+    learning_rate: float
+    grad_norm: float
+    seconds: float
+
+
+@dataclass(frozen=True)
+class StepsDone:
+    next_step: int
+    """The first step not done: where the run continues."""
+    stopped: bool
+    """``should_stop`` ended the call before ``stop``."""
+    losses: list[float] = field(default_factory=list)
+
+
+def step_pairs(step: int, *, batch_size: int, rows: int, seed: int) -> list[int]:
+    """The training pairs of step ``step`` (rule 19).
+
+    Must satisfy:
+
+    1. An epoch is ``rows // batch_size`` steps; pairs left over at an epoch's end are not
+       used in it. ``epoch, within = divmod(step, rows // batch_size)``.
+    2. Each epoch's order is ``list(range(rows))`` shuffled by
+       ``random.Random(f"seq2seq:{seed}:{epoch}")``; the step takes
+       ``order[within * batch_size : (within + 1) * batch_size]``.
+    3. Raises ``ValueError`` when ``batch_size < 1``, ``rows < batch_size`` or ``step < 0``.
+    """
+    raise NotImplementedError("step_pairs: owner unit (ADR-0028 rule 41)")
+
+
+def train_seq2seq_lora_steps(
+    model: Any,
+    optimizer: Any,
+    batch_of: Callable[[list[int]], Mapping[str, Any]],
+    start: int,
+    stop: int,
+    *,
+    rows: int,
+    batch_size: int,
+    seed: int,
+    lr_at: Callable[[int], float],
+    loss_of: Callable[[Any, Mapping[str, Any]], Any] | None = None,
+    on_step: Callable[[StepReport], None],
+    should_stop: Callable[[], bool],
+) -> StepsDone:
+    """Train steps ``start`` to ``stop - 1`` (rules 18 to 20, 29).
+
+    ``batch_of(indices)`` returns the step's tensors on the model's device: at least
+    ``input_ids``, ``attention_mask`` and ``labels`` (padding in ``labels`` already
+    ``-100``).
+
+    Must satisfy:
+
+    1. ``0 <= start <= stop``, else ``ValueError``.
+    2. Step *s* uses :func:`step_pairs` (*s*) and seeds PyTorch with
+       ``seed * STEP_SEED_FACTOR + s`` before its forward pass, so dropout repeats.
+    3. The loss is ``loss_of(model, batch)`` when given, else ``model(**batch).loss``.
+    4. Each step: the learning rate is set to ``lr_at(s)``; ``zero_grad(set_to_none=True)``;
+       backward; the gradients of the parameters that require them are clipped to a total
+       norm of ``CLIP_NORM``; ``optimizer.step()``; then ``on_step`` with the step's
+       report (the loss as a float, the norm before clipping).
+    5. A loss that is not finite raises ``FloatingPointError`` naming the step, before
+       the optimizer steps.
+    6. ``should_stop()`` is checked after each step only; when true the call returns with
+       ``stopped=True`` and ``next_step`` the step after it.
+    7. ``torch.OutOfMemoryError`` becomes :class:`Seq2SeqOutOfMemory` with the step.
+    8. The model is in train mode during the call.
+    9. Two calls on fresh copies of the same model and optimizer with the same batches
+       and seed give the same losses within 1e-6 on the CPU.
+    """
+    raise NotImplementedError("train_seq2seq_lora_steps: owner unit (ADR-0028 rule 41)")

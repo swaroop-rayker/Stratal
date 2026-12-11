@@ -94,6 +94,53 @@ class MultiHeadSelfAttention(nn.Module):
         return self.out_proj(mixed)
 
 
+class CrossAttention(nn.Module):
+    """Multi-head attention from a decoder to an encoder's output (EVAL-1.4; ADR-0028 rule 27).
+
+    Owner unit (ADR-0028 rule 41), handed to the agent on 2026-12-11 ("You write them").
+    Parameters as :class:`MultiHeadSelfAttention`'s, so weights copy across from
+    ``torch.nn.MultiheadAttention``: ``in_proj_weight`` (3E × E: query, key, value),
+    ``in_proj_bias`` (3E), ``out_proj`` (E → E).
+
+    ``forward(x, memory, memory_padding=None)`` must satisfy:
+
+    1. ``x`` is ``(N, Lq, E)``, the decoder's states; ``memory`` is ``(N, Lk, E)``, the
+       encoder's output; the result has ``x``'s shape.
+    2. Queries are ``x`` through the first block of ``in_proj_weight``; keys and values
+       are ``memory`` through the second and third; each plus its part of the bias; split
+       into ``num_heads`` heads.
+    3. Each head computes ``softmax(Q Kᵀ / √(E / H)) V``; a ``True`` in
+       ``memory_padding`` ``(N, Lk)`` marks a key that gets −∞ before the softmax. No
+       causal mask: every decoder position sees the whole source.
+    4. Dropout on the attention weights in training mode only; heads joined; ``out_proj``.
+    5. In eval mode, with the same weights, equals ``torch.nn.MultiheadAttention(E, H,
+       batch_first=True)(x, memory, memory, key_padding_mask=memory_padding,
+       need_weights=False)[0]`` within 1e-5.
+    """
+
+    def __init__(
+        self, embed_dim: int, num_heads: int, *, dropout: float = 0.0, bias: bool = True
+    ) -> None:
+        super().__init__()
+        if embed_dim % num_heads:
+            raise ValueError(f"embed_dim {embed_dim} is not divisible by num_heads {num_heads}")
+        self.embed_dim, self.num_heads, self.dropout = embed_dim, num_heads, dropout
+        self.in_proj_weight = nn.Parameter(torch.empty(3 * embed_dim, embed_dim))
+        self.in_proj_bias = nn.Parameter(torch.zeros(3 * embed_dim)) if bias else None
+        self.out_proj = nn.Linear(embed_dim, embed_dim, bias=bias)
+        nn.init.xavier_uniform_(self.in_proj_weight)
+        if bias:
+            nn.init.zeros_(self.out_proj.bias)
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        memory: torch.Tensor,
+        memory_padding: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        raise NotImplementedError("CrossAttention.forward: owner unit (ADR-0028 rule 41)")
+
+
 class PositionalEncoding(nn.Module):
     """Sinusoidal positional encoding, added to a sequence (BUILD-1.8; ``positional_encoding``).
 
