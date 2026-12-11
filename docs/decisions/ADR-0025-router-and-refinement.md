@@ -136,3 +136,31 @@ LangGraph 1.2.22 with 24 packages it needs, 10.0 MB in all, resolved to releases
 - A text question after an image, or the reverse, pays a model swap.
 - `worker-gpu` can reach Ollama: two adapters now share it, with the lease deciding which.
 - Refining coco1k takes about 12 minutes and coco10k under 2 hours at S-11's 0.71 s a caption (estimate), and chat waits meanwhile.
+
+## Addendum A: the translator route and manual *Caption* (2026-12-11, proposed)
+
+**For** UI-1.1, TRANS-1.1 and LLM-3.2 (M15's K10, approved 2026-12-11), with [ADR-0028](ADR-0028-translation-and-seq2seq.md). It amends rule 7's fallback table for `translator`, as ADR-0026 did for `image_gen`. The classifier is unchanged, so LLM-3.1's frozen 47 of 50 stands.
+
+1. **`translator` hands off.**
+   - `inference` answers the route by calling its own translation (ADR-0028 rules 2–7) and streams the answer.
+   - The answer names the model, the direction and how the direction was chosen ("Hindi → English, found from the script").
+2. **What to translate:**
+   - **A part marked out:** the text inside quotation marks, or after a colon, if the request has one ("Translate: …", "how do you say "…" in Hindi").
+   - **A request that is itself non-English** with no instruction around it is translated whole.
+   - **Otherwise** the answer asks back: "What should I translate, and into which language?" It is not a failure; it is stored as `details.asked`.
+3. **Into which language:**
+   - **A language named in the request** wins: "in Hindi" or "into Kannada", in English or in the language's own name.
+   - **Otherwise:** English if the text to translate is not English. An English text with no target named is asked back, as rule 2.
+4. **Fallbacks, replacing `route_unavailable` for `translator`:**
+
+   | Failure | Answer |
+   |---|---|
+   | Hindi↔Kannada | `pair_unsupported`, offering the two steps through English |
+   | The model is not pulled | `model_not_pulled`, naming it |
+   | A job holds the lease | `gpu_busy`, naming the job, as the captioner |
+   | Too long | `text_too_long` |
+
+   *Ask the LLM instead* is offered as for other routes.
+5. **When `translator` and `llm` are each other's runner-up,** the answer carries `details.alternative`, and SCR-12 offers *Ask the LLM instead* or *Translate instead*, as ADR-0026 rule 30 does for images.
+6. **Manual *Caption*** (ADR-0028 rule 34) uses rule 8's captioner directly, without the LLM. *Auto*'s `captioner` route is unchanged.
+7. **LLM-3.2's test is updated:** `translator` now answers in *Auto*. `route_unavailable` remains only for a service started without a translation handler.
