@@ -21,6 +21,7 @@ USES: dict[Role, str] = {
     "embedding": "Builds RAG indexes and embeds chat questions (LLM-2.1)",
     "llm_base": "The base QLoRA fine-tunes in 4-bit; adapters are stored on it (LLM-5.1)",
     "image_gen": "Generates images, and the base image LoRAs train on (IMG-1.1, IMG-1.2)",
+    "translator": "Translates in chat, and the base translation fine-tunes start from (TRANS-1.1)",
 }
 """What each role is used for, in Stratal's words."""
 
@@ -31,6 +32,7 @@ STOPS: dict[Role, str] = {
     "embedding": "building RAG indexes, and RAG questions in chat",
     "llm_base": "QLoRA fine-tuning of the LLM (LLM-5.1)",
     "image_gen": "image generation, and training image LoRAs (IMG-1.1, IMG-1.2)",
+    "translator": "translation in chat (TRANS-1.1)",
 }
 """What stops working while a model's files are gone."""
 
@@ -41,6 +43,7 @@ ROLE_STAGES: dict[Role, tuple[str, ...]] = {
     "embedding": ("chunk", "index"),
     "llm_base": ("qlora",),  # ADR-0014 Addendum B rule 5
     "image_gen": ("generate", "encode", "lora", "img_compare"),  # ADR-0026; ADR-0015 B rule 4
+    "translator": (),  # M15 adds its training stages (ADR-0028)
 }
 """Pipeline stages that load a model of each role: an active job with one of them uses it."""
 
