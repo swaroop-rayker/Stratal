@@ -1174,13 +1174,13 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [x] ADR-0028, the ADR-0009 note and the ADR-0025 note accepted; SPEC's language-pair question closed (*2026-12-11: the language pairs with the plan (K2); the ADR and both addenda "Approve as proposed", OC-24 to OC-27 entered*)
 - [x] Downloads, each asked first: the four MarianMT models, `sentencepiece`, IITB English–Hindi, OPUS-100 `en-kn` test (*2026-12-11: the models (`644abf1`), NLLB-600M (`3c36c32`) and both corpora done; `sentencepiece` in the images after the owner's "Yes, rebuild" (`73767e5`)*)
 - [ ] Owner units: stubs, contracts, strict expected-failure tests and fakes; then written (handed to the agent on 2026-12-11, "You write them") and explained on request (*stubs and 18 strict expected-failure tests `ace4c0d`; the units `54e37f6`, 26 tests passing in dev, worker-gpu and worker-cpu; the explanation goes in the learning notes at the end*)
-- [ ] G1 (SCREENS.md v9), G2 (hi-fi sheets) and G3 approved (*G1 approved 2026-12-11, `760daa6` and the record, "Approved", the recommended option in each of open point 12's choices; G2 approved 2026-12-11: `SCR-12translate_v1.html` and `M15-sheets_v1.html`; G3 to come*)
+- [ ] G1 (SCREENS.md v9), G2 (hi-fi sheets) and G3 approved (*G1 approved 2026-12-11, `760daa6` and the record, "Approved", the recommended option in each of open point 12's choices; G2 approved 2026-12-11: `SCR-12translate_v1.html` and `M15-sheets_v1.html`; G3 for SCR-12's *Translate* and *Caption* approved 2026-12-11 ("Approved"), the M15 sheet's screens to come*)
 - [ ] `test_DATA_5_4_*`: empty and mismatched pairs rejected (AC1), ratio and script checks
 - [ ] `test_TRANS_1_1_*`: every supported pair translates (AC1), served within NFR-1
 - [ ] `test_TRANS_1_2_*`: a LoRA run stores only the adapter; pause, resume and OOM; BLEU on test beats the base's (AC1, in the acceptance run)
 - [ ] `test_EVAL_1_4_*`: scratch and MarianMT scored on the same split, both BLEU shown (AC1)
 - [ ] `test_UI_1_1_*`: each model type answers in manual and *Auto* mode (AC1)
-- [ ] NLLB's `translate` job (Addendum A): six directions, Hindi↔Kannada through *Better* and through *Auto*, `gpu_busy` while a job holds the card (*2026-12-11: the job and chat's *Translate* (Fast and Better) built; Hindi→Kannada through *Better* passes on the card; *Auto*'s hand-off, manual *Caption* and SCR-12's screens built (`b1a8e2a` and after); G3 sign-off to come*)
+- [ ] NLLB's `translate` job (Addendum A): six directions, Hindi↔Kannada through *Better* and through *Auto*, `gpu_busy` while a job holds the card (*2026-12-11: the job and chat's *Translate* (Fast and Better) built; Hindi→Kannada through *Better* passes on the card; *Auto*'s hand-off, manual *Caption* and SCR-12's screens built (`b1a8e2a` and after) and approved at G3; *Auto*'s Hindi→Kannada cell checked in the acceptance run*)
 - [ ] K12's polish items done
 - [ ] Phase-5 acceptance (K11) passed on the live stack
 - [ ] Docs: ARCHITECTURE, DATA_MODEL, API.md, README, CLAUDE.md's table; learning notes (not in git)
