@@ -97,7 +97,7 @@ None of these needs an account, email or key. Model weights and the dataset are 
 | Write DATA-4 | before M5 | **Done 2026-11-15:** drafted by the agent at the owner's request; v1 approved and moved into SPEC.md |
 | Review the design system (Gate 0) | when delivered, alongside M1 | Only an explicit "approved" passes |
 | GitHub remote | whenever you want CI and PRs | **Done 2026-11-15:** `origin` is the owner's repository; `main` and tags pushed |
-| Translation language pairs | phase 5 | |
+| Translation language pairs | phase 5 | **Done 2026-12-11:** EN↔HI and EN↔KN (MILESTONES, M15 K2) |
 
 ## What the agent does next
 

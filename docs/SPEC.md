@@ -567,7 +567,7 @@ The sampler runs as a separate process/thread from the jobs (this is what NFR-13
 |---|---|
 | Which image dataset for phase 1 (license, size, domain)? | **Resolved 2026-11-15:** a 10k subset of COCO 2017, accepted by the owner (DECISIONS.md, M4) |
 | Florence-2 vs BLIP: decide after a 50-image quality + speed test. | **Resolved 2026-11-15:** Florence-2-base with the `<CAPTION>` task, chosen by the owner after spike S-06 (RISKS.md) |
-| Translation language pairs (EN<->HI? EN<->KN?). | Open. Needed in phase 5 |
+| Translation language pairs (EN<->HI? EN<->KN?). | **Resolved 2026-12-11:** EN↔HI and EN↔KN, chosen by the owner with the M15 plan ("Approved as recommended", MILESTONES K2). EN↔HI is the main pair (fine-tuning and EVAL-1.4); EN↔KN is served through a multi-language MarianMT, not fine-tuned |
 | Environment: DECIDED — Docker Compose on WSL2 (required by Celery and Redis). Verify GPU passthrough works on day 1 before any pipeline code. | Decided. WSL-level passthrough verified 2026-11-13; the container-level check is spike S-01 in M0 |
 
 The input ends this section with: "Next: write DATA-4 yourself and send it to me for review. Then start building DATA-1." At the owner's request the agent drafted DATA-4; the owner approved draft v1 on 2026-11-15. DATA-1 is milestone M1.
