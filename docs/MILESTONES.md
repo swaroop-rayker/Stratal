@@ -1173,7 +1173,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [ ] K5's measurement: the real `inference` with MarianMT in it, its peak under 1,450 MiB, else an ADR-0007 table to the owner
 - [x] ADR-0028, the ADR-0009 note and the ADR-0025 note accepted; SPEC's language-pair question closed (*2026-12-11: the language pairs with the plan (K2); the ADR and both addenda "Approve as proposed", OC-24 to OC-27 entered*)
 - [ ] Downloads, each asked first: the four MarianMT models, `sentencepiece`, IITB English–Hindi, OPUS-100 `en-kn` test (*2026-12-11: the models (`644abf1`), NLLB-600M (`3c36c32`) and both corpora done; `sentencepiece` only in throwaway spike containers, its image rebuild (about 3 GB) still to ask*)
-- [ ] Owner units: stubs, contracts, strict expected-failure tests and fakes; then written (handed to the agent on 2026-12-11, "You write them") and explained on request
+- [ ] Owner units: stubs, contracts, strict expected-failure tests and fakes; then written (handed to the agent on 2026-12-11, "You write them") and explained on request (*stubs and 18 strict expected-failure tests `ace4c0d`; the units `54e37f6`, 26 tests passing in dev, worker-gpu and worker-cpu; the explanation goes in the learning notes at the end*)
 - [ ] G1 (SCREENS.md v9), G2 (hi-fi sheets) and G3 approved (*G1 approved 2026-12-11, `760daa6` and the record, "Approved", the recommended option in each of open point 12's choices; G2 approved 2026-12-11: `SCR-12translate_v1.html` and `M15-sheets_v1.html`; G3 to come*)
 - [ ] `test_DATA_5_4_*`: empty and mismatched pairs rejected (AC1), ratio and script checks
 - [ ] `test_TRANS_1_1_*`: every supported pair translates (AC1), served within NFR-1
