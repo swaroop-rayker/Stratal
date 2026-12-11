@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **v8 approved by the owner on 2026-12-04** (phase 4, M14: IMG-1.1–1.4, REG-1.3; ADR-0026, ADR-0027, ADR-0015 Addendum B): §3e, Flows 8 and 9, open point 11. **v7 approved by the owner on 2026-12-01** (phase 3, M13: LLM-3.1, LLM-3.2, LLM-4.1, LABEL-1.6, LABEL-1.7; ADR-0025): §3d, open point 10. **v6 approved by the owner on 2026-11-29**: M12c, housekeeping and model choice (DATA-3.6, DATA-3.7, RUN-1.11, REG-3.1, REG-1.5, LLM-1.2, a slice of UI-1.1; ADR-0024): §3c, open point 9. **v5 approved by the owner on 2026-11-27** (phase 3, M12: SCR-12's phase-3 slice, corpora and indexes on SCR-02 and SCR-03, the retrieval report on SCR-06, Flow 5 in steps, Flow 7; open point 8). **v4, amended on 2026-11-24 at the owner's request, the amendment approved the same day**: the *Start pipeline* drawer, type first (DATA-1.4, DATA-5.2, DATA-7.1; M11b scope, commit `3c9e48e`; open point 7). **v4 approved by the owner on 2026-11-24** (tabular transforms, M11b, DATA-7.1–7.5: SCR-15 the transform editor, SCR-03's *Columns* tab and *Transform…* action, Flow 6; open point 6). **v3, approved by the owner on 2026-11-20** (Gate 1 revision: choosing the model kind after the split — the *Train a model* drawer, SCR-03, SCR-08, SCR-09, SCR-11, Flow 4 steps 1–3; open point 5). v2 approved by the owner on 2026-11-17 (phase-2 screens detailed in §3a, Flow 4 in steps, Flow 3's phase-2 part). v1 approved 2026-11-15. Changes from here on are new versions and need approval |
+| Status | **v9 proposed 2026-12-11 for Gate 1** (phase 5, M15: TRANS-1.1, TRANS-1.2, DATA-5.4, EVAL-1.4, UI-1.1; ADR-0028 and Addendum A, ADR-0025 Addendum A): §3f, Flows 10 and 11, open point 12; not approved. **v8 approved by the owner on 2026-12-04** (phase 4, M14: IMG-1.1–1.4, REG-1.3; ADR-0026, ADR-0027, ADR-0015 Addendum B): §3e, Flows 8 and 9, open point 11. **v7 approved by the owner on 2026-12-01** (phase 3, M13: LLM-3.1, LLM-3.2, LLM-4.1, LABEL-1.6, LABEL-1.7; ADR-0025): §3d, open point 10. **v6 approved by the owner on 2026-11-29**: M12c, housekeeping and model choice (DATA-3.6, DATA-3.7, RUN-1.11, REG-3.1, REG-1.5, LLM-1.2, a slice of UI-1.1; ADR-0024): §3c, open point 9. **v5 approved by the owner on 2026-11-27** (phase 3, M12: SCR-12's phase-3 slice, corpora and indexes on SCR-02 and SCR-03, the retrieval report on SCR-06, Flow 5 in steps, Flow 7; open point 8). **v4, amended on 2026-11-24 at the owner's request, the amendment approved the same day**: the *Start pipeline* drawer, type first (DATA-1.4, DATA-5.2, DATA-7.1; M11b scope, commit `3c9e48e`; open point 7). **v4 approved by the owner on 2026-11-24** (tabular transforms, M11b, DATA-7.1–7.5: SCR-15 the transform editor, SCR-03's *Columns* tab and *Transform…* action, Flow 6; open point 6). **v3, approved by the owner on 2026-11-20** (Gate 1 revision: choosing the model kind after the split — the *Train a model* drawer, SCR-03, SCR-08, SCR-09, SCR-11, Flow 4 steps 1–3; open point 5). v2 approved by the owner on 2026-11-17 (phase-2 screens detailed in §3a, Flow 4 in steps, Flow 3's phase-2 part). v1 approved 2026-11-15. Changes from here on are new versions and need approval |
 | Builds on | [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) v1 (Gate 0, approved 2026-11-15) |
 | Data sources | Endpoints are from [API.md](API.md). Phase-2 screens name the endpoints their milestone adds (*planned*). Phase-3 to phase-5 interfaces are not specified yet, so those screens are outlines and are detailed at their phase kickoff |
 | Approvals | Logged in [design/APPROVALS.md](design/APPROVALS.md) |
@@ -23,17 +23,17 @@ This file lists every screen with its purpose, the requirements it serves, the d
 | ID | Screen | Route | Phase | Requirements | Built in |
 |---|---|---|---|---|---|
 | SCR-01 | App shell and navigation | (wraps all) | 1 | all; UI-2.1 slice, MON-1.4, MON-2.1 | M6 |
-| SCR-02 | Datasets and versions | `/datasets`, `/datasets/:slug` | 1 | DATA-3.1, DATA-3.2, DATA-3.4, UI-2.1; DATA-1.4, DATA-5.2 (*Start pipeline* drawer, v4); DATA-5.3, LLM-2.1 (corpora, v5); DATA-3.6, DATA-3.7 (deleting, versions by run, v6) | M6; drawer type first in M11b; corpus types in M12; deleting and runs in M12c |
-| SCR-03 | Version detail and lineage | `/versions/:version_id` | 1 (UI-2.2 part in 2) | DATA-3.3, DATA-2.1, DATA-2.2, DATA-6.1, DATA-5.1, UI-2.1, UI-2.2; DATA-3.5, DATA-2.3; DATA-7.5 (*Columns*); DATA-5.3, LLM-2.1 (documents, chunks, indexes, v5) | M6; v2 additions in M11; *Columns* tab in M11b; corpora in M12 |
-| SCR-04 | Live job view | `/jobs/:job_id` | 1 | MON-4.1, MON-4.2, MON-4.3, MON-1.1–1.5, MON-2.1, 2.3, 2.4, 2.5, MON-3.1; RUN-1.1/1.2 slice; IMG-1.2, IMG-1.4 (the fine-tuning view, export and import, v8) | M6; fine-tuning, export and import in M14 |
+| SCR-02 | Datasets and versions | `/datasets`, `/datasets/:slug` | 1 | DATA-3.1, DATA-3.2, DATA-3.4, UI-2.1; DATA-1.4, DATA-5.2 (*Start pipeline* drawer, v4); DATA-5.3, LLM-2.1 (corpora, v5); DATA-3.6, DATA-3.7 (deleting, versions by run, v6); DATA-5.4 (parallel text, v9) | M6; drawer type first in M11b; corpus types in M12; deleting and runs in M12c; parallel text in M15 |
+| SCR-03 | Version detail and lineage | `/versions/:version_id` | 1 (UI-2.2 part in 2) | DATA-3.3, DATA-2.1, DATA-2.2, DATA-6.1, DATA-5.1, UI-2.1, UI-2.2; DATA-3.5, DATA-2.3; DATA-7.5 (*Columns*); DATA-5.3, LLM-2.1 (documents, chunks, indexes, v5); DATA-5.4 (pairs, v9) | M6; v2 additions in M11; *Columns* tab in M11b; corpora in M12; pairs in M15 |
+| SCR-04 | Live job view | `/jobs/:job_id` | 1 | MON-4.1, MON-4.2, MON-4.3, MON-1.1–1.5, MON-2.1, 2.3, 2.4, 2.5, MON-3.1; RUN-1.1/1.2 slice; IMG-1.2, IMG-1.4 (the fine-tuning view, export and import, v8); TRANS-1.2, EVAL-1.4 (seq2seq runs, the NLLB and report jobs, v9) | M6; fine-tuning, export and import in M14; seq2seq in M15 |
 | SCR-05 | Labeling review | `/reviews/:review_id` | 1 | LABEL-1.5 | M6 |
 | SCR-06 | Eval report | `/versions/:version_id/report` | 1 (EVAL-1.2 in 2; retrieval in 3) | EVAL-1.1, EVAL-1.2; LLM-2.2, LLM-2.3 (the retrieval report, v5) | M6; retrieval report in M12 |
 | SCR-07 | Jobs list and queue control | `/jobs` | phase-1 slice, completed in 2 ([open point 1](#6-open-points-for-the-owner)) | RUN-1.1, RUN-1.2; RUN-1.11 (deleting history by period, v6) | slice in M6; pause, resume and queue control in M8; deleting in M12c |
 | SCR-08 | Model builder canvas | `/models/build` | 2 | BUILD-1.1–1.9, UI-2.3, DATA-5.5 | M9 |
-| SCR-09 | Training config and HPO setup | `/runs/new` | 2 | BUILD-1.2, BUILD-1.3, HPO-1.1–1.4, ML-1.1, ML-1.4, RUN-1.9, UI-2.3; IMG-1.2, IMG-1.4 (an image LoRA, here or as a bundle, v8) | M9–M10; image LoRA in M14 |
+| SCR-09 | Training config and HPO setup | `/runs/new` | 2 | BUILD-1.2, BUILD-1.3, HPO-1.1–1.4, ML-1.1, ML-1.4, RUN-1.9, UI-2.3; IMG-1.2, IMG-1.4 (an image LoRA, here or as a bundle, v8); TRANS-1.2, EVAL-1.4 (translation fine-tune, seq2seq from scratch, v9) | M9–M10; image LoRA in M14; seq2seq in M15 |
 | SCR-10 | HPO results | `/studies/:study_id` | 2 | HPO-1.3, HPO-1.4, HPO-1.5 | M10 |
-| SCR-11 | Model registry and comparison | `/models`, `/models/:lineage` | 2 (adapters in 4) | REG-1.1–1.4, REG-2.1–2.11, EVAL-1.2, EVAL-1.3, EVAL-1.4; REG-3.1, REG-1.5 (deleting, the downloaded models; `/models` redesigned, v6); REG-1.3, IMG-1.3, IMG-1.4 (adapters, the before/after report, *Import LoRA…*, v8) | M8, M11; M12c; adapters in M14 |
-| SCR-12 | Chat (manual and auto mode) | `/chat`, `/chat/:session_id` | 3 (a slice, v5), completed in 5 | UI-1.1, LLM-1.1, LLM-2.1, LLM-2.3, LLM-2.4, LLM-3.1, LLM-3.2, IMG-1.1, TRANS-1.1, NFR-6; LLM-1.2 (sessions by period, v6) | manual mode (*LLM*, *RAG*, *Images*) in M12; the LLM picker and sessions by period in M12c; *Auto* in M13; *Generate* in M14 (v8); translation in M15 |
+| SCR-11 | Model registry and comparison | `/models`, `/models/:lineage` | 2 (adapters in 4) | REG-1.1–1.4, REG-2.1–2.11, EVAL-1.2, EVAL-1.3, EVAL-1.4; REG-3.1, REG-1.5 (deleting, the downloaded models; `/models` redesigned, v6); REG-1.3, IMG-1.3, IMG-1.4 (adapters, the before/after report, *Import LoRA…*, v8); TRANS-1.2, EVAL-1.4 (translation versions and report, v9) | M8, M11; M12c; adapters in M14; translation in M15 |
+| SCR-12 | Chat (manual and auto mode) | `/chat`, `/chat/:session_id` | 3 (a slice, v5), completed in 5 | UI-1.1, LLM-1.1, LLM-2.1, LLM-2.3, LLM-2.4, LLM-3.1, LLM-3.2, IMG-1.1, TRANS-1.1, NFR-6; LLM-1.2 (sessions by period, v6) | manual mode (*LLM*, *RAG*, *Images*) in M12; the LLM picker and sessions by period in M12c; *Auto* in M13; *Generate* in M14 (v8); *Translate* and *Caption* in M15 (v9) |
 | SCR-13 | System monitor | `/system` | 2 | MON-2.1–2.7, MON-3.2, MON-3.3, MON-4.4, MON-4.5, RUN-1.6 | M11 |
 | SCR-14 | Settings | `/settings` | 2 | UI-2.3; thresholds for MON-2.2, MON-2.6, RUN-1.6, RUN-1.7; REG-2.3, REG-2.4; LLM-2.3 (the abstention threshold, v5) | M8–M11; retrieval section in M12 |
 | SCR-15 | Transform editor (v4) | `/versions/:version_id/transform` | 2 | DATA-7.1–7.5, UI-2.3 | M11b |
@@ -633,6 +633,101 @@ Report states: not built, building (progress from the job, about 20 min), built,
 - **SCR-13**'s load and unload events include SD 1.5's, with VRAM before and after.
 - **SCR-07** lists the new kinds (`generate`, `export`, `import`) and filters by them.
 
+## 3f. Translation, the full chat and polish (v9, M15)
+
+**Source.** This section comes from:
+- [ADR-0028](decisions/ADR-0028-translation-and-seq2seq.md) and its Addendum A (NLLB as a GPU job);
+- [ADR-0025](decisions/ADR-0025-router-and-refinement.md) Addendum A (the translator route, manual *Caption*);
+- the kickoff's K10, K12 and K13 (all accepted 2026-12-11).
+
+**Scope.** These are additions to screens that exist. There is no new screen (K13), and nothing uses a colour outside the design system. Endpoints marked *planned* are specified in API.md as they are built.
+
+### SCR-12: *Translate*, *Caption*, and *Auto* translating
+
+| Region | Added | Source | Live |
+|---|---|---|---|
+| Composer | **Two more segments:** *Auto* · *LLM* · *RAG* · *Search images* · *Generate* · *Translate* · *Caption*. Shortcuts `Alt+6` and `Alt+7`. At 1,024 px the segments collapse into a menu showing the current mode (open point 12a) | | |
+| *Translate*, the row under the box | **From:** detected and shown as "Hindi (detected)", with a menu to override it (English, Hindi, Kannada). **To:** English, Hindi or Kannada; it cannot equal *From*. **Engine:** *Fast* (MarianMT, the default) or *Better* (NLLB-600M), and when *Fast* has a fine-tuned adapter for this direction, an *Adapter* menu (none, or an adapter by lineage and version, latest first). A counter "412 / 2,000 characters" | `POST /chat` with `mode: translate` *planned*; adapters from `GET /models?weights_kind=adapter&base=opus-mt-…` | the detection, as the person types |
+| *Translate*, Hindi↔Kannada | With *Fast* chosen, a line under the row: "Fast translates to and from English only. *Use Better (NLLB)*". The send button stays enabled and sends with *Better* after one click on the line (open point 12b) | ADR-0028 Addendum A1 | |
+| Translation answer | **The translation** in the target language's font stack. Each sentence is a span, and hovering one highlights its source sentence in the question bubble. **Actions:** *Copy*; *Swap* (puts the translation in the box with *From* and *To* swapped); *Try Better* or *Try Fast*, which resends with the other engine | the `answer` event *planned* | yes |
+| Progress, *Better* | **While the NLLB job runs:** "Loading NLLB-200 (fp16)…", the cold start (about 10 s), then "Sentence 3 of 5" with a bar, and *Stop*. *Fast* shows only the usual typing dots (about 0.2 s a sentence) | the job's `progress` events *planned* | yes |
+| Answer footer | **The engine and model,** for example "Translate · Hindi → Kannada · NLLB-200 distilled 600M (CC BY-NC 4.0) · cold start 9.6 s · 11.2 s in all · 3 sentences". *Fast* reads "Translate · English → Hindi · MarianMT opus-mt-en-hi (+ the adapter's name) · 0.4 s". **Detection:** "found from the script" when the source was detected | `done`; `inference_requests` | yes |
+| *Caption* | **An attach area** (drop, paste or browse; JPEG, PNG or WebP up to 8 MB) instead of a text box; an optional note is not sent to the model. **The answer:** the thumbnail and Florence-2's caption as it comes, with the footer "Caption · Florence-2-base · GPU · 1.1 s". *Ask about it in Auto* puts the image in *Auto*'s box | `POST /chat` with `mode: caption` *planned* | |
+| Route line (*Auto*) | **"Auto → Translate (English → Hindi, Fast)"**, or "Auto → Translate (Hindi → Kannada, Better)" when it hands off to the NLLB job, which then shows its progress as above. **The answer** says what was translated and how the target was chosen ("into Hindi, as you asked") | the `route` and `handoff` events | yes |
+| Asked back (*Auto*) | **When it cannot tell what to translate or into what:** "What should I translate, and into which language?" with three chips (*into Hindi*, *into Kannada*, *into English*) that resend with the choice | `details.asked` | |
+| Alternative offer | **When `translator` and `llm` were each other's runner-up:** *Ask the LLM instead* or *Translate instead* under the answer | `details.alternative` | |
+| GPU busy | **For *Better*:** "The GPU is in use by job_0231 (seq2seq, step 1,200 of 3,125). Try *Fast*, or again when it ends." *Fast* answers anyway unless the card is busy for it too, then the same line without *Try Fast* | `gpu_busy` | |
+
+**States.**
+- *Translate:* *detecting* (no text yet: "From" shows "—"); *loading* (Better's cold start); *translating*; *stopped* (the sentences done so far are kept, marked "stopped"); *GPU busy*; *model not pulled* ("NLLB-200 is not downloaded", with the pull command); *text too long* (the counter turns warning, and sending is disabled over 2,000); *no text* (only digits or symbols); *Hindi↔Kannada with Fast* (as above); *failed*.
+- *Caption:* *no image*; *too large or wrong type*; *GPU busy*; *failed*.
+- **The empty state** gains two lines, "Translate between English, Hindi and Kannada" and "Caption describes an attached image".
+- **Deleting a conversation** deletes its translations and captions like any other message.
+
+### SCR-02, the *Start pipeline* drawer and SCR-03: parallel text
+
+| Where | Added | Source |
+|---|---|---|
+| Drawer, the type | **A type *Parallel text*,** described as "Sentence pairs in two languages, for translation." Its stages: ingest, clean_text, split | `GET /dataset-types` |
+| Drawer, ingest | **The fields** (generated from the ingest schema):<br>• the source file (TSV, CSV, JSONL or Parquet);<br>• the source and target columns, defaulting to `src` and `tgt`, or the language codes for nested `translation` files;<br>• *Source language* and *Target language* (English, Hindi, Kannada);<br>• *Use the file's own split* with the column's name;<br>• *Sample* (a number of training pairs and a seed) under *Advanced*.<br>**A preview** of the first 5 pairs, side by side, before *Start* | `GET /schemas/stages/ingest` *planned*; `POST /pipelines/preview` |
+| SCR-02, the list | **A version of this type** shows a language pill, "en → hi", beside its type | |
+| SCR-03, *Rows* | **Pairs side by side** in two columns, each with its language badge and the script's font, the row number from the file, and the split. A search box finds text on either side. The row drawer shows both sides in full and their lengths | `GET /versions/{id}/rows` |
+| SCR-03, *Rejected* | **The pair checks** by count, each with examples: *empty side*, *length ratio* ("41 chars against 160"), *script mismatch* ("Hindi side has 12 % Devanagari"), *too long*, *duplicate* | the version's rejection counts |
+| SCR-03, overview | **Tiles:** pairs per split, mean length in characters per side, the length-ratio distribution (a histogram), and the language pair | the version's stats |
+| SCR-03, actions | ***Train a model…*** on a split version of this type (below); ***Translate a sample*** opens SCR-12 in *Translate* with a random test pair, its reference shown under the answer | |
+
+States: the type's usual ones. An ingest whose languages do not match the text's script fails at ingest with the share found ("the target column is 3 % Devanagari: is it Hindi?").
+
+### The *Train a model* drawer and SCR-09: translation fine-tune, seq2seq from scratch
+
+| Where | Added | Source |
+|---|---|---|
+| Drawer, step 2 | **Two kinds** for a split version of *Parallel text*:<br>• ***Translation fine-tune (MarianMT LoRA)***, "Adapts MarianMT en→hi to this dataset; stores a small adapter";<br>• ***Seq2seq from scratch***, "Trains a small translation Transformer from random weights, to compare with MarianMT (EVAL-1.4)".<br>**The fine-tune is greyed** with its reason when the base for the version's direction is not downloaded ("Download opus-mt-en-hi first: the command"). There is no MarianMT base for a direction such as Hindi→Kannada (Addendum A7), and then the reason says so | `GET /dataset-types`, `GET /pretrained-models` |
+| SCR-09, the fine-tune form | **The form** is generated from `Seq2SeqConfig`'s schema (UI-2.3): rank, alpha, epochs, learning rate, batch size (at most 16), max tokens, seed, and an *Advanced* fold with the validation and checkpoint intervals.<br>**Fixed facts** shown as text, not fields: "opus-mt-en-hi @43211ff · LoRA on every attention · fp32 · AdamW" | `GET /schemas/seq2seq` *planned* |
+| SCR-09, the scratch form | **Layers, width, heads, epochs and learning rate,** with the parameter count live ("23.4 M, of which 15.9 M is the embedding").<br>**Fixed facts** as text: "Tokenizer: opus-mt-en-hi's (61,950 tokens) · tied embeddings · pre-norm" | `POST /jobs/validate` |
+| SCR-09, the estimate | **Steps, the time on this laptop** ("about 5 min an epoch of 50,000 pairs"; scratch "about 3.6 min an epoch"), VRAM about 2.7 GB, and "the GPU is free" or the job holding it | `POST /jobs/validate` |
+
+There is no *Where to train* choice: seq2seq runs are local only in M15. States: the version not suitable (the reason), the base missing, validation errors at their fields.
+
+### SCR-04: a seq2seq run and an NLLB job
+
+**A seq2seq run** (a `train` job, stage `seq2seq`) is the training view with MON-3.1's Fine-tuning row:
+
+| Region | Shows | Source | Live |
+|---|---|---|---|
+| Activity | "Loading MarianMT en→hi (fp32) + LoRA rank 16", "Batch 16 · 128 tokens · 3,125 steps", "Validation loss 2.91 at step 1,000 (base 3.27)", "Saving adapter". Scratch reads "Building a 23.4 M-parameter Transformer from random weights" | events | yes |
+| Metric tiles | Validation loss (and the base's, for LoRA), training loss, learning rate, step time, VRAM headroom, the adapter's or model's size | progress events | yes |
+| Validation chart | The validation loss over steps, the base's as a dashed line for LoRA; training loss smaller below, as v8 | `GET /jobs/{id}/history` | yes |
+| Afterwards | "A translation report was queued: job_…" with a link | | |
+
+**An NLLB `translate` job** started from chat is a one-stage job page: "Loading NLLB-200 (fp16)", the sentences done, the VRAM and host-memory peaks, and a link back to the conversation. **The report job** (`translate_compare`) shows its systems, then "Scoring 2,507 pairs · system 2 of 3", then a link to the report.
+
+### SCR-11: translation versions and the comparison report
+
+| Where | Added | Source |
+|---|---|---|
+| Version rows | **An adapter** shows "delta on opus-mt-en-hi @43211ff · 4.5 MB · trained here". **A scratch model** shows "from scratch · 23.4 M parameters · 89 MB" | `GET /models/{lineage}` |
+| Adapter's page | ***Translate with this adapter***, which opens SCR-12 in *Translate* with *Fast*, the direction and the adapter chosen | |
+| The translation report | **The systems' table:** BLEU and chrF per system, with the sacreBLEU signature in mono below.<br>**The difference from the base** with its 95 % interval, as a bar with whiskers, and "clearly better", "within the noise" or "worse" in words.<br>**The counts:** better, same and worse against the base.<br>**20 examples:** source, each system and the reference, with the differing words underlined in each system's line, not coloured only.<br>*Build* when there is none, *Rebuild* otherwise, and *Add a system…* (another adapter or scratch model on the same dataset) | `GET /models/versions/{id}/reports?kind=translate_compare` *planned* |
+| EVAL-1.4 | **The same report** with a scratch model in it, headed "Scratch against pretrained", plus one line of reading: "Scratch: 1.1 BLEU · MarianMT: 10.8 · fine-tuned: 12.0" | as above |
+| `/models`, *Downloaded* | **The four MarianMT rows and NLLB's,** each with its licence. NLLB's says "CC BY-NC 4.0 · non-commercial use" and "used by *Translate (Better)*". MarianMT en→hi's says "used by 2 adapters" (links); its *Remove* is refused while they hold weights, as SD 1.5's | `GET /pretrained-models` |
+
+Report states: not built, building (the job's progress, about 3 min for 2,507 pairs with three systems), built, error.
+
+### Polish (K12)
+
+| Where | Change |
+|---|---|
+| Every chart (SCR-04, SCR-06, SCR-10, SCR-11, SCR-13) | **No visible change.** The chart library is pre-bundled (ADR-0028 rule 37). If the measurement sends it to lazy loading instead, each chart area shows the design system's skeleton for up to a second on first load |
+| SCR-02 and SCR-07 at 1,280 px | **Columns get a priority.** Below 1,440 px the lowest ones are hidden (SCR-02: created by, the run; SCR-07: attempt, the worker), and each row's drawer shows them. A *Columns* menu brings any back for the session. No horizontal scroll at 1,280 (open point 12d) |
+| Screens whose contrast was not measured | **Measured** in both themes (WCAG 2.1 AA), and fixed with existing tokens only; listed in G3's report |
+
+### Other screens touched by v9, with no new region
+
+- **The purge dialog** (v6) lists translation reports and seq2seq checkpoints with their bytes.
+- **SCR-13**'s load and unload events include MarianMT's (in `inference`) and NLLB's (in its job), with VRAM before and after.
+- **SCR-07** lists the new kind (`translate`) and filters by it; seq2seq runs are `train` jobs, shown with "seq2seq" as their kind's detail.
+
 ## 4. Later screens (outline)
 
 Detailed at each phase kickoff, when their interfaces are specified. Listed now so the shell and the phase-1 screens leave room.
@@ -770,6 +865,31 @@ On coco10k's split version (`ds_…`, about 7,900 accepted train rows with Flore
 | 5 | SCR-04 | watches the checks pass one by one and the smoke image appear | the job's events |
 | 6 | SCR-11 | sees the adapter "trained remotely", its before/after report building | as Flow 8 steps 5–6 |
 
+### Flow 10: parallel text → MarianMT LoRA → report → translate (v9, M15)
+
+On IIT Bombay English–Hindi (`sources/iitb-en-hi-raw`), opus-mt-en-hi pulled.
+
+| # | Screen | The person… | Behind it |
+|---|---|---|---|
+| 1 | SCR-02 → drawer | clicks *Start pipeline*, picks *Parallel text* and the folder; sets English → Hindi, *Use the file's own split* (column `split`), *Sample* 50,000 training pairs, seed 17; checks the 5-pair preview; *Start* | `POST /pipelines/preview`, `POST /jobs` (`kind: pipeline`) |
+| 2 | SCR-04 → SCR-03 | watches ingest, clean_text and split; opens the version: 50,000 / 520 / 2,507 pairs, the rejections by reason | the job's stream; `GET /versions/{id}` |
+| 3 | SCR-03 → drawer → SCR-09 | clicks *Train a model…*, picks *Translation fine-tune (MarianMT LoRA)*; keeps rank 16, 1 epoch; reads "about 5 min, VRAM 2.7 GB"; *Start* | `POST /jobs/validate`, `POST /jobs` (`seq2seq`) |
+| 4 | SCR-04 | watches the validation loss fall below the base's dashed line; the report job is queued when it ends | `GET /jobs/{id}/stream`, `/history` |
+| 5 | SCR-11 | opens the adapter; reads the report: BLEU 10.8 → 12.0, "clearly better", the interval, the examples | `GET …/reports?kind=translate_compare` |
+| 6 | SCR-03 → drawer → SCR-11 | trains *Seq2seq from scratch* on the same version (about 18 min); *Add a system…* puts it in the report: "Scratch against pretrained" (EVAL-1.4) | the scratch run; the report job |
+| 7 | SCR-11 → SCR-12 | clicks *Translate with this adapter*, types an English sentence, gets the Hindi in under a second; *Try Better* resends with NLLB (about 10 s) | `POST /chat` (`mode: translate`) |
+
+### Flow 11: translating in chat, manual and *Auto* (v9, M15; UI-1.1)
+
+| # | Screen | The person… | Behind it |
+|---|---|---|---|
+| 1 | SCR-12 | picks *Translate*, pastes a Hindi paragraph; *From* shows "Hindi (detected)"; picks *To* English, *Fast*; the translation appears sentence by sentence in about a second | `inference`'s `/translate` |
+| 2 | SCR-12 | picks *To* Kannada; the line "Fast translates to and from English only. *Use Better*" appears; clicks it; sees "Loading NLLB-200…", then the Kannada | the `translate` job (Addendum A) |
+| 3 | SCR-12 | switches to *Auto* and types "translate 'where is the station?' into Hindi"; the route line says "Auto → Translate (English → Hindi, Fast)" | the router's `translator` hand-off |
+| 4 | SCR-12 | types "translate this" alone; gets "What should I translate, and into which language?" with three chips | `details.asked` |
+| 5 | SCR-12 | picks *Caption*, drops a photo; reads Florence-2's caption; *Ask about it in Auto* | `mode: caption` |
+| 6 | SCR-09 → SCR-12 | starts a training run, comes back and asks *Better* for a translation; gets "The GPU is in use by job_… Try *Fast*"; *Fast* answers | `gpu_busy`; *Fast* in `inference` |
+
 ## 6. Open points for the owner
 
 1. **Finding jobs in phase 1.** SCR-07 is tagged phase 2 (RUN-1.1, RUN-1.2), but phase 1 already has job states, cancel and retry (CL-04). Without SCR-07 a past job is reached only from a version's "creating job" link or the shell's active-job indicator. Two options:
@@ -848,6 +968,14 @@ On coco10k's split version (`ds_…`, about 7,900 accepted train rows with Flore
 
    **Decided 2026-12-04 by the owner: the recommended option in each of (a) to (f)** ("Approved"). *Import LoRA…* on `/models`, SCR-09 only counting; the latest samples with a step slider; the validation loss the main chart, the training loss smaller and labelled noisy; generation settings behind *Settings…*; *Images* renamed *Search images*; straight to hi-fi in the order SCR-12, SCR-04, then the sheet.
 
+12. **M15's additions (v9).**
+   - **(a) Seven chat modes.** *Recommended:* all seven as segments at 1,280 px and wider, collapsing into one menu (showing the current mode) at 1,024 px. The alternative groups *Generate*, *Translate* and *Caption* under a *More* segment at every width, which hides them.
+   - **(b) Hindi↔Kannada with *Fast*.** *Recommended:* a line offering *Use Better*, sending with NLLB after one click. The alternatives are to switch to *Better* silently, which hides a 10 s wait, or to refuse.
+   - **(c) The detected source language.** *Recommended:* shown as "Hindi (detected)" with a menu to override. The alternative asks for *From* every time.
+   - **(d) Wide tables.** *Recommended:* column priorities hidden below 1,440 px, shown in the row drawer and a *Columns* menu. The alternative is horizontal scrolling, which hides the row's actions at 1,280.
+   - **(e) The translation report's examples.** *Recommended:* the differing words underlined in each system's line, so the difference does not rely on colour. The alternative shows the lines plain.
+   - **(f) Gate 2.** *Recommended:* straight to hi-fi, as for M13 and M14: `SCR-12translate_v1.html` first (*Translate*, *Caption*, *Auto*'s hand-off, all states), then one sheet `M15-sheets_v1.html` for the drawer, SCR-03's pairs, SCR-09, SCR-04 and SCR-11's report and rows, with the polish. Each shows all its states in both themes. The alternative is low-fi first for each.
+
 ## Revision history
 
 | Version | Date | Changes |
@@ -860,3 +988,4 @@ On coco10k's split version (`ds_…`, about 7,900 accepted train rows with Flore
 | v4 | 2026-11-24 | Tabular transforms (M11b, DATA-7.1–7.5; kickoff K8, ADR-0019 Addendum B rules 32–33): SCR-15, the transform editor at `/versions/:version_id/transform` (operations list generated from the stage's schema, column fields per step, the resulting schema, a 50-row preview from the stage's own code, *Run*), with its states; SCR-03's *Columns* tab for any tabular version (kind, role, encoding, missing, distinct, distribution) and its *Transform…* / *Edit the transform…* action, always opening on the raw version; the inventory row and navigation map; the screens the new stage touches without a new region; Flow 6, the wine demo; open point 6 (a)–(e). Approved by the owner the same day, with the recommended option in each of point 6's choices. **Amended the same day** at the owner's request (MILESTONES.md M11b scope, `3c9e48e`): the *Start pipeline* drawer, type first (the type before the stages, only its stages in its order, the stop, `transform` reachable, `dataset_type` always sent); the inventory's SCR-02 row; Flow 1 step 1; open point 7 (a)–(d). The amendment approved by the owner the same day, with the recommended option in each of point 7's choices |
 | v7 | 2026-12-01 | Phase 3, M13 (LLM-3.1, LLM-3.2, LLM-4.1, LABEL-1.6, LABEL-1.7; ADR-0025): §3d with SCR-12's *Auto* mode, attached image, route line, fallbacks and tool results; SCR-03's refined captions; SCR-06's caption comparison; open point 10 (a)–(e). Approved by the owner the same day, with the recommended option in each of point 10's choices |
 | v8 | 2026-12-04 | Phase 4, M14 (IMG-1.1–1.4, REG-1.3; ADR-0026, ADR-0027, ADR-0015 Addendum B; kickoff K13): §3e with SCR-12's *Generate* mode and *Auto*'s hand-off (*Images* renamed *Search images*), the drawer's *Image LoRA (SD 1.5)* and SCR-09's form with *This laptop* or *Kaggle/Colab bundle*, SCR-04's fine-tuning view and the export and import jobs, SCR-11's adapters, before/after report, *Import LoRA…* and dependants; the inventory rows of SCR-04, SCR-09, SCR-11 and SCR-12; Flows 8 and 9; open point 11 (a)–(f). Approved by the owner the same day, with the recommended option in each of point 11's choices |
+| v9 | 2026-12-11 | Phase 5, M15 (TRANS-1.1, TRANS-1.2, DATA-5.4, EVAL-1.4, UI-1.1, REG-1.3; ADR-0028 and Addendum A, ADR-0025 Addendum A; kickoff K10, K12, K13): §3f with SCR-12's *Translate* (Fast and Better engines, detection, Hindi↔Kannada, adapters) and *Caption*, *Auto*'s translator hand-off and asking back; *Parallel text* in the drawer and on SCR-02 and SCR-03; the drawer's two seq2seq kinds and SCR-09's forms; SCR-04's seq2seq run, NLLB job and report job; SCR-11's translation versions, the comparison report and the downloaded translators; the polish (charts, wide tables, contrast); the inventory rows; Flows 10 and 11; open point 12 (a)–(f). For Gate 1 review |
