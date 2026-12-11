@@ -250,7 +250,7 @@ services:
               count: 1
               capabilities: [gpu]
     networks: [default, llm]  # ADR-0025 rule 17: the refine stage drives ollama under its lease
-    mem_limit: 2650m  # M13 (ADR-0025 rule 23): 100 MiB to inference; peaks 2.08 GiB (phase-2 acceptance), 2.2 GB labelling
+    mem_limit: 2400m  # M15 (ADR-0028 rule 8, the owner, 2026-12-11): 250 MiB to inference; S-17 LoRA 2.17 GB, labelling 2.2 GB
 
   inference:
     # REG-1.4, ADR-0016: holds at most one model and serves the API's /predict. The
@@ -279,7 +279,7 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
-    mem_limit: 1550m  # M13 (ADR-0025 rule 23): 1,257 MiB with Florence-2, image search and RAG used; the sum stays 9,024 MiB
+    mem_limit: 1800m  # M15 (ADR-0028 rule 8): Florence-2's caption step needs ~1.6 GB + swap (MarianMT +35 MiB); under investigation; sum 9,024 MiB
     restart: unless-stopped
     networks: [default, llm]  # ADR-0021 rule 1: reaches ollama, as worker-gpu does
 
