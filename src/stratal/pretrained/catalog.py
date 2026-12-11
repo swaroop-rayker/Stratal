@@ -454,6 +454,50 @@ CATALOG = _catalog(
             ModelFile("vocab.json", 2344546, git_oid="42869da793c3d8e5d340d44ccc6c25a897934e25"),
         ),
     ),
+    # Evaluated in spike S-17b at the owner's request (2026-12-11): direct translation
+    # between any two of its 200 languages, LoRA and QLoRA. Not served until the owner
+    # decides after S-17b; ADR-0028's directions use MarianMT. Pinned under ADR-0009
+    # Addendum A: main holds only pickle.
+    PretrainedModel(
+        name="nllb-200-distilled-600m",
+        repo_id="facebook/nllb-200-distilled-600M",
+        revision="a3e77be725cf30383f1faeb8d2f0b0ea98ac554e",
+        role="translator",
+        display="NLLB-200 distilled 600M",
+        licence="CC-BY-NC-4.0",
+        purpose=(
+            "Direct translation between any two of 200 languages, under evaluation in S-17b"
+            " (TRANS-1.1, TRANS-1.2); non-commercial licence; refs/pr/45"
+        ),
+        files=(
+            ModelFile("README.md", 7667, git_oid="489890f6973db2448e698120b132fc8e2fcfb304"),
+            ModelFile("config.json", 846, git_oid="91ba54326eccfdb17a06a7d110df3d71f39b84b8"),
+            ModelFile(
+                "generation_config.json", 189, git_oid="4c6d168201607a22255bee55a6ed092b0e3ed7a1"
+            ),
+            ModelFile(
+                "model.safetensors",
+                2460355912,
+                sha256="5e1b5a7011b5663bc5144ea66807a07cc56cc818cb7ac57ff1dd44fb4e2e2667",
+            ),
+            ModelFile(
+                "sentencepiece.bpe.model",
+                4852054,
+                sha256="14bb8dfb35c0ffdea7bc01e56cea38b9e3d5efcdcb9c251d6b40538e1aab555a",
+            ),
+            ModelFile(
+                "special_tokens_map.json", 3548, git_oid="02fba84e401dd2017999a39cac2c1278591c3a03"
+            ),
+            ModelFile(
+                "tokenizer.json",
+                17331176,
+                sha256="e316b82de11d0f951f370943b3c438311629547285129b0b81dadabd01bca665",
+            ),
+            ModelFile(
+                "tokenizer_config.json", 564, git_oid="742aa330eae62f661fe28ff3fdd1d216d1481294"
+            ),
+        ),
+    ),
 )
 
 
