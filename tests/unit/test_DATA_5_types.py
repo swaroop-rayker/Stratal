@@ -85,7 +85,15 @@ def test_DATA_5_2_labelled_text_rows_validate_against_their_schema() -> None:
 def test_DATA_5_5_each_type_declares_families_and_default_metrics() -> None:
     corpora = {"text_corpus", "instruction_pairs"}  # M12 (DATA-5.3): no model built on them here
     assert (
-        set(TYPE_INFO) == {"image_caption", "labelled_images", "tabular", "labelled_text"} | corpora
+        set(TYPE_INFO)
+        == {
+            "image_caption",
+            "labelled_images",
+            "tabular",
+            "labelled_text",
+            "parallel_text",  # M15 (DATA-5.4): BLEU and chrF; trained by its own seq2seq runs
+        }
+        | corpora
     )
     for info in TYPE_INFO.values():
         if info.name in corpora:  # judged by hit@k (LLM-2.2); pairs fine-tune in M13

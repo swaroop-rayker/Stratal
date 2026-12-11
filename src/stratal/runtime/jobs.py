@@ -91,6 +91,7 @@ class PipelineRequest(BaseModel):
             "labelled_text",
             "text_corpus",
             "instruction_pairs",
+            "parallel_text",
         ]
         | None
     ) = Field(
@@ -101,7 +102,9 @@ class PipelineRequest(BaseModel):
         "stages.ingest.table.target required), transform (only with "
         "stages.transform.operations, on the raw version), clean_table, split. "
         "'labelled_text': ingest "
-        "(JSONL or TXT), clean_text, split, tokenize. Null: the type of 'from_version' if it "
+        "(JSONL or TXT), clean_text, split, tokenize. 'parallel_text': ingest (sentence pairs, "
+        "stages.ingest.pairs_text.source_lang and target_lang required), clean_text, split "
+        "(DATA-5.4). Null: the type of 'from_version' if it "
         "has one, else image_caption.",
     )
 
@@ -252,6 +255,7 @@ _INGEST_KIND: dict[str, str | None] = {
     "labelled_text": "text",
     "text_corpus": "corpus",
     "instruction_pairs": "pairs",
+    "parallel_text": "pairs_text",
 }
 """The ingest field each dataset type needs set (and every other type leaves unset)."""
 

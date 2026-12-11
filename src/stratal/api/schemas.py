@@ -239,7 +239,9 @@ class VersionList(_Model):
 class Dataset(_Model):
     slug: str
     display_name: str | None
-    modality: Literal["image", "tabular", "text", "text corpus", "instruction pairs"]
+    modality: Literal[
+        "image", "tabular", "text", "text corpus", "instruction pairs", "parallel text"
+    ]
     """M12 (SCREENS.md v5): a corpus's dataset reads *text corpus* or *instruction pairs*."""
     source_uri: str | None
     created_at: str

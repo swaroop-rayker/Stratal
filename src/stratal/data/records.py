@@ -31,14 +31,18 @@ TEXT_CORPUS = "text_corpus"
 """Documents for retrieval, one row per file; chunked and indexed (DATA-5.3, ADR-0022)."""
 INSTRUCTION_PAIRS = "instruction_pairs"
 """Instruction, optional input, output (DATA-5.3); M13's QLoRA data."""
-RECORD_TYPES = (TABULAR, LABELLED_TEXT, INSTRUCTION_PAIRS)
+PARALLEL_TEXT = "parallel_text"
+"""Sentence pairs in two languages, for translation (DATA-5.4, ADR-0028 rules 9 to 13)."""
+RECORD_TYPES = (TABULAR, LABELLED_TEXT, INSTRUCTION_PAIRS, PARALLEL_TEXT)
 """Dataset types whose rows are records rather than files, and which a split divides."""
-TEXT_TYPES = (LABELLED_TEXT, TEXT_CORPUS, INSTRUCTION_PAIRS)
+TEXT_TYPES = (LABELLED_TEXT, TEXT_CORPUS, INSTRUCTION_PAIRS, PARALLEL_TEXT)
 """Dataset types whose rows carry a ``text``."""
 
 META_TABLE_SCHEMA = "stratal.table_schema"
 META_VOCAB = "stratal.vocab"
-INHERITED_METADATA = (META_TABLE_SCHEMA, META_VOCAB)
+META_LANGUAGES = "stratal.languages"
+"""A parallel-text version's pair of languages, "en>hi" (DATA-5.4, ADR-0028 rule 9)."""
+INHERITED_METADATA = (META_TABLE_SCHEMA, META_VOCAB, META_LANGUAGES)
 """Metadata a stage that keeps the rows passes on to the version it makes."""
 
 Task = Literal["classification", "regression"]

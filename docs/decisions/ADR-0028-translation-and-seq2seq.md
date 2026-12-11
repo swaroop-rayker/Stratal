@@ -280,6 +280,22 @@ The model pins are [ADR-0009 Addendum A](ADR-0009-florence-2-native-transformers
     - the chart change;
     - the screens.
 
+## As built (in progress)
+
+Decided by the owner on 2026-12-11 ("Yes, as proposed"), before part 1 was written:
+
+- **Rule 13, sampling at ingest, not in the split.**
+  - Why: the approved mockup (`M15-sheets_v1.html`, frame A) put *Sample* in the ingest form's *Advanced*. And sending all 1.66 M IITB pairs through `clean_text` and the split risks memory: the split already peaks at 1,879 of `worker-cpu`'s 1,900 MiB on 2 M rows (E-027).
+  - How: `pairs_text.sample_train` and `sample_seed` draw the training pairs at ingest, from those that pass rule 10's checks, so the sample is of usable pairs. Validation and test pairs are all kept. The file is streamed twice.
+  - What is not made: no full `iitb-en-hi` version. A bigger sample is another ingest.
+- **Rule 12, a source's own split.**
+  - How: with `pairs_text.own_split`, each pair carries the split its file's name gives (`train…`, `validation…` or `dev…`, `test…`) in its record (`own_split`). The split stage then keeps those splits: `_own_splits` in `split_stage.py`, a branch before `assign_splits`, which is not called. Carry-over does not apply.
+  - Error cases: a version where only some pairs carry a split, or a group whose pairs come from two splits, is refused.
+  - Your DATA-4 units are unchanged.
+- **Where the languages live.** The language pair is manifest metadata, `stratal.languages` = `en>hi`, set at ingest and inherited by every later stage. `clean_text` reads it to check the scripts. Earlier versions have no such key, so their IDs are unchanged.
+- **The pair checks.** `clean_text` gains a `pairs` setting (`PairChecks`: ratio 3, script share 0.5, 1,000 characters a side), which the parallel-text type turns on. It is written into the config only when set, so earlier versions keep their IDs. The reasons are `empty_side`, `too_long`, `length_ratio` and `script_mismatch`; duplicates are the usual `exact_duplicate`.
+- **What a pair row holds.** `record` holds `{"source", "target", "own_split"?}`. `text` is the two sides on two lines, which search and dedupe read.
+
 ## SPEC changes (entered 2026-12-11)
 
 | ID | Where | Change |

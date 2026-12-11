@@ -32,6 +32,7 @@ from stratal.data.record_clean import CleanTableConfig, CleanTextConfig, run_cle
 from stratal.data.records import (
     INSTRUCTION_PAIRS,
     LABELLED_TEXT,
+    PARALLEL_TEXT,
     TABULAR,
     TEXT_CORPUS,
     schema_hash,
@@ -99,6 +100,7 @@ PIPELINE_ORDERS: dict[str, tuple[str, ...]] = {
     # DATA-5.3, ADR-0022: a corpus is chunked and indexed for retrieval, not split.
     TEXT_CORPUS: ("ingest", "clean_text", "chunk", "index"),
     INSTRUCTION_PAIRS: ("ingest", "clean_text", "split"),
+    PARALLEL_TEXT: ("ingest", "clean_text", "split"),
 }
 """Each dataset type's stages, in order (DATA-5.2)."""
 TYPE_DEFAULTS: dict[str, dict[str, dict[str, Any]]] = {
@@ -127,6 +129,12 @@ TYPE_DEFAULTS: dict[str, dict[str, dict[str, Any]]] = {
     INSTRUCTION_PAIRS: {
         "ingest": {"pairs": {}},
         "clean_text": {"max_chars": 20_000},
+        "split": {"stratum_keys": [], "leakage_distance": 0},
+    },
+    # DATA-5.4, ADR-0028 rules 9 and 10: the languages come with the request's ingest.
+    PARALLEL_TEXT: {
+        "ingest": {"pairs_text": {}},
+        "clean_text": {"max_chars": 2_100, "pairs": {}},
         "split": {"stratum_keys": [], "leakage_distance": 0},
     },
 }
@@ -193,6 +201,7 @@ MODALITIES: dict[str | None, str] = {
     LABELLED_TEXT: "text",
     TEXT_CORPUS: "text corpus",
     INSTRUCTION_PAIRS: "instruction pairs",
+    PARALLEL_TEXT: "parallel text",
 }
 """A dataset's modality by type; anything else is images."""
 
