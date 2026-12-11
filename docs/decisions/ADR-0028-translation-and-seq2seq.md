@@ -311,3 +311,72 @@ The model pins are [ADR-0009 Addendum A](ADR-0009-florence-2-native-transformers
 - **EVAL-1.4's lesson is in the numbers:** about 1 BLEU from scratch against 11 to 12 pretrained, on the same pairs.
 - **The parallel-text type** can be extended to other languages by script ranges and catalog entries, not code paths.
 - **`uv.lock` changes**, and the `worker-gpu` image's rebuild downloads about 3 GB.
+
+## Addendum A: NLLB-200 as a second translator, run as a short GPU job (2026-12-11, proposed)
+
+**For** TRANS-1.1, UI-1.1, and the owner's choice after [S-17b](../spikes/S-17b-nllb.md) ("Add as GPU job", 2026-12-11). It amends K2 and rule 1. MarianMT stays as approved: the default, the fast path in `inference`, and TRANS-1.2's base.
+
+**Context.**
+- **Quality:** NLLB-200-distilled-600M translates about twice as well as MarianMT on the same 500 IITB pairs (en→hi BLEU 23.55 against 10.84), and it translates directly between Hindi and Kannada.
+- **Size:** it needs 2.06 GB of VRAM and 1.93 GB of host memory, and loads in 9.4 s. That is more than `inference`'s whole 1,550 MiB, but 73 % of `worker-gpu`'s 2,650 MiB.
+- **Fine-tuning:** LoRA and QLoRA on IITB made it slightly worse.
+
+**Decision.**
+
+A1. **Two engines in *Translate*:**
+
+| Engine | Directions | Where it runs | Speed |
+|---|---|---|---|
+| *Fast*, the default | MarianMT's four, rule 1 | `inference` | about 0.2 s a sentence |
+| *Better* | NLLB, all six directions among English, Hindi and Kannada, Hindi↔Kannada included | a short GPU job | about 10 s to load, then about 0.4 s a sentence |
+
+- Hindi↔Kannada is offered with *Better* only. With *Fast*, the answer offers *Translate with NLLB* instead of refusing.
+- The engine is stored with the message, and the footer names the model and its licence (CC BY-NC 4.0).
+
+A2. **An NLLB translation is a short GPU job** (as ADR-0026 rule 1):
+- kind `translate`, one stage `translate`, on the GPU queue;
+- under the lease and the 0.85 cap, in one child process that exits when done;
+- weights loaded from the fp32 file as fp16, straight to the card.
+
+The lease estimate is 2.4 GB (S-17b: 2,059 MiB allocated). The job records its VRAM and host-memory peaks (NFR-1, NFR-2).
+
+A3. **Busy:** while another job holds the lease, or waits for the GPU, an NLLB request is refused at once with `gpu_busy` naming that job. It does not queue behind a training run (as ADR-0026 rule 8). *Fast* is offered instead when the direction allows it.
+
+A4. **The language codes** are NLLB's own: `eng_Latn`, `hin_Deva`, `kan_Knda`. The target is forced as the first token (`forced_bos_token_id`). Decoding is deterministic, beam 4 with no sampling (OC-27). Sentence splitting and the 2,000-character limit are rule 4's.
+
+A5. **The chat path** is *Generate*'s (ADR-0026 rule 28):
+- `api` creates the job and streams its progress ("Loading NLLB-200 (fp16)…", the cold start, "Sentence 3 of 5") over the conversation's SSE stream, then the translation;
+- `inference_requests` holds `kind` `translate`, `model` `nllb-200-distilled-600m`, its revision, `cold_start` true, `load_ms` and `total_ms` (NFR-6).
+
+A6. **In *Auto*:**
+- the `translator` route keeps *Fast* for MarianMT's four directions;
+- a Hindi↔Kannada request hands off to the NLLB job, as `image_gen` hands off to *Generate*;
+- the answer names the engine and offers the other where both apply.
+
+A7. **NLLB is not fine-tuned in M15** (S-17b: no gain on IITB). Seq2seq runs (rules 15–24) take MarianMT bases only. NLLB adapters are left to M16's adapters for every model type.
+
+A8. **What is not done:**
+- no fp16 copy of the weights on disk (it would halve the 2.46 GB file and the load; S-17b did not measure it);
+- NLLB is never served in `inference`;
+- no languages beyond English, Hindi and Kannada.
+
+A9. **The acceptance run (K11)** adds one cell: a Hindi→Kannada translation through *Better* in manual mode, and through *Auto*.
+
+**SPEC change, OC-24 amended:**
+- "the supported language pairs" are en↔hi and en↔kn with MarianMT;
+- and all six directions among en, hi and kn with NLLB-600M, Hindi↔Kannada included;
+- TRANS-1.1's own text already names "MarianMT / NLLB-600M distilled".
+
+**Alternatives.**
+
+| Option | Why not |
+|---|---|
+| NLLB in `inference` | About 1 GB more for `inference`, taken from other containers (an ADR-0007 change), for a model used now and then |
+| NLLB replacing MarianMT | TRANS-1.2 fine-tunes MarianMT, and NLLB's LoRA did not improve on IITB; a 10 s cold start on every chat translation |
+| Hindi↔Kannada through English with MarianMT | S-17b: NLLB's direct route does better, and a pivot hides its doubled errors |
+
+**Consequences.**
+- *Translate* has a fast default and a slower, better option.
+- Hindi↔Kannada is possible.
+- A `translate` job joins `generate` as a chat-started GPU job; while training holds the card, only *Fast* answers.
+- The non-commercial licence is shown where NLLB answers.
