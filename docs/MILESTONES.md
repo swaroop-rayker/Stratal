@@ -36,7 +36,7 @@
 | M13 | Router, tools, caption refinement | 3 | L | Merged 2026-12-02: phase 3 accepted, tagged `phase-3`; M14's plan waits for approval |
 | M13b | QLoRA | 3 | M | Done (merged into `main` 2026-12-03; held-out loss 3.587 → 1.945 on dolly15k) |
 | M14 | Text→image and LoRA | 4 | L | Merged 2026-12-09: phase 4 accepted, tagged `phase-4`; ADR-0027 Addendum A (a Colab notebook and a drop folder) accepted the same day for M14b |
-| M14b | Colab notebook and drop folder | 4 | S | In progress (started 2026-12-09; G2, G3, the gate and S-16b done; the owner's OK to merge next) |
+| M14b | Colab notebook and drop folder | 4 | S | Merged 2026-12-11: the Colab notebook and the drop folder (IMG-1.4.AC2); S-16b on a T4 picked up and imported |
 | M15 | Translation, chat UI, polish | 5 | L | Outline |
 
 ## Design gates (run alongside the backend milestones)
@@ -1115,7 +1115,7 @@ ADR-0014 Addendum B stays M13b's (QLoRA).
 - [x] Docs: ARCHITECTURE (the mount, `beat`'s pickup), API.md (the endpoint, `source`), README (the Colab steps), CLAUDE.md's table (`.\imports`) (*2026-12-09, `941062d`; ADR-0027 Addendum A's as-built*)
 - [x] S-16b: one owner run of the notebook on Colab, its result picked up from the drop folder (*2026-12-11: bundle `rr_ac4812cb8c21` on a T4, 788 steps in 586.5 s; picked up by `beat` as `job_0295`, imported as `mv_3fef6e76d53e`, the file in `done\`; `docs/spikes/S-16-remote.md` § S-16b*)
 - [x] The full gate in one run (*2026-12-10, `check.ps1 -Gpu` on `fcbad8a`: format, lint, types, unit 885, ml 92, frontend 293, integration 312, integration (ml) 15, PyTorch 165, GPU 29; all passed in 2 h 15 min, no sleep*)
-- [ ] Owner's OK to merge
+- [x] Owner's OK to merge (*2026-12-11, the owner: "Yes, merge"; merged into `main` with `--no-ff`; not pushed*)
 
 ---
 
