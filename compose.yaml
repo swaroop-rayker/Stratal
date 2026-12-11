@@ -279,7 +279,7 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
-    mem_limit: 1800m  # M15 (ADR-0028 rule 8): Florence-2's caption step needs ~1.6 GB + swap (MarianMT +35 MiB); under investigation; sum 9,024 MiB
+    mem_limit: 1800m  # M15 (ADR-0028 rule 8): Florence-2's first caption adds 860 MiB (S-17c); swap accepted; sum 9,024 MiB
     restart: unless-stopped
     networks: [default, llm]  # ADR-0021 rule 1: reaches ollama, as worker-gpu does
 

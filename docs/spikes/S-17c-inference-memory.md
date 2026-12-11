@@ -5,7 +5,7 @@
 | For | ADR-0028 rule 8 (K5); the owner's "Keep, investigate first" (2026-12-11), after the live check at 1,800 MiB still reached the limit and swapped 343 MiB |
 | Run | 2026-12-11. A one-off container from the `worker-gpu` image with 3,000 MiB and no swap, so nothing is pushed out; the service's steps in one process. torch 2.15.0+cu132, cuDNN 9.26 |
 | Script | `scripts/spikes/s17c_inference_memory.py`; every run is in `S-17c-results.jsonl` |
-| Status | **Reported 2026-12-11.** Almost half of `inference`'s memory is a one-time cost on the first GPU call, which no setting tried here reduces. Translation adds little |
+| Status | **Done 2026-12-11.** The owner chose "Keep 1,800, accept swap" (`inference` stays at 1,800 MiB, no requirement change). Almost half of `inference`'s memory is a one-time cost on the first GPU call, which no setting tried here reduces. Translation adds little |
 
 ## The steps (anonymous memory, no swap)
 
