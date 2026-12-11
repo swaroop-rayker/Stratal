@@ -35,9 +35,9 @@
 - [Transformers documentation: Florence-2](https://huggingface.co/docs/transformers/main/en/model_doc/florence2)
 - [florence-community checkpoints](https://huggingface.co/florence-community)
 
-## Addendum A: a conversion bot's safetensors commit (2026-12-11, proposed)
+## Addendum A: a conversion bot's safetensors commit (2026-12-11, accepted)
 
-**For** TRANS-1.1 and M15's K3 (approved 2026-12-11, "Approved as recommended"); NFR-8. The Florence-2 decision above is unchanged.
+**Accepted by the owner on 2026-12-11, as proposed ("Approve as proposed").** **For** TRANS-1.1 and M15's K3 (approved 2026-12-11, "Approved as recommended"); NFR-8. The Florence-2 decision above is unchanged.
 
 **Context.**
 - **The problem:** Helsinki-NLP's MarianMT repositories hold only `pytorch_model.bin` (pickle), plus `tf_model.h5` and `rust_model.ot`, on their main branch. NFR-8 refuses pickle, so nothing on main can be used.

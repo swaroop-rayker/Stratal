@@ -1,6 +1,6 @@
 # ADR-0028: translation serving, parallel text, seq2seq training and the full chat
 
-**Status:** Proposed, 2026-12-11. It applies the M15 kickoff decisions K2 and K4 to K10, and K12's chart item (approved 2026-12-11, "Approved as recommended"), with the numbers from spike [S-17](../spikes/S-17-translation.md). It also applies K5 as the owner decided it after S-17 ("Build, measure, then decide").
+**Status:** Accepted by the owner on 2026-12-11, as proposed, with OC-24 to OC-27 ("Approve as proposed"). Proposed the same day. It applies the M15 kickoff decisions K2 and K4 to K10, and K12's chart item (approved 2026-12-11, "Approved as recommended"), with the numbers from spike [S-17](../spikes/S-17-translation.md). It also applies K5 as the owner decided it after S-17 ("Build, measure, then decide").
 
 It builds on:
 - [ADR-0006](ADR-0006-gpu-ownership-and-vram-policy.md) and [ADR-0007](ADR-0007-memory-budget.md);
@@ -8,7 +8,7 @@ It builds on:
 - [ADR-0015](ADR-0015-model-registry-and-retention.md) Addendum B (adapters on a pulled base);
 - [ADR-0016](ADR-0016-inference-service.md), [ADR-0019](ADR-0019-tabular-and-text-models.md), [ADR-0022](ADR-0022-corpora-and-retrieval.md), [ADR-0025](ADR-0025-router-and-refinement.md) and [ADR-0026](ADR-0026-image-generation-and-lora.md).
 
-The model pins are [ADR-0009 Addendum A](ADR-0009-florence-2-native-transformers.md#addendum-a-a-conversion-bots-safetensors-commit-2026-12-11-proposed)'s. The router's `translator` route is [ADR-0025 Addendum A](ADR-0025-router-and-refinement.md#addendum-a-the-translator-route-and-manual-caption-2026-12-11-proposed)'s.
+The model pins are [ADR-0009 Addendum A](ADR-0009-florence-2-native-transformers.md#addendum-a-a-conversion-bots-safetensors-commit-2026-12-11-accepted)'s. The router's `translator` route is [ADR-0025 Addendum A](ADR-0025-router-and-refinement.md#addendum-a-the-translator-route-and-manual-caption-2026-12-11-accepted)'s.
 
 ## Context
 
@@ -280,7 +280,7 @@ The model pins are [ADR-0009 Addendum A](ADR-0009-florence-2-native-transformers
     - the chart change;
     - the screens.
 
-## SPEC changes (proposed, entered on acceptance)
+## SPEC changes (entered 2026-12-11)
 
 | ID | Where | Change |
 |---|---|---|

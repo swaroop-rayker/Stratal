@@ -137,9 +137,9 @@ LangGraph 1.2.22 with 24 packages it needs, 10.0 MB in all, resolved to releases
 - `worker-gpu` can reach Ollama: two adapters now share it, with the lease deciding which.
 - Refining coco1k takes about 12 minutes and coco10k under 2 hours at S-11's 0.71 s a caption (estimate), and chat waits meanwhile.
 
-## Addendum A: the translator route and manual *Caption* (2026-12-11, proposed)
+## Addendum A: the translator route and manual *Caption* (2026-12-11, accepted)
 
-**For** UI-1.1, TRANS-1.1 and LLM-3.2 (M15's K10, approved 2026-12-11), with [ADR-0028](ADR-0028-translation-and-seq2seq.md). It amends rule 7's fallback table for `translator`, as ADR-0026 did for `image_gen`. The classifier is unchanged, so LLM-3.1's frozen 47 of 50 stands.
+**Accepted by the owner on 2026-12-11, as proposed ("Approve as proposed").** **For** UI-1.1, TRANS-1.1 and LLM-3.2 (M15's K10, approved 2026-12-11), with [ADR-0028](ADR-0028-translation-and-seq2seq.md). It amends rule 7's fallback table for `translator`, as ADR-0026 did for `image_gen`. The classifier is unchanged, so LLM-3.1's frozen 47 of 50 stands.
 
 1. **`translator` hands off.**
    - `inference` answers the route by calling its own translation (ADR-0028 rules 2–7) and streams the answer.
