@@ -297,10 +297,12 @@ def test_TRANS_1_1_better_streams_progress_then_the_translation(runner: Runner) 
     assert "progress" in names
     meta = events[1][1]
     assert (meta["engine"], meta["model"], meta["source"]) == ("better", NLLB, "hi")
+    assert meta["detected"] is True and meta["display"] == "NLLB-200 distilled 600M"
     answer = dict(events)["answer"]
     assert answer["sentences"] == 2 and len(answer["pairs"]) == 2
     assert any("ಀ" <= c <= "೿" for c in answer["text"]), answer["text"]
     assert answer["licence"] == "CC-BY-NC-4.0" and answer["stopped"] is False
+    assert answer["detected"] is True, "found from the script, though api names the source"
     stored = client.stored(events[0][1]["session_id"])["messages"][1]
     assert stored["content"] == answer["text"]
     record = stored["request"]

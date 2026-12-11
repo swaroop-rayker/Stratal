@@ -110,7 +110,12 @@ def fast_covers(settings: TranslateSettings) -> bool:
 
 
 def _create(
-    text: str, settings: TranslateSettings, session_id: str, enqueue: Enqueue, bus: Bus
+    text: str,
+    settings: TranslateSettings,
+    detected: bool,
+    session_id: str,
+    enqueue: Enqueue,
+    bus: Bus,
 ) -> str:
     with Session(get_engine()) as session, session.begin():
         job, first, _ = job_service.create_translate_job(
@@ -120,6 +125,7 @@ def _create(
             source=settings.source,
             session_id=session_id,
             engine=get_engine(),
+            detected=detected,
         )
         job_id = job.id
     enqueue(first)
@@ -199,7 +205,9 @@ async def follow(
     """Create the job, then stream it until its translation exists or it ends (module
     docstring). ``see`` records each event in the turn that is stored."""
     try:
-        job_id = await run_in_threadpool(_create, text, settings, session_id, enqueue, bus)
+        job_id = await run_in_threadpool(
+            _create, text, settings, detected, session_id, enqueue, bus
+        )
     except StratalError as exc:
         problem = problem_of(exc)
         see("error", problem)
@@ -211,6 +219,7 @@ async def follow(
         "engine": "better",
         "model": model.name,
         "revision": model.revision,
+        "display": model.display,
         "device": "gpu",
         "cold_start": True,
         "source": settings.source,

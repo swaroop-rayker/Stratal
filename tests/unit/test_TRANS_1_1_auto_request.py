@@ -45,7 +45,10 @@ def test_TRANS_1_1_auto_finds_the_text_and_the_direction(
 def test_TRANS_1_1_auto_says_how_the_direction_was_chosen() -> None:
     asked = read_request('Translate "Hello" into Hindi')
     assert isinstance(asked, Wanted)
-    assert asked.how() == "English → Hindi, found from the script; into Hindi, as you asked"
+    assert asked.how() == (
+        "English → Hindi, found from the script; "
+        "translated the quoted text, into Hindi, as you asked"
+    )
     found = read_request("आप कैसे हैं?")
     assert isinstance(found, Wanted)
     assert found.how().endswith("into English, as the text is in Hindi")
@@ -93,7 +96,7 @@ def test_TRANS_1_1_auto_translates_fast_and_says_how() -> None:
     meta, answer, _ = events
     assert (meta["route"], meta["engine"], meta["detected"]) == ("translator", "fast", True)
     assert answer["text"] == "GOOD NIGHT" and answer["target"] == "hi"
-    assert answer["how"] == "English → Hindi, found from the script; into Hindi, as you asked"
+    assert answer["how"].endswith("translated the quoted text, into Hindi, as you asked")
 
 
 def test_TRANS_1_1_auto_hands_hindi_to_kannada_to_better() -> None:
@@ -112,7 +115,8 @@ def test_TRANS_1_1_auto_hands_hindi_to_kannada_to_better() -> None:
             "text": "आप कैसे हैं?",
             "source": "hi",
             "target": "kn",
-            "how": "Hindi → Kannada, found from the script; into Kannada, as you asked",
+            "how": "Hindi → Kannada, found from the script; translated the text after the colon, "
+            "into Kannada, as you asked",
         }
     ]
     assert called == []

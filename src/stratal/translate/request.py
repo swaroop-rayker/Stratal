@@ -65,15 +65,19 @@ class Wanted:
     target: str
     target_named: bool
     """True when the request named the language; False when English was assumed."""
+    part: str = "your message"
+    """What was taken as the text: "the quoted text", "the text after the colon"…"""
 
     def how(self) -> str:
-        """How the direction was chosen, for the answer (ADR-0025 Addendum A rule 1)."""
+        """How the direction was chosen, and what was translated, for the answer (ADR-0025
+        Addendum A rule 1; the mockup's "Translated the quoted text, into Hindi…")."""
         into = (
             f"into {NAMES[self.target]}, as you asked"
             if self.target_named
             else f"into English, as the text is in {NAMES[self.source]}"
         )
-        return f"{NAMES[self.source]} → {NAMES[self.target]}, found from the script; {into}"
+        way = f"{NAMES[self.source]} → {NAMES[self.target]}, found from the script"
+        return f"{way}; translated {self.part}, {into}"
 
 
 @dataclass(frozen=True)
@@ -93,19 +97,20 @@ def _target(question: str) -> str | None:
     return None if own is None else _OWN_NAMES[own.group(0)]
 
 
-def _marked(question: str) -> str | None:
+def _marked(question: str) -> tuple[str, str] | None:
+    """The text marked out, and how it was marked."""
     quoted = _QUOTED.search(question)
     if quoted is not None:
-        return next(g for g in quoted.groups() if g).strip()
+        return next(g for g in quoted.groups() if g).strip(), "the quoted text"
     if ":" in question:
         # "Translate: … into Kannada": the language named after the text is not part of it
         after = _NAMED.sub(" ", question.split(":", 1)[1]).strip(" ,;")
         if after:
-            return re.sub(r"[ \t]+", " ", after)
+            return re.sub(r"[ \t]+", " ", after), "the text after the colon"
     for pattern in _PATTERNS:
         found = pattern.match(question)
         if found is not None and found.group("text").strip().lower() not in _VAGUE:
-            return found.group("text").strip()
+            return found.group("text").strip(), f"“{found.group('text').strip()}”"
     return None
 
 
@@ -124,7 +129,8 @@ def _language(text: str) -> str | None:
 def read_request(question: str) -> Wanted | AskBack:
     """Rules 2 and 3: the text and the direction, or why the answer must ask back."""
     target = _target(question)
-    text = _marked(question)
+    marked = _marked(question)
+    text, part = marked if marked is not None else (None, "your message")
     if text is None:
         rest = _without_instruction(question)
         if _language(rest) not in (None, "en"):
@@ -135,7 +141,7 @@ def read_request(question: str) -> Wanted | AskBack:
     if target is None:
         if source == "en":
             return AskBack(text, None)
-        return Wanted(text, source, "en", target_named=False)
+        return Wanted(text, source, "en", target_named=False, part=part)
     if target == source:
         return AskBack(text, None)
-    return Wanted(text, source, target, target_named=True)
+    return Wanted(text, source, target, target_named=True, part=part)

@@ -1591,8 +1591,11 @@ def create_translate_job(
     source: str | None = None,
     session_id: str | None = None,
     engine: Any = None,
+    detected: bool | None = None,
 ) -> tuple[Job, Enqueue, Any]:
     """A ``translate`` job: one text translated by NLLB-200 (ADR-0028 Addendum A2, A4).
+    ``detected`` says the source was found from the script by the caller, which then names
+    it; by default it is True exactly when no source is given.
     Refused before anything is written when the text is empty or too long, the direction
     is not one of the six, NLLB is not pulled, or another GPU job is in the way (A3)."""
     from stratal.core.errors import GpuBusy, ModelNotPulled
@@ -1603,7 +1606,7 @@ def create_translate_job(
     from stratal.translate.pairs import NLLB, NLLB_CODES, check_text, detect_language
 
     text = check_text(text)
-    detected = source is None
+    detected = source is None if detected is None else detected
     source = detect_language(text) if source is None else source
     if source == target or source not in NLLB_CODES or target not in NLLB_CODES:
         raise ValidationFailed(
