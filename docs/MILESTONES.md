@@ -1172,7 +1172,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [x] S-17 reported, stop rules checked (*2026-12-11, [`docs/spikes/S-17-translation.md`](spikes/S-17-translation.md), `d33b0a8`: LoRA r16 BLEU 10.85 → 11.95 in 5.4 min and 2.5 GB, so K8 stands; scratch 1.12; serving borderline (about 90 % of `inference`), K5 decided by the owner: build, measure, then decide*)
 - [ ] K5's measurement: the real `inference` with MarianMT in it, its peak under 1,450 MiB, else an ADR-0007 table to the owner
 - [x] ADR-0028, the ADR-0009 note and the ADR-0025 note accepted; SPEC's language-pair question closed (*2026-12-11: the language pairs with the plan (K2); the ADR and both addenda "Approve as proposed", OC-24 to OC-27 entered*)
-- [ ] Downloads, each asked first: the four MarianMT models, `sentencepiece`, IITB English–Hindi, OPUS-100 `en-kn` test
+- [ ] Downloads, each asked first: the four MarianMT models, `sentencepiece`, IITB English–Hindi, OPUS-100 `en-kn` test (*2026-12-11: the models (`644abf1`), NLLB-600M (`3c36c32`) and both corpora done; `sentencepiece` only in throwaway spike containers, its image rebuild (about 3 GB) still to ask*)
 - [ ] Owner units: stubs, contracts, strict expected-failure tests and fakes; then written (by the owner, unless the owner hands them over) and reviewed
 - [ ] G1 (SCREENS.md v9), G2 (hi-fi sheets) and G3 approved
 - [ ] `test_DATA_5_4_*`: empty and mismatched pairs rejected (AC1), ratio and script checks
