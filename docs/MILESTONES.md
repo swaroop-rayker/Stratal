@@ -1126,7 +1126,7 @@ ADR-0014 Addendum B stays M13b's (QLoRA).
 | Status | **Approved by the owner on 2026-12-11** ("Approved as recommended"): K1 to K14 as below, the four downloads (each asked again right before it happens). The draft was `docs/drafts/M15-kickoff-plan-v1.md` (not in git). M15 runs on `m15-translation-chat`, from `main` b55fb5a |
 | Done when (SPEC §2) | All 4 model types reachable from chat (manual + auto mode) |
 | Requirements | TRANS-1.1, UI-1.1 (P0; UI-1.1's test owed since phase 3, CL-20); TRANS-1.2, DATA-5.4, EVAL-1.4 (P1); REG-1.3 for the MarianMT adapter. NFR-1, NFR-2 and NFR-4 measured in the acceptance run |
-| Owner units 👤 | `translate_batches` (TRANS-1.1), `train_seq2seq_lora_steps` (TRANS-1.2), `CrossAttention` and `TinySeq2Seq.forward` (EVAL-1.4), `compare_translations` (TRANS-1.2, EVAL-1.4). Not answered at the kickoff, so they stay the owner's until the owner says otherwise. Stubs, contracts, strict expected-failure tests and fakes come first (ADR-0012) |
+| Owner units 👤 | `translate_batches` (TRANS-1.1), `train_seq2seq_lora_steps` (TRANS-1.2), `CrossAttention` and `TinySeq2Seq.forward` (EVAL-1.4), `compare_translations` (TRANS-1.2, EVAL-1.4). Not answered at the kickoff; handed to the agent on 2026-12-11 ("You write them"), as in M14. Stubs, contracts, strict expected-failure tests and fakes still come first (ADR-0012) |
 
 ### Decisions (approved 2026-12-11)
 
@@ -1173,7 +1173,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [ ] K5's measurement: the real `inference` with MarianMT in it, its peak under 1,450 MiB, else an ADR-0007 table to the owner
 - [x] ADR-0028, the ADR-0009 note and the ADR-0025 note accepted; SPEC's language-pair question closed (*2026-12-11: the language pairs with the plan (K2); the ADR and both addenda "Approve as proposed", OC-24 to OC-27 entered*)
 - [ ] Downloads, each asked first: the four MarianMT models, `sentencepiece`, IITB English–Hindi, OPUS-100 `en-kn` test (*2026-12-11: the models (`644abf1`), NLLB-600M (`3c36c32`) and both corpora done; `sentencepiece` only in throwaway spike containers, its image rebuild (about 3 GB) still to ask*)
-- [ ] Owner units: stubs, contracts, strict expected-failure tests and fakes; then written (by the owner, unless the owner hands them over) and reviewed
+- [ ] Owner units: stubs, contracts, strict expected-failure tests and fakes; then written (handed to the agent on 2026-12-11, "You write them") and explained on request
 - [ ] G1 (SCREENS.md v9), G2 (hi-fi sheets) and G3 approved (*G1 approved 2026-12-11, `760daa6` and the record, "Approved", the recommended option in each of open point 12's choices; G2 approved 2026-12-11: `SCR-12translate_v1.html` and `M15-sheets_v1.html`; G3 to come*)
 - [ ] `test_DATA_5_4_*`: empty and mismatched pairs rejected (AC1), ratio and script checks
 - [ ] `test_TRANS_1_1_*`: every supported pair translates (AC1), served within NFR-1
