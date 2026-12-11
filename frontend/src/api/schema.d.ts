@@ -1923,6 +1923,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bundles/{remote_run_id}/colab.ipynb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Colab Notebook
+         * @description A Colab notebook for this bundle, made on request (IMG-1.4.AC2, ADR-0027 Addendum A1):
+         *     *Run all* checks the GPU, finds the zip in My Drive or asks for it, checks its hash,
+         *     trains with the bundle's ``run.py`` and downloads ``<id>-output.zip``. ``404`` once the
+         *     purge deleted the bundle's zip.
+         */
+        get: operations["colab_notebook_api_v1_bundles__remote_run_id__colab_ipynb_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bundles/{remote_run_id}/import": {
         parameters: {
             query?: never;
@@ -3316,6 +3339,19 @@ export interface components {
              * @default 7.5
              */
             guidance: number;
+        };
+        /** ImportProgress */
+        ImportProgress: {
+            /** Job Id */
+            job_id: string;
+            /** Source */
+            source: string;
+            /** Dropped */
+            dropped: string | null;
+            /** Step */
+            step: number | null;
+            /** Total */
+            total: number | null;
         };
         /** IndexChoice */
         IndexChoice: {
@@ -5120,6 +5156,8 @@ export interface components {
         RemoteRunList: {
             /** Items */
             items: components["schemas"]["RemoteRunView"][];
+            /** Drop Folder */
+            drop_folder: string;
         };
         /** RemoteRunView */
         RemoteRunView: {
@@ -5162,6 +5200,7 @@ export interface components {
             created_at: string;
             /** Imported At */
             imported_at: string | null;
+            importing?: components["schemas"]["ImportProgress"] | null;
         };
         /** RemovedReason */
         RemovedReason: {
@@ -10074,6 +10113,37 @@ export interface operations {
                 };
                 content: {
                     "application/zip": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    colab_notebook_api_v1_bundles__remote_run_id__colab_ipynb_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                remote_run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ipynb+json": unknown;
                 };
             };
             /** @description Validation Error */

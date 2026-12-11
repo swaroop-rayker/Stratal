@@ -374,6 +374,7 @@ retention:
   - `IMG-1.3.AC1` comparison report generated.
 - **IMG-1.4** `[P1][4]` Remote offload: export a job + dataset bundle for Kaggle/Colab, and import the resulting LoRA back.
   - `IMG-1.4.AC1` round trip works end to end.
+  - `⚑ CL-21` `IMG-1.4.AC2` `[P2]` For Colab, a bundle comes with a notebook that runs every step after *Run all*, and a result saved into the drop folder is imported without the upload dialog; Stratal holds no credential.
 
 ### Module TRANS — Translation
 
@@ -858,6 +859,7 @@ Every difference from the input. All entries were approved by the owner on 2026-
 | CL-18 | NFR-2 | (no acceptance criterion for training) | `NFR-2.AC2` to `AC4`: the train stage streams tables and texts (owner-implemented) | Accepted 2026-11-28. A 2-million-row table could not be trained: the stage loaded and encoded every row first. E-024 to E-026 fixed the same flaw elsewhere. [ADR-0023](decisions/ADR-0023-streaming-training.md) |
 | CL-19 | DATA-3, RUN-1, REG-1, REG-3 (new), LLM-1, UI-1.1 | (no way to delete data; versions listed flat; chats in Today and Earlier; one LLM, not choosable; downloaded models not shown) | DATA-3.6, DATA-3.7, RUN-1.11, REG-1.5, REG-3.1, LLM-1.2 added; UI-1.1's manual LLM choice pulled forward | Accepted 2026-11-29 with the M12c plan: the owner asked to delete datasets, versions, jobs, models and chats, to group versions by run and chats by period, to pick the LLM, and to see the downloaded models. [ADR-0024](decisions/ADR-0024-deleting-data.md) |
 | CL-20 | §2 | (no phase-3 slice of phase-5 items) | §2 *Phase-3 slice of phase-5 items* added: SCR-12 in manual and *Auto* mode | Accepted with M12's decision 9 on 2026-11-27 but not entered then (MILESTONES.md and SCREENS.md cited CL-18 for it); entered 2026-12-01 with [ADR-0025](decisions/ADR-0025-router-and-refinement.md) |
+| CL-21 | IMG-1.4 | (one criterion: the round trip works end to end) | `IMG-1.4.AC2` `[P2]`: a Colab notebook per bundle and a drop-folder import, no credential in Stratal | Accepted 2026-12-09 ("Approved"), after the owner asked for the Colab round trip to be automated and chose option B, and after S-16. [ADR-0027](decisions/ADR-0027-remote-offload-bundles.md) Addendum A; built in M14b |
 
 ## Appendix B — Open clarifications (not yet approved)
 
@@ -887,6 +889,7 @@ These are the agent's interpretations. They do not change any requirement text, 
 | OC-20 | IMG-1.4.AC1's "round trip works end to end" | **Resolved 2026-12-04, accepted by the owner (ADR-0027):** met by (a) an automated round trip: export, the bundle's `run.py` in an isolated process with no network and a tiny random model, import and registration; and (b) one real round trip on Kaggle or Colab by the owner, recorded as S-16. Runs on different GPUs are not expected to give the same weights; NFR-4 (OC-22) applies within one machine | M14 |
 | OC-21 | NFR-7.AC1 and phase 4 | **Resolved 2026-12-04, accepted by the owner (ADR-0026):** NFR-7.AC1 also covers phase 4's local features: generation, LoRA training and the before/after report run with the network disabled. A bundle's remote run (IMG-1.4) is outside it | M14 |
 | OC-22 | NFR-4 for phase 4 | **Resolved 2026-12-04, accepted by the owner (ADR-0026):** generation: the same request (prompt, seed, settings, model, adapter) gives the same image on this machine. LoRA: two runs with the same data, config and seed give final validation losses within 2 % and CLIP-score means within 0.005; the `encode` cache key is the same | M14 |
+| OC-23 | Automating the Colab round trip | **Resolved 2026-12-09, accepted by the owner (ADR-0027 Addendum A):** entered as CL-21, `IMG-1.4.AC2`. Met by Addendum A's tests (the notebook, the drop-folder watcher, the round trip through the folder) and one owner run on Colab (S-16b) | M14b |
 
 ## Appendix C — Requirement counts
 

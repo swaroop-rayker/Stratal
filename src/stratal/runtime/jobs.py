@@ -772,10 +772,18 @@ def create_export_job(session: Session, request: Any) -> tuple[Job, Enqueue, str
     return job, enqueue, remote_run_id
 
 
-def create_import_job(session: Session, remote_run_id: str, upload: str) -> tuple[Job, Enqueue]:
+def create_import_job(
+    session: Session,
+    remote_run_id: str,
+    upload: str,
+    *,
+    source: str = "upload",
+    dropped: str | None = None,
+) -> tuple[Job, Enqueue]:
     """An ``import`` job: one ``lora_import`` stage on the GPU queue, which the smoke test
     needs (IMG-1.4, ADR-0027 rule 11). ``upload`` is the saved zip, relative to the data
-    folder."""
+    folder; ``source`` says whether it was uploaded or picked up from the drop folder
+    (Addendum A3), with the dropped file's name."""
     from stratal.bundles.import_config import ImportStageConfig
     from stratal.db.models import RemoteRun
 
@@ -784,7 +792,9 @@ def create_import_job(session: Session, remote_run_id: str, upload: str) -> tupl
         raise NotFound(
             f"No remote run {remote_run_id!r}.", suggested_action="List them with GET /remote-runs."
         )
-    stage = ImportStageConfig(remote_run_id=remote_run_id, upload=upload).model_dump(mode="json")
+    stage = ImportStageConfig.model_validate(
+        {"remote_run_id": remote_run_id, "upload": upload, "source": source, "dropped": dropped}
+    ).model_dump(mode="json")
     version = session.get(DatasetVersion, row.dataset_version_id)
     dataset = session.get(Dataset, version.dataset_id) if version is not None else None
     job, enqueue = create_job_from_plan(
@@ -795,6 +805,8 @@ def create_import_job(session: Session, remote_run_id: str, upload: str) -> tupl
             "dataset": dataset.slug if dataset is not None else None,
             "remote_run_id": remote_run_id,
             "dataset_version": row.dataset_version_id,
+            "source": source,
+            "dropped": dropped,
         },
         plan=[("lora_import", stage)],
         dataset_id=version.dataset_id if version is not None else None,

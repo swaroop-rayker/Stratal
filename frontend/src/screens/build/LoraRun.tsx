@@ -159,6 +159,7 @@ export function LoraRunScreen() {
   const where = whereChoice ?? (search.get("where") === "bundle" ? "bundle" : "here");
   const remote = useRemoteRuns(null, where === "bundle");
   const open = waiting(remote.data?.items ?? []);
+  const dropping = open.find((r) => r.importing?.source === "drop_folder") ?? null;
   // Sizes and times measured on the coco1k bundle (rr_e8173bfc2db4): 85 KB and 14 ms an image.
   const rows = found ? found.train_rows + found.validation_rows : null;
   const bundleBytes = rows !== null ? rows * BUNDLE_BYTES_PER_IMAGE + BUNDLE_FIXED_BYTES : null;
@@ -340,16 +341,23 @@ export function LoraRunScreen() {
                 <span>Trains here on the <b>GPU queue</b>, one GPU job at a time. A sleep pauses it; it resumes from its last checkpoint.</span>
               ) : (
                 <div className="lora-where">
-                  <span>Exports one zip to train on a free <b>Kaggle or Colab GPU</b> (a T4). Nothing trains on this laptop.</span>
+                  <span>Exports one zip to train on a free <b>Kaggle or Colab GPU</b> (a T4), with a Colab notebook that runs every step. Nothing trains on this laptop.</span>
                   <div className="kv2">
                     <span>Images, {rows !== null ? `${count(found?.train_rows)} train and ${count(found?.validation_rows)} validation` : "train and validation"}, 512 px JPEG</span><span>{rows !== null ? `about ${bytes(rows * BUNDLE_BYTES_PER_IMAGE)}` : "—"}</span>
                     <span>Captions, the training code, README, licences</span><span>about {bytes(BUNDLE_FIXED_BYTES)}</span>
                     <span>Stable Diffusion 1.5</span><span>not in it</span>
                   </div>
                   <span>SD 1.5 is not in the zip: <span className="mono">run.py</span> downloads it there at <span className="mono">{sd ? sd.revision.slice(0, 7) : "its pinned revision"}</span> and checks every file’s hash.</span>
-                  <div className="callout info"><Icon name="info" /><span>You will upload the result back on <b>Models → Import LoRA…</b></span></div>
+                  <div className="callout info"><Icon name="info" /><span>Bring the result back through <b className="mono">{remote.data?.drop_folder ?? ".\\imports"}</b> or <b>Import LoRA…</b></span></div>
                   {open.length ? (
-                    <span><Link className="lora-link" to={`/models?import=${open[0]?.id ?? "1"}`}>{open.length} {open.length === 1 ? "bundle" : "bundles"} exported, waiting for {open.length === 1 ? "its" : "their"} result</Link> ({open.map((r) => r.id).slice(0, 2).join(", ")}{open.length > 2 ? "…" : ""})</span>
+                    <span>
+                      <Link className="lora-link" to={`/models?import=${open[0]?.id ?? "1"}`}>{open.length} {open.length === 1 ? "bundle" : "bundles"} exported, waiting for {open.length === 1 ? "its" : "their"} result</Link>
+                      {dropping ? (
+                        <>; one is being imported from the drop folder (<span className="mono">{dropping.id}</span>, <Link className="lora-link mono" to={`/jobs/${dropping.importing?.job_id ?? ""}`}>{dropping.importing?.job_id}</Link>)</>
+                      ) : (
+                        <> ({open.map((r) => r.id).slice(0, 2).join(", ")}{open.length > 2 ? "…" : ""})</>
+                      )}
+                    </span>
                   ) : null}
                 </div>
               )}

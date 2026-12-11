@@ -226,6 +226,12 @@ def run_import(run: StageRun) -> StageResult:
     config = ImportStageConfig.model_validate(run.config)
     ctx = run.ctx
     upload = run.data_dir / config.upload
+    if config.source == "drop_folder":
+        ctx.emit(
+            stage=STAGE,
+            substage="pickup",
+            message=f"Picked up from the drop folder: {config.dropped}",
+        )
     with Session(run.engine) as session:
         row = session.get(RemoteRun, config.remote_run_id)
         if row is None:
@@ -308,6 +314,8 @@ def run_import(run: StageRun) -> StageResult:
                     "reason": refused.reason,
                     "detail": refused.detail,
                     "suggested_action": refused.action,
+                    "source": config.source,
+                    "dropped": config.dropped,
                 }
                 if live.state != "imported":
                     live.state = "refused"

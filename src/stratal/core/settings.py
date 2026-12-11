@@ -55,6 +55,11 @@ class Settings(BaseSettings):
     event_stream_maxlen: int = 100_000
     # Where source folders are mounted in the api and worker containers.
     sources_dir: Path = Path("/sources")
+    # IMG-1.4.AC2, ADR-0027 Addendum A: the drop folder for remote results, mounted in
+    # `beat`, how it is shown to the owner (the Windows path), and how often it is read.
+    imports_dir: Path = Path("/imports")
+    imports_dir_shown: str = ".\\imports"
+    imports_every_s: float = 30.0
     # REG-1.4, ADR-0016: the inference service, reached by the API on the Compose network.
     inference_url: str = "http://inference:8100"
     inference_port: int = 8100

@@ -5,21 +5,31 @@ and import a remote run's result.
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from stratal.api import schemas
 from stratal.api.jobs import Db, Queue, Redis
 from stratal.bundles.config import BundleRequest
-from stratal.core.errors import BundleInvalid, Conflict, NotFound
+from stratal.core.errors import BundleInvalid, Conflict, NotFound, StratalError
 from stratal.core.settings import get_settings
-from stratal.db.models import Dataset, DatasetVersion, RemoteRun
+from stratal.db.models import Dataset, DatasetVersion, Job, JobStage, RemoteRun
 from stratal.runtime import jobs as job_service
 
 router = APIRouter(tags=["bundles"])
 Json = dict[str, Any]
+
+
+class ImportProgress(BaseModel):
+    job_id: str
+    source: str
+    """``upload`` or ``drop_folder`` (ADR-0027 Addendum A3)."""
+    dropped: str | None
+    step: int | None
+    total: int | None
 
 
 class RemoteRunView(BaseModel):
@@ -39,15 +49,39 @@ class RemoteRunView(BaseModel):
     import_job_id: str | None
     version_id: str | None
     refusal: Json | None
+    """The last refusal: ``reason``, ``detail``, ``suggested_action``, and since Addendum A
+    ``source`` (``upload`` or ``drop_folder``) and ``dropped`` (the dropped file's name)."""
     created_at: datetime
     imported_at: datetime | None
+    importing: ImportProgress | None = None
+    """The import job while it is queued or running (SCR-11's dialog, SCR-09's link)."""
 
 
 class RemoteRunList(BaseModel):
     items: list[RemoteRunView]
+    drop_folder: str
+    """Where to save a result for the drop folder, as the owner sees it (Addendum A3)."""
 
 
-def _view(row: RemoteRun, slug: str | None) -> RemoteRunView:
+def _importing(session: Session, row: RemoteRun) -> ImportProgress | None:
+    from stratal.runtime.states import ACTIVE
+
+    job = session.get(Job, row.import_job_id) if row.import_job_id else None
+    if job is None or job.state not in ACTIVE:
+        return None
+    stage = session.get(JobStage, (job.id, 0))
+    return ImportProgress(
+        job_id=job.id,
+        source=str(job.spec.get("source") or "upload"),
+        dropped=job.spec.get("dropped"),
+        step=stage.step if stage is not None else None,
+        total=stage.total if stage is not None else None,
+    )
+
+
+def _view(
+    row: RemoteRun, slug: str | None, importing: ImportProgress | None = None
+) -> RemoteRunView:
     path = get_settings().data_dir / row.bundle_path if row.bundle_path else None
     return RemoteRunView(
         id=row.id,
@@ -66,6 +100,7 @@ def _view(row: RemoteRun, slug: str | None) -> RemoteRunView:
         refusal=row.refusal,
         created_at=row.created_at,
         imported_at=row.imported_at,
+        importing=importing,
     )
 
 
@@ -94,7 +129,12 @@ def list_remote_runs(session: Db, state: str | None = None) -> RemoteRunList:
     )
     if state is not None:
         query = query.where(RemoteRun.state == state)
-    return RemoteRunList(items=[_view(row, slug) for row, slug in session.execute(query).all()])
+    return RemoteRunList(
+        items=[
+            _view(row, slug, _importing(session, row)) for row, slug in session.execute(query).all()
+        ],
+        drop_folder=get_settings().imports_dir_shown,
+    )
 
 
 def _get(session: Db, remote_run_id: str) -> RemoteRun:
@@ -114,7 +154,7 @@ def get_remote_run(remote_run_id: str, session: Db) -> RemoteRunView:
         session.get(DatasetVersion, row.dataset_version_id) if row.dataset_version_id else None
     )
     dataset = session.get(Dataset, version.dataset_id) if version is not None else None
-    return _view(row, dataset.slug if dataset is not None else None)
+    return _view(row, dataset.slug if dataset is not None else None, _importing(session, row))
 
 
 @router.get(
@@ -132,6 +172,51 @@ def download_bundle(remote_run_id: str, session: Db) -> FileResponse:
             suggested_action="Export a new bundle from Train a model.",
         )
     return FileResponse(path, media_type="application/zip", filename=f"{remote_run_id}.zip")
+
+
+@router.get(
+    "/bundles/{remote_run_id}/colab.ipynb",
+    response_class=Response,
+    responses={200: {"content": {"application/x-ipynb+json": {}}}},
+)
+def colab_notebook(remote_run_id: str, session: Db) -> Response:
+    """A Colab notebook for this bundle, made on request (IMG-1.4.AC2, ADR-0027 Addendum A1):
+    *Run all* checks the GPU, finds the zip in My Drive or asks for it, checks its hash,
+    trains with the bundle's ``run.py`` and downloads ``<id>-output.zip``. ``404`` once the
+    purge deleted the bundle's zip."""
+    from stratal.bundles.notebook import make_notebook, notebook_problems, render
+
+    row = _get(session, remote_run_id)
+    path = get_settings().data_dir / row.bundle_path if row.bundle_path else None
+    if path is None or not path.is_file():
+        raise NotFound(
+            f"The bundle {remote_run_id}.zip is no longer on disk, so its notebook would not run.",
+            suggested_action="Export a new bundle from Train a model.",
+        )
+    version = (
+        session.get(DatasetVersion, row.dataset_version_id) if row.dataset_version_id else None
+    )
+    dataset = session.get(Dataset, version.dataset_id) if version is not None else None
+    text = render(
+        make_notebook(
+            bundle_id=row.id,
+            sha256=row.bundle_sha256,
+            dataset=dataset.slug if dataset is not None else None,
+            rank=int(row.config.get("rank", 8)),
+            drop_folder=get_settings().imports_dir_shown,
+        )
+    )
+    problems = notebook_problems(text, [str(get_settings().data_dir)])
+    if problems:  # rule 7: never offered when it would carry anything of this laptop
+        raise StratalError(
+            f"The notebook failed the bundle's scan: {problems[0].why}.",
+            suggested_action="Report it: the notebook is made by Stratal itself.",
+        )
+    return Response(
+        content=text,
+        media_type="application/x-ipynb+json",
+        headers={"Content-Disposition": f'attachment; filename="{row.id}-colab.ipynb"'},
+    )
 
 
 UPLOAD_LIMIT = 200 * 2**20

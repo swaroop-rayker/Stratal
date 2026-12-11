@@ -20,6 +20,8 @@ x-stratal-env: &stratal-env
   # NFR-7 (ADR-0025 rule 22): LangGraph brings langsmith, which can send traces; never.
   LANGSMITH_TRACING: "false"
   LANGCHAIN_TRACING_V2: "false"
+  # IMG-1.4.AC2 (ADR-0027 Addendum A3): the drop folder, as the screens show it.
+  STRATAL_IMPORTS_DIR_SHOWN: ${STRATAL_IMPORTS_DIR:-.\imports}
 
 # The api, monitor and beat services run the same image (worker-cpu adds PyTorch CPU).
 x-stratal-build: &stratal-build
@@ -30,6 +32,10 @@ x-stratal-build: &stratal-build
 # Source folders for ingestion, read-only. Set STRATAL_SOURCES_DIR to a Windows folder,
 # or put data under .\sources. Jobs refer to it as /sources/<name>.
 x-sources: &sources "${STRATAL_SOURCES_DIR:-./sources}:/sources:ro"
+
+# The drop folder for remote LoRA results (IMG-1.4.AC2, ADR-0027 Addendum A3), on `beat`
+# only, read-write: it moves each file to processing/, done/ or refused/.
+x-imports: &imports "${STRATAL_IMPORTS_DIR:-./imports}:/imports"
 
 services:
   postgres:
@@ -125,6 +131,10 @@ services:
     command: ["celery", "-A", "stratal.runtime.celery_app", "worker", "-Q", "maintenance", "-P", "solo", "-B", "-n", "beat@%h"]
     environment:
       <<: *stratal-env
+    volumes:
+      # The drop folder's pickup copies a result into bundles/ (ADR-0027 Addendum A3).
+      - stratal-data:/data
+      - *imports
     depends_on:
       postgres:
         condition: service_healthy

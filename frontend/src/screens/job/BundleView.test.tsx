@@ -91,3 +91,57 @@ describe("SCR-11, Import LoRA…", () => {
     expect(await screen.findByText("No bundle is waiting for a result.")).toBeInTheDocument();
   });
 });
+
+describe("M14b, the Colab notebook and the drop folder (M14b-sheet_v1 frames A and B)", () => {
+  test("test_IMG_1_4_AC2_a_finished_export_offers_the_notebook_and_the_drop_folder", async () => {
+    stubApi({
+      [`/api/v1/remote-runs/${RR}`]: { id: RR, bundle_bytes: 72_579_992, bundle_sha256: "3b80".padEnd(60, "0") + "3342", downloadable: true, config: { epochs: 1 }, state: "exported" },
+      "/api/v1/remote-runs": { items: [], drop_folder: ".\\imports" },
+    });
+    const job = { id: "job_0280", kind: "export", state: "completed", stages: [{ name: "bundle", config: { remote_run_id: RR }, metrics: { train_rows: 788, validation_rows: 64 } }] } as unknown as Job;
+    wrap(<ExportResult job={job} />);
+    const notebook = await screen.findByRole("link", { name: /Colab notebook/ });
+    expect(notebook).toHaveAttribute("href", `/api/v1/bundles/${RR}/colab.ipynb`);
+    expect(notebook).toHaveAttribute("download", `${RR}-colab.ipynb`);
+    expect(notebook).not.toHaveClass("primary");
+    expect(screen.getByRole("link", { name: /Download bundle/ })).toHaveClass("primary");
+    expect(await screen.findAllByText(".\\imports")).not.toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Copy the drop folder's path" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /On Colab, with the notebook/ })).toBeInTheDocument();
+    expect(screen.getByText(/Runtime → Run all/)).toBeInTheDocument();
+  });
+
+  test("test_IMG_1_4_AC2_a_purged_bundle_offers_no_notebook", async () => {
+    stubApi({
+      [`/api/v1/remote-runs/${RR}`]: { id: RR, bundle_bytes: 1, bundle_sha256: "0".repeat(64), downloadable: false, config: {}, state: "exported" },
+      "/api/v1/remote-runs": { items: [], drop_folder: ".\\imports" },
+    });
+    const job = { id: "job_0280", kind: "export", state: "completed", stages: [{ name: "bundle", config: { remote_run_id: RR }, metrics: {} }] } as unknown as Job;
+    wrap(<ExportResult job={job} />);
+    expect(await screen.findByText(/deleted by the purge: export again/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Colab notebook/ })).not.toBeInTheDocument();
+  });
+
+  test("test_IMG_1_4_AC2_the_dialog_shows_a_pickup_and_a_refused_dropped_file", async () => {
+    stubApi({
+      "/api/v1/remote-runs": {
+        drop_folder: ".\\imports",
+        items: [
+          { id: "rr_5a0e7c21b9f4", state: "exported", dataset: "coco1k", dataset_version_id: "ds_5eb29915668d", config: { rank: 4 }, created_at: "2026-12-03T10:00:00Z", bundle_bytes: 51_000_000, refusal: null,
+            importing: { job_id: "job_0290", source: "drop_folder", dropped: "rr_5a0e7c21b9f4-output.zip", step: 6, total: 8 } },
+          { id: "rr_e81d3b06c7aa", state: "refused", dataset: "coco10k", dataset_version_id: "ds_7d02e9b14c3a", config: { rank: 16 }, created_at: "2026-12-02T15:20:00Z", bundle_bytes: 482_000_000, importing: null,
+            refusal: { reason: "shape_mismatch", detail: "The tensors are a rank-8 LoRA; this bundle trains rank 16.", suggested_action: "Train the bundle as exported.", source: "drop_folder", dropped: "rr_e81d3b06c7aa-output.zip" } },
+        ],
+      },
+    });
+    wrap(<ImportDialog open onOpenChange={() => undefined} />);
+    const list = await screen.findByRole("list", { name: "Bundles waiting for a result" });
+    expect(screen.getByText(/Save the result into the drop folder/)).toBeInTheDocument();
+    const [picking, refused] = within(list).getAllByRole("listitem") as [HTMLElement, HTMLElement];
+    expect(within(picking).getByRole("status")).toHaveTextContent("Importing from the drop folder: rr_5a0e7c21b9f4-output.zip · check 6 of 8");
+    expect(within(picking).getByRole("link", { name: "Open the import job job_0290" })).toHaveAttribute("href", "/jobs/job_0290");
+    expect(within(picking).queryByRole("button", { name: /Upload/ })).not.toBeInTheDocument();
+    expect(within(refused).getByRole("alert")).toHaveTextContent(/The dropped file was refused: shape_mismatch\..*It is in \.\\imports\\refused\\ with the reason beside it\./);
+    expect(within(refused).getByText(/Upload again/)).toBeInTheDocument();
+  });
+});

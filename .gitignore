@@ -49,3 +49,5 @@ Thumbs.db
 
 # Source folders mounted into the containers at /sources
 /sources/
+# The drop folder for remote LoRA results (ADR-0027 Addendum A3).
+/imports/

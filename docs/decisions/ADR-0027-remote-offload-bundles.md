@@ -1,6 +1,6 @@
 # ADR-0027 — Remote offload bundles for LoRA training
 
-**Status:** Accepted by the owner on 2026-12-04, as proposed, with OC-20 ("Approve as proposed"). Addendum A (a Colab notebook and a drop folder) is **proposed**, not accepted (2026-12-09). It applies the M14 kickoff decisions K8, K9 and K16 (approved 2026-12-02). Builds on [ADR-0026](ADR-0026-image-generation-and-lora.md) (the LoRA training it ships) and [ADR-0015](ADR-0015-model-registry-and-retention.md) Addendum B (adapters on a pulled base); keeps NFR-7 and NFR-8 as ARCHITECTURE.md §9 states them.
+**Status:** Accepted by the owner on 2026-12-04, as proposed, with OC-20 ("Approve as proposed"). Addendum A (a Colab notebook and a drop folder) accepted on 2026-12-09. It applies the M14 kickoff decisions K8, K9 and K16 (approved 2026-12-02). Builds on [ADR-0026](ADR-0026-image-generation-and-lora.md) (the LoRA training it ships) and [ADR-0015](ADR-0015-model-registry-and-retention.md) Addendum B (adapters on a pulled base); keeps NFR-7 and NFR-8 as ARCHITECTURE.md §9 states them.
 
 ## Context
 
@@ -117,7 +117,7 @@
 
 ## Addendum A — A Colab notebook per bundle, and a drop folder for results (proposed)
 
-**Status:** Proposed on 2026-12-09, after the owner chose option B ("yes go with option B"). **Not approved yet:** the owner reviews it after S-16, and nothing is built before that, so what S-16 teaches goes in first. It changes IMG-1.4 (OC-23 below) and needs design gates G2 and G3 for its screen changes.
+**Status:** Accepted by the owner on 2026-12-09 ("Approved"), as v2: proposed after the owner chose option B ("yes go with option B") and revised the same day with what S-16 taught (the zip found anywhere in Drive, Colab's old torchao handled in a visible cell, Python 3.13). It adds `IMG-1.4.AC2` (SPEC CL-21, OC-23) and is built in M14b; its screen changes need design gates G2 and G3 first.
 
 ### Context
 
@@ -130,8 +130,8 @@
 A1. **A notebook per bundle**, made on request and not stored: `GET /bundles/{id}/colab.ipynb` returns a small notebook (nbformat 4 written as plain JSON; no new dependency) for that remote run. Its metadata asks Colab for a GPU and a T4 (`"accelerator": "GPU"`, `"colab": {"gpuType": "T4"}`), so the runtime is not chosen by hand. Its cells, in order:
    1. a text cell: what it does, the bundle ID, and SD 1.5's licence note from `ATTRIBUTION.txt`;
    2. the GPU check: prints `nvidia-smi`'s name and stops with "Runtime → Change runtime type → T4 GPU" when there is no GPU;
-   3. the bundle: a file picker (`google.colab.files.upload`) for the zip; or, when `/content/drive/MyDrive/<id>.zip` exists after the owner mounts Drive themself, that file. Its SHA-256 must equal the bundle's (`remote_runs.bundle_sha256`, written into the cell), else it stops with "This is not bundle `<id>`";
-   4. unzip to `/content/bundle`, then `pip install -q -r requirements.txt`;
+   3. the bundle: if Drive is mounted (the owner allows it once in Colab's own prompt), the first `<id>.zip` anywhere under *My Drive* (S-16's owner kept it in a folder, `collab`); otherwise a file picker (`google.colab.files.upload`) for the zip. Its SHA-256 must equal the bundle's (`remote_runs.bundle_sha256`, written into the cell), else it stops with "This is not bundle `<id>`";
+   4. unzip to `/content/bundle`; then, visibly in its own cell, `pip uninstall -y torchao` when an installed torchao is older than 0.16 (Colab ships 0.10.0, which PEFT refuses, E-038; the owner sees and runs the cell, so nothing is removed behind their back); then `pip install -q -r requirements.txt`;
    5. `python run.py`, or `python run.py --resume` when `work/checkpoints` already holds a checkpoint (a re-run after a disconnect continues by itself);
    6. the result: `output.zip` renamed `<id>-output.zip` and handed to the browser (`files.download`).
 
@@ -149,7 +149,19 @@ A4. **The screens** (G2, then G3, before they are built): SCR-04's export view g
 
 A5. **Tests:** the notebook (valid nbformat 4, the GPU metadata, the ID and hash in its cells, rule 7's scan clean, its cells call `run.py`); the watcher (a file still growing is left alone, an unknown name is ignored, a known one is imported and moved to `done/`, a refusal moved to `refused/` with its reason, a second copy of an imported run refused); the round trip of rule 15 again through the drop folder. The notebook itself can only run on Colab: S-16b, one run by the owner, like S-16.
 
-A6. **Order:** S-16 first, by hand. Anything S-16 finds wrong with the bundle is fixed before this is built. Then this addendum, if approved, as a small follow-up (M14b or the start of M15).
+A6. **Order:** S-16 first, by hand: done 2026-12-09 ([report](../spikes/S-16-remote.md)); its one bundle problem (E-038) is fixed in `run.py`, and A1's cells 3 and 4 take in the rest. If approved: OC-23 entered in SPEC, G2 mockups for A4's three changes, then the build as a small milestone (M14b) on its own branch, with S-16b to close it.
+
+A7. **What S-16 measured that this relies on:** Colab's free T4 runs 8-bit AdamW; Python 3.13 works; SD 1.5's download and hash check work from Colab; `run.py` took 531 s for 788 steps on the T4 (after the download). So the notebook's run is about 10–15 minutes from *Run all*, mostly unattended.
+
+### As built (M14b, 2026-12-09)
+
+- **A1, A2:** `stratal.bundles.notebook` (`make_notebook`, `render`, `notebook_problems`) and `GET /bundles/{id}/colab.ipynb`; seven code cells and one text cell, as frame D of the approved sheet. README's Colab section gains the notebook. Tested by `test_IMG_1_4_notebook.py` (5: nbformat, T4, the ID and hash, rule 7's scan, every code cell valid Python) and `test_IMG_1_4_the_notebook_endpoint_serves_this_bundles_notebook`.
+- **A3:** `stratal.bundles.drop_folder.DropFolder`, called by `beat`'s `stratal.pickup_imports` every `imports_every_s` (30 s). `ImportStageConfig` gains `source` and `dropped`; the job's spec records both; the stage logs "Picked up from the drop folder: …"; a refusal records them too. A file being imported waits for the job; a second file for the same run waits until the first is done (then it is refused when the run is already imported). Tested by `test_IMG_1_4_drop_folder.py` (3, the real database) and `test_IMG_1_4_AC2_the_round_trip_through_the_drop_folder` (the card).
+- **What differs from the addendum and the sheet, for the owner:**
+  - `beat` also mounts the data volume (it had none): copying a result into `bundles/` needs it.
+  - The drop folder's path for the screens comes with `GET /remote-runs` (`drop_folder`), not from `GET /settings` as the sheet's region notes said: the settings endpoint holds editable sections, and this is a fixed fact of the deployment (`STRATAL_IMPORTS_DIR_SHOWN`).
+  - `GET /remote-runs` gains `importing` for any running import, so the dialog shows an upload's import too ("Importing the upload · check n of 8"), not only a pickup.
+  - The Colab card's time is the export view's estimate plus 2 to 7 minutes (the install and SD 1.5's download): coco1k reads "about 10–15 min", as drawn.
 
 ### Alternatives
 
@@ -169,7 +181,7 @@ A6. **Order:** S-16 first, by hand. Anything S-16 finds wrong with the bundle is
 | ID | Changes | Proposed |
 |---|---|---|
 | OC-20 | IMG-1.4.AC1's "round trip works end to end" | Met by (a) the automated round trip of rule 15: export, `run.py` in an isolated process with no network and a tiny random model, import and registration; and (b) one real round trip on Kaggle or Colab by the owner, recorded as S-16. Two runs on different GPUs are not expected to give the same weights; NFR-4 (OC-22) applies within one machine |
-| OC-23 (proposed 2026-12-09, Addendum A; not entered in SPEC until approved) | IMG-1.4 gains AC2 | "For Colab, a bundle comes with a notebook that runs every step after *Run all*, and a result saved into the drop folder is imported without the upload dialog; Stratal holds no credential." P2. Met by A5's tests and one owner run (S-16b) |
+| OC-23 (accepted 2026-12-09, Addendum A; entered in SPEC as CL-21) | IMG-1.4 gains AC2 | "For Colab, a bundle comes with a notebook that runs every step after *Run all*, and a result saved into the drop folder is imported without the upload dialog; Stratal holds no credential." P2. Met by A5's tests and one owner run (S-16b) |
 
 ## New dependency
 
