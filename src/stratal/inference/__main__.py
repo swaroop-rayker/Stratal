@@ -8,6 +8,7 @@ import functools
 import signal
 import sys
 import threading
+from pathlib import Path
 from types import FrameType
 from typing import Any
 
@@ -109,6 +110,14 @@ def _prepare_router(classifier: CentroidClassifier, log: Any) -> None:
         log.warning("router_prepare_failed", reason=str(exc))
 
 
+def _load_translator(models_dir: Path, name: str, prefix: str, adapter_dir: Path | None) -> Any:
+    """MarianMT on the card (TRANS-1.1, ADR-0028 rule 2); imported here, as transformers is
+    heavy and only this path needs it."""
+    from stratal.translate.marian import MarianTranslator
+
+    return MarianTranslator(name, models_dir, prefix=prefix, adapter_dir=adapter_dir)
+
+
 def main() -> int:
     settings = get_settings()
     configure_logging(settings.log_level, sys.stderr)
@@ -131,6 +140,7 @@ def main() -> int:
             task=TASK,
             max_new_tokens=MAX_NEW_TOKENS,
         ),
+        load_translator=functools.partial(_load_translator, settings.data_dir / "models"),
     )
     bus.set_inference_loaded(None)  # whatever a previous process held is gone with it
     llm = LlmAdapter(

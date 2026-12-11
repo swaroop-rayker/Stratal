@@ -55,6 +55,7 @@ from stratal.core.errors import (
     Conflict,
     CudaUnavailable,
     GpuBusy,
+    GpuOom,
     LlmUnavailable,
     NotFound,
     ValidationFailed,
@@ -85,6 +86,15 @@ from stratal.train.reference import build_model
 from stratal.train.table_input import with_table_input
 from stratal.train.table_prep import PREPROCESS_FILE, TablePrep
 from stratal.train.weights import read_tensors
+from stratal.translate.batches import TranslateOutOfMemory, translate_batches
+from stratal.translate.pairs import (
+    Direction,
+    check_text,
+    detect_language,
+    direction,
+    join_sentences,
+    split_sentences,
+)
 
 log = get_logger(__name__)
 
@@ -229,12 +239,16 @@ class ModelHolder:
         on_leak: Callable[[], None] = _exit_for_restart,
         sink: EventSink | None = None,
         load_captioner: Callable[[], Captioner] | None = None,
+        load_translator: Callable[[str, str, Path | None], Any] | None = None,
     ) -> None:
         self._engine = engine
         self._settings = settings
         self._bus = bus
         self._load_captioner = load_captioner
         self._captioner: Captioner | None = None
+        self._load_translator = load_translator
+        self._translator: Any = None  # a MarianTranslator (TRANS-1.1, ADR-0028 rule 2)
+        self._translator_key: tuple[str, str | None] | None = None
         self._gpu: GpuSide = gpu or TorchGpuSide()
         self._state_cls = state_cls
         self._on_leak = on_leak
@@ -272,6 +286,7 @@ class ModelHolder:
             if self._loaded is not None and self._loaded.device == "gpu":
                 self._unload()
             self._unload_captioner()
+            self._unload_translator()
             self._last_gpu_use = time.monotonic()
 
     # ------------------------------------------------------------------ the captioner
@@ -313,6 +328,7 @@ class ModelHolder:
             )
         if self._loaded is not None and self._loaded.device == "gpu":
             self._unload()
+        self._unload_translator()
         self._gpu.prepare()
         if self._manager is None:
             self._manager = VramManager(self._gpu.backend(), sink=self._sink, stage="inference")
@@ -339,6 +355,113 @@ class ModelHolder:
         with self._lock:
             self._unload_captioner()
 
+    # ------------------------------------------------------------------ the translator
+    def translate(
+        self,
+        text: str,
+        *,
+        target: str,
+        source: str | None = None,
+        adapter_version_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Translate ``text`` with MarianMT on the card (TRANS-1.1, ADR-0028 rules 1 to 5).
+
+        The service's one GPU model while loaded, as the captioner (ADR-0025 rule 8): the
+        LLM, a ``/predict`` model or the captioner is unloaded first; ``gpu_busy`` while a job
+        holds the lease; released after idle or when a job waits (:meth:`tick`)."""
+        text = check_text(text)
+        detected = source is None
+        source = detect_language(text) if source is None else source
+        way = direction(source, target)
+        if adapter_version_id is not None:
+            raise ValidationFailed(
+                "Translation adapters are served once TRANS-1.2's fine-tunes exist.",
+                errors=[{"loc": ["adapter_version_id"], "msg": "not yet", "code": "invalid"}],
+            )
+        sentences, breaks = split_sentences(text)
+        with self._lock:
+            if self._load_translator is None or not self._gpu.available():
+                raise CudaUnavailable(
+                    "This container has no CUDA device, and translation runs on the GPU.",
+                    suggested_action="See ERRORS.md E-012: restart Docker Desktop's GPU support.",
+                )
+            if not self._lease.try_acquire():
+                holder = current_holder(self._engine) or "another process"
+                raise GpuBusy(
+                    f"The GPU is in use by {holder}. Translation runs on the GPU.",
+                    suggested_action="Try again when the job finishes, or pause it.",
+                )
+            load_ms: float | None = None
+            key = (way.model, adapter_version_id)
+            if self._translator is None or self._translator_key != key:
+                load_ms = self._place_translator(way, None, key)
+            translator = self._translator
+            assert translator is not None
+            started = time.monotonic()
+            try:
+                done = translate_batches(sentences, translator)
+            except TranslateOutOfMemory as error:
+                raise GpuOom(
+                    f"Out of GPU memory translating a sentence of {error.tokens} tokens.",
+                    suggested_action="Split the sentence, or try again when the card is free.",
+                ) from error
+            finally:
+                self._last_gpu_use = time.monotonic()
+            info = translator.info
+            return {
+                "text": join_sentences([t or "" for t in done.texts], breaks),
+                "source": source,
+                "target": target,
+                "detected": detected,
+                "model": info.name,
+                "revision": info.revision,
+                "display": info.display,
+                "adapter_version_id": adapter_version_id,
+                "sentences": len(sentences),
+                "load_ms": load_ms,
+                "translate_ms": round(1000 * (time.monotonic() - started), 1),
+            }
+
+    def _place_translator(
+        self, way: Direction, adapter_dir: Path | None, key: tuple[str, str | None]
+    ) -> float:
+        started = time.monotonic()
+        if not self._llm_off_gpu("a translation is to be made"):
+            raise VramInsufficient(
+                "The LLM did not give the GPU back, so the translator cannot load.",
+                suggested_action="Restart the ollama service: docker compose restart ollama",
+            )
+        if self._loaded is not None and self._loaded.device == "gpu":
+            self._unload()
+        self._unload_captioner()
+        self._unload_translator()
+        self._gpu.prepare()
+        if self._manager is None:
+            self._manager = VramManager(self._gpu.backend(), sink=self._sink, stage="inference")
+        entry = get_model(way.model)
+        load = self._load_translator
+        assert load is not None
+        try:
+            self._translator = self._manager.load(
+                lambda: load(way.model, way.prefix, adapter_dir),
+                name=entry.display,
+                estimate_mb=entry.weights_bytes / 2 / MB + WORKING_MB,
+            )
+        except BaseException:
+            self._lease.release()  # nothing is on the card: give it back at once
+            raise
+        self._translator_key = key
+        return round(1000 * (time.monotonic() - started), 1)
+
+    def _unload_translator(self) -> None:
+        if self._translator is None:
+            return
+        self._translator = None
+        self._translator_key = None
+        assert self._manager is not None
+        if not self._manager.unload().returned_to_baseline:
+            self._on_leak()
+
     def note_gpu_use(self) -> None:
         self._last_gpu_use = time.monotonic()
 
@@ -364,6 +487,7 @@ class ModelHolder:
                 },
                 "lease_held": self._lease.held,
                 "gpu_unavailable": self._gpu_unavailable(),
+                "translator": None if self._translator_key is None else self._translator_key[0],
             }
 
     def _gpu_unavailable(self) -> str | None:
@@ -577,6 +701,7 @@ class ModelHolder:
             started = time.monotonic()
             self._unload()
             self._unload_captioner()
+            self._unload_translator()
             try:
                 self._loaded = self._load(version, lineage, "gpu")
             except BaseException:
@@ -749,6 +874,7 @@ class ModelHolder:
             if self._loaded is not None and self._loaded.device == "gpu":
                 self._unload()
             self._unload_captioner()
+            self._unload_translator()
             if not self._llm_off_gpu(reason):
                 return None  # VRAM not given back: keep the lease (rule 5); the event says so
             self._lease.release()
@@ -786,4 +912,6 @@ class ModelHolder:
                 self._unload()
             with contextlib.suppress(Exception):
                 self._unload_captioner()
+            with contextlib.suppress(Exception):
+                self._unload_translator()
             self._lease.release()

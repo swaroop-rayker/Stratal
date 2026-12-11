@@ -30,6 +30,14 @@ class Predictor(Protocol):
     def predict_values(
         self, version_id: str, *, record: dict[str, Any] | None = None, text: str | None = None
     ) -> dict[str, Any]: ...
+    def translate(
+        self,
+        text: str,
+        *,
+        target: str,
+        source: str | None = None,
+        adapter_version_id: str | None = None,
+    ) -> dict[str, Any]: ...
     def status(self) -> dict[str, Any]: ...
 
 
@@ -186,6 +194,19 @@ ImageDecoder = Any
 """``(image_b64=, blob=) -> PIL image``; :func:`stratal.inference.holder.decode_image`."""
 
 
+class TranslateBody(BaseModel):
+    """``POST /translate`` (TRANS-1.1, ADR-0028 rule 7): MarianMT, the *Fast* engine."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, description="At most 2,000 characters (rule 4).")
+    target: Literal["en", "hi", "kn"]
+    source: Literal["en", "hi", "kn"] | None = Field(
+        default=None, description="Null: found from the text's script (rule 5)."
+    )
+    adapter_version_id: str | None = Field(default=None, pattern=r"^mv_[0-9a-z]{12}$")
+
+
 class PredictBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -236,6 +257,16 @@ def create_inference_app(
         holder.check_input(body.version_id, "image")  # before reading an image it would refuse
         image = decode(image_b64=body.image_b64, blob=body.blob)
         return holder.predict(body.version_id, image)
+
+    @app.post("/translate")
+    def translate(body: TranslateBody) -> dict[str, Any]:
+        """One translation with MarianMT on the card (TRANS-1.1, ADR-0028 rules 2 to 7)."""
+        return holder.translate(
+            body.text,
+            target=body.target,
+            source=body.source,
+            adapter_version_id=body.adapter_version_id,
+        )
 
     @app.get("/status")
     def status() -> dict[str, Any]:
