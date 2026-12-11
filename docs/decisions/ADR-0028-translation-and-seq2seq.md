@@ -312,9 +312,9 @@ The model pins are [ADR-0009 Addendum A](ADR-0009-florence-2-native-transformers
 - **The parallel-text type** can be extended to other languages by script ranges and catalog entries, not code paths.
 - **`uv.lock` changes**, and the `worker-gpu` image's rebuild downloads about 3 GB.
 
-## Addendum A: NLLB-200 as a second translator, run as a short GPU job (2026-12-11, proposed)
+## Addendum A: NLLB-200 as a second translator, run as a short GPU job (2026-12-11, accepted)
 
-**For** TRANS-1.1, UI-1.1, and the owner's choice after [S-17b](../spikes/S-17b-nllb.md) ("Add as GPU job", 2026-12-11). It amends K2 and rule 1. MarianMT stays as approved: the default, the fast path in `inference`, and TRANS-1.2's base.
+**Accepted by the owner on 2026-12-11, as proposed ("Approved as proposed"), with OC-24 amended.** **For** TRANS-1.1, UI-1.1, and the owner's choice after [S-17b](../spikes/S-17b-nllb.md) ("Add as GPU job", 2026-12-11). It amends K2 and rule 1. MarianMT stays as approved: the default, the fast path in `inference`, and TRANS-1.2's base.
 
 **Context.**
 - **Quality:** NLLB-200-distilled-600M translates about twice as well as MarianMT on the same 500 IITB pairs (en→hi BLEU 23.55 against 10.84), and it translates directly between Hindi and Kannada.
