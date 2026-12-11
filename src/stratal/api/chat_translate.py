@@ -194,6 +194,7 @@ async def follow(
     enqueue: Enqueue,
     bus: Bus,
     started: float,
+    how: str | None = None,
 ) -> AsyncIterator[str]:
     """Create the job, then stream it until its translation exists or it ends (module
     docstring). ``see`` records each event in the turn that is stored."""
@@ -216,6 +217,7 @@ async def follow(
         "target": settings.target,
         "detected": detected,
         "job_id": job_id,
+        "how": how,
     }
     see("meta", meta)
     yield sse("meta", meta)
@@ -244,7 +246,7 @@ async def follow(
                 see("error", problem)
                 yield sse("error", problem)
                 return
-            answer = _answer(result)
+            answer = _answer(result) | {"how": how}
             see("answer", answer)
             yield sse("answer", answer)
             done = {

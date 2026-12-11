@@ -310,3 +310,135 @@ def test_TRANS_1_1_better_streams_progress_then_the_translation(runner: Runner) 
     assert job["state"] == "completed"
     data = get_settings().data_dir
     assert not (data / "translated" / f"{meta['job_id']}.json").exists(), "removed once read"
+
+
+# ------------------------------------------------- Auto's translator route (ADR-0025 Addendum A)
+
+
+def _route(runner_up: str = "rag") -> dict[str, Any]:
+    return {
+        "event": "route",
+        "route": "translator",
+        "by": "classifier",
+        "score": 0.71,
+        "runner_up": runner_up,
+        "runner_up_score": 0.42,
+        "choose_ms": 3.0,
+    }
+
+
+@pytest.mark.usefixtures("no_nllb")
+def test_TRANS_1_1_auto_hands_hindi_to_kannada_to_better(client: Client) -> None:
+    """Addendum A6: the route hands off; ``api`` makes the NLLB job (refused here, as NLLB is
+    not pulled, so no worker is needed)."""
+    Scripted.script = [
+        _route(),
+        {
+            "event": "handoff",
+            "to": "translate",
+            "text": "आप कैसे हैं?",
+            "source": "hi",
+            "target": "kn",
+            "how": "Hindi → Kannada, found from the script; into Kannada, as you asked",
+        },
+    ]
+    events = client.ask("Translate: आप कैसे हैं? into Kannada", mode="auto")
+    assert _names(events) == ["session", "route", "handoff", "error"]
+    assert events[-1][1]["code"] == "model_not_pulled"
+    answer = client.stored(events[0][1]["session_id"])["messages"][1]
+    assert answer["mode"] == "auto" and answer["details"]["handoff"]["to"] == "translate"
+
+
+def test_TRANS_1_1_auto_hand_off_while_the_gpu_is_busy(client: Client, stamped_nllb: Path) -> None:
+    del stamped_nllb
+    with Session(get_engine()) as session, session.begin():
+        first, _, _ = job_service.create_translate_job(session, "Hello.", target="hi")
+        first_id = first.id
+    Scripted.script = [
+        _route(),
+        {"event": "handoff", "to": "translate", "text": "नमस्ते", "source": "hi", "target": "kn"},
+    ]
+    events = client.ask("नमस्ते in Kannada", mode="auto")
+    assert events[-1][0] == "error" and first_id in events[-1][1]["detail"]
+    assert events[-1][1]["code"] == "gpu_busy"
+
+
+def test_TRANS_1_1_auto_asks_back_and_stores_it(client: Client) -> None:
+    question = "What should I translate, and into which language?"
+    Scripted.script = [
+        _route(),
+        {"event": "asked", "question": question, "text": None, "target": None},
+        {"event": "token", "text": question},
+        {"event": "done", "load_ms": None, "total_ms": 4.0},
+    ]
+    events = client.ask("Can you translate something?", mode="auto")
+    assert _names(events) == ["session", "route", "asked", "token", "done"]
+    answer = client.stored(events[0][1]["session_id"])["messages"][1]
+    assert answer["content"] == question and answer["details"]["asked"]["text"] is None
+    assert answer["request"]["status"] == "ok"
+
+
+def test_TRANS_1_1_translator_and_llm_offer_each_other(client: Client) -> None:
+    """Addendum A rule 5, as ADR-0026 rule 30 for images."""
+    Scripted.script = [_route(runner_up="llm"), *FAST]
+    events = client.ask("Translate 'hello' into Hindi please", mode="auto")
+    assert _names(events)[:3] == ["session", "route", "alternative"]
+    assert events[2][1] == {"mode": "llm"}
+    answer = client.stored(events[0][1]["session_id"])["messages"][1]
+    assert answer["details"]["alternative"] == {"mode": "llm"}
+    assert answer["content"] == "एक डिब्बा।"
+
+
+# ------------------------------------------------------------ manual Caption (ADR-0028 rule 34)
+
+
+def _png() -> str:
+    import base64
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (320, 240), "teal").save(out, "PNG")
+    return base64.b64encode(out.getvalue()).decode()
+
+
+def test_TRANS_1_1_caption_needs_an_image(client: Client) -> None:
+    response = client.http.post("/api/v1/chat", json={"mode": "caption", "message": "Caption"})
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["loc"] == ["body", "image_b64"]
+    llm = client.http.post(
+        "/api/v1/chat", json={"mode": "llm", "message": "Hi", "image_b64": _png()}
+    )
+    assert llm.status_code == 422 and llm.json()["errors"][0]["loc"] == ["body", "image_b64"]
+
+
+def test_TRANS_1_1_caption_sends_the_image_alone_and_stores_the_thumbnail(client: Client) -> None:
+    Scripted.script = [
+        {
+            "event": "meta",
+            "route": "captioner",
+            "model": "florence-2-base",
+            "revision": "5" * 40,
+            "display": "Florence-2-base",
+            "device": "gpu",
+            "cold_start": False,
+            "load_ms": None,
+        },
+        {"event": "token", "text": "A teal square."},
+        {"event": "done", "ttft_ms": 900.0, "total_ms": 900.0},
+    ]
+    image = _png()
+    response = client.http.post(
+        "/api/v1/chat", json={"mode": "caption", "message": "my note", "image_b64": image}
+    )
+    assert response.status_code == 200
+    assert Scripted.bodies[-1] == {"mode": "caption", "image_b64": image}, "the note is not sent"
+    session_id = json.loads(response.text.split("data: ", 1)[1].split("\n", 1)[0])["session_id"]
+    question, answer = client.stored(session_id)["messages"]
+    assert question["mode"] == "caption" and question["details"]["image"]["width"] == 320
+    assert answer["content"] == "A teal square."
+    assert (answer["request"]["route"], answer["request"]["model"]) == (
+        "captioner",
+        "florence-2-base",
+    )

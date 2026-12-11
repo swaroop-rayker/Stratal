@@ -81,6 +81,8 @@ REFUSALS = frozenset(
         "route_unavailable",
         "image_required",
         "pair_unsupported",
+        "text_too_long",
+        "no_text",
     }
 )
 MAX_IMAGE_BYTES = 8 * 2**20
@@ -157,11 +159,12 @@ class ChatRequest(BaseModel):
     session_id: str | None = Field(
         default=None, pattern=r"^cs_[0-9a-f]{12}$", description="Continue this conversation."
     )
-    mode: Literal["auto", "llm", "rag", "images", "generate", "translate"] = Field(
+    mode: Literal["auto", "llm", "rag", "images", "generate", "translate", "caption"] = Field(
         description="Auto lets the router pick (LLM-3.1); LLM answers from the model alone; "
         "RAG from an index version, with citations; Images searches a labelled version; "
         "Generate makes images from the message with SD 1.5; Translate translates the message "
-        "between English, Hindi and Kannada (SCR-12, SCREENS.md v5, v7, v8, v9)."
+        "between English, Hindi and Kannada; Caption describes an attached image with "
+        "Florence-2 alone (SCR-12, SCREENS.md v5, v7, v8, v9)."
     )
     message: str = Field(min_length=1, max_length=8_000)
     index_version_id: str | None = Field(default=None, pattern=r"^ds_[0-9a-f]{12}$")
@@ -175,8 +178,9 @@ class ChatRequest(BaseModel):
     image_b64: str | None = Field(
         default=None,
         max_length=12_000_000,
-        description="In Auto: an image to describe, a JPEG, PNG or WebP file of at most 8 MB, "
-        "base64-encoded. It is not stored; the message keeps a thumbnail (ADR-0025 rule 9).",
+        description="In Auto, and required in Caption: an image to describe, a JPEG, PNG or "
+        "WebP file of at most 8 MB, base64-encoded. It is not stored; the message keeps a "
+        "thumbnail (ADR-0025 rule 9, ADR-0028 rule 34).",
     )
     generate: GenerateSettings | None = Field(
         default=None,
@@ -230,6 +234,8 @@ class _Turn:
             )
         elif name == "generated":
             self.details["generation"] = data
+        elif name == "asked":  # Auto could not tell what to translate (ADR-0025 A rule 2)
+            self.details["asked"] = data
         elif name == "answer":  # Translate (ADR-0028 rule 33)
             self.text = [str(data.get("text", ""))]
             self.details["translation"] = {k: v for k, v in data.items() if k != "text"}
@@ -485,6 +491,8 @@ def _payload(body: ChatRequest, messages: list[Json], request_id: uuid.UUID) -> 
             "index_version_id": body.index_version_id,
             **chosen,
         }
+    if body.mode == "caption":
+        return {"mode": "caption", "image_b64": body.image_b64}
     if body.mode == "translate":
         assert body.translate is not None
         return {
@@ -504,11 +512,14 @@ def _payload(body: ChatRequest, messages: list[Json], request_id: uuid.UUID) -> 
 
 
 def _alternative(event: Json) -> Json | None:
-    """Rule 30: *Search images* and *Generate* each other's runner-up offers the other."""
+    """ADR-0026 rule 30: *Search images* and *Generate*, each other's runner-up, offer the
+    other; ADR-0025 Addendum A rule 5: so do *Translate* and the LLM."""
     pair = {event.get("route"), event.get("runner_up")}
-    if pair != {"images", "image_gen"}:
-        return None
-    return {"mode": "generate" if event.get("route") == "images" else "images"}
+    if pair == {"images", "image_gen"}:
+        return {"mode": "generate" if event.get("route") == "images" else "images"}
+    if pair == {"translator", "llm"}:
+        return {"mode": "llm" if event.get("route") == "translator" else "translate"}
+    return None
 
 
 async def _relay(
@@ -554,6 +565,26 @@ async def _relay(
                 if offer is not None:
                     turn.see("alternative", offer)
                     yield sse("alternative", offer)
+            if name == "handoff" and event.get("to") == "translate":  # ADR-0028 A6: NLLB
+                upstream.close()
+                upstream = None
+                settings = TranslateSettings(
+                    target=event["target"], source=event["source"], engine="better"
+                )
+                async for chunk in follow_translation(
+                    request,
+                    turn.see,
+                    str(event.get("text") or body.message),
+                    settings,
+                    True,
+                    session_id,
+                    enqueue=enqueue,
+                    bus=bus,
+                    started=turn.started,
+                    how=event.get("how"),
+                ):
+                    yield chunk
+                break
             if name == "handoff":  # rule 29: the API makes the images
                 upstream.close()
                 upstream = None
@@ -699,13 +730,23 @@ async def chat(
             ],
         )
     image: Json | None = None
+    if body.mode == "caption" and body.image_b64 is None:
+        raise ValidationFailed(
+            "Caption describes an attached image; none was attached.",
+            suggested_action="Attach a JPEG, PNG or WebP image of at most 8 MB.",
+            errors=[{"loc": ["body", "image_b64"], "msg": "required", "code": "missing"}],
+        )
     if body.image_b64 is not None:
-        if body.mode != "auto":
+        if body.mode not in ("auto", "caption"):
             raise ValidationFailed(
-                "Only Auto takes an image: the router gives it to the captioner.",
-                suggested_action="Send the message in Auto.",
+                "Only Auto and Caption take an image: they give it to the captioner.",
+                suggested_action="Send the message in Auto or Caption.",
                 errors=[
-                    {"loc": ["body", "image_b64"], "msg": "only in auto mode", "code": "invalid"}
+                    {
+                        "loc": ["body", "image_b64"],
+                        "msg": "only in auto and caption modes",
+                        "code": "invalid",
+                    }
                 ],
             )
         image = await run_in_threadpool(_read_image, body.image_b64)

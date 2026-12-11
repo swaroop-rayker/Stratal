@@ -184,3 +184,32 @@ def test_TRANS_1_1_chat_translate_streams_meta_answer_and_done(service: Service)
     assert refused.status_code == 422 and refused.json()["code"] == "pair_unsupported"
     missing = client.post("/chat", json={"mode": "translate", "question": "Hi."})
     assert missing.status_code == 422
+
+
+def test_TRANS_1_1_chat_caption_is_the_captioner_alone(service: Service) -> None:
+    """ADR-0028 rule 34: *Caption* streams the describer's events; no image is a 422."""
+    seen: list[Any] = []
+
+    def describe(image: Any) -> Any:
+        seen.append(image)
+        return iter([{"event": "meta", "route": "captioner"}, {"event": "token", "text": "A."}])
+
+    client = TestClient(
+        create_inference_app(
+            service.holder,
+            lambda **kw: ("decoded", kw["image_b64"]),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            describe,
+        )
+    )
+    response = client.post("/chat", json={"mode": "caption", "image_b64": "aGk="})
+    assert response.status_code == 200
+    events = [json.loads(line) for line in response.text.splitlines() if line.strip()]
+    assert [e["event"] for e in events] == ["meta", "token"]
+    assert seen == [("decoded", "aGk=")]
+    assert client.post("/chat", json={"mode": "caption"}).status_code == 422

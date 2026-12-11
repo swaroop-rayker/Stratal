@@ -13,19 +13,29 @@ then three events:
 
 *Better* (NLLB) is a GPU job that ``api`` follows (``stratal.api.chat_translate``); its events
 have the same shape.
+
+In *Auto*, :func:`auto_translation` answers the ``translator`` route (ADR-0025 Addendum A): it
+reads what to translate and into which language, translates with *Fast*, hands Hindi↔Kannada
+to the NLLB job (``handoff`` ``{to: "translate", text, source, target, how}``; ADR-0028
+Addendum A6), or asks back (``asked``, then the question as a ``token``).
 """
 
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from stratal.pretrained.catalog import get_model
+from stratal.translate.pairs import DIRECTIONS
+from stratal.translate.request import AskBack, read_request
 
 Json = dict[str, Any]
+Translate = Callable[..., Json]
+"""``ModelHolder.translate``: ``(text, *, target, source=None, adapter_version_id=None)``."""
 
 
-def translation_events(result: Json, *, started: float) -> Iterator[Json]:
-    """The events for one finished translation (``ModelHolder.translate``'s result)."""
+def translation_events(result: Json, *, started: float, how: str | None = None) -> Iterator[Json]:
+    """The events for one finished translation (``ModelHolder.translate``'s result). ``how``
+    says how *Auto* chose the direction."""
     load_ms = result.get("load_ms")
     yield {
         "event": "meta",
@@ -40,6 +50,7 @@ def translation_events(result: Json, *, started: float) -> Iterator[Json]:
         "target": result["target"],
         "detected": result["detected"],
         "adapter_version_id": result.get("adapter_version_id"),
+        "how": how,
     }
     yield {
         "event": "answer",
@@ -56,6 +67,7 @@ def translation_events(result: Json, *, started: float) -> Iterator[Json]:
         "adapter_version_id": result.get("adapter_version_id"),
         "sentences": result["sentences"],
         "stopped": False,
+        "how": how,
     }
     yield {
         "event": "done",
@@ -64,3 +76,38 @@ def translation_events(result: Json, *, started: float) -> Iterator[Json]:
         "translate_ms": result.get("translate_ms"),
         "sentences": result["sentences"],
     }
+
+
+def auto_translation(question: str, translate: Translate) -> Iterator[Json]:
+    """*Auto*'s ``translator`` route. Refusals (``gpu_busy``, ``text_too_long``…) are raised
+    before the first event, so the router reports them (ADR-0025 rule 7)."""
+    wanted = read_request(question)
+    if isinstance(wanted, AskBack):
+        return iter(
+            [
+                {
+                    "event": "asked",
+                    "question": wanted.question,
+                    "text": wanted.text,
+                    "target": wanted.target,
+                },
+                {"event": "token", "text": wanted.question},
+                {"event": "done", "load_ms": None},
+            ]
+        )
+    if (wanted.source, wanted.target) not in DIRECTIONS:
+        return iter(
+            [
+                {
+                    "event": "handoff",
+                    "to": "translate",
+                    "text": wanted.text,
+                    "source": wanted.source,
+                    "target": wanted.target,
+                    "how": wanted.how(),
+                }
+            ]
+        )
+    started = time.monotonic()
+    result = translate(wanted.text, target=wanted.target, source=wanted.source)
+    return translation_events({**result, "detected": True}, started=started, how=wanted.how())

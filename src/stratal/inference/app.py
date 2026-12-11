@@ -71,7 +71,7 @@ class ChatBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    mode: Literal["auto", "llm", "rag", "images", "translate"] = "llm"
+    mode: Literal["auto", "llm", "rag", "images", "translate", "caption"] = "llm"
     messages: list[ChatMessage] = Field(default_factory=lambda: list[ChatMessage](), max_length=64)
     question: str | None = Field(default=None, max_length=8_000)
     index_version_id: str | None = Field(default=None, pattern=r"^ds_[0-9a-f]{12}$")
@@ -80,7 +80,7 @@ class ChatBody(BaseModel):
     model: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9.\-]{1,63}$")
     """The LLM that answers, by catalog name (UI-1.1); the current one when left out."""
     image_b64: str | None = Field(default=None, max_length=12_000_000)
-    """An attached image, in *auto* mode (ADR-0025 rule 9)."""
+    """An attached image, in *auto* and *caption* modes (ADR-0025 rule 9, ADR-0028 rule 34)."""
     target: Literal["en", "hi", "kn"] | None = None
     """*Translate*: the language to translate into (ADR-0028 rule 33)."""
     source: Literal["en", "hi", "kn"] | None = None
@@ -100,6 +100,8 @@ class ChatBody(BaseModel):
             raise ValueError("images mode needs a question and a labelled_version_id")
         if self.mode == "translate" and (not self.question or not self.target):
             raise ValueError("translate mode needs a question and a target")
+        if self.mode == "caption" and not self.image_b64:
+            raise ValueError("caption mode needs an image_b64")
         return self
 
 
@@ -255,6 +257,7 @@ def create_inference_app(
     retriever: Cache | None = None,
     auto: Auto | None = None,
     release_captioner: Callable[[], None] | None = None,
+    describe: Callable[[Image.Image], Iterator[dict[str, Any]]] | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Stratal inference", docs_url=None, redoc_url=None)
     install_error_handlers(app)
@@ -304,6 +307,11 @@ def create_inference_app(
                 request_id=body.request_id,
             )
             return _ndjson_response(auto.start(request))
+        if body.mode == "caption":  # ADR-0028 rule 34: Florence-2 alone, no LLM rewrite
+            if describe is None:
+                raise RouteUnavailable("This inference service runs without the captioner.")
+            assert body.image_b64 is not None
+            return _ndjson_response(describe(decode(image_b64=body.image_b64, blob=None)))
         if body.mode == "translate":  # *Fast* (ADR-0028 rule 33): refusals come first
             assert body.question is not None and body.target is not None
             started = time.monotonic()

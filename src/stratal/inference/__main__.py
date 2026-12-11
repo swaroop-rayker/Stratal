@@ -30,6 +30,7 @@ from stratal.inference.llm import LlmAdapter, NvmlCard, OllamaHttp
 from stratal.inference.rag import RagService, Retriever
 from stratal.inference.router import AutoRouter, Handlers
 from stratal.inference.tools import SuiteTools
+from stratal.inference.translation import Translate, auto_translation
 from stratal.label.hf import load_captioner
 from stratal.mon.emitter import StreamEmitter
 from stratal.mon.sink import StreamSink
@@ -50,6 +51,7 @@ def auto_handlers(
     images: ImageSearch,
     describer: ImageDescriber,
     assistant: Assistant,
+    translator: Translate,
 ) -> Handlers:
     """How each route starts (ADR-0025 rule 2). A route left out is ``route_unavailable``."""
 
@@ -84,6 +86,10 @@ def auto_handlers(
     def look_up(request: AutoRequest) -> Events:
         return assistant.start(request.question, model=request.model)
 
+    def translate(request: AutoRequest) -> Events:
+        """ADR-0025 Addendum A: Fast, a hand-off to Better, or asked back."""
+        return auto_translation(request.question, translator)
+
     def hand_off(request: AutoRequest) -> Events:
         """ADR-0026 rule 29: the API makes the generation; the router only says so."""
         return iter([{"event": "handoff", "to": "generate", "prompt": request.question}])
@@ -96,6 +102,7 @@ def auto_handlers(
             "captioner": describe,
             "assistant": look_up,
             "image_gen": hand_off,
+            "translator": translate,
         },
         sources_only=sources_only,
     )
@@ -161,9 +168,10 @@ def main() -> int:
     images = ImageSearch(engine=get_engine(), data_dir=settings.data_dir)
     assistant = Assistant(llm=llm, tools=SuiteTools(get_engine()))
     classifier = CentroidClassifier(retriever.embed_many)
+    describer = ImageDescriber(holder=holder, llm=llm)
     auto = AutoRouter(
         classifier=classifier,
-        handlers=auto_handlers(llm, rag, images, ImageDescriber(holder=holder, llm=llm), assistant),
+        handlers=auto_handlers(llm, rag, images, describer, assistant, holder.translate),
         sink=StreamSink(events),
     )
     threading.Thread(target=_prepare_llm, args=(llm, log), daemon=True).start()
@@ -188,6 +196,7 @@ def main() -> int:
         retriever,
         auto,
         holder.release_captioner,
+        describer.start,
     )
     log.info("inference_started", port=settings.inference_port, status=holder.status())
     uvicorn.run(app, host="0.0.0.0", port=settings.inference_port, log_config=None)
