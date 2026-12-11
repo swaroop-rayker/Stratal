@@ -12,7 +12,7 @@ pytest.importorskip("numpy")
 
 from stratal.eval.translate_compare import compare_translations  # noqa: E402
 
-pytestmark = [pytest.mark.ml, pytest.mark.xfail(raises=NotImplementedError, strict=True)]
+pytestmark = pytest.mark.ml
 
 REFS = [
     "the cat sat on the mat",

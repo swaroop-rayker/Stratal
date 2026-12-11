@@ -96,4 +96,61 @@ def translate_batches(
     8. ``should_stop()`` is checked before each batch; when true the work ends with
        ``stopped=True`` and the sentences not reached left ``None``.
     """
-    raise NotImplementedError("translate_batches: owner unit (ADR-0028 rule 41)")
+    if max_batch < 1 or token_budget < 1:
+        raise ValueError(f"max_batch {max_batch} and token_budget {token_budget} must be >= 1.")
+    for i, sentence in enumerate(sentences):
+        if not sentence.strip():
+            raise ValueError(f"Sentence {i + 1} is empty.")
+    tokens = [backend.token_count(s) for s in sentences]
+    order = sorted(range(len(sentences)), key=lambda i: (-tokens[i], i))
+    texts: list[str | None] = [None] * len(sentences)
+    done = batches = splits = 0
+
+    def run(batch: list[int]) -> None:
+        nonlocal batches, splits
+        longest = max(tokens[i] for i in batch)
+        try:
+            out = backend.translate(
+                [sentences[i] for i in batch], min(new_tokens_cap, 2 * longest + 16)
+            )
+        except BackendOutOfMemory:
+            if len(batch) == 1:
+                raise TranslateOutOfMemory(batch[0], tokens[batch[0]]) from None
+            splits += 1
+            half = (len(batch) + 1) // 2
+            run(batch[:half])
+            run(batch[half:])
+            return
+        if len(out) != len(batch):
+            raise ValueError(f"The backend returned {len(out)} texts for {len(batch)}.")
+        for i, text in zip(batch, out, strict=True):
+            texts[i] = text
+        batches += 1
+
+    for batch in _plan(order, tokens, max_batch, token_budget):
+        if should_stop is not None and should_stop():
+            return Translated(texts, batches, splits, stopped=True)
+        run(batch)
+        done += len(batch)
+        if on_batch is not None:
+            on_batch(done, len(sentences))
+    return Translated(texts, batches, splits, stopped=False)
+
+
+def _plan(order: list[int], tokens: list[int], max_batch: int, budget: int) -> list[list[int]]:
+    """Consecutive runs of ``order``: at most ``max_batch`` long, size × longest ≤ ``budget``.
+
+    ``order`` is longest first, so a batch's first sentence is its longest.
+    """
+    plan: list[list[int]] = []
+    for i in order:
+        current = plan[-1] if plan else None
+        if (
+            current
+            and len(current) < max_batch
+            and (len(current) + 1) * tokens[current[0]] <= (budget)
+        ):
+            current.append(i)
+        else:
+            plan.append([i])
+    return plan

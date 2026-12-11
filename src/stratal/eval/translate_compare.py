@@ -15,6 +15,7 @@ Tests: ``tests/unit/test_TRANS_1_2_compare_translations.py`` (marker ``ml``, sac
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 RESAMPLES = 1000
 SEED = 20261211
@@ -109,4 +110,76 @@ def compare_translations(
        largest losses with gain < 0, by sentence chrF, ties by index.
     6. The same inputs and seed give the same result.
     """
-    raise NotImplementedError("compare_translations: owner unit (ADR-0028 rule 41)")
+    import numpy as np
+    import sacrebleu
+    from sacrebleu.metrics import BLEU, CHRF
+
+    n = len(references)
+    if base not in systems:
+        raise ValueError(f"The base {base!r} is not one of the systems.")
+    if n < 2:
+        raise ValueError(f"At least 2 reference sentences are needed; got {n}.")
+    if resamples < 100:
+        raise ValueError(f"At least 100 resamples are needed; got {resamples}.")
+    for name, outputs in systems.items():
+        if len(outputs) != n:
+            raise ValueError(f"{name!r} has {len(outputs)} outputs for {n} references.")
+
+    refs = [list(references)]
+    bleu, chrf = BLEU(), CHRF()
+    # The same draws for every system: counts[r, i] is how often draw r took sentence i, so
+    # a draw's summed statistics are counts @ per-sentence statistics (sufficient statistics).
+    draws = np.random.default_rng(seed).integers(0, n, size=(resamples, n))
+    counts = np.zeros((resamples, n))
+    np.add.at(counts, (np.arange(resamples)[:, None], draws), 1)
+
+    def scores(metric: Any, outputs: Sequence[str]) -> tuple[float, Any]:
+        stats = np.asarray(metric._extract_corpus_statistics(list(outputs), refs), dtype=float)
+        full = metric._compute_score_from_stats(list(stats.sum(axis=0))).score
+        resampled = np.array(
+            [metric._compute_score_from_stats(list(row)).score for row in counts @ stats]
+        )
+        return float(full), resampled
+
+    def sentence_chrf(outputs: Sequence[str]) -> list[float]:
+        pairs = zip(outputs, references, strict=True)
+        return [sacrebleu.sentence_chrf(h, [r]).score for h, r in pairs]
+
+    def interval(full: float, base_full: float, values: Any, base_values: Any) -> Interval:
+        low, high = np.percentile(values - base_values, [2.5, 97.5])
+        return Interval(full - base_full, float(low), float(high))
+
+    base_bleu, base_bleu_draws = scores(bleu, systems[base])
+    base_chrf, base_chrf_draws = scores(chrf, systems[base])
+    base_sentences = sentence_chrf(systems[base])
+    results = [SystemScore(base, base_bleu, base_chrf, None, None, 0, 0, 0, ())]
+    for name, outputs in systems.items():
+        if name == base:
+            continue
+        system_bleu, bleu_draws = scores(bleu, outputs)
+        system_chrf, chrf_draws = scores(chrf, outputs)
+        gains = [s - b for s, b in zip(sentence_chrf(outputs), base_sentences, strict=True)]
+        better = sum(g > same_within for g in gains)
+        worse = sum(g < -same_within for g in gains)
+        up = sorted((i for i in range(n) if gains[i] > 0), key=lambda i: (-gains[i], i))
+        down = sorted((i for i in range(n) if gains[i] < 0), key=lambda i: (gains[i], i))
+        results.append(
+            SystemScore(
+                name=name,
+                bleu=system_bleu,
+                chrf=system_chrf,
+                bleu_vs_base=interval(system_bleu, base_bleu, bleu_draws, base_bleu_draws),
+                chrf_vs_base=interval(system_chrf, base_chrf, chrf_draws, base_chrf_draws),
+                better=better,
+                same=n - better - worse,
+                worse=worse,
+                examples=tuple(Example(i, gains[i]) for i in up[:examples] + down[:examples]),
+            )
+        )
+    return TranslationComparison(
+        pairs=n,
+        base=base,
+        systems=tuple(results),
+        bleu_signature=str(bleu.get_signature()),
+        chrf_signature=str(chrf.get_signature()),
+    )

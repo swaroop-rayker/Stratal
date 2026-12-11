@@ -17,10 +17,7 @@ from stratal.translate.seq2seq_train import (
     train_seq2seq_lora_steps,
 )
 
-xfail_unit = pytest.mark.xfail(raises=NotImplementedError, strict=True)
 
-
-@xfail_unit
 def test_TRANS_1_2_step_pairs_epochs_and_seed() -> None:
     first = [step_pairs(s, batch_size=4, rows=10, seed=3) for s in range(2)]
     order = list(range(10))
@@ -33,7 +30,6 @@ def test_TRANS_1_2_step_pairs_epochs_and_seed() -> None:
     assert step_pairs(0, batch_size=4, rows=10, seed=4) != first[0]
 
 
-@xfail_unit
 def test_TRANS_1_2_step_pairs_refuses_bad_input() -> None:
     for kwargs in ({"batch_size": 0, "rows": 4}, {"batch_size": 5, "rows": 4}):
         with pytest.raises(ValueError):
@@ -92,7 +88,6 @@ def _run(start: int = 0, stop: int = 6, **kw: Any) -> tuple[Any, list[StepReport
 
 
 @pytest.mark.torch
-@xfail_unit
 def test_TRANS_1_2_loop_trains_reports_and_repeats() -> None:
     done, reports, optimizer = _run()
     assert done.next_step == 6 and not done.stopped and len(done.losses) == 6
@@ -104,7 +99,6 @@ def test_TRANS_1_2_loop_trains_reports_and_repeats() -> None:
 
 
 @pytest.mark.torch
-@xfail_unit
 def test_TRANS_1_2_loop_stops_after_a_step_and_resumes_the_same() -> None:
     calls = iter([False, False, True])
     done, _, _ = _run(should_stop=lambda: next(calls))
@@ -114,7 +108,6 @@ def test_TRANS_1_2_loop_stops_after_a_step_and_resumes_the_same() -> None:
 
 
 @pytest.mark.torch
-@xfail_unit
 def test_TRANS_1_2_loop_custom_loss_bad_loss_and_memory() -> None:
     torch = pytest.importorskip("torch")
     done, _, _ = _run(stop=2, loss_of=lambda m, b: m(**b).loss * 2)

@@ -17,7 +17,7 @@ torch = pytest.importorskip("torch")
 from stratal.build.scratch import CrossAttention  # noqa: E402
 from stratal.translate.tiny import TinyConfig, TinySeq2Seq  # noqa: E402
 
-pytestmark = [pytest.mark.torch, pytest.mark.xfail(raises=NotImplementedError, strict=True)]
+pytestmark = pytest.mark.torch
 
 PAD = 0
 

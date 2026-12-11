@@ -120,7 +120,30 @@ class TinySeq2Seq(nn.Module):
         9. Uses no ``torch.nn.Transformer``, ``torch.nn.MultiheadAttention`` or
            ``scaled_dot_product_attention``.
         """
-        raise NotImplementedError("TinySeq2Seq.forward: owner unit (ADR-0028 rule 41)")
+        pad = self.config.pad_id
+        for name, ids in (("source", source), ("target", target_in)):
+            if ids.shape[1] > MAX_POSITIONS:
+                raise ValueError(f"The {name} has {ids.shape[1]} tokens; at most {MAX_POSITIONS}.")
+        source_padding = source == pad
+        target_padding = target_in == pad
+        target_padding[:, 0] = False  # rule 26: the start token is the pad token, never masked
+
+        memory = self._embed(source)
+        for layer in self.encoder:
+            memory = memory + layer.drop(layer.attention(layer.norm1(memory), source_padding))
+            memory = memory + layer.drop(layer.feed_forward(layer.norm2(memory)))
+        memory = self.encoder_norm(memory)
+
+        y = self._embed(target_in)
+        for layer in self.decoder:
+            y = y + layer.drop(layer.attention(layer.norm1(y), target_padding))
+            y = y + layer.drop(layer.cross(layer.norm2(y), memory, source_padding))
+            y = y + layer.drop(layer.feed_forward(layer.norm3(y)))
+        return self.decoder_norm(y) @ self.embed.weight.T  # tied output layer
+
+    def _embed(self, ids: torch.Tensor) -> torch.Tensor:
+        positions = torch.arange(ids.shape[1], device=ids.device)
+        return self.drop(self.embed(ids) * self.scale + self.position(positions))
 
     @torch.inference_mode()
     def greedy(self, source: torch.Tensor, eos_id: int, max_new_tokens: int) -> torch.Tensor:

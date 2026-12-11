@@ -47,6 +47,9 @@ class MultiHeadSelfAttention(nn.Module):
     6. In eval mode, given the same weights, the result equals
        ``torch.nn.MultiheadAttention(E, H, batch_first=True)(x, x, x, attn_mask=mask,
        need_weights=False)[0]`` within 1e-5, ``mask`` being the causal mask or none.
+    7. (M15, ADR-0028 rule 27) ``key_padding`` ``(N, L)``, when given, marks keys that get
+       −∞ before the softmax, as ``key_padding_mask`` does; a query must keep at least
+       one key, or its row is NaN (the caller's job: the decoder's start token).
     """
 
     def __init__(
@@ -70,7 +73,7 @@ class MultiHeadSelfAttention(nn.Module):
         if bias:
             nn.init.zeros_(self.out_proj.bias)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, key_padding: torch.Tensor | None = None) -> torch.Tensor:
         batch, length, width = x.shape
         heads, per_head = self.num_heads, width // self.num_heads
         # One matrix product makes queries, keys and values; split them, then the heads.
@@ -87,6 +90,8 @@ class MultiHeadSelfAttention(nn.Module):
         if self.causal:
             future = torch.ones(length, length, dtype=torch.bool, device=x.device).triu(1)
             scores = scores.masked_fill(future, float("-inf"))
+        if key_padding is not None:  # M15: padded positions are never attended to
+            scores = scores.masked_fill(key_padding[:, None, None, :], float("-inf"))
         weights = torch.softmax(scores, dim=-1)
         if self.training and self.dropout > 0:
             weights = nn.functional.dropout(weights, p=self.dropout)
@@ -138,7 +143,27 @@ class CrossAttention(nn.Module):
         memory: torch.Tensor,
         memory_padding: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        raise NotImplementedError("CrossAttention.forward: owner unit (ADR-0028 rule 41)")
+        batch, queries, width = x.shape
+        keys = memory.shape[1]
+        heads, per_head = self.num_heads, width // self.num_heads
+        w_q, w_k, w_v = self.in_proj_weight.split(width, dim=0)
+        q, k, v = x @ w_q.T, memory @ w_k.T, memory @ w_v.T  # queries from x, the rest from memory
+        if self.in_proj_bias is not None:
+            b_q, b_k, b_v = self.in_proj_bias.split(width)
+            q, k, v = q + b_q, k + b_k, v + b_v
+
+        def split_heads(t: torch.Tensor, length: int) -> torch.Tensor:
+            return t.reshape(batch, length, heads, per_head).transpose(1, 2)
+
+        q, k, v = split_heads(q, queries), split_heads(k, keys), split_heads(v, keys)
+        scores = (q @ k.transpose(-2, -1)) / math.sqrt(per_head)  # (N, H, Lq, Lk)
+        if memory_padding is not None:  # padded source positions are never looked at
+            scores = scores.masked_fill(memory_padding[:, None, None, :], float("-inf"))
+        weights = torch.softmax(scores, dim=-1)
+        if self.training and self.dropout > 0:
+            weights = nn.functional.dropout(weights, p=self.dropout)
+        mixed = (weights @ v).transpose(1, 2).reshape(batch, queries, width)
+        return self.out_proj(mixed)
 
 
 class PositionalEncoding(nn.Module):

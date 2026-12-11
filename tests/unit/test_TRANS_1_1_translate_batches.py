@@ -12,8 +12,6 @@ from stratal.translate.batches import (
     translate_batches,
 )
 
-pytestmark = pytest.mark.xfail(raises=NotImplementedError, strict=True)
-
 
 class Fake:
     def __init__(self, oom_over: int | None = None, wrong_count: bool = False) -> None:

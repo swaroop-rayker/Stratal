@@ -20,6 +20,9 @@ Tests: ``tests/unit/test_TRANS_1_2_seq2seq_train.py`` (dev for :func:`step_pairs
 for the loop, a tiny model on the CPU).
 """
 
+import math
+import random
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -67,7 +70,12 @@ def step_pairs(step: int, *, batch_size: int, rows: int, seed: int) -> list[int]
        ``order[within * batch_size : (within + 1) * batch_size]``.
     3. Raises ``ValueError`` when ``batch_size < 1``, ``rows < batch_size`` or ``step < 0``.
     """
-    raise NotImplementedError("step_pairs: owner unit (ADR-0028 rule 41)")
+    if step < 0 or batch_size < 1 or rows < batch_size:
+        raise ValueError(f"No pairs for step {step} with batch_size {batch_size} of {rows} rows.")
+    epoch, within = divmod(step, rows // batch_size)
+    order = list(range(rows))
+    random.Random(f"seq2seq:{seed}:{epoch}").shuffle(order)
+    return order[within * batch_size : (within + 1) * batch_size]
 
 
 def train_seq2seq_lora_steps(
@@ -110,4 +118,33 @@ def train_seq2seq_lora_steps(
     9. Two calls on fresh copies of the same model and optimizer with the same batches
        and seed give the same losses within 1e-6 on the CPU.
     """
-    raise NotImplementedError("train_seq2seq_lora_steps: owner unit (ADR-0028 rule 41)")
+    import torch
+
+    if start < 0 or start > stop:
+        raise ValueError(f"Steps {start} to {stop} are not a range.")
+    trainable = [p for p in model.parameters() if p.requires_grad]
+    model.train()
+    losses: list[float] = []
+    for step in range(start, stop):
+        began = time.perf_counter()
+        try:
+            batch = batch_of(step_pairs(step, batch_size=batch_size, rows=rows, seed=seed))
+            torch.manual_seed(seed * STEP_SEED_FACTOR + step)
+            learning_rate = lr_at(step)
+            for group in optimizer.param_groups:
+                group["lr"] = learning_rate
+            optimizer.zero_grad(set_to_none=True)
+            loss = loss_of(model, batch) if loss_of is not None else model(**batch).loss
+            value = float(loss.detach())
+            if not math.isfinite(value):
+                raise FloatingPointError(f"The loss at step {step} is {value}.")
+            loss.backward()
+            norm = float(torch.nn.utils.clip_grad_norm_(trainable, CLIP_NORM))
+            optimizer.step()
+        except torch.OutOfMemoryError as error:
+            raise Seq2SeqOutOfMemory(step, batch_size) from error
+        losses.append(value)
+        on_step(StepReport(step, value, learning_rate, norm, time.perf_counter() - began))
+        if should_stop():
+            return StepsDone(step + 1, True, losses)
+    return StepsDone(stop, False, losses)
