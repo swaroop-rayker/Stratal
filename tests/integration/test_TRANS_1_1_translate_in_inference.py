@@ -3,6 +3,7 @@
 with the real holder, lease and VRAM manager; the card and the model are faked. Runs in the GPU
 worker's image (PyTorch), as the captioner's test does."""
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -156,3 +157,30 @@ def test_TRANS_1_1_the_endpoint_and_its_refusals(service: Service) -> None:
     assert long.json()["code"] == "text_too_long"
     nothing = client.post("/translate", json={"text": "12:05", "target": "hi"})
     assert nothing.json()["code"] == "no_text"
+
+
+def test_TRANS_1_1_chat_translate_streams_meta_answer_and_done(service: Service) -> None:
+    """ADR-0028 rule 33: *Fast* in chat is ``/chat`` in mode ``translate``; a refusal is a
+    problem document before the stream."""
+    client = TestClient(
+        create_inference_app(service.holder, lambda **_: None, None, None, None, None, None, None)
+    )
+    body = {"mode": "translate", "question": "A box. Not wanted.", "target": "hi"}
+    response = client.post("/chat", json=body)
+    assert response.status_code == 200, response.text
+    events = [json.loads(line) for line in response.text.splitlines() if line.strip()]
+    assert [e["event"] for e in events] == ["meta", "answer", "done"]
+    meta, answer, done = events
+    assert (meta["route"], meta["engine"], meta["model"]) == ("translator", "fast", "opus-mt-en-hi")
+    assert meta["cold_start"] is True and meta["detected"] is True
+    assert answer["text"] == "A BOX. NOT WANTED."
+    assert answer["pairs"] == [
+        {"source": "A box.", "text": "A BOX."},
+        {"source": "Not wanted.", "text": "NOT WANTED."},
+    ]
+    assert answer["licence"] and answer["sentences"] == 2
+    assert done["total_ms"] >= 0 and done["sentences"] == 2
+    refused = client.post("/chat", json={**body, "question": "नमस्ते।", "target": "kn"})
+    assert refused.status_code == 422 and refused.json()["code"] == "pair_unsupported"
+    missing = client.post("/chat", json={"mode": "translate", "question": "Hi."})
+    assert missing.status_code == 422

@@ -7,6 +7,7 @@ them through unchanged.
 """
 
 import json
+import time
 from collections.abc import AsyncGenerator, Callable, Generator, Iterator, Sequence
 from typing import Any, Literal, Protocol
 
@@ -19,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from stratal.api.problem import install_error_handlers
 from stratal.core.errors import LlmUnavailable, RouteUnavailable, StratalError
 from stratal.inference.auto import AutoRequest
+from stratal.inference.translation import translation_events
 from stratal.pretrained.catalog import get_model
 
 
@@ -69,7 +71,7 @@ class ChatBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    mode: Literal["auto", "llm", "rag", "images"] = "llm"
+    mode: Literal["auto", "llm", "rag", "images", "translate"] = "llm"
     messages: list[ChatMessage] = Field(default_factory=lambda: list[ChatMessage](), max_length=64)
     question: str | None = Field(default=None, max_length=8_000)
     index_version_id: str | None = Field(default=None, pattern=r"^ds_[0-9a-f]{12}$")
@@ -79,6 +81,11 @@ class ChatBody(BaseModel):
     """The LLM that answers, by catalog name (UI-1.1); the current one when left out."""
     image_b64: str | None = Field(default=None, max_length=12_000_000)
     """An attached image, in *auto* mode (ADR-0025 rule 9)."""
+    target: Literal["en", "hi", "kn"] | None = None
+    """*Translate*: the language to translate into (ADR-0028 rule 33)."""
+    source: Literal["en", "hi", "kn"] | None = None
+    """*Translate*: the source language; found from the script when left out (rule 5)."""
+    adapter_version_id: str | None = Field(default=None, pattern=r"^mv_[0-9a-z]{12}$")
     request_id: str = Field(default="r_unknown", pattern=r"^r_[0-9a-z]{1,32}$")
 
     @model_validator(mode="after")
@@ -91,6 +98,8 @@ class ChatBody(BaseModel):
             raise ValueError("rag mode needs a question and an index_version_id")
         if self.mode == "images" and (not self.question or not self.labelled_version_id):
             raise ValueError("images mode needs a question and a labelled_version_id")
+        if self.mode == "translate" and (not self.question or not self.target):
+            raise ValueError("translate mode needs a question and a target")
         return self
 
 
@@ -295,6 +304,16 @@ def create_inference_app(
                 request_id=body.request_id,
             )
             return _ndjson_response(auto.start(request))
+        if body.mode == "translate":  # *Fast* (ADR-0028 rule 33): refusals come first
+            assert body.question is not None and body.target is not None
+            started = time.monotonic()
+            result = holder.translate(
+                body.question,
+                target=body.target,
+                source=body.source,
+                adapter_version_id=body.adapter_version_id,
+            )
+            return _ndjson_response(translation_events(result, started=started))
         if body.mode == "images":
             if images is None:
                 raise LlmUnavailable("This inference service runs without image search.")

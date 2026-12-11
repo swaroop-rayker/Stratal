@@ -44,6 +44,8 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from stratal.api.chat_generate import GenerateSettings, follow, generate_request
+from stratal.api.chat_translate import TranslateSettings, fast_covers, resolve
+from stratal.api.chat_translate import follow as follow_translation
 from stratal.api.jobs import Queue, Redis
 from stratal.api.streams import sse
 from stratal.core.bus import Bus
@@ -78,6 +80,7 @@ REFUSALS = frozenset(
         "no_image_embeddings",
         "route_unavailable",
         "image_required",
+        "pair_unsupported",
     }
 )
 MAX_IMAGE_BYTES = 8 * 2**20
@@ -154,10 +157,11 @@ class ChatRequest(BaseModel):
     session_id: str | None = Field(
         default=None, pattern=r"^cs_[0-9a-f]{12}$", description="Continue this conversation."
     )
-    mode: Literal["auto", "llm", "rag", "images", "generate"] = Field(
+    mode: Literal["auto", "llm", "rag", "images", "generate", "translate"] = Field(
         description="Auto lets the router pick (LLM-3.1); LLM answers from the model alone; "
         "RAG from an index version, with citations; Images searches a labelled version; "
-        "Generate makes images from the message with SD 1.5 (SCR-12, SCREENS.md v5, v7, v8)."
+        "Generate makes images from the message with SD 1.5; Translate translates the message "
+        "between English, Hindi and Kannada (SCR-12, SCREENS.md v5, v7, v8, v9)."
     )
     message: str = Field(min_length=1, max_length=8_000)
     index_version_id: str | None = Field(default=None, pattern=r"^ds_[0-9a-f]{12}$")
@@ -178,6 +182,12 @@ class ChatRequest(BaseModel):
         default=None,
         description="Generate's settings (SCREENS.md v8, *Settings…*), also used when Auto "
         "hands a message to Generate; the defaults when left out (ADR-0026 rule 2).",
+    )
+    translate: TranslateSettings | None = Field(
+        default=None,
+        description="Translate's row under the box (SCREENS.md v9): the target, the source "
+        "(found from the script when null), the engine and an adapter. Required in translate "
+        "mode (ADR-0028 rule 33, Addendum A1).",
     )
 
 
@@ -220,6 +230,9 @@ class _Turn:
             )
         elif name == "generated":
             self.details["generation"] = data
+        elif name == "answer":  # Translate (ADR-0028 rule 33)
+            self.text = [str(data.get("text", ""))]
+            self.details["translation"] = {k: v for k, v in data.items() if k != "text"}
         elif name in ("alternative", "handoff"):
             self.details[name] = data
         elif name == "done":
@@ -472,6 +485,15 @@ def _payload(body: ChatRequest, messages: list[Json], request_id: uuid.UUID) -> 
             "index_version_id": body.index_version_id,
             **chosen,
         }
+    if body.mode == "translate":
+        assert body.translate is not None
+        return {
+            "mode": "translate",
+            "question": body.message,
+            "target": body.translate.target,
+            "source": body.translate.source,
+            "adapter_version_id": body.translate.adapter_version_id,
+        }
     if body.mode == "images":
         return {
             "mode": "images",
@@ -570,6 +592,61 @@ async def _generate(
         _store(turn)
 
 
+async def _translate(
+    request: Request,
+    forward: ChatForward,
+    body: ChatRequest,
+    prepared: tuple[str, int, list[Json]],
+    enqueue: Callable[[Any], None],
+    bus: Bus,
+    detected: bool,
+) -> AsyncIterator[str]:
+    """*Translate* (ADR-0028 rule 33, Addendum A1). *Fast* is ``inference``'s; a direction
+    *Fast* lacks (Hindi and Kannada) is refused with *Better* offered; *Better* is the NLLB
+    job, which the API makes and follows."""
+    settings = body.translate
+    assert settings is not None
+    if settings.engine == "fast" and fast_covers(settings):
+        # inference finds the source itself when it was detected, so its answer says so
+        sent = settings if not detected else settings.model_copy(update={"source": None})
+        async for chunk in _relay(
+            request, forward, body.model_copy(update={"translate": sent}), prepared, enqueue, bus
+        ):
+            yield chunk
+        return
+    session_id, message_id, _ = prepared
+    turn = _Turn(session_id=session_id, mode="translate")
+    try:
+        yield sse("session", {"session_id": session_id, "message_id": message_id})
+        if settings.engine == "fast":
+            problem = {
+                "code": "pair_unsupported",
+                "detail": "Fast translates to and from English only.",
+                "suggested_action": "Use Better (NLLB), which translates Hindi and Kannada "
+                "directly.",
+            }
+            turn.see("error", problem)
+            yield sse("error", problem)
+            offer = {"mode": "translate", "engine": "better"}
+            turn.see("alternative", offer)
+            yield sse("alternative", offer)
+            return
+        async for chunk in follow_translation(
+            request,
+            turn.see,
+            body.message,
+            settings,
+            detected,
+            session_id,
+            enqueue=enqueue,
+            bus=bus,
+            started=turn.started,
+        ):
+            yield chunk
+    finally:
+        _store(turn)
+
+
 @router.post(
     "/chat",
     responses={200: {"content": {"text/event-stream": {}}, "description": "The answer as SSE"}},
@@ -589,6 +666,15 @@ async def chat(
         prepared = await run_in_threadpool(_prepare, body, None)
         return StreamingResponse(
             _generate(request, body, prepared, enqueue, bus),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+    if body.mode == "translate":
+        settings, detected = resolve(body.message, body.translate)  # refused early
+        body = body.model_copy(update={"translate": settings})
+        prepared = await run_in_threadpool(_prepare, body, None)
+        return StreamingResponse(
+            _translate(request, forward, body, prepared, enqueue, bus, detected),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )

@@ -72,6 +72,7 @@ from stratal.runtime.context import JobContext
 from stratal.runtime.gpu_lease import gpu_lease
 from stratal.storage.derivations import KIND_CLIP_IMAGE, PgDerivationCache
 from stratal.train.config import LoraStageConfig, QloraConfig, TrainConfig
+from stratal.translate.config import TranslateStageConfig
 
 Queue = Literal["cpu", "gpu"]
 
@@ -1023,6 +1024,17 @@ def _run_generate(run: StageRun) -> StageResult:
 
 
 register(StageDef("generate", "gpu", GenerateStageConfig, _run_generate))
+
+
+def _run_translate(run: StageRun) -> StageResult:
+    """One chat translation by NLLB-200 (TRANS-1.1, ADR-0028 Addendum A). transformers loads
+    only here."""
+    from stratal.translate import translate_stage
+
+    return translate_stage.run_translate(run)
+
+
+register(StageDef("translate", "gpu", TranslateStageConfig, _run_translate))
 
 
 def _run_encode(run: StageRun) -> StageResult:

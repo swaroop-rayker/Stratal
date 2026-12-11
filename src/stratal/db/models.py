@@ -678,7 +678,8 @@ class ModelTemplate(Base):
 # -- chat (M12, ADR-0021 rule 9, DATA_MODEL §4.16) ------------------------------------
 
 CHAT_ROLES = ("user", "assistant")
-CHAT_MODES = ("auto", "llm", "rag", "images", "generate")  # generate: M14, ADR-0026 rule 28
+CHAT_MODES = ("auto", "llm", "rag", "images", "generate", "translate", "caption")
+"""generate: M14, ADR-0026 rule 28; translate and caption: M15, ADR-0028 rules 33 and 34."""
 REQUEST_STATUSES = ("ok", "refused", "failed", "stopped")
 
 

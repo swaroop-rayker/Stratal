@@ -1583,6 +1583,68 @@ def create_generate_job(
     return job, first, generation
 
 
+def create_translate_job(
+    session: Session,
+    text: str,
+    *,
+    target: str,
+    source: str | None = None,
+    session_id: str | None = None,
+    engine: Any = None,
+) -> tuple[Job, Enqueue, Any]:
+    """A ``translate`` job: one text translated by NLLB-200 (ADR-0028 Addendum A2, A4).
+    Refused before anything is written when the text is empty or too long, the direction
+    is not one of the six, NLLB is not pulled, or another GPU job is in the way (A3)."""
+    from stratal.core.errors import GpuBusy, ModelNotPulled
+    from stratal.core.settings import get_settings
+    from stratal.pretrained.catalog import local_path
+    from stratal.pretrained.status import models_dir
+    from stratal.translate.config import TranslateStageConfig
+    from stratal.translate.pairs import NLLB, NLLB_CODES, check_text, detect_language
+
+    text = check_text(text)
+    detected = source is None
+    source = detect_language(text) if source is None else source
+    if source == target or source not in NLLB_CODES or target not in NLLB_CODES:
+        raise ValidationFailed(
+            f"NLLB translates between English, Hindi and Kannada; {source} to {target} is "
+            "not one of its six directions.",
+            suggested_action="Choose a target different from the source.",
+            errors=[FieldProblem(loc=["target"], msg="same as the source", code="invalid")],
+        )
+    try:
+        local_path(models_dir(get_settings().data_dir), NLLB)
+    except ModelNotPulled as exc:
+        raise ModelNotPulled(
+            "NLLB-200 is not downloaded, so Better cannot translate.",
+            suggested_action=exc.suggested_action,
+        ) from exc
+    busy = gpu_job_in_the_way(session, engine)
+    if busy is not None:
+        raise GpuBusy(
+            f"The GPU is in use by {busy}. Better (NLLB) does not wait for it.",
+            suggested_action="Try Fast, or again when it ends.",
+        )
+    config = TranslateStageConfig.model_validate(
+        {
+            "text": text,
+            "source": source,
+            "target": target,
+            "detected": detected,
+            "session_id": session_id,
+        }
+    )
+    resolved = config.model_dump(mode="json")
+    job, first = create_job_from_plan(
+        session,
+        kind="translate",
+        spec={"kind": "translate", "stages": {"translate": resolved}},
+        plan=[("translate", resolved)],
+        queues={"translate": "gpu"},
+    )
+    return job, first, config
+
+
 # -- the before/after report (M14, IMG-1.3, ADR-0026 rules 22 to 25) -----------------------
 
 

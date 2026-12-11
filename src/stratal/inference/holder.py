@@ -408,8 +408,12 @@ class ModelHolder:
             finally:
                 self._last_gpu_use = time.monotonic()
             info = translator.info
+            translations = [t or "" for t in done.texts]
             return {
-                "text": join_sentences([t or "" for t in done.texts], breaks),
+                "text": join_sentences(translations, breaks),
+                "pairs": [
+                    {"source": s, "text": t} for s, t in zip(sentences, translations, strict=True)
+                ],
                 "source": source,
                 "target": target,
                 "detected": detected,

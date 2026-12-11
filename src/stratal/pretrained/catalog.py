@@ -466,8 +466,9 @@ CATALOG = _catalog(
         display="NLLB-200 distilled 600M",
         licence="CC-BY-NC-4.0",
         purpose=(
-            "Direct translation between any two of 200 languages, under evaluation in S-17b"
-            " (TRANS-1.1, TRANS-1.2); non-commercial licence; refs/pr/45"
+            "Translate's *Better* engine, a short GPU job: all six directions among English,"
+            " Hindi and Kannada (TRANS-1.1, ADR-0028 Addendum A); non-commercial licence;"
+            " refs/pr/45"
         ),
         files=(
             ModelFile("README.md", 7667, git_oid="489890f6973db2448e698120b132fc8e2fcfb304"),
