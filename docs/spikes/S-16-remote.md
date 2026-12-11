@@ -78,3 +78,17 @@ All eight checks of ADR-0027 rule 12 passed, `job_0281`, 82 s:
 - The first SD 1.5 download's time on Colab (the owner did not time it).
 - A Colab disconnect and `--resume` on Colab (`--resume` is tested locally, ADR-0027 *As built*).
 - Colab's PyTorch version: `result.json` records it, and the upload is deleted after the import; the import does not keep the versions.
+
+## S-16b — the notebook and the drop folder (2026-12-11)
+
+ADR-0027 Addendum A's real run (IMG-1.4.AC2): the same kind of bundle, this time through the generated notebook and the drop folder, with no upload through the UI.
+
+- **Bundle** `rr_ac4812cb8c21` (export `job_0283`; coco1k, SD 1.5, rank 8, alpha 8, 1 epoch, seed 943975684; 72.6 MB). The owner downloaded it with its notebook `rr_ac4812cb8c21-colab.ipynb` from SCR-04 at 12:38, ran the notebook on Colab with *Run all*, and the notebook's last cell downloaded `rr_ac4812cb8c21-output.zip` (6.0 MB) at 12:56.
+- **On Colab:** a Tesla T4; the notebook's own torchao cell removed Colab's old torchao, so E-038 did not come back; `run.py` took 586.5 s for 788 steps; validation loss 0.146054 at the base, 0.145989 at the end (history 0.146004, 0.145990, 0.145976 at steps 250, 500, 750).
+- **The drop:** the zip was copied unchanged into `.\imports` at 13:04:52. `beat` picked it up at 13:05:58 (its first scan after the file was stable), moved it to `processing\`, and started import `job_0295` with `source: "drop_folder"`; its activity log says "Picked up from the drop folder: rr_ac4812cb8c21-output.zip".
+- **The import:** all eight checks passed; at 13:06:47 the run was `imported` as `mv_3fef6e76d53e` in "Stable Diffusion 1.5 · LoRA · coco1k" (parent `mv_8978bead84d2`), tagged *remote* with "Tesla T4"; validation loss measured here **0.145681** against the T4's 0.145989 (rule 13: not required to match). At 13:07:34 the file was in `done\`.
+- The run had been `refused` before (my test drop on 2026-12-09 with an extra `notes.txt`); a refused run takes a new drop, as Addendum A intends.
+
+**What this settles:** IMG-1.4.AC2's owner run, and with it M14b's S-16b. From the export screen to a registered version, the owner's steps were: download two files, put the zip in Drive, *Run all* on Colab, and put the result in `.\imports`.
+
+**Not measured:** a Colab disconnect and the notebook's `RESUME` cell; Kaggle (no notebook there, by Addendum A).
