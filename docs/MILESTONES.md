@@ -1174,7 +1174,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [x] ADR-0028, the ADR-0009 note and the ADR-0025 note accepted; SPEC's language-pair question closed (*2026-12-11: the language pairs with the plan (K2); the ADR and both addenda "Approve as proposed", OC-24 to OC-27 entered*)
 - [ ] Downloads, each asked first: the four MarianMT models, `sentencepiece`, IITB English–Hindi, OPUS-100 `en-kn` test (*2026-12-11: the models (`644abf1`), NLLB-600M (`3c36c32`) and both corpora done; `sentencepiece` only in throwaway spike containers, its image rebuild (about 3 GB) still to ask*)
 - [ ] Owner units: stubs, contracts, strict expected-failure tests and fakes; then written (by the owner, unless the owner hands them over) and reviewed
-- [ ] G1 (SCREENS.md v9), G2 (hi-fi sheets) and G3 approved
+- [ ] G1 (SCREENS.md v9), G2 (hi-fi sheets) and G3 approved (*G1 approved 2026-12-11, `760daa6` and the record, "Approved", the recommended option in each of open point 12's choices; G2 and G3 to come*)
 - [ ] `test_DATA_5_4_*`: empty and mismatched pairs rejected (AC1), ratio and script checks
 - [ ] `test_TRANS_1_1_*`: every supported pair translates (AC1), served within NFR-1
 - [ ] `test_TRANS_1_2_*`: a LoRA run stores only the adapter; pause, resume and OOM; BLEU on test beats the base's (AC1, in the acceptance run)
