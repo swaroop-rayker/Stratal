@@ -29,6 +29,7 @@ class TranslationAdapter:
     base: str
     val_loss: float | None
     trained_at: str | None
+    weights_bytes: int | None = None
 
 
 def _run(version: ModelVersion) -> dict[str, Any]:
@@ -85,6 +86,7 @@ def check_adapter(
         base=str(version.base_model),
         val_loss=_number((version.metrics or {}).get("val_loss")),
         trained_at=version.trained_at.isoformat() if version.trained_at else None,
+        weights_bytes=version.weights_bytes,
     )
 
 
@@ -125,6 +127,7 @@ def adapters_for(
                 base=wanted,
                 val_loss=_number((version.metrics or {}).get("val_loss")),
                 trained_at=version.trained_at.isoformat() if version.trained_at else None,
+                weights_bytes=version.weights_bytes,
             )
         )
     return found

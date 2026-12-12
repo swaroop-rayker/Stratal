@@ -9,7 +9,7 @@ export type IconName =
   | "db" | "down" | "eye" | "folder" | "grid" | "heart" | "hourglass" | "image" | "info" | "keys"
   | "layers" | "list" | "more" | "note" | "pause" | "pin" | "play" | "plus" | "refresh"
   | "report" | "route" | "search" | "send" | "sliders" | "sort" | "stop" | "theme" | "x"
-  | "wand" | "download" | "seed" | "package" | "upload" | "dash" | "translate" | "swap" | "caption";
+  | "wand" | "download" | "seed" | "package" | "upload" | "dash" | "translate" | "swap" | "caption" | "cube";
 
 export function Icon({ name, className, style }: {
   name: IconName;

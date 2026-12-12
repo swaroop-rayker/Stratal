@@ -55,6 +55,16 @@ export function useLanguageTable() {
   return { loaded: query.isSuccess, failed: query.isError, refetch: () => void query.refetch() };
 }
 
+/** Fast's fine-tuned adapters for a direction, newest first (TRANS-1.2; SCR-12's Adapter menu). */
+export function useAdapters(source: string | null, target: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["translate", "adapters", source, target],
+    queryFn: () => call(() => api.GET("/api/v1/translate/adapters", { params: { query: { source: source ?? "", target } } })),
+    enabled: enabled && source !== null,
+    staleTime: 60_000,
+  });
+}
+
 /** Every language, A to Z by name (Better's list); Fast's six before the table loads. */
 export const allLanguages = (): Lang[] => languages;
 export const langName = (code: string): string => byCode.get(code)?.name ?? code;

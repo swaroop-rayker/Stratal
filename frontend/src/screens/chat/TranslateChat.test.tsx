@@ -360,4 +360,34 @@ describe("SCR-12 Translate and Caption", () => {
     expect(await screen.findByText("Languages could not be loaded.")).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /Tamil/ })).toBeInTheDocument();
   });
+
+  test("test_TRANS_1_2_fast_offers_the_directions_adapters_and_sends_one", async () => {
+    const adapters = { items: [{ version_id: "mv_7c21a0e94b33", name: "MarianMT en→hi · LoRA · iitb50k", val_loss: 2.91, trained_at: NOW, weights_bytes: 4_722_688 }] };
+    const chat = open(null, { "/api/v1/translate/adapters": adapters });
+    fireEvent.keyDown(window, { key: "6", altKey: true });
+    await type("Good morning.");
+    const menu = await screen.findByRole("button", { name: /^Adapter/ });
+    expect(menu).toHaveTextContent("none");
+    fireEvent.click(menu);
+    fireEvent.click(await screen.findByRole("option", { name: /iitb50k/ }));
+    expect(screen.getByRole("button", { name: /^Adapter/ })).toHaveTextContent("MarianMT en→hi · LoRA · iitb50k");
+    chat.events = [["session", { session_id: SESSION, message_id: 1 }]];
+    await send("Good morning.");
+    expect(chat.posted[0]?.translate).toMatchObject({ target: "hi", engine: "fast", adapter_version_id: "mv_7c21a0e94b33" });
+  });
+
+  test("test_TRANS_1_2_better_has_no_adapter_menu", async () => {
+    open(null, { "/api/v1/translate/adapters": { items: [{ version_id: "mv_7c21a0e94b33", name: "LoRA", val_loss: null, trained_at: null, weights_bytes: null }] } });
+    fireEvent.keyDown(window, { key: "6", altKey: true });
+    await type("Good morning.");
+    await screen.findByRole("button", { name: /^Adapter/ });
+    fireEvent.click(within(screen.getByRole("group", { name: "Engine" })).getByRole("button", { name: /Better/ }));
+    expect(screen.queryByRole("button", { name: /^Adapter/ })).not.toBeInTheDocument();
+  });
+
+  test("test_TRANS_1_2_a_stored_answer_names_its_adapter", async () => {
+    const tuned = { ...translation, adapter_version_id: "mv_7c21a0e94b33", adapter_name: "MarianMT en→hi · LoRA · iitb50k" };
+    open(stored("A black box in your car? Several states are not waiting.", "अपनी कार में एक ब्लैक बॉक्स? कई राज्य इंतजार नहीं कर रहे हैं।", { translation: tuned }));
+    expect(await screen.findByText(/MarianMT opus-mt-en-hi · 43211ff \+ MarianMT en→hi · LoRA · iitb50k/)).toBeInTheDocument();
+  });
 });

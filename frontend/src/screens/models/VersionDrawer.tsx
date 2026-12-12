@@ -10,6 +10,7 @@ import { ErrorState } from "../../components/states";
 import { Badge, Button, Icon, Skeleton } from "../../components/ui";
 import { bytes, clock, DASH } from "../../lib/format";
 import { ImgReport } from "./ImgReport";
+import { TranslateReport } from "./TranslateReport";
 import { VersionLabel } from "./parts";
 import { TaskMetrics } from "./TaskMetrics";
 
@@ -37,6 +38,9 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
   const parent = useVersionDetail(v?.parent_version_id ?? null).data;
   // An image LoRA (M14, M14-sheets_v1 frame F): a delta on SD 1.5, with its before/after report.
   const imageLora = v?.weights_kind === "adapter" && (v.base_model ?? "").startsWith("sd-1.5@");
+  // A translation adapter (M15, M15-sheets_v1 frame G): a delta on MarianMT, with its report.
+  const translation = v?.weights_kind === "adapter" && (v.base_model ?? "").startsWith("opus-mt-");
+  const usable = v?.state === "trained" && v.weights_status === "present";
   const metrics = (v?.metrics ?? {}) as Record<string, unknown>;
   const loss = (k: string) => (typeof metrics[k] === "number" ? (metrics[k]).toFixed(4) : "—");
   return (
@@ -50,7 +54,7 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
           {v ? <VersionLabel state={v.state} /> : null}
         </h2>
       }
-      width={imageLora ? 600 : 560}
+      width={imageLora || translation ? 620 : 560}
       returnFocus={() => document.querySelector<HTMLElement>(`tr[data-version="${last.current ?? ""}"]`)}
     >
       <div className="scr11 in-dialog" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
@@ -146,7 +150,9 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
               <span>Retention</span>
               <span>{v.retention_reason}</span>
             </div>
-            {imageLora ? (
+            {translation ? (
+              <TranslateReport versionId={v.id} canBuild={usable} />
+            ) : imageLora ? (
               <ImgReport versionId={v.id} canBuild={v.state === "trained" && v.weights_status === "present"} />
             ) : <TaskMetrics
               version={v}
@@ -167,7 +173,9 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
                   {v.pinned ? "Unpin" : "Pin"}
                 </Button>
               ) : null}
-              {imageLora ? (
+              {translation ? (
+                usable ? <Link className="btn sm primary" to={`/chat?adapter=${v.id}`}><Icon name="translate" />Translate with this adapter</Link> : null
+              ) : imageLora ? (
                 v.state === "trained" && v.weights_status === "present" ? (
                   <Link className="btn sm primary" to={`/chat?lora=${v.id}`}><Icon name="wand" />Generate with this LoRA</Link>
                 ) : null

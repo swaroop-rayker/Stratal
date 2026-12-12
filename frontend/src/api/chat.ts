@@ -137,6 +137,8 @@ export interface Translation {
   display: string;
   licence: string;
   adapter_version_id: string | null;
+  /** The adapter's lineage name, when Fast served one (TRANS-1.2, ADR-0028 rule 6). */
+  adapter_name?: string | null;
   sentences: number;
   stopped: boolean;
   how?: string | null;

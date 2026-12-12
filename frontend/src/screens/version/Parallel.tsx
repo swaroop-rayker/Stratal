@@ -309,10 +309,9 @@ export function ParallelReasons({ version, stats, onShow }: { version: Version; 
 
 // ---------------------------------------------------------------------------- region 1, actions
 
-export function ParallelActions({ version, onContinue }: { version: Version; onContinue: () => void }) {
+export function ParallelActions({ version, onContinue, onTrain }: { version: Version; onContinue: () => void; onTrain: () => void }) {
   const navigate = useNavigate();
   const allRejected = versionCount(version, "accepted") === 0;
-  const trainWhy = "The translation kinds (MarianMT fine-tune, seq2seq from scratch) come with TRANS-1.2, the next part of M15.";
   return (
     <span className="co-acts">
       <Button
@@ -325,13 +324,10 @@ export function ParallelActions({ version, onContinue }: { version: Version; onC
         Translate a sample
       </Button>
       {version.stage === "split" ? (
-        <>
-          <Button variant="primary" aria-disabled className="is-disabled" title={trainWhy} aria-describedby="why-train-pairs">
-            <Icon name="plus" />
-            Train a model…
-          </Button>
-          <span id="why-train-pairs" className="sr-only">{trainWhy}</span>
-        </>
+        <Button variant="primary" onClick={onTrain}>
+          <Icon name="plus" />
+          Train a model…
+        </Button>
       ) : null}
       <Button
         variant={version.stage === "split" ? "secondary" : "primary"}

@@ -1,5 +1,6 @@
 // SCR-04's fine-tuning view for an image LoRA (M14; mockup SCR-04finetune_v1 frames A–D, G2
-// 2026-12-04; IMG-1.2, MON-3.1). The run's stages (encode, lora) are the timeline; six tiles;
+// 2026-12-04; IMG-1.2, MON-3.1), and for a translation fine-tune, stage ``seq2seq`` (M15,
+// TRANS-1.2; M15-sheets_v1 frame E): the same tiles and charts, no samples. The run's stages (encode, lora) are the timeline; six tiles;
 // the validation loss as the main chart with the base's as a long-dashed line, the noisy
 // training loss small below; the 4 fixed prompts' samples with a step slider (0 = the base).
 import { useQuery } from "@tanstack/react-query";
@@ -11,7 +12,11 @@ import { Modal } from "../../components/Modal";
 import { Button, Icon } from "../../components/ui";
 import { bytes, count } from "../../lib/format";
 
+/** The stage whose events these are: an image LoRA's ``lora`` or a translation ``seq2seq``. */
+export type LoraStage = "lora" | "seq2seq";
+
 export interface LoraData {
+  stage: LoraStage;
   base: number | null;
   /** [step, validation loss], step 0 being the base. */
   val: [number, number][];
@@ -38,13 +43,14 @@ function num(value: unknown): number | null {
 }
 
 /** The run's numbers from its events (the lora stage's substages, ADR-0026). */
-export function deriveLora(events: StreamEvent[]): LoraData {
+export function deriveLora(events: StreamEvent[], stage: LoraStage = "lora"): LoraData {
   const d: LoraData = {
+    stage,
     base: null, val: [], train: [], lr: null, updateS: [], headroomMb: null, trainable: null,
     totalSteps: null, adapterBytes: null, versionId: null, checkpointStep: null, sampleSteps: [],
   };
   for (const e of events) {
-    if (e.stage !== "lora") continue;
+    if (e.stage !== stage) continue;
     const m = e.metrics ?? {};
     if (e.substage === "setup") {
       d.trainable = num(m.trainable_parameters) ?? d.trainable;
@@ -53,7 +59,7 @@ export function deriveLora(events: StreamEvent[]): LoraData {
       const loss = num(m.loss);
       if (loss !== null) d.train.push([e.step, loss]);
       d.lr = num(m.learning_rate) ?? d.lr;
-      const u = num(m.update_s);
+      const u = num(m.update_s) ?? num(m.step_s);
       if (u !== null) d.updateS.push(u);
       d.headroomMb = num(m.vram_headroom_mb) ?? d.headroomMb;
       d.totalSteps = e.total ?? d.totalSteps;
@@ -98,6 +104,9 @@ function accumulate(job: Job): number {
   return num((stageOf(job, "lora")?.config as { accumulate?: unknown } | undefined)?.accumulate) ?? 1;
 }
 
+/** A translation run's learning rate: a linear warm-up, then constant (ADR-0028 rule 18). */
+const SEQ2SEQ_SCHEDULE = "warm-up, then constant";
+
 /** Seconds a micro-step takes: the median optimizer update over the accumulation. */
 export function stepSeconds(job: Job, d: LoraData): number | null {
   const m = median(d.updateS);
@@ -111,7 +120,8 @@ export function LoraTiles({ job, data }: { job: Job; data: LoraData }) {
   const last = data.val[data.val.length - 1] ?? null;
   const latestVal = last && last[0] > 0 ? last[1] : null;
   const trainLoss = data.train[data.train.length - 1]?.[1] ?? null;
-  const config = stageOf(job, "lora")?.config as { schedule?: unknown; batch_size?: unknown; rank?: unknown } | undefined;
+  const config = stageOf(job, data.stage)?.config as { schedule?: unknown; batch_size?: unknown; rank?: unknown } | undefined;
+  const seq2seq = data.stage === "seq2seq";
   const s = stepSeconds(job, data);
   const p95 = quantile(data.updateS, 0.95);
   const adapter = data.adapterBytes ?? (data.trainable === null ? null : data.trainable * 4);
@@ -119,10 +129,10 @@ export function LoraTiles({ job, data }: { job: Job; data: LoraData }) {
     <div className="lora-tiles">
       <div className="tchart"><div className="k">Validation loss</div><div className="v">{f4(latestVal)}</div><div className="d" title={latestVal !== null && data.base !== null ? `LoRA minus base: ${(latestVal - data.base).toFixed(4)}` : undefined}>base <b>{f4(data.base)}</b></div></div>
       <div className="tchart">
-        <div className="k">Training loss <span className="lora-noisy" title="Noisy: each step draws a new noise level, so single steps vary a lot. A moving average.">noisy <Icon name="info" /></span></div>
+        <div className="k">Training loss <span className="lora-noisy" title={seq2seq ? "Each step's batch of pairs varies; a moving average." : "Noisy: each step draws a new noise level, so single steps vary a lot. A moving average."}>noisy <Icon name="info" /></span></div>
         <div className="v">{f4(trainLoss)}</div><div className="d">moving average</div>
       </div>
-      <div className="tchart"><div className="k">Learning rate</div><div className="v">{data.lr === null ? "—" : data.lr.toExponential(1)}</div><div className="d">{typeof config?.schedule === "string" ? config.schedule : "—"}</div></div>
+      <div className="tchart"><div className="k">Learning rate</div><div className="v">{data.lr === null ? "—" : data.lr.toExponential(1)}</div><div className="d">{seq2seq ? SEQ2SEQ_SCHEDULE : typeof config?.schedule === "string" ? config.schedule : "—"}</div></div>
       <div className="tchart"><div className="k">Step time</div><div className="v">{s === null ? "—" : `${s.toFixed(2)} s`}</div><div className="d">{p95 === null ? "—" : `p95 ${(p95 / accumulate(job)).toFixed(2)} s`} · batch {text(config?.batch_size, "1")}</div></div>
       <div className="tchart"><div className="k">VRAM headroom</div><div className="v">{data.headroomMb === null ? "—" : `${(data.headroomMb / 1024).toFixed(1)} GB`}</div><div className="d">under the 0.85 cap</div></div>
       <div className="tchart"><div className="k">Adapter size</div><div className="v">{adapter === null ? "—" : bytes(adapter)}</div><div className="d">{data.trainable === null ? "—" : `${(data.trainable / 1e6).toFixed(2)} M · rank ${text(config?.rank, "?")}`}</div></div>
@@ -258,7 +268,8 @@ export function LoraSamples({ jobId, data }: { jobId: string; data: LoraData }) 
 
 /** A completed run: the adapter it registered and what follows (frame C). */
 export function LoraResult({ job, data }: { job: Job; data: LoraData }) {
-  const metrics = stageOf(job, "lora")?.metrics ?? {};
+  const metrics = stageOf(job, data.stage)?.metrics ?? {};
+  const seq2seq = data.stage === "seq2seq";
   const versionId = data.versionId ?? (typeof metrics.model_version_id === "string" ? metrics.model_version_id : null);
   const val = num(metrics.val_loss);
   const base = num(metrics.base_val_loss) ?? data.base;
@@ -287,13 +298,17 @@ export function LoraResult({ job, data }: { job: Job; data: LoraData }) {
         </div>
         <span className="acts">
           <Link className="btn" to={lineage}><Icon name="grid" />Open on Models</Link>
-          <Link className="btn primary" to={`/chat?lora=${versionId}`}><Icon name="wand" />Generate with this LoRA</Link>
+          {seq2seq ? (
+            <Link className="btn primary" to={`/chat?adapter=${versionId}`}><Icon name="translate" />Translate with this adapter</Link>
+          ) : (
+            <Link className="btn primary" to={`/chat?lora=${versionId}`}><Icon name="wand" />Generate with this LoRA</Link>
+          )}
         </span>
       </div>
       {building ? (
-        <div className="lora-next" role="status"><Icon name="clock" /><span>Before/after report: <Link className="mono" to={`/jobs/${building.id}`}>{building.id}</Link> {building.state === "running" ? "building" : "queued"}, about 20 min. It appears on the adapter’s page on Models.</span></div>
+        <div className="lora-next" role="status"><Icon name="clock" /><span>{seq2seq ? "A translation report was queued" : "Before/after report"}: <Link className="mono" to={`/jobs/${building.id}`}>{building.id}</Link> {building.state === "running" ? "building" : "queued"}, about {seq2seq ? "2" : "20"} min. It appears on the adapter’s page on Models.</span></div>
       ) : reports.length ? (
-        <div className="lora-next" role="status"><Icon name="report" /><span>Before/after report built: <Link to={lineage}>on the adapter’s page</Link>.</span></div>
+        <div className="lora-next" role="status"><Icon name="report" /><span>{seq2seq ? "Translation report" : "Before/after report"} built: <Link to={lineage}>on the adapter’s page</Link>.</span></div>
       ) : null}
     </>
   );

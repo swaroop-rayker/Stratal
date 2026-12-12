@@ -661,7 +661,7 @@ export function VersionScreen() {
         </div>
         <span className="spacer" />
         {kind === "parallel" ? (
-          <ParallelActions version={v} onContinue={() => { setDrawer(true); }} />
+          <ParallelActions version={v} onContinue={() => { setDrawer(true); }} onTrain={() => { setTraining(true); }} />
         ) : kind ? (
           <CorpusActions version={v} onContinue={() => { setDrawer(true); }} />
         ) : (

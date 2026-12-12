@@ -63,3 +63,23 @@ button.m15-tile[aria-pressed="true"] { border-color: var(--accent); box-shadow: 
 .m15-sides .lbl { font-size: var(--fs-11); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); padding-top: 3px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .m15-sides .val { font-size: var(--fs-14); line-height: 1.6; overflow-wrap: anywhere; }
 .m15-sides .len { grid-column: 2; font: var(--fs-11) var(--font-mono); color: var(--text-muted); margin-top: calc(-1 * var(--sp-1)); }
+
+/* SCR-11's translation report (M15-sheets_v1 frame G): the systems, the verdict, examples. */
+.m15-sys { width: 100%; border-collapse: collapse; font-size: var(--fs-12); }
+.m15-sys th { text-align: left; font-size: var(--fs-11); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); padding: 4px var(--sp-2); border-bottom: var(--bw) solid var(--border); }
+.m15-sys td { padding: 6px var(--sp-2); border-bottom: var(--bw) solid var(--border); }
+.m15-sys td.r { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.m15-sys td.r b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.m15-sys .vbase { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: var(--r-pill); font: var(--fw-medium) var(--fs-11)/1 var(--font-ui); color: var(--text-secondary); border: var(--bw) solid var(--border-strong); }
+.m15-say { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-11); padding: 0 6px; border-radius: var(--r-pill); border: var(--bw) solid var(--border); color: var(--text-primary); white-space: nowrap; }
+.m15-say svg.i { width: 11px; height: 11px; }
+.m15-say.ok { border-color: var(--success); } .m15-say.ok svg.i { color: var(--success); }
+.m15-say.no { border-color: var(--warning); } .m15-say.no svg.i { color: var(--warning); }
+[data-theme="light"] .m15-say.no svg.i { color: color-mix(in srgb, var(--warning) 85%, var(--text-primary)); }
+.m15-ex { display: flex; flex-direction: column; border: var(--bw) solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.m15-ex > div { display: grid; grid-template-columns: 74px 1fr; gap: var(--sp-2); padding: 4px var(--sp-3); border-top: var(--bw) solid var(--border); align-items: baseline; font-size: var(--fs-12); }
+.m15-ex > div:first-child { border-top: 0; background: var(--surface-raised); }
+.m15-ex .who { font-size: var(--fs-11); color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; }
+.m15-ex .m15-hi, .m15-ex .m15-kn { font-size: var(--fs-13); line-height: 1.6; }
+.m15-ex u { text-decoration-thickness: 2px; text-decoration-color: var(--accent); text-underline-offset: 4px; }
+.m15-more { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }

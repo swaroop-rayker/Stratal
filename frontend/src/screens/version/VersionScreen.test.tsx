@@ -347,7 +347,7 @@ describe("SCR-03 for parallel text", () => {
     expect(screen.getByRole("textbox", { name: "Find text in either language" })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Split" })).toHaveTextContent("Alltrainvalidationtest");
 
-    expect(screen.getByRole("button", { name: /Train a model/ })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: /Train a model/ })).not.toHaveAttribute("aria-disabled");
     fireEvent.click(screen.getByRole("button", { name: /Translate a sample/ }));
     expect(await screen.findByText("chat screen")).toBeInTheDocument();
   });

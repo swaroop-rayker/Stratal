@@ -1507,6 +1507,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/translate/adapters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Translate Adapters
+         * @description *Fast*'s adapters for ``source`` → ``target``, newest first: SCR-12's *Adapter* menu
+         *     (TRANS-1.2, ADR-0028 rule 6). Empty for a direction *Fast* lacks.
+         */
+        get: operations["translate_adapters_api_v1_translate_adapters_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/translate/languages": {
         parameters: {
             query?: never;
@@ -6013,6 +6034,130 @@ export interface components {
             /** Split Groups */
             split_groups: string[];
         };
+        /**
+         * Seq2SeqConfig
+         * @description Settings for a seq2seq run (rule 18). Every field is stored with the run (NFR-4).
+         *     Fixed, not fields: LoRA on every attention projection, fp32, AdamW without weight decay,
+         *     gradient clipping at 1.0, a constant rate after the warm-up.
+         */
+        Seq2SeqConfig: {
+            /**
+             * Method
+             * @description lora: an adapter on the pulled MarianMT base. (A model from scratch, EVAL-1.4, comes with part 3.)
+             * @default lora
+             * @constant
+             */
+            method: "lora";
+            /**
+             * Rank
+             * @description LoRA rank (S-17: 16).
+             * @default 16
+             * @enum {integer}
+             */
+            rank: 4 | 8 | 16 | 32;
+            /**
+             * Alpha
+             * @description LoRA's scale is alpha / rank.
+             * @default 16
+             */
+            alpha: number;
+            /**
+             * Dropout
+             * @description LoRA dropout.
+             * @default 0
+             */
+            dropout: number;
+            /**
+             * Learning Rate
+             * @description AdamW's rate after the warm-up.
+             * @default 0.0005
+             */
+            learning_rate: number;
+            /**
+             * Warmup Steps
+             * @description Steps of linear warm-up from zero.
+             * @default 100
+             */
+            warmup_steps: number;
+            /**
+             * Batch Size
+             * @description Pairs per step; at most 16 (S-17: 32 at 128 tokens spilled past 6 GB).
+             * @default 16
+             */
+            batch_size: number;
+            /**
+             * Max Tokens
+             * @description Tokens per side; longer pairs are cut, and the run counts them.
+             * @default 128
+             */
+            max_tokens: number;
+            /**
+             * Epochs
+             * @description Passes over the train pairs.
+             * @default 1
+             */
+            epochs: number;
+            /**
+             * Validate Every Steps
+             * @description Validation loss on up to 500 pairs.
+             * @default 500
+             */
+            validate_every_steps: number;
+            /**
+             * Checkpoint Every Steps
+             * @description A checkpoint every this many steps.
+             * @default 1000
+             */
+            checkpoint_every_steps: number;
+            /**
+             * Checkpoint Every S
+             * @description And whenever this many seconds pass.
+             * @default 300
+             */
+            checkpoint_every_s: number;
+            /**
+             * Seed
+             * @description Drawn and stored when left out.
+             */
+            seed?: number | null;
+        };
+        /**
+         * Seq2SeqEstimateView
+         * @description A translation fine-tune before it starts (TRANS-1.2; SCR-09's estimate card). The step
+         *     time is S-17's on this laptop at batch 16 and 128 tokens, scaled by the batch.
+         */
+        Seq2SeqEstimateView: {
+            /** Base */
+            base: string;
+            /** Base Revision */
+            base_revision: string;
+            /** Family */
+            family: string;
+            /** Source Lang */
+            source_lang: string;
+            /** Target Lang */
+            target_lang: string;
+            /** Train Rows */
+            train_rows: number;
+            /** Validation Rows */
+            validation_rows: number;
+            /** Test Rows */
+            test_rows: number;
+            /** Steps */
+            steps: number;
+            /** Trainable Parameters */
+            trainable_parameters: number;
+            /** Adapter Bytes */
+            adapter_bytes: number;
+            /** Step Seconds */
+            step_seconds: number;
+            /** Seconds */
+            seconds: number;
+            /** Vram Estimate Mb */
+            vram_estimate_mb: number;
+            /** Report Seconds */
+            report_seconds: number;
+        };
         /** SessionList */
         SessionList: {
             /** Items */
@@ -6833,6 +6978,8 @@ export interface components {
             qlora?: components["schemas"]["QloraConfig"] | null;
             /** @description An image LoRA of SD 1.5 on a split of image-caption pairs (IMG-1.2, ADR-0026 rules 9-21): stages encode and lora, on the GPU queue. */
             lora?: components["schemas"]["LoraConfig"] | null;
+            /** @description A translation fine-tune: a LoRA of the pulled MarianMT base on a split of parallel text (TRANS-1.2, ADR-0028 rules 15-24): one stage seq2seq, on the GPU queue. */
+            seq2seq?: components["schemas"]["Seq2SeqConfig"] | null;
         };
         /**
          * TrainValidation
@@ -6853,6 +7000,7 @@ export interface components {
             frozen_parameters: number;
             memory: components["schemas"]["Memory"] | null;
             lora?: components["schemas"]["LoraEstimateView"] | null;
+            seq2seq?: components["schemas"]["Seq2SeqEstimateView"] | null;
         };
         /** TrainedModel */
         TrainedModel: {
@@ -6906,6 +7054,24 @@ export interface components {
             counts: {
                 [key: string]: unknown;
             };
+        };
+        /** TranslateAdapterView */
+        TranslateAdapterView: {
+            /** Version Id */
+            version_id: string;
+            /** Name */
+            name: string | null;
+            /** Val Loss */
+            val_loss: number | null;
+            /** Trained At */
+            trained_at: string | null;
+            /** Weights Bytes */
+            weights_bytes?: number | null;
+        };
+        /** TranslateAdapters */
+        TranslateAdapters: {
+            /** Items */
+            items: components["schemas"]["TranslateAdapterView"][];
         };
         /** TranslateLanguage */
         TranslateLanguage: {
@@ -9672,6 +9838,38 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                     "text/event-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    translate_adapters_api_v1_translate_adapters_get: {
+        parameters: {
+            query: {
+                source: string;
+                target: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranslateAdapters"];
                 };
             };
             /** @description Validation Error */

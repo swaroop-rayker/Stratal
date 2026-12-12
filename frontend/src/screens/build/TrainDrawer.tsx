@@ -16,9 +16,10 @@ import { EmptyState, ErrorState } from "../../components/states";
 import { Badge, Button, Icon, Skeleton } from "../../components/ui";
 import { count } from "../../lib/format";
 import { emptyGraph } from "../../lib/graph";
+import { langName } from "../../lib/languages";
 import { StartPipelineDrawer } from "../datasets/StartPipelineDrawer";
 
-export type Kind = "network" | "classical" | "lora";
+export type Kind = "network" | "classical" | "lora" | "seq2seq" | "scratch";
 
 /** The base an image LoRA trains on (ADR-0026). */
 export const LORA_BASE = "sd-1.5";
@@ -30,6 +31,14 @@ const EMPTY = emptyGraph();
 
 /** Versions a model trains on: split versions, and tokenize versions for labelled text (whose
  * tokens and vocabulary fix the input; its split version is refused by the builder). */
+/** MarianMT's base for each direction it fine-tunes (ADR-0028 rule 1, Addendum B1): the
+ * pulled model a translation fine-tune adapts. */
+const MARIAN: Record<string, string> = {
+  "en>hi": "opus-mt-en-hi", "hi>en": "opus-mt-hi-en",
+  "en>kn": "opus-mt-en-dra", "en>ml": "opus-mt-en-dra", "en>ta": "opus-mt-en-dra", "en>te": "opus-mt-en-dra",
+  "kn>en": "opus-mt-dra-en", "ml>en": "opus-mt-dra-en", "ta>en": "opus-mt-dra-en", "te>en": "opus-mt-dra-en",
+};
+
 export function trainable(v: Pick<Version, "stage" | "dtype">): boolean {
   return v.stage === "tokenize" || (v.stage === "split" && v.dtype !== "labelled_text");
 }
@@ -122,11 +131,32 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
   const problem = ends ? ends.problem ?? (ends.trainable ? null : type?.note ?? "This version cannot be trained.") : null;
   const typeTitle = (type?.title ?? ends?.dataset_type ?? "").toLowerCase();
   const holds = info.data?.stage === "split" ? "split" : "version";
+  const pairs = ends?.dataset_type === "parallel_text";
   const reasons: Record<Kind, string | null> = {
     lora: null,
-    network: problem ? (ends?.trainable === false ? (type ? `${type.title} are not trained by the builder.` : "This type is not trained by the builder.") : problem) : null,
-    classical: ends?.dataset_type === "tabular" && !problem ? null : problem ? "Classical models train on tables." : `Classical models train on tables. This ${holds} holds ${typeTitle}.`,
+    seq2seq: null,
+    scratch: null,
+    network: pairs ? "Sentence pairs are not trained by the builder." : problem ? (ends?.trainable === false ? (type ? `${type.title} are not trained by the builder.` : "This type is not trained by the builder.") : problem) : null,
+    classical: ends?.dataset_type === "tabular" && !problem ? null : problem || pairs ? "Classical models train on tables." : `Classical models train on tables. This ${holds} holds ${typeTitle}.`,
   };
+  // A translation fine-tune (TRANS-1.2): a parallel-text split, a MarianMT base for its
+  // direction, pulled on this laptop. Seq2seq from scratch (EVAL-1.4) comes with part 3.
+  const langs = info.data?.languages ?? null;
+  const pairSplit = pairs && info.data?.stage === "split";
+  const marian = langs ? MARIAN[`${langs.source}>${langs.target}`] ?? null : null;
+  const marianModel = marian ? pretrained.data?.items.find((m) => m.name === marian) ?? null : null;
+  const marianMissing = pairSplit && marian !== null && pretrained.isSuccess && marianModel?.pulled !== true;
+  const direction = langs ? `${langName(langs.source)} → ${langName(langs.target)}` : "this direction";
+  reasons.seq2seq = !pairSplit
+    ? "A translation fine-tune trains on a split of parallel text."
+    : marian === null
+      ? `MarianMT translates to and from English only, and NLLB is not fine-tuned in this version: there is no base for ${direction}.`
+      : marianMissing
+        ? `Download ${marian} first, then come back:`
+        : null;
+  reasons.scratch = !pairSplit
+    ? "A seq2seq model from scratch trains on a split of parallel text."
+    : "Comes with EVAL-1.4, M15's next part: a small Transformer trained from random weights to compare with MarianMT.";
   // An image LoRA: a split of image–caption pairs, and SD 1.5 on this laptop (it never downloads).
   const captioned = ends?.dataset_type === "image_caption" && info.data?.stage === "split";
   const sdMissing = captioned && pretrained.isSuccess && sd?.pulled !== true;
@@ -135,7 +165,7 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
     : ends?.dataset_type === "labelled_images"
       ? `These images have labels, not captions. An image LoRA learns from captions: run an image–caption pipeline on ${info.data?.dataset ?? "the dataset"} (its label stage writes them).`
       : "An image LoRA trains on a split of image–caption pairs.";
-  const allowed = (["network", "classical", "lora"] as const).filter((k) => reasons[k] === null);
+  const allowed = (["network", "classical", "lora", "seq2seq", "scratch"] as const).filter((k) => reasons[k] === null);
   const firstAllowed = change?.current && allowed.includes(change.current) ? change.current : allowed[0] ?? null;
   const kind = kindChoice && allowed.includes(kindChoice) ? kindChoice : firstAllowed;
   const families = (type?.families ?? []).map((f) => f.toUpperCase().replace("TRANSFORMER", "transformer")).join(", ").replace(/, ([^,]*)$/, " or $1");
@@ -258,11 +288,26 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
               <KindCard kind="classical" title="Classical" checked={kind === "classical"} reason={reasons.classical} current={change?.current === "classical"} onPick={setKind}
                 what="A scikit-learn estimator, such as a random forest, with its parameters. CPU, seconds."
                 to="Next: the run setup, no builder" icon="sliders" />
+              {pairs ? null : (
               <KindCard kind="lora" title="Image LoRA (SD 1.5)" checked={kind === "lora"} reason={reasons.lora} current={change?.current === "lora"} onPick={setKind}
                 badge={sdMissing ? "needs SD 1.5" : undefined}
                 extra={sdMissing && sd ? <CopyCommand command={sd.pull_command} /> : undefined}
                 what="Teaches Stable Diffusion this dataset’s look from its captions: a small adapter (about 6 MB) on the downloaded SD 1.5. GPU here, or a free Kaggle or Colab GPU through a bundle."
                 to="Next: the run setup, no builder" icon="wand" />
+              )}
+              {pairs ? (
+                <>
+                  <KindCard kind="seq2seq" title="Translation fine-tune (MarianMT LoRA)" checked={kind === "seq2seq"} reason={reasons.seq2seq} current={change?.current === "seq2seq"} onPick={setKind}
+                    badge={marianMissing ? "base not downloaded" : marian === null && pairSplit && langs ? `no base for ${langs.source} → ${langs.target}` : undefined}
+                    extra={marianMissing && marianModel ? <CopyCommand command={marianModel.pull_command} /> : undefined}
+                    what={`Adapts MarianMT ${langs ? `${langs.source}→${langs.target}` : ""} to this dataset; stores a small adapter (about 4.5 MB) on the downloaded ${marian ?? "base"}. About 5 min an epoch of 50,000 pairs here.`}
+                    to="Next: the run setup" icon="translate" />
+                  <KindCard kind="scratch" title="Seq2seq from scratch" checked={kind === "scratch"} reason={reasons.scratch} current={false} onPick={setKind}
+                    badge="next part"
+                    what="Trains a small translation Transformer from random weights, to compare with MarianMT on the same split (EVAL-1.4)."
+                    to="Next: the run setup" icon="cube" />
+                </>
+              ) : null}
             </fieldset>
             {leftBehind ? (
               <div className="callout warn" role="status">
@@ -283,8 +328,8 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
   const primary = step === 1
     ? <Button variant="primary" disabled={!picked || !ends} onClick={() => { setStep(2); }}>Next<Icon name="chevron" /></Button>
     : change?.current && sameVersion
-      ? <Button variant="primary" disabled={!kind} onClick={go}>{kind === "classical" ? "Use Classical" : kind === "lora" ? "Use Image LoRA" : "Use Network"}</Button>
-      : <Button variant="primary" disabled={!kind} onClick={go}>{kind === "classical" || kind === "lora" ? "Set up the run" : kind === "network" ? "Open the builder" : "Next"}{kind ? <Icon name="chevron" /> : null}</Button>;
+      ? <Button variant="primary" disabled={!kind} onClick={go}>{kind === "classical" ? "Use Classical" : kind === "lora" ? "Use Image LoRA" : kind === "seq2seq" ? "Use the fine-tune" : "Use Network"}</Button>
+      : <Button variant="primary" disabled={!kind} onClick={go}>{kind === "classical" || kind === "lora" || kind === "seq2seq" ? "Set up the run" : kind === "network" ? "Open the builder" : "Next"}{kind ? <Icon name="chevron" /> : null}</Button>;
 
   return (
     <div className="train-steps" onKeyDown={onKey}>
@@ -318,7 +363,7 @@ function KindCard({ kind, title, what, to, icon, checked, reason, current, onPic
   title: string;
   what: string;
   to: string;
-  icon: "branch" | "sliders" | "wand";
+  icon: "branch" | "sliders" | "wand" | "translate" | "cube";
   badge?: string;
   extra?: ReactNode;
   checked: boolean;

@@ -18,6 +18,7 @@ import { ActivityLog, type Level, type LogFilters } from "./ActivityLog";
 import { ACTIVE, failedStage, inputVersion, isTraining, jobSeconds, liveProgress, runningStage, stageSeconds, loraSuggestion, suggestedBatch, trainingModel, trainingPosition, waitingFor } from "./jobs";
 import { deriveLora, text, type LoraData, LoraCharts, LoraResult, LoraSamples, LoraTiles, stepSeconds } from "./LoraView";
 import { isLoraJob } from "../build/LoraRun";
+import { isSeq2SeqJob } from "../build/Seq2SeqRun";
 import { ExportResult, ImportView } from "./BundleView";
 import { type Point, ResourceTiles } from "./ResourceTiles";
 import { StageDrawer } from "./StageDrawer";
@@ -368,6 +369,8 @@ function loaderWorkers(job: Job): number | null {
 
 /** The header's facts for an image LoRA: its rank and base (SCR-04finetune frame A). */
 function loraFacts(job: Job): string {
+  const seq = job.stages.find((s) => s.name === "seq2seq")?.config as { rank?: unknown; base?: unknown; source_lang?: unknown; target_lang?: unknown } | undefined;
+  if (seq) return `base ${text(seq.base, "?")} · ${text(seq.source_lang, "?")} → ${text(seq.target_lang, "?")} · rank ${text(seq.rank, "?")}`;
   const config = job.stages.find((s) => s.name === "lora")?.config as { rank?: unknown; base?: unknown } | undefined;
   return `base ${text(config?.base, "sd-1.5")} · rank ${text(config?.rank, "?")}`;
 }
@@ -480,7 +483,8 @@ export function JobScreen() {
   const isTrainingJob = job.data ? isTraining(job.data) : false;
   const trainingEvents = useTrainingEvents(jobId, feed, job.isSuccess && (isTrainingJob || job.data.kind === "import"));
   const training = useMemo(() => deriveTraining(trainingEvents), [trainingEvents]);
-  const loraData = useMemo(() => deriveLora(trainingEvents), [trainingEvents]);
+  const seqStage = job.data && isSeq2SeqJob(job.data);
+  const loraData = useMemo(() => deriveLora(trainingEvents, seqStage ? "seq2seq" : "lora"), [trainingEvents, seqStage]);
   const gpuTemp = useGpuTemperature();
   useEffect(() => {
     if (!feed) return;
@@ -547,7 +551,8 @@ export function JobScreen() {
   const drawerStage = selected ? j.stages.find((s) => s.name === selected) ?? null : null;
   const reconnecting = live && connection === "reconnecting";
   const trains = isTraining(j);
-  const lora = isLoraJob(j);
+  const seq2seq = isSeq2SeqJob(j);
+  const lora = isLoraJob(j) || seq2seq;
   const loraStarted = lora && (loraData.base !== null || loraData.train.length > 0);
   const banner = trains && (j.state === "paused" || j.state === "stalled");
   const benchmarking = trains && j.state === "running" && training.bench !== null && training.bench.choice === null;
@@ -591,7 +596,7 @@ export function JobScreen() {
             <div className={trains ? "prog train" : "prog"}>
               <Progress value={pct} state={j.state} />
               <b className="r">{pct === null ? "—" : `${String(Math.round(pct))}%`}</b>
-              {lora && stage?.name === "lora" ? (
+              {lora && (stage?.name === "lora" || stage?.name === "seq2seq") ? (
                 <span className="items">
                   <LoraProgress job={j} data={loraData} step={progress.step} total={progress.total} />
                 </span>
@@ -624,13 +629,13 @@ export function JobScreen() {
               <LoraTiles job={j} data={loraData} />
               <div className="lora-main">
                 <LoraCharts data={loraData} />
-                <LoraSamples jobId={j.id} data={loraData} />
+                {seq2seq ? null : <LoraSamples jobId={j.id} data={loraData} />}
               </div>
             </>
           ) : (
             <div className="lora-main">
-              <div className="lora-empty"><Icon name="clock" />The charts and tiles start with the lora stage, after the base’s validation loss.</div>
-              <div className="lora-empty"><Icon name="image" />Samples appear at step 0 (the base), then every few hundred steps.</div>
+              <div className="lora-empty"><Icon name="clock" />The charts and tiles start with the {seq2seq ? "seq2seq" : "lora"} stage, after the base’s validation loss.</div>
+              {seq2seq ? null : <div className="lora-empty"><Icon name="image" />Samples appear at step 0 (the base), then every few hundred steps.</div>}
             </div>
           )}
         </>

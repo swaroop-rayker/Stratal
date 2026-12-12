@@ -7,6 +7,7 @@ import { type DragEvent, useState } from "react";
 import type { AnswerDetails, Engine, GenerateProgress, Language, Translation } from "../../api/chat";
 import { Button, Icon } from "../../components/ui";
 import type { Attached } from "./auto";
+import { bytes } from "../../lib/format";
 import { type ComboGroup, type ComboItem, LangCombo, ListFailed } from "./LangCombo";
 import {
   allLanguages,
@@ -20,6 +21,7 @@ import {
   MEASURED,
   scriptClass,
   scriptName,
+  useAdapters,
 } from "./langs";
 
 export { detect, fastCovers, scriptClass } from "./langs";
@@ -43,9 +45,11 @@ export interface TranslateChoice {
   from: Language | null;
   to: Language;
   engine: Engine;
+  /** Fast only: a fine-tuned MarianMT adapter for this direction (TRANS-1.2, rule 6). */
+  adapter?: string | null;
 }
 
-export const DEFAULT_CHOICE: TranslateChoice = { from: null, to: "hi", engine: "fast" };
+export const DEFAULT_CHOICE: TranslateChoice = { from: null, to: "hi", engine: "fast", adapter: null };
 
 /** The languages the engine detects among (rule B3): Fast's six, or every one. */
 export const amongFor = (engine: Engine): string[] | undefined => (engine === "fast" ? FAST_LANGS : undefined);
@@ -102,8 +106,14 @@ export function TranslateControls({ text, choice: chosen, onChange, onUseBetter,
     const from = merged.from ?? found?.language ?? null;
     // To never equals From: English takes its place (or Hindi, for English).
     if (from === merged.to) merged.to = from === "en" ? "hi" : "en";
+    // An adapter serves one direction: a new direction drops it (rule 6).
+    if (!("adapter" in next) && (merged.to !== choice.to || from !== source)) merged.adapter = null;
     onChange(merged);
   };
+  const fastHere = choice.engine === "fast" && source !== null && fastCovers(source, choice.to);
+  const adapters = useAdapters(source, choice.to, fastHere);
+  const adapterItems = adapters.data?.items ?? [];
+  const adapter = adapterItems.find((a) => a.version_id === choice.adapter) ?? null;
   const swap = () => {
     if (!source) return;
     onChange({ ...choice, from: choice.to, to: source });
@@ -162,6 +172,29 @@ export function TranslateControls({ text, choice: chosen, onChange, onUseBetter,
               Better <em className="tr-pend">~10 s</em>
             </button>
           </span>
+          {fastHere && adapterItems.length ? (
+            <>
+              <span className="lab" aria-hidden="true">Adapter</span>
+              <LangCombo
+                label="Adapter"
+                value={adapter?.version_id ?? null}
+                display={adapter ? (adapter.name ?? adapter.version_id) : "none"}
+                groups={[
+                  { heading: "Base", items: [{ code: null, label: "none", aside: "the base model" }] },
+                  {
+                    heading: "Fine-tuned here",
+                    items: adapterItems.map((a) => ({
+                      code: a.version_id,
+                      label: a.name ?? a.version_id,
+                      aside: `${a.version_id}${a.weights_bytes ? ` · ${bytes(a.weights_bytes)}` : ""}`,
+                    })),
+                  },
+                ]}
+                searchable={false}
+                onPick={(code) => { pick({ adapter: code }); }}
+              />
+            </>
+          ) : null}
         </span>
         <span className={over ? "tr-count over" : "tr-count"} aria-live="polite">
           {over ? <b>{text.length.toLocaleString()}</b> : text.length.toLocaleString()} / {MAX_CHARS.toLocaleString()}

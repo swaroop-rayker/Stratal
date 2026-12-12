@@ -853,6 +853,7 @@ class TranslateAdapterView(BaseModel):
     """The lineage's name, e.g. "MarianMT en→hi · LoRA · iitb50k"."""
     val_loss: float | None
     trained_at: str | None
+    weights_bytes: int | None = None
 
 
 class TranslateAdapters(BaseModel):
@@ -877,6 +878,7 @@ def translate_adapters(
                 "name": a.lineage,
                 "val_loss": a.val_loss,
                 "trained_at": a.trained_at,
+                "weights_bytes": a.weights_bytes,
             }
             for a in found
         ]

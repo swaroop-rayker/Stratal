@@ -229,6 +229,20 @@ export function ChatScreen() {
   const [sample, setSample] = useState<PairSample | null>(null);
   const [sampleLoad, setSampleLoad] = useState<SampleLoad>({ state: "idle" });
   const sampleFrom = search.get("sample");
+  // SCR-11's Translate with this adapter (TRANS-1.2): /chat?adapter=mv_… opens Translate with
+  // Fast, the adapter's direction and the adapter chosen.
+  const adapterFrom = search.get("adapter");
+  const adapterTaken = useRef<string | null>(null);
+  useEffect(() => {
+    if (!adapterFrom || adapterTaken.current === adapterFrom) return;
+    adapterTaken.current = adapterFrom;
+    void call(() => api.GET("/api/v1/model-versions/{version_id}", { params: { path: { version_id: adapterFrom } } })).then((v) => {
+      const config = v.config as { source_lang?: string; target_lang?: string };
+      setMode("translate");
+      setChoice({ from: config.source_lang ?? null, to: config.target_lang ?? "hi", engine: "fast", adapter: adapterFrom });
+      void navigate(sessionId ? `/chat/${sessionId}` : "/chat", { replace: true });
+    }, () => undefined);
+  }, [adapterFrom, navigate, sessionId]);
   const sampleTaken = useRef<string | null>(null);
   useEffect(() => {
     if (!sampleFrom || sampleTaken.current === sampleFrom) return;
@@ -469,6 +483,7 @@ export function ChatScreen() {
     target: c.to,
     source: c.from,
     engine: c.engine,
+    ...(c.engine === "fast" && c.adapter ? { adapter_version_id: c.adapter } : {}),
     ...(sampled ? { sample: { version_id: sampled.version_id, row_key: sampled.row_key } } : {}),
   });
   const sendDraft = (engine?: Engine) => {
@@ -1556,7 +1571,10 @@ function Footer({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
       <span className="route">{route}</span>
       {translating && source && target ? <span>{direction(source, target)}</span> : null}
       {translating && t.model ? (
-        <span>{translatorName({ model: t.model, display: tr.display ?? t.display ?? t.model, revision: t.revision ?? "" })}</span>
+        <span>
+          {translatorName({ model: t.model, display: tr.display ?? t.display ?? t.model, revision: t.revision ?? "" })}
+          {tr.adapter_name ? ` + ${tr.adapter_name}` : tr.adapter_version_id ? ` + ${tr.adapter_version_id}` : ""}
+        </span>
       ) : t.model && !answer.details.abstained ? (
         <span>{shortModel(t)}</span>
       ) : null}
