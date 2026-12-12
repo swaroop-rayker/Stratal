@@ -1,6 +1,6 @@
 # ADR-0028: translation serving, parallel text, seq2seq training and the full chat
 
-**Status:** Accepted by the owner on 2026-12-11, as proposed, with OC-24 to OC-27 ("Approve as proposed"). Proposed the same day. It applies the M15 kickoff decisions K2 and K4 to K10, and K12's chart item (approved 2026-12-11, "Approved as recommended"), with the numbers from spike [S-17](../spikes/S-17-translation.md). It also applies K5 as the owner decided it after S-17 ("Build, measure, then decide").
+**Status:** Accepted by the owner on 2026-12-11, as proposed, with OC-24 to OC-27 ("Approve as proposed"). Proposed the same day. It applies the M15 kickoff decisions K2 and K4 to K10, and K12's chart item (approved 2026-12-11, "Approved as recommended"), with the numbers from spike [S-17](../spikes/S-17-translation.md). It also applies K5 as the owner decided it after S-17 ("Build, measure, then decide"). **Addendum B** (every language the pulled translators know) was accepted on 2026-12-12, with OC-28.
 
 It builds on:
 - [ADR-0006](ADR-0006-gpu-ownership-and-vram-policy.md) and [ADR-0007](ADR-0007-memory-budget.md);
@@ -405,3 +405,52 @@ A9. **The acceptance run (K11)** adds one cell: a Hindi→Kannada translation th
 - Hindi↔Kannada is possible.
 - A `translate` job joins `generate` as a chat-started GPU job; while training holds the card, only *Fast* answers.
 - The non-commercial licence is shown where NLLB answers.
+
+## Addendum B: every language the pulled translators know (2026-12-12, accepted)
+
+**Accepted by the owner on 2026-12-12, as proposed ("Approved as proposed"), with OC-28 entered.** Proposed the same day at the owner's request ("When I select Better, it should give me more language options, whatever languages it supports … and for Fast, whatever languages that smaller model supports"). The owner chose the recommended option in each of the proposal's four choices (`docs/drafts/M15-more-languages-proposal-v1.md`): all 202 NLLB entries with search; Malayalam, Tamil and Telugu added to *Fast*; *Auto* unchanged; built now as part 1b. **For** TRANS-1.1 and UI-1.1. It amends K2, rule 1, rule 5 and Addendum A1 and A4. No model is downloaded: the pulled ones already hold these languages.
+
+**Context.**
+- **opus-mt-en-dra and opus-mt-dra-en**, pulled for Kannada, also translate Malayalam, Tamil and Telugu with English (target tags `>>mal<<`, `>>tam<<`, `>>tel<<`). Their model cards give Tatoeba BLEU of 13.1, 9.0 and 7.1 into them, and 42.0, 30.2 and 15.9 out of them (Kannada: 4.7 and 9.1).
+- **NLLB-200-distilled-600M's tokenizer** holds 202 language codes in 28 scripts. 126 of them are in Latin script, 21 in Arabic, 12 in Cyrillic and 10 in Devanagari.
+
+**Decision.**
+
+B1. **The languages each engine offers:**
+
+| Engine | Languages | Directions |
+|---|---|---|
+| *Fast* | English, Hindi, Kannada, Malayalam, Tamil, Telugu | each with English, both ways (10) |
+| *Better* | NLLB-200's 202 codes, named by FLORES-200's list | any to any |
+
+- A language is named by its own code: the ISO 639-1 code where it has one (`en`, `hi`, `kn`, `ml`, `ta`, `te`, `fr`, …). Otherwise it uses NLLB's code (`ace_Arab`, `kas_Deva`, …). A table in `translate/languages.py` maps each code to its NLLB code, its English name and its script.
+- The type `Language` becomes a string checked against the chosen engine's table. A language or direction the engine lacks is refused with `pair_unsupported`. With *Fast*, the refusal offers *Better* (A1's rule, widened from Hindi↔Kannada to every direction *Fast* lacks).
+
+B2. **Measured or offered.**
+- OC-24's measured directions are unchanged: en↔hi and en↔kn, each with its test set.
+- Every other language is *offered, not measured*. The menus group the languages that way, and the answer's footer names the model as before.
+
+B3. **Detection by script (amends rule 5):**
+- A script that one offered language alone uses gives that language, as now. Examples: Kannada, Tamil, Telugu, Malayalam, Gujarati, Thai, Greek and Korean scripts.
+- A shared script gives a default: Latin → English, Devanagari → Hindi, Arabic → Modern Standard Arabic, Cyrillic → Russian, Han → Chinese (Simplified), Bengali → Bengali, Ethiopic → Amharic, Hebrew → Hebrew. The footer's "found from the script" then adds "choose *From* if it is another language".
+- *Fast* detects only among its six languages.
+
+B4. **Sentence splitting (amends rule 4):**
+- Sentences also end after `。 ？ ！ ؟ ۔ ። ॥`.
+- Text with no sentence marks, as in Thai, is cut at the 2,000-character limit's rules only.
+
+B5. **SCR-12** (SCREENS.md v10 §3f, then a G2 mockup):
+- *From* and *To* become searchable menus.
+- *Better*'s menu lists "Measured here" (English, Hindi, Kannada) first, then "All NLLB languages", A to Z.
+- *Fast*'s menu shows its six languages, with the model card's BLEU in each one's tooltip.
+- `--font-script` gains system and Noto fallbacks for the other scripts; nothing is downloaded.
+
+B6. **Not changed:**
+- *Auto*'s translator route still names English, Hindi and Kannada only (ADR-0025 Addendum A).
+- Parallel-text datasets stay en, hi and kn (DATA-5.4).
+- TRANS-1.2 fine-tunes MarianMT en→hi only.
+
+**Consequences.**
+- *Translate* reaches about 200 languages through *Better*, many of them poorly translated by a 600M model. The menu says which are measured here.
+- Detection is a guess for languages that share a script, and the answer says so.
+- The NLLB job, `inference`'s `/translate` and `/chat`'s `translate` settings take the wider codes. The API's language fields change from an enumeration to a string (API.md).
