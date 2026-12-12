@@ -310,6 +310,8 @@ Decided by the owner on 2026-12-11 ("Yes, as proposed"), before part 1 was writt
   - Any of *Fast*'s ten directions can be fine-tuned; a multi-target base (en-dra) trains with its target tag, and an adapter is served only on its own base and direction.
   - SCR-09's form reads `GET /config/schemas/seq2seq` (the planned `GET /schemas/seq2seq`), and its estimate `POST /jobs/validate` (S-17's 0.094 s a step at batch 16 and 128 tokens).
   - The report job translates with the same MarianMT path as *Fast* (fp16, beam 4, `translate_batches`), one system at a time.
+  - **The first real run, 2026-12-12** (`job_0322`, started from SCR-09, seed 17): iitb50k's 49,170 training pairs, one epoch of 3,073 steps in 7 min (0.13 s a step, against S-17's 0.094 s, which SCR-09's estimate still uses); validation loss 4.43 (base) → 3.99; 233 pairs cut at 128 tokens; VRAM peak 3.2 GB reserved; adapter `mv_35a72544e8d0`, 4.7 MB. Its report (report 38, 148 s): on the 2,506 test pairs, BLEU 9.87 → 11.29, +1.42 (95 % +1.09 to +1.79), chrF 32.3 → 34.7; 1,324 sentences better, 386 the same, 796 worse. TRANS-1.2.AC1 passes as OC-25 words it; the acceptance run confirms it.
+  - NLLB's *Used for* on `/models` was the translator role's ("the base translation fine-tunes start from"), which Addendum A7 contradicts; it now reads "Better in chat, a GPU job; not fine-tuned".
 - **Part 1b, every language (Addendum B), as built 2026-12-12.**
   - `translate/languages.py` holds the 202 codes. They were checked against NLLB-200's tokenizer: none missing, none extra.
   - `GET /translate/languages` feeds SCR-12's menus; *Fast*'s six are also built into the page, so *Fast* works if the list fails.

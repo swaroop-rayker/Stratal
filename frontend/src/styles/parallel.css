@@ -83,3 +83,4 @@ button.m15-tile[aria-pressed="true"] { border-color: var(--accent); box-shadow: 
 .m15-ex .m15-hi, .m15-ex .m15-kn { font-size: var(--fs-13); line-height: 1.6; }
 .m15-ex u { text-decoration-thickness: 2px; text-decoration-color: var(--accent); text-underline-offset: 4px; }
 .m15-more { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.m15-lic { font-family: var(--font-ui); color: var(--text-secondary); border: var(--bw) solid var(--border-strong); border-radius: var(--r-xs); padding: 0 4px; font-size: var(--fs-11); white-space: nowrap; }
