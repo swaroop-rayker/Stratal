@@ -18,14 +18,23 @@ from stratal.api import schemas
 from stratal.api.jobs import Db, Limit
 from stratal.core.errors import Conflict, NotFound, ValidationFailed
 from stratal.core.settings import get_settings
-from stratal.data import browse, columns, profile, registry, transform, transform_stage
+from stratal.data import (
+    browse,
+    columns,
+    parallel_view,
+    profile,
+    registry,
+    transform,
+    transform_stage,
+)
 from stratal.data.corpus import META_RAG_INDEX, chat_messages, qwen_chat_format
 from stratal.data.delimited import DELIMITED_SUFFIXES, sniff
+from stratal.data.records import PARALLEL_TEXT
 from stratal.data.tables import TABLE_FORMATS, table_columns
 from stratal.db.models import Dataset, Derivation
 from stratal.label.semantic import cosine, unpack_vector
 from stratal.registry import store as model_store
-from stratal.runtime.jobs import field_problems
+from stratal.runtime.jobs import FolderSource, field_problems
 from stratal.storage.blobs import BlobStore
 from stratal.storage.derivations import KIND_CLIP_IMAGE
 from stratal.storage.manifest import (
@@ -199,6 +208,51 @@ def version_stats(version_id: str, session: Db) -> Json:
     return {"version_id": version_id, **browse.version_stats(path, version.row_count)}
 
 
+def _parallel(session: Db, version_id: str) -> tuple[Any, FsPath]:
+    version, path = registry.manifest_for(session, get_settings().data_dir, version_id)
+    if version.dtype != PARALLEL_TEXT:
+        raise NotFound(
+            f"{version_id} is not parallel text; only parallel-text versions have pairs.",
+            suggested_action="Open a version of a parallel-text dataset (DATA-5.4).",
+        )
+    return version, path
+
+
+@router.get("/versions/{version_id}/pairs", response_model=schemas.PairFacts)
+def version_pairs(version_id: str, session: Db) -> Json:
+    """A parallel-text version's pairs in figures (DATA-5.4; SCR-03's tiles, SCREENS.md v9
+    §3f): accepted pairs per split, mean characters per side, the length-ratio histogram."""
+    _, path = _parallel(session, version_id)
+    return _cached(("pairs", version_id), lambda: parallel_view.pair_facts(path, version_id))
+
+
+@router.get("/versions/{version_id}/pairs/sample", response_model=schemas.PairSample)
+def version_pair_sample(
+    version_id: str,
+    session: Db,
+    split: Literal["train", "val", "test"] | None = None,
+    row_key: Annotated[
+        str | None, Query(max_length=500, description="This pair, instead of a random one.")
+    ] = None,
+    seed: Annotated[int | None, Query(description="Draw the same pair again.")] = None,
+) -> Json:
+    """One accepted pair, drawn at random (from ``split`` when given), or the one at
+    ``row_key``: *Translate a sample* on SCR-03 (SCREENS.md v9 §3f)."""
+    version, path = _parallel(session, version_id)
+    pair = (
+        parallel_view.pair_at(path, row_key)
+        if row_key is not None
+        else parallel_view.random_pair(path, split, seed)
+    )
+    dataset = session.get(Dataset, version.dataset_id)
+    return {
+        "version_id": version_id,
+        "dataset": dataset.slug if dataset is not None else "",
+        "languages": parallel_view.languages(path),
+        **pair,
+    }
+
+
 @router.get("/versions/{version_id}/index", response_model=schemas.IndexFacts)
 def version_index(version_id: str, session: Db) -> Json:
     """What an index version holds (DATA-5.3, LLM-2.1; SCR-03's corpus facts): its vectors,
@@ -332,6 +386,44 @@ def list_sources() -> Json:
             }
         )
     return {"items": items, "next_cursor": None}
+
+
+class PreviewColumns(BaseModel):
+    """The drawer's parallel-text fields so far; unset ones get the folder's defaults."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_column: str | None = Field(default=None, min_length=1, max_length=200)
+    target_column: str | None = Field(default=None, min_length=1, max_length=200)
+    source_lang: Literal["en", "hi", "kn"] | None = None
+    target_lang: Literal["en", "hi", "kn"] | None = None
+
+
+class PipelinePreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_type: Literal["parallel_text"] = Field(
+        description="Only parallel text has a preview (SCREENS.md v9 §3f)."
+    )
+    source: FolderSource
+    pairs_text: PreviewColumns = Field(default_factory=PreviewColumns)
+
+
+@router.post("/pipelines/preview", response_model=schemas.PipelinePreview)
+def pipeline_preview(body: PipelinePreviewRequest) -> Json:
+    """What a parallel-text ingest would read from a source folder, before *Start*: its
+    files with their rows and the split each name gives, its columns, the first 5 pairs, and
+    whether each column's script fits its language (DATA-5.4; M15-sheets_v1 frame A).
+    Nothing is written."""
+    given = body.pairs_text
+    return parallel_view.preview(
+        body.source.path,
+        get_settings().sources_dir,
+        source_column=given.source_column,
+        target_column=given.target_column,
+        source_lang=given.source_lang,
+        target_lang=given.target_lang,
+    )
 
 
 # -- what a version holds, how two differ, models trained on it (SCR-03 v2) ------------

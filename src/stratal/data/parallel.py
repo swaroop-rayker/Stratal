@@ -21,6 +21,7 @@ import json
 import random
 import re
 from collections.abc import Iterable, Iterator
+from itertools import islice
 from pathlib import Path
 from typing import Any, Literal
 
@@ -168,17 +169,24 @@ def _get(obj: Any, path: str) -> Any:
     return obj
 
 
-def _raw_pairs(path: Path, config: ParallelIngest) -> Iterator[tuple[Any, Any]]:
+def raw_pairs(
+    path: Path, source_column: str, target_column: str, *, batch_size: int = 20_000
+) -> Iterator[tuple[Any, Any]]:
     """(source, target) for each record of one file, in file order."""
     suffix = path.suffix.lower()
     if suffix == ".parquet":
         import pyarrow.parquet as pq
 
-        tops = sorted({c.split(".")[0] for c in (config.source_column, config.target_column)})
-        file = pq.ParquetFile(path, pre_buffer=False)
-        for batch in file.iter_batches(batch_size=20_000, columns=tops):
-            for row in batch.to_pylist():
-                yield _get(row, config.source_column), _get(row, config.target_column)
+        names = set(pq.read_schema(path).names)
+        tops = sorted({c.split(".")[0] for c in (source_column, target_column)} & names)
+        if not tops:  # neither column exists: every record lacks both sides
+            for _ in range(pq.ParquetFile(path).metadata.num_rows):
+                yield None, None
+            return
+        with pq.ParquetFile(path, pre_buffer=False) as file:
+            for batch in file.iter_batches(batch_size=batch_size, columns=tops):
+                for row in batch.to_pylist():
+                    yield _get(row, source_column), _get(row, target_column)
     elif suffix == ".jsonl":
         with path.open(encoding="utf-8", errors="replace") as handle:
             for line in handle:
@@ -190,12 +198,75 @@ def _raw_pairs(path: Path, config: ParallelIngest) -> Iterator[tuple[Any, Any]]:
                 except json.JSONDecodeError:
                     yield None, None
                     continue
-                yield _get(obj, config.source_column), _get(obj, config.target_column)
+                yield _get(obj, source_column), _get(obj, target_column)
     else:
         delimiter = "\t" if suffix == ".tsv" else ","
         with path.open(encoding="utf-8", errors="replace", newline="") as handle:
             for row in csv.DictReader(handle, delimiter=delimiter):
-                yield row.get(config.source_column), row.get(config.target_column)
+                yield row.get(source_column), row.get(target_column)
+
+
+def _raw_pairs(path: Path, config: ParallelIngest) -> Iterator[tuple[Any, Any]]:
+    return raw_pairs(path, config.source_column, config.target_column)
+
+
+def cleaned_pair(raw: tuple[Any, Any]) -> tuple[str, str] | None:
+    """A raw pair's two sides as stored, or ``None`` when either is not a string."""
+    return _cleaned(raw)
+
+
+SCRIPT_NAMES: dict[str, str] = {"en": "Latin", "hi": "Devanagari", "kn": "Kannada"}
+PROBE_PAIRS = 200
+"""Pairs read from the start of each file to check the columns' scripts (SCREENS.md v9 §3f)."""
+
+
+def column_share(texts: Iterable[str], language: str) -> float:
+    """The share of all ``texts``' letters in ``language``'s script; 1.0 with no letters."""
+    return script_share("".join(texts), language)
+
+
+def looks_like(texts: list[str]) -> str | None:
+    """The language whose script most of the texts' letters are in, if over half are."""
+    shares = {lang: column_share(texts, lang) for lang in SCRIPTS}
+    best = max(shares, key=lambda lang: shares[lang])
+    return (
+        best
+        if shares[best] >= MIN_SCRIPT_SHARE and any(c.isalpha() for t in texts for c in t)
+        else None
+    )
+
+
+def script_problem(
+    pairs: list[tuple[str, str]],
+    source_lang: str,
+    target_lang: str,
+    *,
+    source_column: str = "source",
+    target_column: str = "target",
+) -> tuple[str, str] | None:
+    """When a whole column is not in its language's script: (title, detail), else ``None``.
+
+    The ingest refuses then, before writing a version (SCREENS.md v9 §3f: "the target column
+    is 3 % Devanagari: is it Hindi?"), and the drawer's preview says so before *Start*.
+    """
+    for side, index, language, column in (
+        ("source", 0, source_lang, source_column),
+        ("target", 1, target_lang, target_column),
+    ):
+        texts = [pair[index] for pair in pairs]
+        share = column_share(texts, language)
+        if share >= MIN_SCRIPT_SHARE:
+            continue
+        title = (
+            f"The {side} column is {round(share * 100)} % {SCRIPT_NAMES[language]}: "
+            f"is it {LANGUAGE_NAMES[language]}?"
+        )
+        found = looks_like(texts)
+        detail = f"The column {column} was chosen as the {side}" + (
+            f"; it looks like {LANGUAGE_NAMES[found]}." if found else "."
+        )
+        return title, detail
+    return None
 
 
 def _cleaned(raw: tuple[Any, Any]) -> tuple[str, str] | None:
@@ -220,6 +291,25 @@ def parallel_rows(
             "train, validation (or dev) or test.",
             suggested_action="Rename the files, or turn off own_split to let the split stage "
             "draw the splits.",
+        )
+    probe: list[tuple[str, str]] = []
+    for relpath in files:
+        for raw in islice(_raw_pairs(source / relpath, config), PROBE_PAIRS):
+            pair = _cleaned(raw)
+            if pair is not None:
+                probe.append(pair)
+    wrong = script_problem(
+        probe,
+        config.source_lang,
+        config.target_lang,
+        source_column=config.source_column,
+        target_column=config.target_column,
+    )
+    if wrong is not None:
+        title, detail = wrong
+        raise StratalError(
+            f"{title} {detail}",
+            suggested_action="Change the columns or the languages, then start again.",
         )
     keep = _sample(source, files, splits, config, checks) if config.sample_train else None
 

@@ -48,6 +48,16 @@ STOPPED_WAIT_S = 5.0
 NAMES = {"en": "English", "hi": "Hindi", "kn": "Kannada"}
 
 
+class TranslateSample(BaseModel):
+    """The dataset pair *Translate a sample* put in the box (SCREENS.md v9 §3f, SCR-12's
+    region 17). The API reads the reference from the version itself."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version_id: str = Field(pattern=r"^ds_[0-9a-f]{12}$")
+    row_key: str = Field(min_length=1, max_length=500)
+
+
 class TranslateSettings(BaseModel):
     """The row under SCR-12's box in *Translate* (SCREENS.md v9 §3f); the message is the text."""
 
@@ -66,6 +76,11 @@ class TranslateSettings(BaseModel):
         default=None,
         pattern=r"^mv_[0-9a-z]{12}$",
         description="Fast only: a fine-tuned MarianMT adapter for this direction (rule 6).",
+    )
+    sample: TranslateSample | None = Field(
+        default=None,
+        description="The text is this parallel-text pair's source: the answer is stored with "
+        "the pair's own translation as its reference (SCR-03's Translate a sample).",
     )
 
 
@@ -103,6 +118,38 @@ def resolve(text: str, settings: TranslateSettings | None) -> tuple[TranslateSet
             ],
         )
     return settings.model_copy(update={"source": source}), detected
+
+
+def sample_details(sample: TranslateSample) -> dict[str, Any]:
+    """The reference shown under the answer: the pair's target, its version, split and row.
+    The version must be parallel text and hold the row (``not_found`` otherwise)."""
+    from stratal.data import parallel_view, registry
+    from stratal.data.records import PARALLEL_TEXT
+    from stratal.db.models import Dataset
+
+    with Session(get_engine()) as session:
+        version, path = registry.manifest_for(session, get_settings().data_dir, sample.version_id)
+        if version.dtype != PARALLEL_TEXT:
+            raise ValidationFailed(
+                f"{sample.version_id} is not parallel text: it has no reference translations.",
+                errors=[
+                    {
+                        "loc": ["body", "translate", "sample", "version_id"],
+                        "msg": "not parallel text",
+                        "code": "invalid",
+                    }
+                ],
+            )
+        pair = parallel_view.pair_at(path, sample.row_key)
+        dataset = session.get(Dataset, version.dataset_id)
+        return {
+            "version_id": sample.version_id,
+            "dataset": dataset.slug if dataset is not None else "",
+            "row_key": pair["row_key"],
+            "row": pair["row"],
+            "split": pair["split"],
+            "reference": pair["target"],
+        }
 
 
 def fast_covers(settings: TranslateSettings) -> bool:

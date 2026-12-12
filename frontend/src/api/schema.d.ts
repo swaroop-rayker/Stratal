@@ -532,6 +532,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/versions/{version_id}/pairs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Version Pairs
+         * @description A parallel-text version's pairs in figures (DATA-5.4; SCR-03's tiles, SCREENS.md v9
+         *     §3f): accepted pairs per split, mean characters per side, the length-ratio histogram.
+         */
+        get: operations["version_pairs_api_v1_versions__version_id__pairs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/versions/{version_id}/pairs/sample": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Version Pair Sample
+         * @description One accepted pair, drawn at random (from ``split`` when given), or the one at
+         *     ``row_key``: *Translate a sample* on SCR-03 (SCREENS.md v9 §3f).
+         */
+        get: operations["version_pair_sample_api_v1_versions__version_id__pairs_sample_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/versions/{version_id}/index": {
         parameters: {
             query?: never;
@@ -589,6 +631,29 @@ export interface paths {
         get: operations["list_sources_api_v1_sources_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pipelines/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pipeline Preview
+         * @description What a parallel-text ingest would read from a source folder, before *Start*: its
+         *     files with their rows and the split each name gives, its columns, the first 5 pairs, and
+         *     whether each column's script fits its language (DATA-5.4; M15-sheets_v1 frame A).
+         *     Nothing is written.
+         */
+        post: operations["pipeline_preview_api_v1_pipelines_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3627,6 +3692,16 @@ export interface components {
             implementation: "torch" | "scratch";
         };
         /**
+         * LanguagePair
+         * @description A parallel-text version's languages (DATA-5.4), each ``en``, ``hi`` or ``kn``.
+         */
+        LanguagePair: {
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+        };
+        /**
          * LayerNorm
          * @description Layer normalisation over the last axis (features).
          */
@@ -4363,6 +4438,83 @@ export interface components {
             gpu_temp_max_c: number | null;
         };
         /**
+         * PairFacts
+         * @description SCR-03's tiles for a parallel-text version (DATA-5.4; SCREENS.md v9 §3f), over its
+         *     accepted pairs: pairs per split, mean characters per side, the length-ratio histogram.
+         */
+        PairFacts: {
+            /** Version Id */
+            version_id: string;
+            languages: components["schemas"]["LanguagePair"] | null;
+            /** Pairs */
+            pairs: number;
+            /** By Split */
+            by_split: {
+                [key: string]: number;
+            } | null;
+            mean_chars: components["schemas"]["SideMeans"];
+            ratio: components["schemas"]["RatioHistogram"];
+        };
+        /**
+         * PairSample
+         * @description One pair of a parallel-text version (*Translate a sample*, SCREENS.md v9 §3f).
+         */
+        PairSample: {
+            /** Version Id */
+            version_id: string;
+            /** Dataset */
+            dataset: string;
+            languages: components["schemas"]["LanguagePair"] | null;
+            /** Row Key */
+            row_key: string;
+            /** Row */
+            row: number | null;
+            /** Split */
+            split: string | null;
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+        };
+        /**
+         * PipelinePreview
+         * @description The *Start pipeline* drawer's preview of a parallel-text folder (SCREENS.md v9 §3f,
+         *     frame A of M15-sheets_v1): its files, columns, defaults, first 5 pairs and scripts.
+         */
+        PipelinePreview: {
+            /** Path */
+            path: string;
+            /** Files */
+            files: components["schemas"]["PreviewFile"][];
+            /** Columns */
+            columns: string[];
+            /** Source Column */
+            source_column: string | null;
+            /** Target Column */
+            target_column: string | null;
+            /** Source Lang */
+            source_lang: string | null;
+            /** Target Lang */
+            target_lang: string | null;
+            /** Own Split */
+            own_split: boolean;
+            /** Pairs */
+            pairs: components["schemas"]["PreviewPair"][];
+            script: components["schemas"]["ScriptShares"];
+            problem: components["schemas"]["PreviewProblem"] | null;
+        };
+        /** PipelinePreviewRequest */
+        PipelinePreviewRequest: {
+            /**
+             * Dataset Type
+             * @description Only parallel text has a preview (SCREENS.md v9 §3f).
+             * @constant
+             */
+            dataset_type: "parallel_text";
+            source: components["schemas"]["FolderSource"];
+            pairs_text?: components["schemas"]["PreviewColumns"];
+        };
+        /**
          * PipelineRequest
          * @description ``POST /jobs`` with ``kind: pipeline``.
          */
@@ -4768,6 +4920,47 @@ export interface components {
              */
             adapters: components["schemas"]["AdapterOn"][];
         };
+        /**
+         * PreviewColumns
+         * @description The drawer's parallel-text fields so far; unset ones get the folder's defaults.
+         */
+        PreviewColumns: {
+            /** Source Column */
+            source_column?: string | null;
+            /** Target Column */
+            target_column?: string | null;
+            /** Source Lang */
+            source_lang?: ("en" | "hi" | "kn") | null;
+            /** Target Lang */
+            target_lang?: ("en" | "hi" | "kn") | null;
+        };
+        /** PreviewFile */
+        PreviewFile: {
+            /** Path */
+            path: string;
+            /** Format */
+            format: string;
+            /** Bytes */
+            bytes: number;
+            /** Rows */
+            rows: number | null;
+            /** Split */
+            split: string | null;
+        };
+        /** PreviewPair */
+        PreviewPair: {
+            /** Source */
+            source: string | null;
+            /** Target */
+            target: string | null;
+        };
+        /** PreviewProblem */
+        PreviewProblem: {
+            /** Title */
+            title: string;
+            /** Detail */
+            detail: string;
+        };
         /** PreviewRequest */
         PreviewRequest: {
             /**
@@ -5132,6 +5325,15 @@ export interface components {
             started_at: string | null;
             /** Finished At */
             finished_at: string | null;
+        };
+        /** RatioHistogram */
+        RatioHistogram: {
+            /** Edges */
+            edges: number[];
+            /** Counts */
+            counts: number[];
+            /** Median */
+            median: number | null;
         };
         /** ReLU */
         ReLU: {
@@ -5763,6 +5965,11 @@ export interface components {
              */
             confirm?: string | null;
         };
+        /** ScriptShares */
+        ScriptShares: {
+            source: components["schemas"]["SideScript"];
+            target: components["schemas"]["SideScript"];
+        };
         /** SemanticClusterView */
         SemanticClusterView: {
             /** Cluster Id */
@@ -5870,6 +6077,20 @@ export interface components {
             /** Lineages */
             lineages: components["schemas"]["SettingsLineage"][] | null;
             context: components["schemas"]["TrainingContext"] | null;
+        };
+        /** SideMeans */
+        SideMeans: {
+            /** Source */
+            source: number | null;
+            /** Target */
+            target: number | null;
+        };
+        /** SideScript */
+        SideScript: {
+            /** Share */
+            share: number | null;
+            /** Looks Like */
+            looks_like: string | null;
         };
         /** Sigmoid */
         Sigmoid: {
@@ -6655,6 +6876,17 @@ export interface components {
             };
         };
         /**
+         * TranslateSample
+         * @description The dataset pair *Translate a sample* put in the box (SCREENS.md v9 §3f, SCR-12's
+         *     region 17). The API reads the reference from the version itself.
+         */
+        TranslateSample: {
+            /** Version Id */
+            version_id: string;
+            /** Row Key */
+            row_key: string;
+        };
+        /**
          * TranslateSettings
          * @description The row under SCR-12's box in *Translate* (SCREENS.md v9 §3f); the message is the text.
          */
@@ -6682,6 +6914,8 @@ export interface components {
              * @description Fast only: a fine-tuned MarianMT adapter for this direction (rule 6).
              */
             adapter_version_id?: string | null;
+            /** @description The text is this parallel-text pair's source: the answer is stored with the pair's own translation as its reference (SCR-03's Translate a sample). */
+            sample?: components["schemas"]["TranslateSample"] | null;
         };
         /** TypeStage */
         TypeStage: {
@@ -6770,6 +7004,7 @@ export interface components {
             created_by_job_state: ("queued" | "running" | "paused" | "completed" | "failed" | "cancelled" | "stalled") | null;
             /** Created At */
             created_at: string;
+            languages?: components["schemas"]["LanguagePair"] | null;
         };
         /** VersionChild */
         VersionChild: {
@@ -7792,6 +8027,74 @@ export interface operations {
             };
         };
     };
+    version_pairs_api_v1_versions__version_id__pairs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairFacts"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    version_pair_sample_api_v1_versions__version_id__pairs_sample_get: {
+        parameters: {
+            query?: {
+                split?: ("train" | "val" | "test") | null;
+                /** @description This pair, instead of a random one. */
+                row_key?: string | null;
+                /** @description Draw the same pair again. */
+                seed?: number | null;
+            };
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairSample"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     version_index_api_v1_versions__version_id__index_get: {
         parameters: {
             query?: never;
@@ -7871,6 +8174,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceList"];
+                };
+            };
+        };
+    };
+    pipeline_preview_api_v1_pipelines_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PipelinePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelinePreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

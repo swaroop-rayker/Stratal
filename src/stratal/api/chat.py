@@ -44,7 +44,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from stratal.api.chat_generate import GenerateSettings, follow, generate_request
-from stratal.api.chat_translate import TranslateSettings, fast_covers, resolve
+from stratal.api.chat_translate import TranslateSettings, fast_covers, resolve, sample_details
 from stratal.api.chat_translate import follow as follow_translation
 from stratal.api.jobs import Queue, Redis
 from stratal.api.streams import sse
@@ -239,7 +239,7 @@ class _Turn:
         elif name == "answer":  # Translate (ADR-0028 rule 33)
             self.text = [str(data.get("text", ""))]
             self.details["translation"] = {k: v for k, v in data.items() if k != "text"}
-        elif name in ("alternative", "handoff"):
+        elif name in ("alternative", "handoff", "sample"):
             self.details[name] = data
         elif name == "done":
             self.done = data
@@ -529,12 +529,16 @@ async def _relay(
     prepared: tuple[str, int, list[Json]],
     enqueue: Callable[[Any], None],
     bus: Bus,
+    sample: Json | None = None,
 ) -> AsyncIterator[str]:
     session_id, message_id, messages = prepared
     turn = _Turn(session_id=session_id, mode=body.mode)
     upstream: Upstream | None = None
     try:
         yield sse("session", {"session_id": session_id, "message_id": message_id})
+        if sample is not None:  # SCR-03's Translate a sample: the reference (SCREENS.md v9)
+            turn.see("sample", sample)
+            yield sse("sample", sample)
         try:
             upstream = await run_in_threadpool(forward, _payload(body, messages, turn.request_id))
         except DependencyUnavailable as exc:
@@ -631,6 +635,7 @@ async def _translate(
     enqueue: Callable[[Any], None],
     bus: Bus,
     detected: bool,
+    sample: Json | None = None,
 ) -> AsyncIterator[str]:
     """*Translate* (ADR-0028 rule 33, Addendum A1). *Fast* is ``inference``'s; a direction
     *Fast* lacks (Hindi and Kannada) is refused with *Better* offered; *Better* is the NLLB
@@ -641,7 +646,13 @@ async def _translate(
         # inference finds the source itself when it was detected, so its answer says so
         sent = settings if not detected else settings.model_copy(update={"source": None})
         async for chunk in _relay(
-            request, forward, body.model_copy(update={"translate": sent}), prepared, enqueue, bus
+            request,
+            forward,
+            body.model_copy(update={"translate": sent}),
+            prepared,
+            enqueue,
+            bus,
+            sample,
         ):
             yield chunk
         return
@@ -649,6 +660,9 @@ async def _translate(
     turn = _Turn(session_id=session_id, mode="translate")
     try:
         yield sse("session", {"session_id": session_id, "message_id": message_id})
+        if sample is not None:
+            turn.see("sample", sample)
+            yield sse("sample", sample)
         if settings.engine == "fast":
             problem = {
                 "code": "pair_unsupported",
@@ -703,9 +717,14 @@ async def chat(
     if body.mode == "translate":
         settings, detected = resolve(body.message, body.translate)  # refused early
         body = body.model_copy(update={"translate": settings})
+        sample = (
+            await run_in_threadpool(sample_details, settings.sample)
+            if settings.sample is not None
+            else None
+        )
         prepared = await run_in_threadpool(_prepare, body, None)
         return StreamingResponse(
-            _translate(request, forward, body, prepared, enqueue, bus, detected),
+            _translate(request, forward, body, prepared, enqueue, bus, detected, sample),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )

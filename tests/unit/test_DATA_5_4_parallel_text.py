@@ -14,6 +14,7 @@ import pyarrow.parquet as pq
 import pytest
 from pydantic import ValidationError
 
+from stratal.core.errors import StratalError, ValidationFailed
 from stratal.data.parallel import (
     PairChecks,
     ParallelIngest,
@@ -25,6 +26,7 @@ from stratal.data.parallel import (
     parallel_rows,
     script_share,
 )
+from stratal.data.parallel_view import preview
 from stratal.data.record_clean import CleanTextConfig
 
 CHECKS = PairChecks()
@@ -157,3 +159,61 @@ def test_DATA_5_4_clean_record_and_config_ids() -> None:
         CleanTextConfig(pairs=PairChecks()).model_dump(mode="json")["pairs"]["max_length_ratio"]
         == 3.0
     )
+
+
+def test_DATA_5_4_preview_reads_the_folder_with_defaults(tmp_path: Path) -> None:
+    source = tmp_path / "iitb"
+    source.mkdir()
+    _iitb_like(source)
+    found = preview(str(source), tmp_path)
+    assert [(f["path"], f["rows"], f["split"]) for f in found["files"]] == [
+        ("test-00000-of-00001.parquet", 2, "test"),
+        ("train-00000-of-00001.parquet", 21, "train"),
+        ("validation-00000-of-00001.parquet", 1, "val"),
+    ]  # the README is not a pair file
+    assert found["columns"] == ["translation.en", "translation.hi"]
+    assert (found["source_column"], found["target_column"]) == ("translation.en", "translation.hi")
+    assert (found["source_lang"], found["target_lang"]) == ("en", "hi")
+    assert found["own_split"] is True and found["problem"] is None
+    assert [p["source"] for p in found["pairs"]] == [f"Sentence number {i}." for i in range(5)]
+    assert found["script"]["target"]["share"] > 0.9
+    assert found["script"]["target"]["looks_like"] == "hi"
+
+
+def test_DATA_5_4_preview_flags_a_column_in_the_wrong_script(tmp_path: Path) -> None:
+    source = tmp_path / "iitb"
+    source.mkdir()
+    _iitb_like(source)
+    found = preview(str(source), tmp_path, target_column="translation.en", target_lang="hi")
+    assert found["problem"] == {
+        "title": "The target column is 0 % Devanagari: is it Hindi?",
+        "detail": "The column translation.en was chosen as the target; it looks like English.",
+    }
+    with pytest.raises(ValidationFailed):
+        preview(str(tmp_path.parent), source)  # only folders under the sources folder
+    (tmp_path / "empty").mkdir()
+    with pytest.raises(ValidationFailed, match="holds no"):
+        preview(str(tmp_path / "empty"), tmp_path)
+
+
+def test_DATA_5_4_tsv_preview_and_plain_columns(tmp_path: Path) -> None:
+    source = tmp_path / "pairs"
+    source.mkdir()
+    (source / "pairs.tsv").write_text("src\ttgt\nGood morning.\tಶುಭೋದಯ.\n", encoding="utf-8")
+    found = preview(str(source), tmp_path)
+    assert found["columns"] == ["src", "tgt"] and found["files"][0]["rows"] == 1
+    assert (found["source_lang"], found["target_lang"]) == (None, None)  # not in the names
+    assert found["own_split"] is False and found["problem"] is None
+    assert found["script"]["target"]["looks_like"] == "kn"
+
+
+def test_DATA_5_4_ingest_refuses_a_column_in_the_wrong_script(tmp_path: Path) -> None:
+    _iitb_like(tmp_path)
+    config = ParallelIngest(
+        source_column="translation.en",
+        target_column="translation.en",
+        source_lang="en",
+        target_lang="hi",
+    )
+    with pytest.raises(StratalError, match="is it Hindi"):
+        list(parallel_rows(tmp_path, [p.name for p in tmp_path.iterdir()], config, stage="ingest"))
