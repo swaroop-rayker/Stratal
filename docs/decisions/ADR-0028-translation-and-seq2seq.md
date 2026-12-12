@@ -304,6 +304,12 @@ Decided by the owner on 2026-12-11 ("Yes, as proposed"), before part 1 was writt
 - **Addendum A3, the refusals' status.** `pair_unsupported` and `gpu_busy` are stored as refusals. `model_not_pulled` is stored as failed, as *Generate*'s is.
 - **The parallel-text screens (G3 approved 2026-12-12).** Three read-only endpoints feed them (API.md §3.2): `POST /pipelines/preview` (the drawer's files, columns, defaults, first 5 pairs and scripts), `GET /versions/{id}/pairs` (SCR-03's tiles) and `GET /versions/{id}/pairs/sample` (a random or named pair). A version's `languages` is read from its manifest's `stratal.languages`. *Translate a sample* sends `translate.sample`; `api` reads the pair's target itself and stores it as `details.sample`, so the reference survives a reload.
 - **The ingest refuses a column in the wrong script** (SCREENS.md v9 §3f's state). Before writing, it reads the first 200 pairs of each file; a side with under half its letters in its language's script stops the ingest: "The target column is 3 % Devanagari: is it Hindi?". The drawer's preview runs the same check, so the person sees it before *Start*.
+- **Part 2, the fine-tune (rules 15–24, 30–32), as built 2026-12-12.**
+  - The `seq2seq` stage reuses the image LoRA's checkpoint format (the adapter and AdamW's state in safetensors, the position and history in JSON, the last two kept), through an object of the same shape; there is no loss scaler in fp32.
+  - **Found by the pause test and fixed:** LoRA's initial weights came from PyTorch's unseeded generator, so two runs with the same seed started differently (0.391 against 0.409 at step 50). The stage now seeds PyTorch with the run's seed before the adapter is made (OC-27).
+  - Any of *Fast*'s ten directions can be fine-tuned; a multi-target base (en-dra) trains with its target tag, and an adapter is served only on its own base and direction.
+  - SCR-09's form reads `GET /config/schemas/seq2seq` (the planned `GET /schemas/seq2seq`), and its estimate `POST /jobs/validate` (S-17's 0.094 s a step at batch 16 and 128 tokens).
+  - The report job translates with the same MarianMT path as *Fast* (fp16, beam 4, `translate_batches`), one system at a time.
 - **Part 1b, every language (Addendum B), as built 2026-12-12.**
   - `translate/languages.py` holds the 202 codes. They were checked against NLLB-200's tokenizer: none missing, none extra.
   - `GET /translate/languages` feeds SCR-12's menus; *Fast*'s six are also built into the page, so *Fast* works if the list fails.

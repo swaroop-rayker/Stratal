@@ -374,11 +374,16 @@ class ModelHolder:
         detected = source is None
         source = detect_language(text, FAST_LANGUAGES) if source is None else source
         way = direction(source, target)
-        if adapter_version_id is not None:
-            raise ValidationFailed(
-                "Translation adapters are served once TRANS-1.2's fine-tunes exist.",
-                errors=[{"loc": ["adapter_version_id"], "msg": "not yet", "code": "invalid"}],
-            )
+        adapter_dir: Path | None = None
+        adapter_name: str | None = None
+        if adapter_version_id is not None:  # rule 6: on its exact base and direction
+            from stratal.translate.adapters import check_adapter
+
+            with Session(self._engine) as session:
+                adapter = check_adapter(
+                    session, self._settings.data_dir, adapter_version_id, source, target
+                )
+            adapter_dir, adapter_name = adapter.folder, adapter.lineage
         sentences, breaks = split_sentences(text)
         with self._lock:
             if self._load_translator is None or not self._gpu.available():
@@ -395,7 +400,7 @@ class ModelHolder:
             load_ms: float | None = None
             key = (way.model, adapter_version_id)
             if self._translator is None or self._translator_key != key:
-                load_ms = self._place_translator(way, None, key)
+                load_ms = self._place_translator(way, adapter_dir, key)
             translator = self._translator
             assert translator is not None
             # en-dra serves four targets: the tag is this request's, not the load's (Addendum B1).
@@ -424,6 +429,7 @@ class ModelHolder:
                 "revision": info.revision,
                 "display": info.display,
                 "adapter_version_id": adapter_version_id,
+                "adapter_name": adapter_name,
                 "sentences": len(sentences),
                 "load_ms": load_ms,
                 "translate_ms": round(1000 * (time.monotonic() - started), 1),

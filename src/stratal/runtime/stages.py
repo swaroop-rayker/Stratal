@@ -72,7 +72,9 @@ from stratal.runtime.context import JobContext
 from stratal.runtime.gpu_lease import gpu_lease
 from stratal.storage.derivations import KIND_CLIP_IMAGE, PgDerivationCache
 from stratal.train.config import LoraStageConfig, QloraConfig, TrainConfig
+from stratal.translate.compare_config import TranslateCompareConfig
 from stratal.translate.config import TranslateStageConfig
+from stratal.translate.seq2seq_config import Seq2SeqStageConfig
 
 Queue = Literal["cpu", "gpu"]
 
@@ -1053,6 +1055,28 @@ def _run_lora(run: StageRun) -> StageResult:
 
 register(StageDef("encode", "gpu", LoraStageConfig, _run_encode))
 register(StageDef("lora", "gpu", LoraStageConfig, _run_lora))
+
+
+def _run_seq2seq(run: StageRun) -> StageResult:
+    """A translation fine-tune: a LoRA of MarianMT on parallel text (TRANS-1.2, ADR-0028
+    rules 15 to 24)."""
+    from stratal.translate import seq2seq_stage
+
+    return seq2seq_stage.run_seq2seq(run)
+
+
+register(StageDef("seq2seq", "gpu", Seq2SeqStageConfig, _run_seq2seq))
+
+
+def _run_translate_compare(run: StageRun) -> StageResult:
+    """The translation report: base against adapters, BLEU and chrF (TRANS-1.2, rule 30)."""
+    from stratal.eval.translate_compare import compare_translations
+    from stratal.translate.compare_stage import run_translate_compare
+
+    return run_translate_compare(run, compare=compare_translations)
+
+
+register(StageDef("translate_compare", "gpu", TranslateCompareConfig, _run_translate_compare))
 
 
 def _run_bundle(run: StageRun) -> StageResult:

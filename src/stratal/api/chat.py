@@ -35,7 +35,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, Protocol
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from PIL import Image, UnidentifiedImageError
@@ -845,6 +845,42 @@ class TranslateLanguages(BaseModel):
     script_defaults: dict[str, str]
     """A shared script's language when detection cannot tell (rule B3)."""
     script_names: dict[str, str]
+
+
+class TranslateAdapterView(BaseModel):
+    version_id: str
+    name: str | None
+    """The lineage's name, e.g. "MarianMT en→hi · LoRA · iitb50k"."""
+    val_loss: float | None
+    trained_at: str | None
+
+
+class TranslateAdapters(BaseModel):
+    items: list[TranslateAdapterView]
+
+
+@router.get("/translate/adapters", response_model=TranslateAdapters)
+def translate_adapters(
+    source: Annotated[str, Query(min_length=2, max_length=8)],
+    target: Annotated[str, Query(min_length=2, max_length=8)],
+) -> Json:
+    """*Fast*'s adapters for ``source`` → ``target``, newest first: SCR-12's *Adapter* menu
+    (TRANS-1.2, ADR-0028 rule 6). Empty for a direction *Fast* lacks."""
+    from stratal.translate.adapters import adapters_for
+
+    with Session(get_engine()) as session:
+        found = adapters_for(session, get_settings().data_dir, source, target)
+    return {
+        "items": [
+            {
+                "version_id": a.version_id,
+                "name": a.lineage,
+                "val_loss": a.val_loss,
+                "trained_at": a.trained_at,
+            }
+            for a in found
+        ]
+    }
 
 
 @router.get("/translate/languages", response_model=TranslateLanguages)

@@ -19,6 +19,7 @@ from pydantic import (
 
 from stratal.build.spec import GraphSpec, identity
 from stratal.ml.params import ClassicalConfig
+from stratal.translate.seq2seq_config import Seq2SeqConfig
 
 ReferenceModel = Literal["mlp", "small_cnn"]
 """Models defined in code (M8). Since M9 the builder's graphs train beside them."""
@@ -311,11 +312,19 @@ class TrainRequest(BaseModel):
         "ADR-0026 rules 9-21): stages encode and lora, on the GPU queue.",
     )
 
+    seq2seq: Seq2SeqConfig | None = Field(
+        default=None,
+        description="A translation fine-tune: a LoRA of the pulled MarianMT base on a split of "
+        "parallel text (TRANS-1.2, ADR-0028 rules 15-24): one stage seq2seq, on the GPU queue.",
+    )
+
     @model_validator(mode="after")
     def _one_kind(self) -> "TrainRequest":
-        given = [x for x in (self.config, self.classical, self.qlora, self.lora) if x is not None]
+        kinds = (self.config, self.classical, self.qlora, self.lora, self.seq2seq)
+        given = [x for x in kinds if x is not None]
         if len(given) != 1:
             raise ValueError(
-                "give exactly one of 'config' (a network), 'classical', 'qlora' and 'lora'"
+                "give exactly one of 'config' (a network), 'classical', 'qlora', 'lora' and "
+                "'seq2seq'"
             )
         return self

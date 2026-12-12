@@ -5,11 +5,11 @@ from typing import Any, Literal
 from fastapi import APIRouter
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from stratal.api import schemas
 from stratal.api.jobs import Db, Queue, Redis
-from stratal.core.errors import NotFound
+from stratal.core.errors import NotFound, StratalError
 from stratal.data import registry
 from stratal.db.models import Dataset, DatasetVersion, EvalReport
 from stratal.runtime import jobs as job_service
@@ -162,6 +162,19 @@ class ReportList(BaseModel):
     (SCR-04 and SCR-11 show it as "building")."""
 
 
+def _is_translation_adapter(session: Db, version_id: str) -> bool:
+    from stratal.db.models import ModelVersion
+    from stratal.pretrained.catalog import get_model
+
+    version = session.get(ModelVersion, version_id)
+    if version is None or not version.base_model:
+        return False
+    try:
+        return get_model(version.base_model.split("@")[0]).role == "translator"
+    except StratalError:  # not on the allow-list
+        return False
+
+
 @router.post("/model-versions/{version_id}/reports", status_code=202, response_model=schemas.Job)
 def build_img_compare(
     version_id: str, session: Db, enqueue: Queue, bus: Redis, body: ImgCompareRequest | None = None
@@ -170,8 +183,11 @@ def build_img_compare(
     LoRA on its split's test captions, scored by CLIP. ``422`` for anything but such an
     adapter with its weights."""
     with session.begin():
-        settings = (body or ImgCompareRequest()).model_dump()
-        job, first = job_service.create_img_compare_job(session, version_id, settings)
+        if _is_translation_adapter(session, version_id):  # TRANS-1.2, ADR-0028 rule 30
+            job, first = job_service.create_translate_compare_job(session, version_id)
+        else:
+            settings = (body or ImgCompareRequest()).model_dump()
+            job, first = job_service.create_img_compare_job(session, version_id, settings)
         view = job_service.job_view(session, job)
     enqueue(first)
     job_service.after_commit(bus, job.id)
@@ -195,8 +211,16 @@ def list_model_reports(version_id: str, session: Db) -> Json:
         select(Job)
         .join(JobStage, JobStage.job_id == Job.id)
         .where(
-            JobStage.name == "img_compare",
-            JobStage.config["adapter_version_id"].as_string() == version_id,
+            or_(
+                and_(
+                    JobStage.name == "img_compare",
+                    JobStage.config["adapter_version_id"].as_string() == version_id,
+                ),
+                and_(
+                    JobStage.name == "translate_compare",
+                    JobStage.config["systems"].contains([version_id]),
+                ),
+            ),
             Job.state.in_(("queued", "running", "paused", "stalled")),
         )
         .order_by(Job.created_at.desc())

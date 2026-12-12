@@ -92,6 +92,10 @@ def config_schema(name: str) -> Json:
         from stratal.train.config import LoraConfig
 
         return LoraConfig.model_json_schema()
+    if name == "seq2seq":  # TRANS-1.2: SCR-09's fine-tune form, the request's settings
+        from stratal.translate.seq2seq_config import Seq2SeqConfig
+
+        return Seq2SeqConfig.model_json_schema()
     stage = stage_registry.get_stage(name)
     if stage is None:
         raise NotFound(

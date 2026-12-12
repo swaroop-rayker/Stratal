@@ -222,6 +222,29 @@ class LoraEstimateView(BaseModel):
     vram: LoraVramView
 
 
+class Seq2SeqEstimateView(BaseModel):
+    """A translation fine-tune before it starts (TRANS-1.2; SCR-09's estimate card). The step
+    time is S-17's on this laptop at batch 16 and 128 tokens, scaled by the batch."""
+
+    base: str
+    base_revision: str
+    family: str
+    source_lang: str
+    target_lang: str
+    train_rows: int
+    validation_rows: int
+    """The pairs validation uses: at most 500 (rule 20)."""
+    test_rows: int
+    steps: int
+    trainable_parameters: int
+    adapter_bytes: int
+    step_seconds: float
+    seconds: float
+    vram_estimate_mb: float
+    report_seconds: float
+    """The translation report queued after the run: two systems over the test pairs."""
+
+
 class TrainValidation(BaseModel):
     """What ``POST /jobs`` would make of a network's run, or an image LoRA's, without making
     it (RUN-1.10, ADR-0014 Addendum A rule 12; IMG-1.2)."""
@@ -238,6 +261,8 @@ class TrainValidation(BaseModel):
     trainable parameters only; ``None`` for a reference model."""
     lora: LoraEstimateView | None = None
     """Set for an image LoRA: its rows, steps, encode cache, VRAM and time (IMG-1.2)."""
+    seq2seq: Seq2SeqEstimateView | None = None
+    """Set for a translation fine-tune: its pairs, steps, VRAM and time (TRANS-1.2)."""
 
 
 def _validate_lora(request: TrainRequest, session: Db) -> TrainValidation:
@@ -286,6 +311,98 @@ def _validate_lora(request: TrainRequest, session: Db) -> TrainValidation:
     )
 
 
+def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
+    """A translation fine-tune's checks and estimate (TRANS-1.2, rules 16, 18 and 22)."""
+    import json as jsonlib
+
+    from stratal.data import registry
+    from stratal.pretrained.catalog import get_model, local_path
+    from stratal.pretrained.status import models_dir
+    from stratal.registry import store
+    from stratal.translate.seq2seq_config import (
+        FAMILIES,
+        STEP_SECONDS,
+        VALIDATION_PAIRS,
+        VRAM_ESTIMATE_MB,
+        steps_for,
+    )
+
+    config = request.seq2seq
+    assert config is not None
+    try:
+        version = registry.get_version(session, request.dataset_version)
+    except NotFound as exc:
+        raise ValidationFailed(
+            f"dataset_version {request.dataset_version!r} is not a known dataset version.",
+            suggested_action="List versions with GET /datasets/{slug}/versions and use one.",
+            errors=[{"loc": ["dataset_version"], "msg": "unknown version", "code": "not_found"}],
+        ) from exc
+    plan = job_service.check_seq2seq(session, version)
+    base = get_model(plan.base)
+    model_config = jsonlib.loads(
+        (local_path(models_dir(get_settings().data_dir), base.name) / "config.json").read_text()
+    )
+    width = int(model_config.get("d_model", 512))
+    layers = int(model_config.get("encoder_layers", 6)) + 2 * int(
+        model_config.get("decoder_layers", 6)
+    )  # the decoder's self and cross attention
+    family = FAMILIES[plan.family]
+    trainable = config.rank * 2 * width * len(family.target_modules) * layers
+    steps = steps_for(plan.train_rows, config.batch_size, config.epochs)
+    step_seconds = round(STEP_SECONDS * config.batch_size / 16 * config.max_tokens / 128, 4)
+    validation = min(plan.validation_rows, VALIDATION_PAIRS)
+    validations = steps // config.validate_every_steps + 2
+    seconds = steps * step_seconds + validations * validation / 16 * 0.05 + 15
+    dataset = session.get(Dataset, version.dataset_id)
+    slug = dataset.slug if dataset is not None else "?"
+    direction = f"{plan.source_lang}→{plan.target_lang}"
+    lineage_id, _ = store.lineage_key(
+        model_spec={
+            "name": "seq2seq-lora",
+            "family": family.name,
+            "base": base.name,
+            "revision": base.revision,
+            "direction": f"{plan.source_lang}>{plan.target_lang}",
+        },
+        dataset_slug=slug,
+        input_shape=[],
+        classes=[],
+    )
+    existing = session.get(ModelLineage, lineage_id)
+    return TrainValidation(
+        parent_version_id=None,
+        checks=[],
+        lineage=LineagePlace(
+            id=lineage_id,
+            name=existing.name
+            if existing is not None
+            else f"{family.display} {direction} · LoRA · {slug}",
+            joins=existing is not None,
+        ),
+        freeze_problems=[],
+        trainable_parameters=trainable,
+        frozen_parameters=0,
+        memory=None,
+        seq2seq=Seq2SeqEstimateView(
+            base=base.name,
+            base_revision=base.revision,
+            family=family.name,
+            source_lang=plan.source_lang,
+            target_lang=plan.target_lang,
+            train_rows=plan.train_rows,
+            validation_rows=validation,
+            test_rows=plan.test_rows,
+            steps=steps,
+            trainable_parameters=trainable,
+            adapter_bytes=trainable * 4 + 4096,
+            step_seconds=step_seconds,
+            seconds=round(seconds, 1),
+            vram_estimate_mb=VRAM_ESTIMATE_MB,
+            report_seconds=round(15 + 2 * min(plan.test_rows, 3000) / 48, 1),
+        ),
+    )
+
+
 @router.post("/jobs/validate", tags=["jobs"], response_model=TrainValidation)
 def validate_train(request: TrainRequest, session: Db) -> TrainValidation:
     """Check a network's run, or an image LoRA's, as ``POST /jobs`` would, and create nothing
@@ -299,6 +416,8 @@ def validate_train(request: TrainRequest, session: Db) -> TrainValidation:
 
     if request.lora is not None:
         return _validate_lora(request, session)
+    if request.seq2seq is not None:
+        return _validate_seq2seq(request, session)
     if request.config is None:
         raise ValidationFailed(
             "Only a network's run or an image LoRA is validated here; a classical model or a "

@@ -375,7 +375,13 @@ class ReviewItem(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-REPORT_KINDS = ("phase1_dataset", "retrieval", "caption_compare", "img_compare")
+REPORT_KINDS = (
+    "phase1_dataset",
+    "retrieval",
+    "caption_compare",
+    "img_compare",
+    "translate_compare",
+)
 
 
 class EvalReport(Base):

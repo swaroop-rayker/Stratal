@@ -274,7 +274,7 @@ Values as built in M3 (`params_hash` is SHA-256 of the canonical JSON of the par
 
 ### 4.11 `eval_reports` (EVAL-1.1)
 
-`id` (bigint identity, PK), `version_id` (FK), `kind` (`phase1_dataset`; `retrieval` since M12, `caption_compare` since M13, `img_compare` since M14, a check constraint), `report` (jsonb), `review_session_id` (FK, nullable), `job_id` (FK, nullable), `model_version_id` (FK → `model_versions`, nullable, cascades on delete: an `img_compare` report's adapter, since M14; migration `f4a3736582d4`), `created_at`. An `img_compare` report's grid is `reports/<id>/grid.jpg`. Index: `(version_id, created_at desc)`. Built in M5 (2026-11-16). The `report` document is described in [API.md §3.6](API.md#36-evaluation-eval-11).
+`id` (bigint identity, PK), `version_id` (FK), `kind` (`phase1_dataset`; `retrieval` since M12, `caption_compare` since M13, `img_compare` since M14, `translate_compare` since M15 (migration `7e1c5a93b2d4`), a check constraint), `report` (jsonb), `review_session_id` (FK, nullable), `job_id` (FK, nullable), `model_version_id` (FK → `model_versions`, nullable, cascades on delete: an `img_compare` report's adapter, since M14; migration `f4a3736582d4`), `created_at`. An `img_compare` report's grid is `reports/<id>/grid.jpg`. Index: `(version_id, created_at desc)`. Built in M5 (2026-11-16). The `report` document is described in [API.md §3.6](API.md#36-evaluation-eval-11).
 
 ### 4.12 Model registry (M8, REG-1.1, REG-1.2, [ADR-0015](decisions/ADR-0015-model-registry-and-retention.md))
 

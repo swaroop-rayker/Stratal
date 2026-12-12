@@ -65,6 +65,7 @@ def translation_events(result: Json, *, started: float, how: str | None = None) 
         "display": result.get("display") or result["model"],
         "licence": get_model(result["model"]).licence,
         "adapter_version_id": result.get("adapter_version_id"),
+        "adapter_name": result.get("adapter_name"),
         "sentences": result["sentences"],
         "stopped": False,
         "how": how,
