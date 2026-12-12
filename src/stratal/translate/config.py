@@ -8,13 +8,31 @@ the same way again (NFR-4).
 import json
 import os
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from stratal.translate.languages import BY_CODE
 from stratal.translate.pairs import MAX_CHARS, NLLB
 
-Language = Literal["en", "hi", "kn"]
+
+def _known(code: str) -> str:
+    if code not in BY_CODE:
+        raise ValueError(f"{code!r} is not a language NLLB-200 knows (GET /translate/languages)")
+    return code
+
+
+Language = Annotated[
+    str,
+    AfterValidator(_known),
+    Field(
+        min_length=2,
+        max_length=8,
+        description="A language code from GET /translate/languages: ISO 639-1 where the "
+        "language has one (en, hi, mr), else NLLB's (ace_Arab).",
+    ),
+]
+"""ADR-0028 Addendum B1: any of NLLB-200's 202 languages; each engine checks its own."""
 Engine = Literal["fast", "better"]
 """*Fast* is MarianMT in ``inference``; *Better* is this job (Addendum A1)."""
 

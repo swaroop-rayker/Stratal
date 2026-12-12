@@ -121,7 +121,7 @@ def _without_instruction(question: str) -> str:
 
 def _language(text: str) -> str | None:
     try:
-        return detect_language(text)
+        return detect_language(text, ("en", "hi", "kn"))  # Auto keeps its three (Addendum B6)
     except NoText:
         return None
 

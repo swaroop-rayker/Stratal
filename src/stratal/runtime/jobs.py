@@ -1608,12 +1608,21 @@ def create_translate_job(
     text = check_text(text)
     detected = source is None if detected is None else detected
     source = detect_language(text) if source is None else source
-    if source == target or source not in NLLB_CODES or target not in NLLB_CODES:
+    unknown = next((c for c in (source, target) if c not in NLLB_CODES), None)
+    if unknown is not None or source == target:
         raise ValidationFailed(
-            f"NLLB translates between English, Hindi and Kannada; {source} to {target} is "
-            "not one of its six directions.",
-            suggested_action="Choose a target different from the source.",
-            errors=[FieldProblem(loc=["target"], msg="same as the source", code="invalid")],
+            f"NLLB-200 does not know the language {unknown!r}."
+            if unknown is not None
+            else "The target is the source's language.",
+            suggested_action="Choose a language from GET /translate/languages, different "
+            "from the source.",
+            errors=[
+                FieldProblem(
+                    loc=["source" if unknown == source and unknown is not None else "target"],
+                    msg="unknown language" if unknown is not None else "same as the source",
+                    code="invalid",
+                )
+            ],
         )
     try:
         local_path(models_dir(get_settings().data_dir), NLLB)

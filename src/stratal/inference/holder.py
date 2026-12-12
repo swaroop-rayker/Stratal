@@ -88,6 +88,7 @@ from stratal.train.table_prep import PREPROCESS_FILE, TablePrep
 from stratal.train.weights import read_tensors
 from stratal.translate.batches import TranslateOutOfMemory, translate_batches
 from stratal.translate.pairs import (
+    FAST_LANGUAGES,
     Direction,
     check_text,
     detect_language,
@@ -371,7 +372,7 @@ class ModelHolder:
         holds the lease; released after idle or when a job waits (:meth:`tick`)."""
         text = check_text(text)
         detected = source is None
-        source = detect_language(text) if source is None else source
+        source = detect_language(text, FAST_LANGUAGES) if source is None else source
         way = direction(source, target)
         if adapter_version_id is not None:
             raise ValidationFailed(
@@ -397,6 +398,8 @@ class ModelHolder:
                 load_ms = self._place_translator(way, None, key)
             translator = self._translator
             assert translator is not None
+            # en-dra serves four targets: the tag is this request's, not the load's (Addendum B1).
+            translator.prefix = way.prefix
             started = time.monotonic()
             try:
                 done = translate_batches(sentences, translator)

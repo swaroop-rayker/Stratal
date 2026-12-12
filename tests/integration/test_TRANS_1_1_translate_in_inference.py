@@ -157,6 +157,21 @@ def test_TRANS_1_1_the_endpoint_and_its_refusals(service: Service) -> None:
     assert long.json()["code"] == "text_too_long"
     nothing = client.post("/translate", json={"text": "12:05", "target": "hi"})
     assert nothing.json()["code"] == "no_text"
+    marathi = client.post("/translate", json={"text": "Hello.", "target": "mr"})
+    assert marathi.status_code == 422 and marathi.json()["code"] == "pair_unsupported"
+    assert marathi.json()["detail"] == "Fast does not translate Marathi."
+    klingon = client.post("/translate", json={"text": "Hello.", "target": "tlh"})
+    assert klingon.status_code == 422 and klingon.json()["code"] == "validation_error"
+
+
+def test_TRANS_1_1_fast_adds_tamil_telugu_and_malayalam(service: Service) -> None:
+    """ADR-0028 Addendum B1: en-dra's other target tags, and dra-en back."""
+    ta = service.holder.translate("Good morning.", target="ta")
+    assert ta["model"] == "opus-mt-en-dra" and ta["text"] == ">>tam<< GOOD MORNING."
+    te = service.holder.translate("Good morning.", target="te")
+    assert te["text"] == ">>tel<< GOOD MORNING."
+    back = service.holder.translate("காலை வணக்கம்.", target="en")
+    assert back["source"] == "ta" and back["detected"] is True and back["model"] == "opus-mt-dra-en"
 
 
 def test_TRANS_1_1_chat_translate_streams_meta_answer_and_done(service: Service) -> None:

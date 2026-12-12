@@ -61,6 +61,7 @@ from stratal.db.models import (
     InferenceRequest,
 )
 from stratal.pretrained.status import states as pretrained_states
+from stratal.translate.pairs import USE_BETTER, fast_lacks
 
 router = APIRouter(tags=["chat"])
 Json = dict[str, Any]
@@ -664,11 +665,11 @@ async def _translate(
             turn.see("sample", sample)
             yield sse("sample", sample)
         if settings.engine == "fast":
+            assert settings.source is not None
             problem = {
                 "code": "pair_unsupported",
-                "detail": "Fast translates to and from English only.",
-                "suggested_action": "Use Better (NLLB), which translates Hindi and Kannada "
-                "directly.",
+                "detail": fast_lacks(settings.source, settings.target),
+                "suggested_action": USE_BETTER,
             }
             turn.see("error", problem)
             yield sse("error", problem)
@@ -812,6 +813,66 @@ class ChatSources(BaseModel):
     images: list[ImageChoice]
     llms: list[LlmChoice]
     """The LLMs the composer offers (UI-1.1): pulled allow-list models of role llm."""
+
+
+class TranslateLanguage(BaseModel):
+    code: str
+    """The code a request names: ISO 639-1 where there is one, else NLLB's."""
+    name: str
+    nllb: str
+    script: str
+    """NLLB's script tag (``Latn``, ``Deva``, ``Hans`` …)."""
+    rtl: bool
+    measured: bool
+    """OC-24: en, hi and kn have test sets here; the rest are offered, not measured."""
+
+
+class FastDirection(BaseModel):
+    source: str
+    target: str
+    model: str
+    score: str
+    """The model card's Tatoeba BLEU, or this app's measurement (the menu's tooltip)."""
+
+
+class TranslateLanguages(BaseModel):
+    """Every language *Translate* offers (ADR-0028 Addendum B; SCREENS.md v10)."""
+
+    languages: list[TranslateLanguage]
+    """*Better*'s: NLLB-200's 202, A to Z by name."""
+    fast: list[FastDirection]
+    """*Fast*'s ten directions, each language with English."""
+    script_defaults: dict[str, str]
+    """A shared script's language when detection cannot tell (rule B3)."""
+    script_names: dict[str, str]
+
+
+@router.get("/translate/languages", response_model=TranslateLanguages)
+def translate_languages() -> Json:
+    """The languages of *Translate*'s two engines, for SCR-12's menus (TRANS-1.1, UI-1.1;
+    ADR-0028 Addendum B). Fixed by the code and the allow-list: no model is loaded."""
+    from stratal.translate import languages as table
+    from stratal.translate.pairs import DIRECTIONS
+
+    return {
+        "languages": [
+            {
+                "code": lang.code,
+                "name": lang.name,
+                "nllb": lang.nllb,
+                "script": lang.script,
+                "rtl": lang.script in table.RTL_SCRIPTS,
+                "measured": lang.code in table.MEASURED,
+            }
+            for lang in sorted(table.LANGUAGES, key=lambda lang: lang.name)
+        ],
+        "fast": [
+            {"source": d.source, "target": d.target, "model": d.model, "score": d.score}
+            for d in DIRECTIONS.values()
+        ],
+        "script_defaults": table.DEFAULTS,
+        "script_names": table.SCRIPT_NAMES,
+    }
 
 
 IMAGE_STAGES = ("label", "filter", "refine", "split")

@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from stratal.api import chat as chat_api
 from stratal.api.app import create_app
 from stratal.api.jobs import get_enqueue
+from stratal.core.errors import ValidationFailed
 from stratal.core.settings import get_settings
 from stratal.db.engine import get_engine
 from stratal.db.models import Job, JobStage
@@ -216,6 +217,66 @@ def test_TRANS_1_1_hindi_to_kannada_with_fast_offers_better(client: Client) -> N
     answer = client.stored(events[0][1]["session_id"])["messages"][1]
     assert answer["request"]["status"] == "refused"
     assert answer["details"]["alternative"]["engine"] == "better"
+
+
+def test_TRANS_1_1_a_language_fast_lacks_offers_better(client: Client) -> None:
+    """ADR-0028 Addendum B1: Marathi with Fast is refused, saying so, with Better offered."""
+    events = client.ask("Where is the station?", translate={"target": "mr"})
+    assert _names(events) == ["session", "error", "alternative"]
+    assert events[1][1]["detail"] == "Fast does not translate Marathi."
+    assert events[2][1] == {"mode": "translate", "engine": "better"}
+    assert Scripted.bodies == []
+
+
+def test_TRANS_1_1_an_unknown_language_is_refused_before_anything_is_stored(
+    client: Client,
+) -> None:
+    response = client.http.post(
+        "/api/v1/chat",
+        json={"message": "Hello.", "mode": "translate", "translate": {"target": "tlh"}},
+    )
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["loc"][-1] == "target"
+    assert client.http.get("/api/v1/chat/sessions").json()["items"] == []
+
+
+def test_TRANS_1_1_better_takes_any_nllb_language(
+    client: Client, stamped_nllb: Path, queued: list[job_service.Enqueue]
+) -> None:
+    """Addendum B1: an Arabic text into Marathi; the source found from the Arabic script."""
+    del stamped_nllb, client, queued
+    with Session(get_engine()) as session, session.begin():
+        job, _, config = job_service.create_translate_job(session, "أين المحطة؟", target="mr")
+        job_id = job.id
+    with Session(get_engine()) as session:
+        stage = session.query(JobStage).filter_by(job_id=job_id).one()
+        assert stage.config["source"] == "ar" and stage.config["target"] == "mr"
+        assert stage.config["detected"] is True
+    assert config.target == "mr"
+    with (
+        Session(get_engine()) as session,
+        session.begin(),
+        pytest.raises(ValidationFailed, match="does not know the language 'tlh'"),
+    ):
+        job_service.create_translate_job(session, "Hello.", target="tlh")
+
+
+def test_TRANS_1_1_the_languages_each_engine_offers(client: Client) -> None:
+    """SCREENS.md v10's menus: Better's 202, A to Z; Fast's ten directions with their scores."""
+    found = client.http.get("/api/v1/translate/languages").json()
+    languages = found["languages"]
+    assert len(languages) == 202
+    names = [lang["name"] for lang in languages]
+    assert names == sorted(names)
+    by_code = {lang["code"]: lang for lang in languages}
+    assert by_code["hi"]["measured"] and not by_code["mr"]["measured"]
+    assert by_code["ar"]["rtl"] and not by_code["ta"]["rtl"]
+    assert by_code["mr"]["nllb"] == "mar_Deva" and by_code["mr"]["script"] == "Deva"
+    fast = {(d["source"], d["target"]): d for d in found["fast"]}
+    assert len(fast) == 10 and fast[("en", "ml")]["score"] == "Tatoeba BLEU 13.1"
+    assert (
+        found["script_defaults"]["Latn"] == "en" and found["script_names"]["Deva"] == "Devanagari"
+    )
 
 
 @pytest.mark.usefixtures("no_nllb")

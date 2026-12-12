@@ -13,9 +13,18 @@ from stratal.translate.pairs import (
 )
 
 
-def test_TRANS_1_1_the_four_fast_directions() -> None:
-    assert set(DIRECTIONS) == {("en", "hi"), ("hi", "en"), ("en", "kn"), ("kn", "en")}
+def test_TRANS_1_1_the_ten_fast_directions() -> None:
+    """Rule 1 and Addendum B1: each of Fast's five other languages with English, both ways."""
+    others = ("hi", "kn", "ml", "ta", "te")
+    assert set(DIRECTIONS) == {(o, "en") for o in others} | {("en", o) for o in others}
     assert direction("en", "kn").model == "opus-mt-en-dra"
+    assert [direction("en", o).prefix for o in ("ml", "ta", "te")] == [
+        ">>mal<< ",
+        ">>tam<< ",
+        ">>tel<< ",
+    ]
+    assert direction("ta", "en").model == "opus-mt-dra-en" and direction("ta", "en").prefix == ""
+    assert all(d.score for d in DIRECTIONS.values())
     assert direction("en", "kn").prefix == ">>kan<< "
     assert direction("kn", "en").prefix == ""
 
@@ -26,6 +35,8 @@ def test_TRANS_1_1_hindi_kannada_and_same_language_refused() -> None:
     assert "Better" in str(caught.value.suggested_action)
     with pytest.raises(PairUnsupported):
         direction("en", "en")
+    with pytest.raises(PairUnsupported, match=r"^Fast does not translate Marathi\.$"):
+        direction("en", "mr")
 
 
 def test_TRANS_1_1_source_found_from_the_script() -> None:
@@ -48,6 +59,10 @@ def test_TRANS_1_1_sentences_split_and_rejoined() -> None:
     assert breaks == [" ", "\n", " ", ""]
     assert join_sentences([s.upper() for s in sentences], breaks) == text.upper()
     assert split_sentences("No end mark") == (["No end mark"], [""])
+    # Addendum B4: CJK, Arabic, Urdu and Ethiopic stops end a sentence with or without a space.
+    assert split_sentences("你好。我很好！")[0] == ["你好。", "我很好！"]
+    assert split_sentences("مرحبا؟ شكرا.")[0] == ["مرحبا؟", "شكرا."]
+    assert split_sentences("ठीक है॥ अगला")[0] == ["ठीक है॥", "अगला"]
 
 
 def test_TRANS_1_1_limits() -> None:

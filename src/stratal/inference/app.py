@@ -22,6 +22,7 @@ from stratal.core.errors import LlmUnavailable, RouteUnavailable, StratalError
 from stratal.inference.auto import AutoRequest
 from stratal.inference.translation import translation_events
 from stratal.pretrained.catalog import get_model
+from stratal.translate.config import Language  # Addendum B1: checked per engine
 
 
 class Predictor(Protocol):
@@ -81,9 +82,9 @@ class ChatBody(BaseModel):
     """The LLM that answers, by catalog name (UI-1.1); the current one when left out."""
     image_b64: str | None = Field(default=None, max_length=12_000_000)
     """An attached image, in *auto* and *caption* modes (ADR-0025 rule 9, ADR-0028 rule 34)."""
-    target: Literal["en", "hi", "kn"] | None = None
+    target: Language | None = None
     """*Translate*: the language to translate into (ADR-0028 rule 33)."""
-    source: Literal["en", "hi", "kn"] | None = None
+    source: Language | None = None
     """*Translate*: the source language; found from the script when left out (rule 5)."""
     adapter_version_id: str | None = Field(default=None, pattern=r"^mv_[0-9a-z]{12}$")
     request_id: str = Field(default="r_unknown", pattern=r"^r_[0-9a-z]{1,32}$")
@@ -211,8 +212,8 @@ class TranslateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str = Field(min_length=1, description="At most 2,000 characters (rule 4).")
-    target: Literal["en", "hi", "kn"]
-    source: Literal["en", "hi", "kn"] | None = Field(
+    target: Language
+    source: Language | None = Field(
         default=None, description="Null: found from the text's script (rule 5)."
     )
     adapter_version_id: str | None = Field(default=None, pattern=r"^mv_[0-9a-z]{12}$")

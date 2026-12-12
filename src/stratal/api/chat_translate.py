@@ -39,13 +39,19 @@ from stratal.db.models import Job, JobStage
 from stratal.pretrained.catalog import get_model
 from stratal.runtime import jobs as job_service
 from stratal.translate.config import Engine, Language, read_translated, translated_path
-from stratal.translate.pairs import DIRECTIONS, NLLB, check_text, detect_language
+from stratal.translate.languages import name
+from stratal.translate.pairs import (
+    DIRECTIONS,
+    FAST_LANGUAGES,
+    NLLB,
+    check_text,
+    detect_language,
+)
 
 Json = dict[str, Any]
 Enqueue = Callable[[job_service.Enqueue], None]
 STOPPED_WAIT_S = 5.0
 """How long a stopped answer waits for the stage to write the sentences done so far."""
-NAMES = {"en": "English", "hi": "Hindi", "kn": "Kannada"}
 
 
 class TranslateSample(BaseModel):
@@ -96,10 +102,11 @@ def resolve(text: str, settings: TranslateSettings | None) -> tuple[TranslateSet
         )
     text = check_text(text)
     detected = settings.source is None
-    source = detect_language(text) if settings.source is None else settings.source
+    among = FAST_LANGUAGES if settings.engine == "fast" else None  # rule B3
+    source = detect_language(text, among) if settings.source is None else settings.source
     if source == settings.target:
         raise ValidationFailed(
-            f"The text is already in {NAMES[source]}.",
+            f"The text is already in {name(source)}.",
             suggested_action="Choose another target, or set the source if it was found wrongly.",
             errors=[
                 {"loc": ["body", "translate", "target"], "msg": "same as source", "code": "invalid"}
