@@ -1507,6 +1507,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/translate/languages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Translate Languages
+         * @description The languages of *Translate*'s two engines, for SCR-12's menus (TRANS-1.1, UI-1.1;
+         *     ADR-0028 Addendum B). Fixed by the code and the allow-list: no model is loaded.
+         */
+        get: operations["translate_languages_api_v1_translate_languages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/chat/sources": {
         parameters: {
             query?: never;
@@ -2918,6 +2939,17 @@ export interface components {
             step: number | null;
             /** Total */
             total: number | null;
+        };
+        /** FastDirection */
+        FastDirection: {
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /** Model */
+            model: string;
+            /** Score */
+            score: string;
         };
         /**
          * FineTuneCheck
@@ -6875,6 +6907,39 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** TranslateLanguage */
+        TranslateLanguage: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Nllb */
+            nllb: string;
+            /** Script */
+            script: string;
+            /** Rtl */
+            rtl: boolean;
+            /** Measured */
+            measured: boolean;
+        };
+        /**
+         * TranslateLanguages
+         * @description Every language *Translate* offers (ADR-0028 Addendum B; SCREENS.md v10).
+         */
+        TranslateLanguages: {
+            /** Languages */
+            languages: components["schemas"]["TranslateLanguage"][];
+            /** Fast */
+            fast: components["schemas"]["FastDirection"][];
+            /** Script Defaults */
+            script_defaults: {
+                [key: string]: string;
+            };
+            /** Script Names */
+            script_names: {
+                [key: string]: string;
+            };
+        };
         /**
          * TranslateSample
          * @description The dataset pair *Translate a sample* put in the box (SCREENS.md v9 §3f, SCR-12's
@@ -6894,14 +6959,13 @@ export interface components {
             /**
              * Target
              * @description The language to translate into.
-             * @enum {string}
              */
-            target: "en" | "hi" | "kn";
+            target: string;
             /**
              * Source
              * @description Null: found from the text's script (ADR-0028 rule 5).
              */
-            source?: ("en" | "hi" | "kn") | null;
+            source?: string | null;
             /**
              * Engine
              * @description fast: MarianMT in inference (four directions); better: NLLB-200 as a short GPU job (all six, Hindi and Kannada included; Addendum A1).
@@ -9617,6 +9681,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    translate_languages_api_v1_translate_languages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranslateLanguages"];
                 };
             };
         };

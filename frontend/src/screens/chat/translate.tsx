@@ -2,42 +2,32 @@
 // 33–34 and Addendum A, ADR-0025 Addendum A; SCREENS.md v9 §3f; mockup SCR-12translate_v1, G2
 // approved 2026-12-11): the row under the box, the answer with its sentences linked to the
 // question's, Better's progress, asking back, and Caption's attach area and answer.
-import * as Menu from "@radix-ui/react-dropdown-menu";
 import { type DragEvent, useState } from "react";
 
 import type { AnswerDetails, Engine, GenerateProgress, Language, Translation } from "../../api/chat";
 import { Button, Icon } from "../../components/ui";
 import type { Attached } from "./auto";
+import { type ComboGroup, type ComboItem, LangCombo, ListFailed } from "./LangCombo";
+import {
+  allLanguages,
+  detect,
+  FAST_LANGS,
+  fastCovers,
+  fastLacks,
+  fastScore,
+  isRtl,
+  langName,
+  MEASURED,
+  scriptClass,
+  scriptName,
+} from "./langs";
 
-export const NAMES: Record<Language, string> = { en: "English", hi: "Hindi", kn: "Kannada" };
-const LANGUAGES: Language[] = ["en", "hi", "kn"];
-const SCRIPTS: Record<Language, string> = { en: "Latin", hi: "Devanagari", kn: "Kannada script" };
+export { detect, fastCovers, scriptClass } from "./langs";
 export const MAX_CHARS = 2000;
-/** MarianMT's four directions (ADR-0028 rule 1); NLLB does all six (Addendum A1). */
-const FAST: ReadonlySet<string> = new Set(["en>hi", "hi>en", "en>kn", "kn>en"]);
 
-export const fastCovers = (source: Language, target: Language) => FAST.has(`${source}>${target}`);
-
-/** The script with the most letters, as the API finds it (ADR-0028 rule 5), and its share. */
-export function detect(text: string): { language: Language; share: number } | null {
-  const counts: Record<Language, number> = { en: 0, hi: 0, kn: 0 };
-  for (const ch of text) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (code >= 0x0900 && code <= 0x097f) counts.hi += /\p{L}|\p{M}/u.test(ch) ? 1 : 0;
-    else if (code >= 0x0c80 && code <= 0x0cff) counts.kn += /\p{L}|\p{M}/u.test(ch) ? 1 : 0;
-    else if (/[A-Za-z]/.test(ch)) counts.en += 1;
-  }
-  const total = counts.en + counts.hi + counts.kn;
-  if (total === 0) return null;
-  const language = LANGUAGES.reduce<Language>((best, l) => (counts[l] > counts[best] ? l : best), "en");
-  return { language, share: counts[language] / total };
-}
-
-/** The class that gives Hindi and Kannada their script's font (``--font-script``). */
-export const scriptClass = (language: Language | undefined) => (language === "hi" ? "tr-hi" : language === "kn" ? "tr-kn" : "");
-
+/** "English → Hindi". */
 export function direction(source: Language, target: Language): string {
-  return `${NAMES[source]} → ${NAMES[target]}`;
+  return `${langName(source)} → ${langName(target)}`;
 }
 
 /** "MarianMT opus-mt-en-hi · 43211ff", "NLLB-200 distilled 600M · a3e77be". */
@@ -57,33 +47,61 @@ export interface TranslateChoice {
 
 export const DEFAULT_CHOICE: TranslateChoice = { from: null, to: "hi", engine: "fast" };
 
+/** The languages the engine detects among (rule B3): Fast's six, or every one. */
+export const amongFor = (engine: Engine): string[] | undefined => (engine === "fast" ? FAST_LANGS : undefined);
+
 /** The source the request will name: the one chosen, else the one detected. */
 export function sourceOf(choice: TranslateChoice, text: string): Language | null {
-  return choice.from ?? detect(text)?.language ?? null;
+  return choice.from ?? detect(text, amongFor(choice.engine))?.language ?? null;
 }
 
 /** The choice as it applies to ``text``: To never equals From, so a target the detection
- * made equal to the source gives way to the first other language (English for Hindi). */
+ * made equal to the source gives way to English (or Hindi, for English). */
 export function settled(choice: TranslateChoice, text: string): TranslateChoice {
   const from = sourceOf(choice, text);
-  return from === choice.to ? { ...choice, to: LANGUAGES.find((l) => l !== from) ?? "en" } : choice;
+  return from === choice.to ? { ...choice, to: from === "en" ? "hi" : "en" } : choice;
 }
 
-export function TranslateControls({ text, choice: chosen, onChange, onUseBetter }: {
+function item(code: string, aside?: string, title?: string): ComboItem {
+  return { code, label: langName(code), aside: aside ?? code, title };
+}
+
+/** A menu's groups: Fast's six with their scores, or Better's "Measured here" then all. */
+function groupsFor(engine: Engine, side: "from" | "to", other: string | null, leaveOut: string | null): ComboGroup[] {
+  const keep = (code: string) => code !== leaveOut;
+  if (engine === "fast") {
+    const score = (code: string) => {
+      const [s, t] = side === "to" ? [other ?? "en", code] : [code, other ?? "en"];
+      return fastScore(s, t) ?? fastScore("en", code) ?? fastScore(code, "en");
+    };
+    return [
+      { heading: "Measured here", items: MEASURED.filter(keep).map((c) => item(c, c, score(c))) },
+      { heading: "Offered", items: FAST_LANGS.filter((c) => !MEASURED.includes(c) && keep(c)).map((c) => item(c, c, score(c))) },
+    ];
+  }
+  return [
+    { heading: "Measured here", items: MEASURED.filter(keep).map((c) => item(c)) },
+    { heading: "All NLLB languages", items: allLanguages().filter((l) => keep(l.code)).map((l) => item(l.code)), searchable: true },
+  ];
+}
+
+export function TranslateControls({ text, choice: chosen, onChange, onUseBetter, table }: {
   text: string;
   choice: TranslateChoice;
   onChange: (choice: TranslateChoice) => void;
-  /** Hindi↔Kannada with Fast: switch to Better and send (open point 12b). */
+  /** A direction Fast lacks: switch to Better and send (open point 12b, v10). */
   onUseBetter: () => void;
+  /** The language table's state (GET /translate/languages). */
+  table: { failed: boolean; refetch: () => void };
 }) {
-  const found = detect(text);
+  const found = detect(text, amongFor(chosen.engine));
   const choice = settled(chosen, text);
   const source = choice.from ?? found?.language ?? null;
   const pick = (next: Partial<TranslateChoice>) => {
     const merged = { ...choice, ...next };
     const from = merged.from ?? found?.language ?? null;
-    // To never equals From: the first other language takes its place.
-    if (from === merged.to) merged.to = LANGUAGES.find((l) => l !== from) ?? "en";
+    // To never equals From: English takes its place (or Hindi, for English).
+    if (from === merged.to) merged.to = from === "en" ? "hi" : "en";
     onChange(merged);
   };
   const swap = () => {
@@ -92,65 +110,49 @@ export function TranslateControls({ text, choice: chosen, onChange, onUseBetter 
   };
   const over = text.length > MAX_CHARS;
   const unsupported = choice.engine === "fast" && source !== null && !fastCovers(source, choice.to);
+  const guessed = choice.from === null && found !== null && found.shared;
+  const searchable = choice.engine === "better";
+  const failed = searchable && table.failed ? <ListFailed onRetry={table.refetch} /> : undefined;
+  const fromGroups: ComboGroup[] = [
+    ...(found
+      ? [{ heading: "Detected", items: [{ code: null, label: langName(found.language), aside: `${String(Math.round(found.share * 100))} % ${scriptName(found.language)}` }] }]
+      : []),
+    ...groupsFor(choice.engine, "from", choice.to, null),
+  ];
   return (
     <>
       <div className="row">
         <span className="tr-ctl">
-          <span className="lab" id="tr-from">From</span>
-          <Menu.Root>
-            <Menu.Trigger asChild>
-              <button type="button" className="tr-sel" aria-labelledby="tr-from tr-from-v" id="tr-from-v">
-                {source ? NAMES[source] : "—"}
-                {choice.from === null && source ? <em>(detected)</em> : null}
-                <Icon name="down" />
-              </button>
-            </Menu.Trigger>
-            <Menu.Portal>
-              <Menu.Content className="menu-pop tr-menu" align="start" side="top" sideOffset={4}>
-                {found ? (
-                  <>
-                    <Menu.Label className="hd">Detected</Menu.Label>
-                    <Menu.Item className="menu-item" onSelect={() => { pick({ from: null }); }}>
-                      {NAMES[found.language]}
-                      <em>
-                        found from the script · {Math.round(found.share * 100)} % {SCRIPTS[found.language]}
-                      </em>
-                    </Menu.Item>
-                    <Menu.Separator className="sep" />
-                  </>
-                ) : null}
-                <Menu.Label className="hd">Choose</Menu.Label>
-                {LANGUAGES.map((l) => (
-                  <Menu.Item key={l} className="menu-item" onSelect={() => { pick({ from: l }); }}>
-                    {NAMES[l]}
-                    {choice.from === l ? <Icon name="check" /> : null}
-                  </Menu.Item>
-                ))}
-              </Menu.Content>
-            </Menu.Portal>
-          </Menu.Root>
+          <span className="lab" aria-hidden="true">From</span>
+          <LangCombo
+            label="From"
+            value={choice.from}
+            display={
+              <>
+                {source ? langName(source) : "—"}
+                {choice.from === null && source ? <em>{guessed ? `(detected from ${scriptName(source)} script)` : "(detected)"}</em> : null}
+              </>
+            }
+            groups={fromGroups}
+            searchable={searchable}
+            searchHint={`Search ${String(allLanguages().length)} languages…`}
+            onPick={(code) => { pick({ from: code }); }}
+            footer={failed}
+          />
           <Button size="sm" variant="ghost" aria-label="Swap the languages (Alt+S)" title="Swap the languages (Alt+S)" disabled={!source} onClick={swap}>
             <Icon name="swap" />
           </Button>
-          <span className="lab" id="tr-to">To</span>
-          <Menu.Root>
-            <Menu.Trigger asChild>
-              <button type="button" className="tr-sel" aria-labelledby="tr-to tr-to-v" id="tr-to-v">
-                {NAMES[choice.to]}
-                <Icon name="down" />
-              </button>
-            </Menu.Trigger>
-            <Menu.Portal>
-              <Menu.Content className="menu-pop tr-menu" align="start" side="top" sideOffset={4}>
-                {LANGUAGES.filter((l) => l !== source).map((l) => (
-                  <Menu.Item key={l} className="menu-item" onSelect={() => { pick({ to: l }); }}>
-                    {NAMES[l]}
-                    {choice.to === l ? <Icon name="check" /> : null}
-                  </Menu.Item>
-                ))}
-              </Menu.Content>
-            </Menu.Portal>
-          </Menu.Root>
+          <span className="lab" aria-hidden="true">To</span>
+          <LangCombo
+            label="To"
+            value={choice.to}
+            display={langName(choice.to)}
+            groups={groupsFor(choice.engine, "to", source, source)}
+            searchable={searchable}
+            searchHint={`Search ${String(allLanguages().length)} languages…`}
+            onPick={(code) => { if (code) pick({ to: code }); }}
+            footer={failed}
+          />
           <span className="lab tr-eng-lab" id="tr-engine">Engine</span>
           <span className="group-btns tr-eng" role="group" aria-labelledby="tr-engine">
             <button type="button" className="btn" aria-pressed={choice.engine === "fast"} title="MarianMT in the inference service: about 0.2 s a sentence" onClick={() => { onChange({ ...choice, engine: "fast" }); }}>
@@ -166,11 +168,21 @@ export function TranslateControls({ text, choice: chosen, onChange, onUseBetter 
           {over ? " · shorten it to send" : ""}
         </span>
       </div>
-      {unsupported ? (
+      {guessed && source ? (
         <div className="row">
           <div className="tr-line" role="status">
             <Icon name="info" />
-            <span>Fast translates to and from English only.</span>
+            <span>
+              Many languages use the {scriptName(source)} script: choose <i>From</i> if this is not {langName(source)}.
+            </span>
+          </div>
+        </div>
+      ) : null}
+      {unsupported ? (
+        <div className="row">
+          <div className="tr-line warn" role="status">
+            <Icon name="alert" />
+            <span>{fastLacks(source, choice.to)}</span>
             <Button size="sm" variant="ghost" onClick={onUseBetter}>
               Use Better (NLLB)
             </Button>
@@ -252,7 +264,7 @@ export function TranslationBody({ text, translation, progress, streaming, engine
         )
       ) : null}
       {translation || text ? (
-        <p className={`tr-out ${scriptClass(lang)}`} lang={lang}>
+        <p className={`tr-out ${scriptClass(lang)}`} lang={lang} dir={isRtl(lang) ? "rtl" : undefined}>
           {pairs.length ? <Sentences texts={pairs.map((p) => p.text)} linked={linked} onLink={onLink} label="Translated sentence" /> : text}
         </p>
       ) : null}
@@ -321,7 +333,7 @@ export function AskedBack({ asked, onPick }: { asked: NonNullable<AnswerDetails[
       <div className="tr-chips">
         {(["hi", "kn", "en"] as Language[]).map((l) => (
           <Button key={l} size="sm" onClick={() => { onPick(l); }}>
-            into {NAMES[l]}
+            into {langName(l)}
           </Button>
         ))}
       </div>

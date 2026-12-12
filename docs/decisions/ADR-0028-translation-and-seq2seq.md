@@ -304,6 +304,12 @@ Decided by the owner on 2026-12-11 ("Yes, as proposed"), before part 1 was writt
 - **Addendum A3, the refusals' status.** `pair_unsupported` and `gpu_busy` are stored as refusals. `model_not_pulled` is stored as failed, as *Generate*'s is.
 - **The parallel-text screens (G3 approved 2026-12-12).** Three read-only endpoints feed them (API.md §3.2): `POST /pipelines/preview` (the drawer's files, columns, defaults, first 5 pairs and scripts), `GET /versions/{id}/pairs` (SCR-03's tiles) and `GET /versions/{id}/pairs/sample` (a random or named pair). A version's `languages` is read from its manifest's `stratal.languages`. *Translate a sample* sends `translate.sample`; `api` reads the pair's target itself and stores it as `details.sample`, so the reference survives a reload.
 - **The ingest refuses a column in the wrong script** (SCREENS.md v9 §3f's state). Before writing, it reads the first 200 pairs of each file; a side with under half its letters in its language's script stops the ingest: "The target column is 3 % Devanagari: is it Hindi?". The drawer's preview runs the same check, so the person sees it before *Start*.
+- **Part 1b, every language (Addendum B), as built 2026-12-12.**
+  - `translate/languages.py` holds the 202 codes. They were checked against NLLB-200's tokenizer: none missing, none extra.
+  - `GET /translate/languages` feeds SCR-12's menus; *Fast*'s six are also built into the page, so *Fast* works if the list fails.
+  - **A bug found by the new tests and fixed:** `inference` kept the target tag of the request that loaded opus-mt-en-dra. A Telugu request right after a Tamil one came back in Tamil. The tag is now set on every request. Live, the Telugu answer took 0.29 s with the model already loaded.
+  - The text box sets `dir="auto"`, so Arabic and Hebrew are typed right to left.
+  - Measured live: Tamil and Telugu with *Fast*; English → Marathi with *Better* in 18.8 s (5.6 s cold start); Arabic → English with *Better* in 14.7 s.
 
 ## SPEC changes (entered 2026-12-11)
 

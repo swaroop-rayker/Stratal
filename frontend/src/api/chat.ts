@@ -111,7 +111,8 @@ export interface SampleReference {
   reference: string;
 }
 
-export type Language = "en" | "hi" | "kn";
+/** A language code from GET /translate/languages (ADR-0028 Addendum B). */
+export type Language = string;
 export type Engine = "fast" | "better";
 
 export interface Handoff {

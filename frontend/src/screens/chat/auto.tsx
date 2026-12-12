@@ -372,7 +372,7 @@ export function EmptyChat() {
         <div>
           <Icon name="translate" />
           <span>
-            <b>Translate</b> between English, Hindi and Kannada.
+            <b>Translate</b> between English, Hindi, Kannada and about 200 more.
           </span>
         </div>
         <div>

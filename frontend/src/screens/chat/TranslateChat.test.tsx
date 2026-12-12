@@ -143,11 +143,8 @@ describe("SCR-12 Translate and Caption", () => {
     const chat = open(null);
     fireEvent.keyDown(window, { key: "6", altKey: true });
     await type("नमस्ते");
-    await act(async () => {
-      fireEvent.keyDown(screen.getByRole("button", { name: /^To/ }), { key: "Enter" });
-      await Promise.resolve();
-    });
-    fireEvent.click(await screen.findByRole("menuitem", { name: /Kannada/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^To/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Kannada/ }));
     expect(screen.getByText("Fast translates to and from English only.")).toBeInTheDocument();
     chat.events = [["session", { session_id: SESSION, message_id: 1 }]];
     await act(async () => {
@@ -256,5 +253,111 @@ describe("SCR-12 Translate and Caption", () => {
     await screen.findByText(/its reference shows under the answer/);
     await send("A different box.");
     expect(chat.posted[0]?.translate).not.toHaveProperty("sample");
+  });
+
+  const TABLE = {
+    languages: [
+      { code: "ar", name: "Modern Standard Arabic", nllb: "arb_Arab", script: "Arab", rtl: true, measured: false },
+      { code: "en", name: "English", nllb: "eng_Latn", script: "Latn", rtl: false, measured: true },
+      { code: "fr", name: "French", nllb: "fra_Latn", script: "Latn", rtl: false, measured: false },
+      { code: "hi", name: "Hindi", nllb: "hin_Deva", script: "Deva", rtl: false, measured: true },
+      { code: "kn", name: "Kannada", nllb: "kan_Knda", script: "Knda", rtl: false, measured: true },
+      { code: "ml", name: "Malayalam", nllb: "mal_Mlym", script: "Mlym", rtl: false, measured: false },
+      { code: "mr", name: "Marathi", nllb: "mar_Deva", script: "Deva", rtl: false, measured: false },
+      { code: "ta", name: "Tamil", nllb: "tam_Taml", script: "Taml", rtl: false, measured: false },
+      { code: "te", name: "Telugu", nllb: "tel_Telu", script: "Telu", rtl: false, measured: false },
+    ],
+    fast: [
+      { source: "en", target: "hi", model: "opus-mt-en-hi", score: "measured here · IITB test BLEU 10.8" },
+      { source: "en", target: "ml", model: "opus-mt-en-dra", score: "Tatoeba BLEU 13.1" },
+    ],
+    script_defaults: { Latn: "en", Deva: "hi", Arab: "ar" },
+    script_names: { Latn: "Latin", Deva: "Devanagari", Arab: "Arabic" },
+  };
+  const withTable = { "/api/v1/translate/languages": TABLE };
+
+  test("test_TRANS_1_1_better_searches_every_language_and_sends_it", async () => {
+    const chat = open(null, withTable);
+    fireEvent.keyDown(window, { key: "6", altKey: true });
+    await type("Where is the station?");
+    fireEvent.click(within(screen.getByRole("group", { name: "Engine" })).getByRole("button", { name: /Better/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^To/ }));
+    const search = await screen.findByRole("combobox", { name: "Search To languages" });
+    expect(search).toHaveFocus();
+    expect(screen.getByRole("group", { name: "Measured here" })).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "mar" } });
+    const hit = screen.getByRole("option", { name: /Marathi/ });
+    expect(hit.querySelector("mark")).toHaveTextContent("Mar");
+    expect(screen.queryByRole("option", { name: /Hindi/ })).not.toBeInTheDocument();
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(screen.getByRole("button", { name: /^To/ })).toHaveTextContent("Marathi");
+    chat.events = [["session", { session_id: SESSION, message_id: 1 }]];
+    await send("Where is the station?");
+    expect(chat.posted[0]).toMatchObject({ translate: { target: "mr", engine: "better" } });
+  });
+
+  test("test_TRANS_1_1_an_empty_search_says_so", async () => {
+    open(null, withTable);
+    fireEvent.keyDown(window, { key: "6", altKey: true });
+    fireEvent.click(within(await screen.findByRole("group", { name: "Engine" })).getByRole("button", { name: /Better/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^To/ }));
+    fireEvent.change(await screen.findByRole("combobox", { name: "Search To languages" }), { target: { value: "klingon" } });
+    expect(screen.getByText(/No language matches “klingon”/)).toBeInTheDocument();
+  });
+
+  test("test_TRANS_1_1_a_language_fast_lacks_says_which", async () => {
+    open(null, withTable);
+    fireEvent.keyDown(window, { key: "6", altKey: true });
+    await type("Where is the station?");
+    fireEvent.click(within(screen.getByRole("group", { name: "Engine" })).getByRole("button", { name: /Better/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^To/ }));
+    fireEvent.change(await screen.findByRole("combobox", { name: "Search To languages" }), { target: { value: "marathi" } });
+    fireEvent.click(screen.getByRole("option", { name: /Marathi/ }));
+    // Back to Fast: Marathi is kept, and the line says why Fast cannot.
+    fireEvent.click(within(screen.getByRole("group", { name: "Engine" })).getByRole("button", { name: "Fast" }));
+    expect(screen.getByRole("button", { name: /^To/ })).toHaveTextContent("Marathi");
+    expect(screen.getByText("Fast does not translate Marathi.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use Better (NLLB)" })).toBeInTheDocument();
+  });
+
+  test("test_TRANS_1_1_fast_lists_its_six_with_their_scores", async () => {
+    open(null, withTable);
+    fireEvent.keyDown(window, { key: "6", altKey: true });
+    await type("Good morning.");
+    fireEvent.click(screen.getByRole("button", { name: /^To/ }));
+    const list = await screen.findByRole("listbox", { name: "To" });
+    expect(within(list).getAllByRole("option").map((o) => o.querySelector(".nm")?.textContent)).toEqual(["Hindi", "Kannada", "Malayalam", "Tamil", "Telugu"]);
+    expect(within(list).getByRole("option", { name: /Malayalam/ })).toHaveAttribute("title", "opus-mt-en-dra · Tatoeba BLEU 13.1 into Malayalam");
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
+  test("test_TRANS_1_1_a_shared_script_is_marked_a_guess", async () => {
+    open(null, withTable);
+    fireEvent.keyDown(window, { key: "6", altKey: true });
+    fireEvent.click(within(await screen.findByRole("group", { name: "Engine" })).getByRole("button", { name: /Better/ }));
+    await type("Bonjour, où est la gare ?");
+    expect(screen.getByRole("button", { name: /^From/ })).toHaveTextContent("English(detected from Latin script)");
+    expect(screen.getByText(/Many languages use the Latin script/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^From/ }));
+    fireEvent.change(await screen.findByRole("combobox", { name: "Search From languages" }), { target: { value: "fre" } });
+    fireEvent.click(screen.getByRole("option", { name: /French/ }));
+    expect(screen.queryByText(/Many languages use the Latin script/)).not.toBeInTheDocument();
+  });
+
+  test("test_TRANS_1_1_offered_languages_say_not_measured_and_arabic_reads_right_to_left", async () => {
+    const arabic = { ...translation, pairs: [{ source: "Thank you.", text: "شكرا." }], engine: "better", target: "ar", model: "nllb-200-distilled-600m", display: "NLLB-200 distilled 600M", licence: "CC-BY-NC-4.0", sentences: 1 };
+    open(stored("Thank you.", "شكرا.", { translation: arabic }, "translate", timings({ model: "nllb-200-distilled-600m" })), withTable);
+    const answer = await screen.findByText("شكرا.");
+    expect(answer.closest("p")).toHaveAttribute("dir", "rtl");
+    expect(screen.getByText("not measured here")).toBeInTheDocument();
+  });
+
+  test("test_TRANS_1_1_the_list_failing_leaves_fasts_languages", async () => {
+    open(null);
+    fireEvent.keyDown(window, { key: "6", altKey: true });
+    fireEvent.click(within(await screen.findByRole("group", { name: "Engine" })).getByRole("button", { name: /Better/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^To/ }));
+    expect(await screen.findByText("Languages could not be loaded.")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Tamil/ })).toBeInTheDocument();
   });
 });

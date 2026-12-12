@@ -66,6 +66,7 @@ import {
   routeLabel,
 } from "./auto";
 import { CheckedText, LookUps } from "./assistant";
+import { FAST_LANGS, isRtl, measuredDirection, sharedScript, useLanguageTable } from "./langs";
 import {
   AlternativeOffer,
   DEFAULT_SETTINGS,
@@ -201,6 +202,7 @@ export function ChatScreen() {
   const [awaitingStore, setAwaitingStore] = useState(false);
   const session = useChatSession(sessionId, awaitingStore);
   const sources = useChatSources();
+  const languageTable = useLanguageTable();
   const active = useActiveJobs();
   const [mode, setMode] = useState<ChatMode>(search.get("index") ? "rag" : search.get("lora") ? "generate" : "auto");
   const [indexId, setIndexId] = useState<string | undefined>(search.get("index") ?? undefined);
@@ -798,7 +800,7 @@ export function ChatScreen() {
             <GenerateControls count={genCount} onCount={setGenCount} settings={genSettings} onSettings={setGenSettings} loras={loras.data} />
           ) : null}
           {mode === "translate" ? (
-            <TranslateControls text={draft} choice={choice} onChange={setChoice} onUseBetter={() => { sendDraft("better"); }} />
+            <TranslateControls text={draft} choice={choice} onChange={setChoice} onUseBetter={() => { sendDraft("better"); }} table={languageTable} />
           ) : null}
           {mode === "translate" && (sampleLoad.state !== "idle" || sampled) ? (
             <SampleNote load={sampleLoad} sample={sampled} />
@@ -827,6 +829,7 @@ export function ChatScreen() {
               ref={box}
               className={mode === "translate" ? `ch-box ${scriptClass(sourceOf(choice, draft) ?? undefined)}` : "ch-box"}
               aria-label="Message"
+              dir="auto"
               placeholder={PLACEHOLDER[mode]}
               value={draft}
               onChange={(e) => { setDraft(e.target.value); }}
@@ -1062,7 +1065,7 @@ function Turn({ answer, onAsk, onAttach, onAgain, onUseSeed, translation }: {
   // The question's sentences are linked to the translation's when it is the text itself.
   const linkable = answer.mode === "translate" && tr !== undefined && tr.pairs.length === tr.sentences && tr.pairs.length > 0;
   const question = (
-    <div className={linkable ? `ch-q tr-q ${scriptClass(tr.source)}` : "ch-q"} lang={linkable ? tr.source : undefined}>
+    <div className={linkable ? `ch-q tr-q ${scriptClass(tr.source)}` : "ch-q"} lang={linkable ? tr.source : undefined} dir={linkable && isRtl(tr.source) ? "rtl" : undefined}>
       {answer.image && answer.mode !== "caption" ? <Thumbnail image={answer.image} /> : null}
       {linkable ? <Sentences texts={tr.pairs.map((p) => p.source)} linked={linked} onLink={setLinked} label="Source sentence" /> : answer.question}
     </div>
@@ -1498,7 +1501,7 @@ function SourceRow({ id, source, index, hot, uncited }: { id: string; source: So
 type PairSample = Schemas["PairSample"];
 type SampleLoad = { state: "idle" } | { state: "loading" } | { state: "failed"; detail: string };
 
-const isLanguage = (value: string | undefined): value is Language => value === "en" || value === "hi" || value === "kn";
+const isLanguage = (value: string | undefined): value is Language => typeof value === "string" && value !== "";
 
 /** A random test pair of the version, or any accepted pair when it has no test split. */
 async function loadSample(versionId: string): Promise<PairSample> {
@@ -1558,7 +1561,18 @@ function Footer({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
         <span>{shortModel(t)}</span>
       ) : null}
       {translating && licence?.includes("-NC-") ? <span className="tr-lic">{licence.replace(/^CC-BY-NC-/, "CC BY-NC ")}</span> : null}
-      {translating && (tr.detected ?? t.detected) ? <span>found from the script</span> : null}
+      {translating && source && target && !measuredDirection(source, target) ? <span className="unm">not measured here</span> : null}
+      {translating && (tr.detected ?? t.detected) ? (
+        <span>
+          found from the script
+          {source && sharedScript(source, (tr.engine ?? "fast") === "fast" ? FAST_LANGS : undefined) ? (
+            <>
+              {" · choose "}
+              <i>From</i> if it is another language
+            </>
+          ) : null}
+        </span>
+      ) : null}
       {answer.details.sample ? (
         <Link to={`/versions/${answer.details.sample.version_id}?row=${encodeURIComponent(answer.details.sample.row_key)}`}>
           {sampleWhere(answer.details.sample)}
