@@ -248,3 +248,11 @@ a.gen-dl { text-decoration: none; }
   .scr12 .ch-mode-menu { display: inline-flex; }
   .scr12 .tr-eng .tr-pend { display: none; }
 }
+
+/* Translate a sample (SCREENS.md v9 §3f; SCR-12translate_v1 region 17): the dataset's own
+   translation under the answer, and the line under the box while a sample is in it. */
+.scr12 .tr-ref { margin: var(--sp-2) 0 0; font-size: var(--fs-12); color: var(--text-secondary); border-top: var(--bw) dashed var(--border); padding-top: var(--sp-2); }
+.scr12 .tr-ref.tr-hi, .scr12 .tr-ref.tr-kn { font-size: var(--fs-13); line-height: 1.6; }
+.scr12 .tr-ref b { color: var(--text-muted); font: var(--fw-semibold) var(--fs-11) var(--font-ui); letter-spacing: .04em; text-transform: uppercase; margin-right: var(--sp-2); }
+.scr12 .tr-sample { display: flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-12); }
+.scr12 .tr-sample.err { color: var(--danger); }

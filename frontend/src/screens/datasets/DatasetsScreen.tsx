@@ -14,6 +14,7 @@ import { BulkBar, Check, GroupRow, PurgeDialog, type Selection, usePurgeJob, use
 import { copy, EmptyState, ErrorState } from "../../components/states";
 import { Button, Icon, type IconName, Kbd, Progress, Skeleton, StatePill } from "../../components/ui";
 import { bytes, count, stagePercent } from "../../lib/format";
+import { langName, pairText } from "../../lib/languages";
 import { currentStage, useActiveJobs } from "../../shell/JobIndicator";
 import { useCrumbs, useShortcuts } from "../../shell/hooks";
 import { groupByRun, laterVersions, type Run } from "./runs";
@@ -53,6 +54,15 @@ const JOB_ICON: Partial<Record<JobState, [IconName, string]>> = {
   running: ["play", "run"],
   stalled: ["hourglass", "bad"],
 };
+
+/** A parallel-text version's language pair, "en → hi" (SCREENS.md v9 §3f, DATA-5.4). */
+function LangPill({ languages }: { languages: { source: string; target: string } }) {
+  return (
+    <span className="m15-lang" title={`${langName(languages.source)} → ${langName(languages.target)}`}>
+      {pairText(languages)}
+    </span>
+  );
+}
 
 function MadeBy({ version }: { version: Version }) {
   const state = version.created_by_job_state;
@@ -335,6 +345,7 @@ function VersionsTable({ dataset, onContinue, selection, grouped, onDeleteRun }:
                 </td>
                 <td>
                   <span className="stage-tag">{v.stage}</span>
+                  {v.languages ? <> <LangPill languages={v.languages} /></> : null}
                 </td>
                 <td className={v.parent_version_id ? "parent col-parent" : "parent raw col-parent"}>
                   {v.parent_version_id ?? "raw"}
@@ -389,6 +400,7 @@ function DatasetDetail({ slug, onContinue, toolbar, table }: {
         <h1>{d.slug}</h1>
         <span className="sub">
           {d.modality}
+          {latest?.languages ? <> <LangPill languages={latest.languages} /></> : null}
           {d.source_uri ? (
             <>
               {" · from "}

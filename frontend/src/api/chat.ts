@@ -97,6 +97,18 @@ export interface AnswerDetails {
   translation?: Translation;
   /** Auto could not tell what to translate, or into what (ADR-0025 Addendum A rule 2). */
   asked?: { question: string; text: string | null; target: Language | null };
+  /** SCR-03's Translate a sample: the dataset pair and its own translation (SCREENS.md v9). */
+  sample?: SampleReference;
+}
+
+/** The ``sample`` event and ``details.sample``: the pair's reference, read by the API. */
+export interface SampleReference {
+  version_id: string;
+  dataset: string;
+  row_key: string;
+  row: number | null;
+  split: string | null;
+  reference: string;
 }
 
 export type Language = "en" | "hi" | "kn";
@@ -135,6 +147,8 @@ export interface TranslateSettings {
   source?: Language | null;
   engine?: Engine;
   adapter_version_id?: string | null;
+  /** The text is this parallel-text pair's source (SCR-03's Translate a sample). */
+  sample?: { version_id: string; row_key: string } | null;
 }
 
 /** Generate's settings (SCREENS.md v8, *Settings…*); the message is the prompt. */
@@ -206,6 +220,7 @@ export type ChatEvent =
   | { name: "alternative"; data: { mode: ChatMode; engine?: Engine } }
   | { name: "answer"; data: Translation & { text: string } }
   | { name: "asked"; data: NonNullable<AnswerDetails["asked"]> }
+  | { name: "sample"; data: SampleReference }
   | { name: "done"; data: Partial<RequestTimings> }
   | { name: "error"; data: Problem };
 

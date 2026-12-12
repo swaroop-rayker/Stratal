@@ -49,7 +49,7 @@ interface Chat {
   posted: Record<string, unknown>[];
 }
 
-function open(session: SessionOut | null): Chat {
+function open(session: SessionOut | null, extra: Record<string, unknown> = {}, at?: string): Chat {
   const chat: Chat = { events: [], hold: false, posted: [] };
   stubApi({
     "/api/v1/chat/sources": sources,
@@ -58,6 +58,7 @@ function open(session: SessionOut | null): Chat {
     "/api/v1/jobs": { items: [], next_cursor: null, counts: {} },
     "/api/v1/models": { items: [], next_cursor: null },
     "/api/v1/generations": { items: [] },
+    ...extra,
   });
   const inner = globalThis.fetch;
   vi.stubGlobal("fetch", vi.fn((input: Request | string, init?: RequestInit) => {
@@ -75,7 +76,7 @@ function open(session: SessionOut | null): Chat {
   }));
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={[session ? `/chat/${SESSION}` : "/chat"]}>
+      <MemoryRouter initialEntries={[at ?? (session ? `/chat/${SESSION}` : "/chat")]}>
         <Routes>
           <Route path="/chat/:sessionId?" element={<ChatScreen />} />
         </Routes>
@@ -216,5 +217,44 @@ describe("SCR-12 Translate and Caption", () => {
     expect(await screen.findByText("A kitchen with a white refrigerator.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ask about it in Auto" })).toBeInTheDocument();
     expect(screen.getByText("Caption", { selector: ".route" })).toBeInTheDocument();
+  });
+  test("test_TRANS_1_1_translate_a_sample_sends_the_pair_and_shows_its_reference", async () => {
+    const pair = {
+      version_id: "ds_4e8a1c09b2f7", dataset: "iitb50k", languages: { source: "en", target: "hi" },
+      row_key: "test-00000-of-00001.parquet#000000043", row: 43, split: "test",
+      source: "It was not something people wanted.", target: "यह ऐसी चीज नहीं है, जिसे लोग चाहते थे।",
+    };
+    const chat = open(null, { "/api/v1/versions/ds_4e8a1c09b2f7/pairs/sample": pair }, "/chat?sample=ds_4e8a1c09b2f7");
+    expect(await screen.findByText(/its reference shows under the answer/)).toHaveTextContent("A pair from iitb50k · test · row 43");
+    const box = screen.getByRole("textbox", { name: "Message" });
+    expect(box).toHaveValue(pair.source);
+    const reference = { version_id: pair.version_id, dataset: "iitb50k", row_key: pair.row_key, row: 43, split: "test", reference: pair.target };
+    chat.events = [
+      ["session", { session_id: SESSION, message_id: 1 }],
+      ["sample", reference],
+      ["meta", timings({ total_ms: null })],
+      ["answer", { ...translation, pairs: [{ source: pair.source, text: "ऐसा कुछ नहीं था जो लोग चाहते थे ।" }], sentences: 1, text: "ऐसा कुछ नहीं था जो लोग चाहते थे ।" }],
+      ["done", { total_ms: 412 }],
+    ];
+    await act(async () => {
+      fireEvent.keyDown(box, { key: "Enter" });
+      await Promise.resolve();
+    });
+    expect(chat.posted[0]?.translate).toEqual({ target: "hi", source: "en", engine: "fast", sample: { version_id: pair.version_id, row_key: pair.row_key } });
+    const shown = await screen.findByText(pair.target);
+    expect(shown.closest("p")).toHaveClass("tr-ref");
+    expect(shown.closest("p")).toHaveAttribute("lang", "hi");
+    expect(screen.getByRole("link", { name: "iitb50k · test · row 43" })).toHaveAttribute("href", `/versions/${pair.version_id}?row=${encodeURIComponent(pair.row_key)}`);
+  });
+
+  test("test_TRANS_1_1_an_edited_sample_is_sent_without_its_reference", async () => {
+    const pair = {
+      version_id: "ds_4e8a1c09b2f7", dataset: "iitb50k", languages: { source: "en", target: "hi" },
+      row_key: "test-00000-of-00001.parquet#000000043", row: 43, split: "test", source: "A box.", target: "एक डिब्बा।",
+    };
+    const chat = open(null, { "/api/v1/versions/ds_4e8a1c09b2f7/pairs/sample": pair }, "/chat?sample=ds_4e8a1c09b2f7");
+    await screen.findByText(/its reference shows under the answer/);
+    await send("A different box.");
+    expect(chat.posted[0]?.translate).not.toHaveProperty("sample");
   });
 });

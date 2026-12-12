@@ -27,6 +27,7 @@ import {
   type Language,
   type MessageOut,
   type RequestTimings,
+  type SampleReference,
   type SessionSummary,
   type Source,
   type Translation,
@@ -41,7 +42,7 @@ import {
   useSdLoras,
   useSessionGenerations,
 } from "../../api/chat";
-import { ApiError, type Problem } from "../../api/client";
+import { ApiError, api, call, type Problem, type Schemas } from "../../api/client";
 import { Modal } from "../../components/Modal";
 import { ErrorState } from "../../components/states";
 import { Check, type Selection, useSelection } from "../../components/purge";
@@ -221,6 +222,32 @@ export function ChatScreen() {
   const [choice, setChoice] = useState<TranslateChoice>(DEFAULT_CHOICE);
   const [capImage, setCapImage] = useState<Attached | null>(null);
   const [capError, setCapError] = useState<string | null>(null);
+  // SCR-03's Translate a sample (SCREENS.md v9 §3f): /chat?sample=<version> opens Translate
+  // with a random test pair in the box; its reference is shown under the answer.
+  const [sample, setSample] = useState<PairSample | null>(null);
+  const [sampleLoad, setSampleLoad] = useState<SampleLoad>({ state: "idle" });
+  const sampleFrom = search.get("sample");
+  const sampleTaken = useRef<string | null>(null);
+  useEffect(() => {
+    if (!sampleFrom || sampleTaken.current === sampleFrom) return;
+    sampleTaken.current = sampleFrom;
+    setSampleLoad({ state: "loading" });
+    void loadSample(sampleFrom).then(
+      (pair) => {
+        setSample(pair);
+        setSampleLoad({ state: "idle" });
+        setMode("translate");
+        const from = isLanguage(pair.languages?.source) ? pair.languages.source : null;
+        const to = isLanguage(pair.languages?.target) ? pair.languages.target : "hi";
+        setChoice({ from, to, engine: from && !fastCovers(from, to) ? "better" : "fast" });
+        setDraft(pair.source);
+        void navigate(sessionId ? `/chat/${sessionId}` : "/chat", { replace: true });
+      },
+      (error: unknown) => {
+        setSampleLoad({ state: "failed", detail: error instanceof ApiError ? error.problem.detail : String(error) });
+      },
+    );
+  }, [sampleFrom, navigate, sessionId]);
   const picker = useRef<HTMLInputElement>(null);
   const abort = useRef<AbortController | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -333,6 +360,9 @@ export function ChatScreen() {
           case "asked":
             update((a) => ({ ...a, details: { ...a.details, asked: event.data } }));
             break;
+          case "sample":
+            update((a) => ({ ...a, details: { ...a.details, sample: event.data } }));
+            break;
           case "done":
             update((a) => ({ ...a, timings: { ...a.timings, ...event.data } }));
             break;
@@ -431,16 +461,20 @@ export function ChatScreen() {
     }
   };
 
+  // The sample goes with the request only while the box still holds its source unchanged.
+  const sampled = sample && draft.trim() === sample.source.trim() ? sample : null;
   const translateRequest = (c: TranslateChoice): TranslateSettings => ({
     target: c.to,
     source: c.from,
     engine: c.engine,
+    ...(sampled ? { sample: { version_id: sampled.version_id, row_key: sampled.row_key } } : {}),
   });
   const sendDraft = (engine?: Engine) => {
     if (mode === "translate") {
       const c = settled(engine ? { ...choice, engine } : choice, draft);
       if (engine) setChoice(c);
       void send(draft, "translate", undefined, undefined, translateRequest(c));
+      setSample(null);
       return;
     }
     if (mode === "caption") {
@@ -765,6 +799,9 @@ export function ChatScreen() {
           ) : null}
           {mode === "translate" ? (
             <TranslateControls text={draft} choice={choice} onChange={setChoice} onUseBetter={() => { sendDraft("better"); }} />
+          ) : null}
+          {mode === "translate" && (sampleLoad.state !== "idle" || sampled) ? (
+            <SampleNote load={sampleLoad} sample={sampled} />
           ) : null}
           {mode === "auto" ? (
             <AttachedRow image={attached} error={attachError} onRemove={() => { setAttached(null); setAttachError(null); }} />
@@ -1349,6 +1386,12 @@ function TranslationTurn({ answer, onAsk, actions, linked, onLink }: {
         onSwap={() => { actions.onSwap(answer); }}
         onOther={(other) => { actions.onOther(answer, other); }}
       />
+      {answer.details.sample ? (
+        <p className={`tr-ref ${scriptClass(target)}`} lang={target}>
+          <b>Reference</b>
+          {answer.details.sample.reference}
+        </p>
+      ) : null}
       {problem ? <FailedPartWay code={problem.code} detail={problem.detail} onRetry={() => { onAsk(answer, answer.mode); }} /> : null}
       <Footer answer={answer} onAsk={onAsk} />
       <AlternativeOffer alternative={answer.details.alternative} onPick={offer} />
@@ -1452,6 +1495,46 @@ function SourceRow({ id, source, index, hot, uncited }: { id: string; source: So
   );
 }
 
+type PairSample = Schemas["PairSample"];
+type SampleLoad = { state: "idle" } | { state: "loading" } | { state: "failed"; detail: string };
+
+const isLanguage = (value: string | undefined): value is Language => value === "en" || value === "hi" || value === "kn";
+
+/** A random test pair of the version, or any accepted pair when it has no test split. */
+async function loadSample(versionId: string): Promise<PairSample> {
+  const get = (split?: "test") =>
+    call(() => api.GET("/api/v1/versions/{version_id}/pairs/sample", { params: { path: { version_id: versionId }, query: split ? { split } : {} } }));
+  try {
+    return await get("test");
+  } catch (error) {
+    if (error instanceof ApiError && error.problem.status === 404 && error.problem.code === "not_found" && !error.problem.detail.includes("not parallel text")) return get();
+    throw error;
+  }
+}
+
+/** "iitb50k · test · row 43", the footer's link back to the pair on SCR-03. */
+function sampleWhere(s: SampleReference): string {
+  const split = s.split === "val" ? "validation" : s.split;
+  return [s.dataset, split, s.row !== null ? `row ${s.row.toLocaleString("en-US")}` : s.row_key].filter(Boolean).join(" · ");
+}
+
+function SampleNote({ load, sample }: { load: SampleLoad; sample: PairSample | null }) {
+  if (load.state === "loading") {
+    return <p className="sub tr-sample" role="status"><span className="spinner" /> Drawing a test pair…</p>;
+  }
+  if (load.state === "failed") {
+    return <p className="sub tr-sample err" role="alert"><Icon name="alert" /> No sample: {load.detail}</p>;
+  }
+  if (!sample) return null;
+  const split = sample.split === "val" ? "validation" : sample.split;
+  return (
+    <p className="sub tr-sample">
+      <Icon name="info" /> A pair from <span className="mono">{sample.dataset}</span>{split ? ` · ${split}` : ""}
+      {sample.row !== null ? ` · row ${sample.row.toLocaleString("en-US")}` : ""}: its reference shows under the answer.
+    </p>
+  );
+}
+
 function Footer({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
   const t = answer.timings;
   if (!t.route && !answer.streaming) return null;
@@ -1476,6 +1559,11 @@ function Footer({ answer, onAsk }: { answer: Answer; onAsk: Ask }) {
       ) : null}
       {translating && licence?.includes("-NC-") ? <span className="tr-lic">{licence.replace(/^CC-BY-NC-/, "CC BY-NC ")}</span> : null}
       {translating && (tr.detected ?? t.detected) ? <span>found from the script</span> : null}
+      {answer.details.sample ? (
+        <Link to={`/versions/${answer.details.sample.version_id}?row=${encodeURIComponent(answer.details.sample.row_key)}`}>
+          {sampleWhere(answer.details.sample)}
+        </Link>
+      ) : null}
       {generationFacts(answer.details).map((fact) => (
         <span key={fact}>{fact}</span>
       ))}

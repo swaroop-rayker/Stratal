@@ -13,6 +13,7 @@ import { Modal, ModalClose } from "../../components/Modal";
 import { copy, ErrorState } from "../../components/states";
 import { Badge, Button, Icon, type IconName, Skeleton } from "../../components/ui";
 import { bytes, count } from "../../lib/format";
+import { langName, pairText } from "../../lib/languages";
 import { useCrumbs } from "../../shell/hooks";
 import { TrainDrawer, trainable } from "../build/TrainDrawer";
 import { StartPipelineDrawer } from "../datasets/StartPipelineDrawer";
@@ -22,6 +23,7 @@ import { CompareTab } from "./CompareVersions";
 import { DistributionsTab } from "./Distributions";
 import { LineageStrip } from "./LineageStrip";
 import { ModelsTab } from "./ModelsTab";
+import { ParallelActions, ParallelReasons, ParallelTiles } from "./Parallel";
 import { RefineTiles } from "./Refined";
 import { RowDrawer } from "./RowDrawer";
 import { count as versionCount, type Row, STATUS_COLOR, type Status, type Version } from "./rows";
@@ -32,6 +34,7 @@ type Lineage = Schemas["Lineage"];
 
 /** Only these types have images, so only their rows show thumbnails and a grid (null: phase-1 versions made before types). */
 const IMAGE_TYPES = new Set<string | null>([null, "image_caption", "labelled_images"]);
+const SPLIT_RANK: Record<string, number> = { train: 0, val: 1, test: 2 };
 const JOB_ICON: Record<string, IconName> = { completed: "check", failed: "x", cancelled: "ban", running: "play", stalled: "hourglass" };
 const ADVICE: Record<string, string> = {
   below_min_size: "ingest again with a smaller min_size, if these images are meant to be used.",
@@ -614,7 +617,10 @@ export function VersionScreen() {
   // Models train on a split (and on a tokenize version of texts): SCR-03 v2 frame D.
   const jobState = v.created_by_job_state;
   const reasons = stats.data?.reasons.map((r) => r.reason_code) ?? [];
-  const splits = stats.data?.by_split ? Object.keys(stats.data.by_split) : [];
+  // In the order a split is made: train, val, test, then any other.
+  const splits = stats.data?.by_split
+    ? Object.keys(stats.data.by_split).sort((a, b) => (SPLIT_RANK[a] ?? 9) - (SPLIT_RANK[b] ?? 9))
+    : [];
   const labelled = stats.data ? stats.data.clip_score !== null : false;
   const topReason = stats.data?.reasons[0];
   const captioner = (configOf(lineage.data, v, "label") ?? {}).captioner;
@@ -625,10 +631,11 @@ export function VersionScreen() {
         <div>
           <h1>
             {v.version_id} <span className="stage-tag">{v.stage}</span>
+            {v.languages ? <> <span className="m15-lang" title={`${langName(v.languages.source)} → ${langName(v.languages.target)}`}>{pairText(v.languages)}</span></> : null}
           </h1>
           <div className="sub">
             {v.dataset}
-            {kind ? ` · ${v.dtype === "instruction_pairs" ? "instruction pairs" : "text corpus"}` : ""} · made {when(v.created_at)}
+            {kind ? ` · ${kind === "parallel" ? "parallel text" : v.dtype === "instruction_pairs" ? "instruction pairs" : "text corpus"}` : ""} · made {when(v.created_at)}
             {v.created_by_job_id ? (
               <>
                 {" by "}
@@ -653,7 +660,9 @@ export function VersionScreen() {
           </div>
         </div>
         <span className="spacer" />
-        {kind ? (
+        {kind === "parallel" ? (
+          <ParallelActions version={v} onContinue={() => { setDrawer(true); }} />
+        ) : kind ? (
           <CorpusActions version={v} onContinue={() => { setDrawer(true); }} />
         ) : (
           <Actions version={v} stats={stats.data} lineage={lineage.data} onContinue={() => { setDrawer(true); }} onReview={() => { setReview(true); }} onTrain={() => { setTraining(true); }} />
@@ -679,7 +688,7 @@ export function VersionScreen() {
           <div>
             {kind ? (
               <>
-                <b>No {kind === "pairs" ? "pair" : "document"} could be read.</b> {count(versionCount(v, "rejected"))} rejected:{" "}
+                <b>No {kind === "pairs" || kind === "parallel" ? "pair" : "document"} could be read.</b> {count(versionCount(v, "rejected"))} rejected:{" "}
                 {(stats.data?.reasons ?? []).filter((r) => r.status === "rejected").map((r, i) => (
                   <span key={r.reason_code}>
                     {i ? ", " : ""}
@@ -708,6 +717,8 @@ export function VersionScreen() {
         <IndexFacts version={v} lineage={lineage.data} />
       ) : v.stage === "refine" ? (
         <RefineTiles version={v} />
+      ) : kind === "parallel" ? (
+        <ParallelTiles version={v} stats={stats.data} pressed={status} onPress={(s) => { set({ status: s, semantic: null, tab: null }); }} />
       ) : (
       <Tiles
         version={v}
@@ -771,6 +782,7 @@ export function VersionScreen() {
             tabular={!IMAGE_TYPES.has(v.dtype ?? null)}
             documents={documents}
             drawerOpen={openRow !== null}
+            languages={v.languages}
           />
         </Tabs.Content>
         {v.dtype === "tabular" ? (
@@ -787,7 +799,9 @@ export function VersionScreen() {
           </Tabs.Content>
         ) : null}
         <Tabs.Content value="reasons" className="panel">
-          {stats.data ? (
+          {stats.data && kind === "parallel" ? (
+            <ParallelReasons version={v} stats={stats.data} onShow={(code) => { set({ reason: code, status: null, tab: null }); }} />
+          ) : stats.data ? (
             <Reasons stats={stats.data} onShow={(code) => { set({ reason: code, status: null, tab: null }); }} />
           ) : stats.isError ? (
             <ErrorState error={stats.error} title="Counts could not be loaded" onRetry={() => void stats.refetch()} />

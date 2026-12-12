@@ -295,3 +295,86 @@ describe("SCR-03 for corpora", () => {
     expect(await screen.findByText("chat screen")).toBeInTheDocument();
   });
 });
+
+describe("SCR-03 for parallel text", () => {
+  const HI = "आपकी कार में ब्लैक बॉक्स?";
+  const split = version("ds_4e8a1c09b2f7", "split", "ds_3e8a1c09b2f7", {
+    dataset: "iitb50k", dtype: "parallel_text", row_count: 6, languages: { source: "en", target: "hi" },
+    counts: { accepted: 4, rejected: 1, duplicate: 1, filtered: 0 },
+  });
+  const pair = (key: string, source: string, target: string, extra = {}) => ({
+    row_key: key, status: "accepted", split: "test", record: JSON.stringify({ source, target }), ...extra,
+  });
+  function routes() {
+    const id = split.version_id;
+    return stubApi({
+      [`/api/v1/versions/${id}`]: split,
+      [`/api/v1/versions/${id}/lineage`]: { version_id: id, ancestors: [], descendants: [], in_progress: [] },
+      [`/api/v1/versions/${id}/stats`]: {
+        ...stats(id, 4),
+        reasons: [
+          { reason_code: "script_mismatch", decided_at_stage: "clean_text", status: "rejected", rows: 1, share: 1 / 6 },
+          { reason_code: "exact_duplicate", decided_at_stage: "clean_text", status: "duplicate", rows: 1, share: 1 / 6 },
+        ],
+        by_split: { train: 2, val: 1, test: 1 },
+      },
+      [`/api/v1/versions/${id}/pairs`]: {
+        version_id: id, languages: { source: "en", target: "hi" }, pairs: 4, by_split: { train: 2, val: 1, test: 1 },
+        mean_chars: { source: 93.4, target: 88.2 }, ratio: { edges: [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3], counts: [3, 1, 0, 0, 0, 0, 0, 0], median: 1.12 },
+      },
+      [`/api/v1/versions/${id}/rows`]: (url: URL) =>
+        url.searchParams.get("reason_code") === "script_mismatch"
+          ? { items: [pair("train-00000-of-00001.parquet#000000009", "GNOME Panel applet", "GNOME Panel applet", { status: "rejected", reason_code: "script_mismatch", reason_detail: "the target is 0% Hindi script" })], matched: 1, next_cursor: null }
+          : url.searchParams.get("reason_code")
+            ? { items: [], matched: 0, next_cursor: null }
+            : { items: [pair("test-00000-of-00001.parquet#000000001", "A black box in your car?", HI), pair("train-00000-of-00001.parquet#000512966", "phonic", "ध्वनिमय", { split: "train" })], matched: 2, next_cursor: null },
+      "/api/v1/jobs": emptyList,
+    });
+  }
+
+  test("test_DATA_5_4_pairs_side_by_side_with_their_tiles", async () => {
+    routes();
+    renderVersion(split.version_id);
+    expect(await screen.findByText(/parallel text · made/)).toBeInTheDocument();
+    expect(screen.getAllByText("en → hi")[0]).toHaveClass("m15-lang");
+    expect(await screen.findByText("93 · 88")).toBeInTheDocument();
+    expect(screen.getByText("train 2 · validation 1 · test 1")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Length-ratio histogram .* median 1.12/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Rejected, 33.3 percent, 2 pairs/ })).toBeInTheDocument();
+
+    const table = await screen.findByRole("table", { name: "Rows, 2" });
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Row", "Source en", "Target hi", "Split"]);
+    expect(screen.getByRole("textbox", { name: "Find text in either language" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Split" })).toHaveTextContent("Alltrainvalidationtest");
+
+    expect(screen.getByRole("button", { name: /Train a model/ })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(screen.getByRole("button", { name: /Translate a sample/ }));
+    expect(await screen.findByText("chat screen")).toBeInTheDocument();
+  });
+
+  test("test_DATA_5_4_pair_cells_carry_their_language_and_row", () => {
+    const languages = { source: "en", target: "hi" };
+    const rows: Row[] = [
+      pair("test-00000-of-00001.parquet#000000001", "A black box in your car?", HI) as Row,
+      pair("train-00000-of-00001.parquet#000512966", "GNOME", "GNOME", { split: "train", status: "rejected", reason_code: "script_mismatch" }) as Row,
+    ];
+    render(<table><tbody>{rows.map((r) => <tr key={r.row_key}><CorpusCells kind="parallel" row={r} withDocument={false} languages={languages} /></tr>)}</tbody></table>);
+    const target = screen.getByText(HI).closest("td");
+    expect(target).toHaveAttribute("lang", "hi");
+    expect(target).toHaveClass("m15-hi");
+    expect(screen.getByText("test #1")).toBeInTheDocument();
+    expect(screen.getByText("train #512,966").closest("td")).toHaveTextContent("rejected script_mismatch");
+    expect(screen.getAllByText("test")[0]).toHaveClass("badge");
+  });
+
+  test("test_DATA_5_4_AC1_rejected_pairs_by_reason_with_examples", async () => {
+    routes();
+    renderVersion(split.version_id, "?tab=reasons");
+    const list = await screen.findByRole("list", { name: "Reasons" });
+    const lines = within(list).getAllByRole("listitem");
+    expect(lines.map((l) => l.querySelector(".why")?.firstChild?.textContent)).toEqual(["script_mismatch", "exact_duplicate"]);
+    expect(lines[0]).toHaveTextContent("under half the letters in the language's script");
+    expect(await within(lines[0] as HTMLElement).findByText(/the target is 0% Hindi script/)).toBeInTheDocument();
+    expect(lines[1]).toHaveTextContent("the same normalised pair again");
+  });
+});

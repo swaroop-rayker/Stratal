@@ -14,8 +14,33 @@ const TYPES = [
   { name: "text_corpus", title: "Text corpus", input_kind: null, families: [], default_metrics: [], trainable: false, note: "", source: ".md and .txt files, at any depth", stages: ["ingest", "clean_text", "chunk", "index"].map((n) => stage(n)) },
   { name: "tabular", title: "Tabular", input_kind: "vector", families: ["mlp"], default_metrics: [], trainable: true, note: "", source: "one .csv or .parquet table", stages: [stage("ingest"), stage("transform", true), stage("clean_table"), stage("split")] },
 ];
+const PARALLEL = { name: "parallel_text", title: "Parallel text", input_kind: null, families: [], default_metrics: [], trainable: false, note: "", source: "a TSV, CSV, JSONL or Parquet file per split", stages: ["ingest", "clean_text", "split"].map((n) => stage(n)) };
+TYPES.push(PARALLEL);
+const HI = "अपने अनुप्रयोग को पहुंचनीयता व्यायाम का लाभ दें";
+function pairsPreview(...[, raw]: [URL, unknown]) {
+  const body = raw as { pairs_text?: { target_column?: string | null } } | undefined;
+  const wrong = body?.pairs_text?.target_column === "translation.en";
+  return {
+    path: "/sources/iitb-en-hi-raw",
+    files: [
+      { path: "test-00000-of-00001.parquet", format: "PARQUET", bytes: 500_080, rows: 2507, split: "test" },
+      { path: "train-00000-of-00001.parquet", format: "PARQUET", bytes: 189_602_204, rows: 1_659_083, split: "train" },
+      { path: "validation-00000-of-00001.parquet", format: "PARQUET", bytes: 85_707, rows: 520, split: "val" },
+    ],
+    columns: ["translation.en", "translation.hi"],
+    source_column: "translation.en",
+    target_column: wrong ? "translation.en" : "translation.hi",
+    source_lang: "en",
+    target_lang: "hi",
+    own_split: true,
+    pairs: Array.from({ length: 5 }, (_, i) => ({ source: `Give your application a workout ${String(i)}`, target: wrong ? "Give your application" : HI })),
+    script: { source: { share: 1, looks_like: "en" }, target: { share: wrong ? 0.03 : 0.98, looks_like: wrong ? "en" : "hi" } },
+    problem: wrong ? { title: "The target column is 3 % Devanagari: is it Hindi?", detail: "The column translation.en was chosen as the target; it looks like English." } : null,
+  };
+}
 const SOURCES = {
   items: [
+    { name: "iitb-en-hi-raw", path: "/sources/iitb-en-hi-raw", files: 5, columns: null },
     { name: "wine", path: "/sources/wine", files: 1, columns: ["alcohol", "ash", "magnesium", "cultivar"] },
     { name: "coco10k", path: "/sources/coco10k", files: 10_000, columns: null },
     { name: "stratal-docs", path: "/sources/stratal-docs", files: 43, columns: null },
@@ -41,6 +66,7 @@ function setup() {
         : { ingest: { min_size: 256 }, refine: { model: "qwen3-1.7b-q4km", max_tokens: 200 }, split: { seed: 0 } },
     "/api/v1/config/schemas/*": { type: "object", properties: {} },
     "/api/v1/jobs": { id: "job_0100", ...emptyList },
+    "/api/v1/pipelines/preview": pairsPreview,
   });
 }
 
@@ -214,5 +240,48 @@ describe("the refine switch (LABEL-1.6; SCREENS.md v7)", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Stop after refine" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Run refine" }));
     expect(screen.getByRole("button", { name: "Start job · to evaluate" })).toBeInTheDocument();
+  });
+  test("test_DATA_5_4_parallel_text_ingest_with_its_preview", async () => {
+    const calls = setup();
+    const router = renderDrawer({ mode: "folder" });
+    await pickFolder("/sources/iitb-en-hi-raw");
+    fireEvent.click(await screen.findByRole("radio", { name: /Parallel text/ }));
+
+    const stages = await screen.findByRole("radiogroup", { name: /Stages/ });
+    expect(within(stages).getAllByText(/^(ingest|clean_text|split)$/).map((n) => n.textContent)).toEqual(["ingest", "clean_text", "split"]);
+    expect(within(stages).getByText("clean_text").closest(".sp-st")).toHaveTextContent("empty sides, length ratio, script, duplicates");
+    // The folder's defaults fill the fields; the preview shows 5 pairs, Hindi in its script.
+    await waitFor(() => { expect(screen.getByLabelText(/Target column/)).toHaveValue("translation.hi"); });
+    expect(screen.getByLabelText(/Source language/)).toHaveValue("en");
+    expect(screen.getByLabelText(/Use the file's own split/)).toBeChecked();
+    expect(screen.getByText(/kept as validation \(520\) and test \(2,507\)|kept as test \(2,507\) and validation \(520\)/)).toBeInTheDocument();
+    const preview = await screen.findByRole("table", { name: "The first 5 pairs" });
+    const cells = within(preview).getAllByText(HI);
+    expect(cells).toHaveLength(5);
+    expect(cells[0]).toHaveAttribute("lang", "hi");
+    expect(cells[0]).toHaveClass("m15-hi");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Start job/ }));
+    await waitFor(() => { expect(router.state.location.pathname).toBe("/jobs/job_0100"); });
+    const job = calls.find((c) => c.url.pathname === "/api/v1/jobs" && c.method === "POST");
+    expect(job?.body).toMatchObject({
+      dataset: "iitb-en-hi-raw",
+      dataset_type: "parallel_text",
+      stages: { ingest: { pairs_text: { source_column: "translation.en", target_column: "translation.hi", source_lang: "en", target_lang: "hi", own_split: true } } },
+    });
+  });
+
+  test("test_DATA_5_4_a_column_in_the_wrong_script_is_flagged_before_start", async () => {
+    setup();
+    renderDrawer({ mode: "folder" });
+    await pickFolder("/sources/iitb-en-hi-raw");
+    fireEvent.click(await screen.findByRole("radio", { name: /Parallel text/ }));
+    await waitFor(() => { expect(screen.getByLabelText(/Target column/)).toHaveValue("translation.hi"); });
+    fireEvent.change(screen.getByLabelText(/Target column/), { target: { value: "translation.en" } });
+
+    expect(await screen.findByText("The target column is 3 % Devanagari: is it Hindi?")).toBeInTheDocument();
+    const start = screen.getByRole("button", { name: /^Start job/ });
+    expect(start).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText("A column's script does not fit its language")).toHaveClass("sr-only");
   });
 });
