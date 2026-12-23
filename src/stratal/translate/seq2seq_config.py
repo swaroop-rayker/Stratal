@@ -22,8 +22,23 @@ from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
-VRAM_ESTIMATE_MB = 2700.0
-"""Rule 22: S-17's 2,486 MiB allocated at batch 16 and 128 tokens, plus the CUDA context."""
+VRAM_ESTIMATE_MB = 3260.0
+"""Rule 22 as measured (Addendum C9, ``job_0329``): the LoRA's reserved peak at batch 16 and
+128 tokens with the defaults, 3,169 MiB, plus 90 MiB of CUDA context, as NFR-1 counts it.
+S-17's 2,700 counted the allocated peak (2,486 MiB), which is 17 % below the reserved one."""
+VRAM_PER_TRAINABLE_BYTES = 47
+"""C9 (``job_0330``): rank 64 with feed-forward targets, 7.47 M more trainable parameters,
+reserved 334 MiB more: about 47 bytes each (weights, gradients, AdamW and LoRA activations)."""
+DEFAULT_TRAINABLE = 1_179_648
+"""Rank 16 on every attention of opus-mt's 6 + 6 layers: the default the estimate starts from."""
+
+
+def lora_vram_mb(trainable: int) -> float:
+    """C8, C9: a MarianMT LoRA's peak on the card at batch 16 and 128 tokens."""
+    extra = max(0, trainable - DEFAULT_TRAINABLE) * VRAM_PER_TRAINABLE_BYTES / 2**20
+    return round(VRAM_ESTIMATE_MB + extra, 1)
+
+
 STEP_SECONDS = 0.094
 """S-17: the median step at batch 16 and 128 tokens on this card (SCR-09's estimate)."""
 VALIDATION_PAIRS = 500

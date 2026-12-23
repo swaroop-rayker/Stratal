@@ -90,7 +90,7 @@ def test_TRANS_1_2_the_estimate_and_the_form(runner: Runner, tmp_path: Path) -> 
         8,
         8,
     )
-    assert estimate["steps"] == 4 and estimate["vram_estimate_mb"] == 2700.0
+    assert estimate["steps"] == 4 and estimate["vram_estimate_mb"] == 3260.0
     assert (estimate["source_lang"], estimate["target_lang"]) == ("en", "hi")
     assert found.json()["lineage"]["name"] == "MarianMT en→hi · LoRA · pairs-estimate"
     schema = client.get("/api/v1/config/schemas/seq2seq").json()

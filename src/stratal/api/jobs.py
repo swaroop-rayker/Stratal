@@ -359,9 +359,9 @@ def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
         SCRATCH_VRAM_ESTIMATE_MB,
         STEP_SECONDS,
         VALIDATION_PAIRS,
-        VRAM_ESTIMATE_MB,
         lineage_spec,
         lora_parameters,
+        lora_vram_mb,
         scratch_size,
         steps_for,
     )
@@ -407,7 +407,7 @@ def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
             encoder_layers=int(model_config.get("encoder_layers", 6)),
             decoder_layers=int(model_config.get("decoder_layers", 6)),
         )
-        step_base, vram_mb = STEP_SECONDS, VRAM_ESTIMATE_MB
+        step_base, vram_mb = STEP_SECONDS, lora_vram_mb(trainable)
     steps = steps_for(plan.train_rows, config.batch_size, config.epochs)
     step_seconds = round(step_base * config.batch_size / 16 * config.max_tokens / 128, 4)
     validation = min(plan.validation_rows, VALIDATION_PAIRS)

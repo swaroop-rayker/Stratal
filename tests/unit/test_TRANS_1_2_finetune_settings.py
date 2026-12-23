@@ -108,3 +108,11 @@ def test_RUN_1_10_AC4_locked_settings_come_from_the_adapter() -> None:
     with pytest.raises(ParentRefused) as refused:
         lock("seq2seq", {**request, "rank": 8}, {"rank"}, _parent({"rank": 32}), defaults)
     assert refused.value.problem.field == "rank" and "mv_aaaaaaaaaaaa" in str(refused.value)
+
+
+def test_TRANS_1_2_C9_the_estimate_is_the_measured_peak() -> None:
+    from stratal.translate.seq2seq_config import lora_vram_mb
+
+    assert lora_vram_mb(1_179_648) == 3260.0  # job_0329: 3,169 reserved + 90 context
+    assert lora_vram_mb(8_650_752) == pytest.approx(3169 + 90 + 334, abs=5)  # job_0330
+    assert lora_vram_mb(500_000) == 3260.0

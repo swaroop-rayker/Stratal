@@ -155,6 +155,7 @@
 - **Addendum A** (2026-12-23):
   - `LoraConfig` gains A1's fields; `LoraSettings.targets` carries the module names to `open`, in Stratal and in a bundle's `run.py`; a run's `adapter_config.json` names its own targets, so generation and import read them from the files.
   - **Trainable parameters per unit of rank,** counted by PEFT on SD 1.5's own UNet config: attention 199,296 (as measured on `job_0235`), feed-forward 174,720, ResNet convolutions 489,600. Convolution adapters are about 2.5 times the attention's.
+  - **C9 on the real UNet (2026-12-23), coco1k, rank 8 on all three groups, 160 steps, then cancelled (`job_0333`):** 6,908,928 trainable parameters, as the estimate gives. The training peak was about 2,490 MiB reserved, under the 3.4 GB the sample step sets, so the estimate stands.
   - **A bundle may continue an adapter (A4):** the export copies its weights into the bundle (`parent`, listed and hashed in the manifest); `run.py` checks the hash with every other file, loads them and says so; the import registers the result with that adapter as parent. ADR-0027 rule 7 kept every weights file out of bundles; the agent missed that conflict when drafting A4, the scan caught it, and the owner allowed this one file on 2026-12-23 (ADR-0027 Addendum B).
   - Tested on the card with the tiny SD (`test_RUN_1_10_AC4_an_image_lora_continues_and_its_targets_run`, `test_RUN_1_10_AC4_a_bundle_continues_a_local_adapter`). Memory with the new targets is measured on the real UNet in C9.
 
