@@ -1,6 +1,6 @@
 # ADR-0026 — Image generation, LoRA training and the before/after report
 
-**Status:** Accepted by the owner on 2026-12-04, as proposed, with departures D1 to D3 and OC-19, OC-21 and OC-22 ("Approve as proposed"). It applies the M14 kickoff decisions K3 to K7, K11, K12 and K15 (approved 2026-12-02, "approved and M13b first. then M14"), with the numbers of spikes [S-14](../spikes/S-14-generation.md) and [S-15](../spikes/S-15-lora.md). Three points depart from what was approved and are listed apart under *Departures from the kickoff*. Bundles (IMG-1.4, K8, K9) are ADR-0027's; adapters on a pulled base (REG-1.3, K10) are ADR-0015 Addendum B's. Builds on [ADR-0006](ADR-0006-gpu-ownership-and-vram-policy.md), [ADR-0007](ADR-0007-memory-budget.md), [ADR-0014](ADR-0014-training-jobs.md) (Addendum B, QLoRA, is the pattern followed here), [ADR-0016](ADR-0016-inference-service.md), [ADR-0021](ADR-0021-llm-serving.md) and [ADR-0025](ADR-0025-router-and-refinement.md); amends ADR-0025's fallback table for `image_gen`.
+**Status:** Addendum A (the image LoRA set up by the user) proposed 2026-12-23. Accepted by the owner on 2026-12-04, as proposed, with departures D1 to D3 and OC-19, OC-21 and OC-22 ("Approve as proposed"). It applies the M14 kickoff decisions K3 to K7, K11, K12 and K15 (approved 2026-12-02, "approved and M13b first. then M14"), with the numbers of spikes [S-14](../spikes/S-14-generation.md) and [S-15](../spikes/S-15-lora.md). Three points depart from what was approved and are listed apart under *Departures from the kickoff*. Bundles (IMG-1.4, K8, K9) are ADR-0027's; adapters on a pulled base (REG-1.3, K10) are ADR-0015 Addendum B's. Builds on [ADR-0006](ADR-0006-gpu-ownership-and-vram-policy.md), [ADR-0007](ADR-0007-memory-budget.md), [ADR-0014](ADR-0014-training-jobs.md) (Addendum B, QLoRA, is the pattern followed here), [ADR-0016](ADR-0016-inference-service.md), [ADR-0021](ADR-0021-llm-serving.md) and [ADR-0025](ADR-0025-router-and-refinement.md); amends ADR-0025's fallback table for `image_gen`.
 
 ## Context
 
@@ -189,3 +189,34 @@ None beyond K2's diffusers 0.43.0 (locked 2026-12-03). bitsandbytes and PEFT are
 - The encode cache is the largest new data: about 185 MB per 1,000 images at 512 px (coco1k: 145 MB for 788), so about 1.5 GB for coco10k's ~7,900 train rows. Most of it is the captions' text states. The purge gains it as a line (all, or those of deleted split versions), beside the generations.
 - Generated images live outside the blob store and are deleted with their chat or by the purge.
 - The adapter files carry CreativeML OpenRAIL-M's use restrictions, named in `run.json` and on SCR-11.
+
+## Addendum A — the image LoRA set up by the user (IMG-1.2, RUN-1.10.AC4), proposed 2026-12-23
+
+**Status:** Proposed 2026-12-23, for the owner's approval. Not built. It applies the shared rules C1–C9 of [ADR-0028 Addendum C](ADR-0028-translation-and-seq2seq.md) to the image LoRA. *Image LoRA (SD 1.5)* leaves the drawer and is reached from *Fine-tune (LoRA, QLoRA)* by choosing Stable Diffusion 1.5 or one of its adapters.
+
+### Decision
+
+A1. **New fields in `LoraConfig`.** Defaults are today's fixed behaviour (rule 12):
+
+   | Field | Default | Allowed | Today |
+   |---|---|---|---|
+   | `rank` | 8 | 1–64 (was 4, 8, 16) | |
+   | `alpha` | 8 | 1–256 (was 1–64) | |
+   | `target_modules` | `["attention"]` | any non-empty subset of `attention` (`to_q`, `to_k`, `to_v`, `to_out.0`), `feed_forward` (`ff.net.0.proj`, `ff.net.2`), `resnet_convs` (`conv1`, `conv2`) | attention, fixed |
+   | `schedule` | `constant` | `constant`, `linear`, `cosine` | |
+   | `init_from` | none | an image LoRA of the same base (ADR-0028 C3) | |
+
+   `batch_size`, `accumulate`, `epochs`, `learning_rate`, `warmup_steps`, `weight_decay`, `seed` and the checkpoint, validation and sample intervals keep their ranges.
+
+A2. **Rule 12's invariants stay fixed:** the UNet frozen in fp16 with gradient checkpointing, LoRA weights in fp32, fp16 autocast with a `GradScaler`, `AdamW8bit`, nothing on the text encoder. IMG-1.2 names them.
+
+A3. **`resnet_convs`** adds LoRA to convolutions: PEFT supports it, but the adapter is larger (its size is measured in the build, C9) and the generation path must load it. The import checks (ADR-0027 rule 12) accept those keys, and SCR-12's *Generate* loads them. All three are tested with a tiny UNet.
+
+A4. **Continuing an image adapter** (C3) is allowed on this laptop and in a Kaggle or Colab bundle. The bundle carries the parent adapter's files, a few MB, checked by hash on import.
+
+A5. **The estimate** (rule 21) stays set by the sample step (3.4 GB) unless the targets or rank push training above it. It is measured with `feed_forward` targets during the build (C9).
+
+### Consequences
+
+- Image adapters made before this keep working; their `adapter_config.json` names their targets.
+- The bundle manifest and `run.py` gain the new fields and the parent adapter. Old bundles still import, without them.

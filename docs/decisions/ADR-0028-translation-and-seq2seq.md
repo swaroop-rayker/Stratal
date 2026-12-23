@@ -1,6 +1,6 @@
 # ADR-0028: translation serving, parallel text, seq2seq training and the full chat
 
-**Status:** Accepted by the owner on 2026-12-11, as proposed, with OC-24 to OC-27 ("Approve as proposed"). Proposed the same day. It applies the M15 kickoff decisions K2 and K4 to K10, and K12's chart item (approved 2026-12-11, "Approved as recommended"), with the numbers from spike [S-17](../spikes/S-17-translation.md). It also applies K5 as the owner decided it after S-17 ("Build, measure, then decide"). **Addendum B** (every language the pulled translators know) was accepted on 2026-12-12, with OC-28.
+**Status:** Accepted by the owner on 2026-12-11, as proposed, with OC-24 to OC-27 ("Approve as proposed"). Addendum C (fine-tuning set up by the user) proposed 2026-12-23. Proposed the same day. It applies the M15 kickoff decisions K2 and K4 to K10, and K12's chart item (approved 2026-12-11, "Approved as recommended"), with the numbers from spike [S-17](../spikes/S-17-translation.md). It also applies K5 as the owner decided it after S-17 ("Build, measure, then decide"). **Addendum B** (every language the pulled translators know) was accepted on 2026-12-12, with OC-28.
 
 It builds on:
 - [ADR-0006](ADR-0006-gpu-ownership-and-vram-policy.md) and [ADR-0007](ADR-0007-memory-budget.md);
@@ -476,3 +476,116 @@ B6. **Not changed:**
 - *Translate* reaches about 200 languages through *Better*, many of them poorly translated by a 600M model. The menu says which are measured here.
 - Detection is a guess for languages that share a script, and the answer says so.
 - The NLLB job, `inference`'s `/translate` and `/chat`'s `translate` settings take the wider codes. The API's language fields change from an enumeration to a string (API.md).
+
+## Addendum C: fine-tuning set up by the user, one kind for every pulled base (proposed 2026-12-23)
+
+**Status:** Proposed 2026-12-23, for the owner's approval. Not built. It applies SCREENS v11 and `design/screens/M15-finetune_v1.html`, approved by the owner on 2026-12-23 with the recommended option in each of open point 14's choices (a)–(e), and RUN-1.10.AC4. Rules C1–C9 are shared by every fine-tune; ADR-0014 Addendum C (QLoRA of the LLM) and ADR-0026 Addendum A (the image LoRA) add what is specific to each. Rules C10–C13 are this ADR's own: MarianMT's LoRA.
+
+### Context
+
+M15 part 2 built three fine-tunes, each reached as a separate kind with most of its choices fixed:
+- *Translation fine-tune* (MarianMT LoRA, rules 15–24);
+- *Image LoRA* (SD 1.5, ADR-0026 rules 9–21);
+- QLoRA of Qwen3-1.7B (ADR-0014 Addendum B), which only the API reaches.
+
+They all start from the downloaded base. The owner asked for one *Fine-tune* option: choose the model and its lineage, then the dataset, then LoRA or QLoRA with every setting open. Some of the fixed choices become settings, which changes all three ADRs; hence this addendum, before any code.
+
+### Decision
+
+#### Shared rules (every fine-tune)
+
+C1. **One kind on screen, three request shapes underneath.**
+   - The *Train a model* drawer has one kind, *Fine-tune (LoRA, QLoRA)*, in place of *Translation fine-tune* and *Image LoRA*.
+   - It leads to SCR-09's three steps: model and lineage, dataset, method and settings.
+   - The API keeps its three request shapes: `seq2seq` (MarianMT), `lora` (SD 1.5) and `qlora` (Qwen). The page picks the shape from the chosen base's family.
+   - No new job kind or stage. Existing runs, versions and reports are untouched.
+
+C2. **A new read-only endpoint, `GET /fine-tune/bases`,** so the rules stay on the server. For each pulled base that can be fine-tuned, it returns:
+   - its family (`marian`, `sd`, `qwen`), its role and size;
+   - the dataset type and direction it learns from;
+   - each method, `lora` or `qlora`, either allowed or refused with its reason in words (C4);
+   - its adapter lineages and their versions, newest first, with each version's rank, epochs, date and main metric.
+
+   A base that is not pulled is listed, greyed, with its pull command. NLLB is listed as refused: "not fine-tuned here: no gain on IITB" (Addendum A7).
+
+C3. **Starting from an adapter (RUN-1.10.AC4).**
+   - Every config gains `init_from: str | None`, the ID of an adapter version trained here; `None` starts from the downloaded base, as today.
+   - The adapter must share its base, at the same revision, its family and its method: a LoRA continues as a LoRA, a QLoRA as a QLoRA. Anything else is refused with `422 validation_error` at `loc: [<shape>, "init_from"]`, naming the mismatch.
+   - The run loads the adapter's weights and trains them further. **Locked to the adapter's values,** shown read-only on SCR-09: rank, alpha, target modules and, for QLoRA, the quantisation.
+   - **Chosen freely:** everything else, including a different dataset version of the same type and direction.
+   - The optimizer state starts fresh; the adapter's own run is not resumed, so its learning-rate schedule is not either.
+   - **Registration:** the new version joins the adapter's lineage with it as parent (REG-1.1). Retention never deletes a parent in use (REG-2.8, already true for adapters).
+   - **Report:** the base, the parent adapter and the new one, on the new run's test split (rule 30).
+
+C4. **Methods that cannot work are refused before the run, with their reason** (open point 14 (c)):
+   - **QLoRA on MarianMT:** refused. The base is 0.3 GB in fp32, so 4-bit saves almost nothing, and bitsandbytes' 4-bit layers are untested on Marian here.
+   - **LoRA on Qwen3-1.7B:** refused when its estimate exceeds the cap: about 7.0 GB at the defaults, against 5.1 GB.
+   - **QLoRA on SD 1.5:** not offered. The UNet is fp16 and already fits (ADR-0026 rule 21).
+
+   A refusal comes from the same estimate as the run's (C8), so changing a setting can make a method allowed.
+
+C5. **Fixed choices that become settings.** Each family's addendum lists its own. Every new field's default is today's fixed behaviour, so a run with defaults trains exactly as before, and no `algorithm_version` changes.
+
+C6. **Every field is stored with the run (NFR-4).** The run's events name every value that differs from its default ("rank 32 (default 16)").
+
+C7. **Changed settings are visible.** On SCR-09:
+   - a field whose value is not its default shows *reset to …*;
+   - *Reset to defaults* resets the whole step;
+   - the defaults come from the schema (UI-2.3), not from the page.
+
+C8. **The estimate covers the new settings.** `POST /jobs/validate` recomputes it on every change: rank and target modules (trainable parameters and AdamW), quantisation (the base's size), batch and tokens (activations). A setting over the cap is refused there and at `POST /jobs`, with the field to change (NFR-1.AC1). Each family's estimate is checked against a measured peak (C9).
+
+C9. **Measurements before the defaults are trusted.** During the build, one short run per new setting that changes memory, recorded in each ADR's *As built*:
+   - MarianMT at rank 64 with feed-forward targets;
+   - Qwen with `fp4` and with `fp16` compute;
+   - SD 1.5 with feed-forward targets.
+
+   Only an estimate more than 10 % below its measured peak changes, never the cap.
+
+#### MarianMT's LoRA (rules 15–24)
+
+C10. **New fields in `Seq2SeqConfig` (method `lora`).** Defaults are today's behaviour:
+
+   | Field | Default | Allowed | Today |
+   |---|---|---|---|
+   | `rank` | 16 | 1–64 (was 4, 8, 16, 32) | |
+   | `alpha` | 16 | 1–256 (was 1–64) | |
+   | `target_modules` | `["self_attn", "cross_attn"]` | any non-empty subset of `self_attn` (encoder and decoder), `cross_attn`, `feed_forward` (`fc1`, `fc2`) | every attention, fixed |
+   | `schedule` | `constant` | `constant`, `linear`, `cosine` | constant, fixed |
+   | `weight_decay` | 0 | 0–0.1 | 0, fixed |
+   | `accumulate` | 1 | 1–64 | 1, fixed |
+   | `label_smoothing` | 0 | 0–0.3 | the scratch model only |
+   | `grad_clip` | 1.0 | 0 (off) to 10 | 1.0, fixed |
+   | `init_from` | none | an adapter version (C3) | |
+
+   - `epochs` stays at most 10 for the LoRA (rule 29's split), and batch at most 16 (rule 18).
+   - With `accumulate` above 1, pause, cancel and heat are checked between optimizer updates, never inside an accumulation, as ADR-0026 rule 17.
+
+C11. **`feed_forward` targets** add `fc1` and `fc2` in every encoder and decoder layer: 983,040 more trainable parameters at rank 16 (12 layers × 2 × 16 × (512 + 2,048)), against 1,179,648 for every attention. The family table (rule 17) gains a column of target groups, so a later family adds its own.
+
+C12. **The from-scratch model is not a fine-tune.** It moves to M16's encoder–decoder template (SCREENS v12, T-H). Until then, *Seq2seq from scratch* stays a separate kind in the drawer, with its settings as built in part 3.
+
+C13. **SCR-11 and the report** name the starting point: "from the base" or "continues `mv_…`".
+
+### Alternatives
+
+- **One generic `finetune` request shape for every family.** Rejected: it would rewrite three working stages and their tests for no gain in what a run does. The page already hides the shapes.
+- **Every PEFT option as a field** (`use_rslora`, DoRA, LoftQ, per-module ranks). Rejected for now: each needs its own test on this card. They can be added as fields later under the same rules.
+- **Letting a continued adapter change its rank or targets.** Rejected: the weights would not match. The way to do that is a new run from the base.
+- **Carrying the parent's optimizer state.** Rejected: its schedule belongs to a finished run. A fresh AdamW is what RUN-1.10 does for networks.
+
+### Consequences
+
+- Three configs gain fields; their schemas, SCR-09's form and the estimates change. Old runs keep their stored configs; reading them fills the new fields with today's fixed values.
+- One new endpoint (C2) and three `init_from` checks; the lineage view shows continued adapters as children.
+- The image LoRA's Kaggle bundle (ADR-0027) carries the new fields. `run.py` uses the same stage code, so the byte-identity test covers it.
+- **Who writes what (ADR-0012):**
+  - the QLoRA loading and its VRAM estimate were owner units (ADR-0014 rule 15), and so are the training loops;
+  - the new options touch both, so the owner decides at approval who writes those changes;
+  - the endpoint, schemas, forms and checks are plumbing.
+- **Tests,** each named with its requirement ID:
+  - each new field changes the model or the run as its help says;
+  - `init_from` is refused for a different base, revision, family or method;
+  - a continued run's first validation loss equals its parent's last on the same data (RUN-1.10.AC4);
+  - the defaults reproduce today's run exactly, with the same seed and the same losses;
+  - each estimate stays within 10 % of its measured peak (C9).
