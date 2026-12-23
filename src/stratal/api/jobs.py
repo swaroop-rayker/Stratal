@@ -338,6 +338,7 @@ def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
         VALIDATION_PAIRS,
         VRAM_ESTIMATE_MB,
         lineage_spec,
+        lora_parameters,
         scratch_size,
         steps_for,
     )
@@ -358,10 +359,16 @@ def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
         (local_path(models_dir(get_settings().data_dir), base.name) / "config.json").read_text()
     )
     width = int(model_config.get("d_model", 512))
-    layers = int(model_config.get("encoder_layers", 6)) + 2 * int(
-        model_config.get("decoder_layers", 6)
-    )  # the decoder's self and cross attention
     family = FAMILIES[plan.family]
+    if config.init_from is not None:  # Addendum C3: the same checks as POST /jobs
+        locked = job_service.continue_adapter(
+            session,
+            "seq2seq",
+            config,
+            base_model=f"{base.name}@{base.revision}",
+            direction=(plan.source_lang, plan.target_lang),
+        )
+        config = type(config).model_validate(locked)
     scratch = config.method == "scratch"
     vocab = int(model_config.get("vocab_size", 0))
     size = scratch_size(vocab, config.layers, config.width)
@@ -369,7 +376,14 @@ def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
         trainable = size.parameters
         step_base, vram_mb = SCRATCH_STEP_SECONDS, SCRATCH_VRAM_ESTIMATE_MB
     else:
-        trainable = config.rank * 2 * width * len(family.target_modules) * layers
+        trainable = lora_parameters(
+            config.target_modules,
+            rank=config.rank,
+            width=width,
+            feed_forward=int(model_config.get("encoder_ffn_dim", 4 * width)),
+            encoder_layers=int(model_config.get("encoder_layers", 6)),
+            decoder_layers=int(model_config.get("decoder_layers", 6)),
+        )
         step_base, vram_mb = STEP_SECONDS, VRAM_ESTIMATE_MB
     steps = steps_for(plan.train_rows, config.batch_size, config.epochs)
     step_seconds = round(step_base * config.batch_size / 16 * config.max_tokens / 128, 4)
@@ -398,7 +412,7 @@ def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
     )
     systems = 3 if scratch else 2
     return TrainValidation(
-        parent_version_id=None,
+        parent_version_id=config.init_from,
         checks=[],
         lineage=LineagePlace(
             id=lineage_id,

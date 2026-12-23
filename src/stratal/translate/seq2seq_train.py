@@ -92,6 +92,9 @@ def train_seq2seq_lora_steps(
     loss_of: Callable[[Any, Mapping[str, Any]], Any] | None = None,
     on_step: Callable[[StepReport], None],
     should_stop: Callable[[], bool],
+    accumulate: int = 1,
+    total: int | None = None,
+    clip_norm: float = CLIP_NORM,
 ) -> StepsDone:
     """Train steps ``start`` to ``stop - 1`` (rules 18 to 20, 29).
 
@@ -107,11 +110,19 @@ def train_seq2seq_lora_steps(
     3. The loss is ``loss_of(model, batch)`` when given, else ``model(**batch).loss``.
     4. Each step: the learning rate is set to ``lr_at(s)``; ``zero_grad(set_to_none=True)``;
        backward; the gradients of the parameters that require them are clipped to a total
-       norm of ``CLIP_NORM``; ``optimizer.step()``; then ``on_step`` with the step's
-       report (the loss as a float, the norm before clipping).
+       norm of ``clip_norm`` (``CLIP_NORM`` by default; 0 measures the norm and does not
+       clip); ``optimizer.step()``; then ``on_step`` with the step's report (the loss as a
+       float, the norm before clipping).
+    4a. With ``accumulate`` > 1 (Addendum C10) an optimizer update spans ``accumulate``
+       steps: ``zero_grad`` at a step that is a multiple of it; each step backpropagates
+       ``loss / accumulate``; the clip, the rate (``lr_at`` of the update's last step) and
+       ``optimizer.step()`` happen at the step after which ``(s + 1) % accumulate == 0``,
+       or at step ``total - 1``, which closes a shorter last update. Between updates the
+       report's norm is the last update's (0 before any). With ``accumulate`` 1 this is
+       rule 4 exactly.
     5. A loss that is not finite raises ``FloatingPointError`` naming the step, before
        the optimizer steps.
-    6. ``should_stop()`` is checked after each step only; when true the call returns with
+    6. ``should_stop()`` is checked after each update only; when true the call returns with
        ``stopped=True`` and ``next_step`` the step after it.
     7. ``torch.OutOfMemoryError`` becomes :class:`Seq2SeqOutOfMemory` with the step.
     8. The model is in train mode during the call.
@@ -122,29 +133,37 @@ def train_seq2seq_lora_steps(
 
     if start < 0 or start > stop:
         raise ValueError(f"Steps {start} to {stop} are not a range.")
+    if accumulate < 1:
+        raise ValueError(f"accumulate must be at least 1, not {accumulate}.")
     trainable = [p for p in model.parameters() if p.requires_grad]
     model.train()
     losses: list[float] = []
+    norm = 0.0
+    learning_rate = lr_at(start)
     for step in range(start, stop):
         began = time.perf_counter()
+        update = (step + 1) % accumulate == 0 or (total is not None and step + 1 >= total)
         try:
             batch = batch_of(step_pairs(step, batch_size=batch_size, rows=rows, seed=seed))
             torch.manual_seed(seed * STEP_SEED_FACTOR + step)
-            learning_rate = lr_at(step)
-            for group in optimizer.param_groups:
-                group["lr"] = learning_rate
-            optimizer.zero_grad(set_to_none=True)
+            if step % accumulate == 0:
+                optimizer.zero_grad(set_to_none=True)
             loss = loss_of(model, batch) if loss_of is not None else model(**batch).loss
             value = float(loss.detach())
             if not math.isfinite(value):
                 raise FloatingPointError(f"The loss at step {step} is {value}.")
-            loss.backward()
-            norm = float(torch.nn.utils.clip_grad_norm_(trainable, CLIP_NORM))
-            optimizer.step()
+            (loss / accumulate if accumulate > 1 else loss).backward()
+            if update:
+                learning_rate = lr_at(step)
+                for group in optimizer.param_groups:
+                    group["lr"] = learning_rate
+                limit = clip_norm if clip_norm > 0 else float("inf")
+                norm = float(torch.nn.utils.clip_grad_norm_(trainable, limit))
+                optimizer.step()
         except torch.OutOfMemoryError as error:
             raise Seq2SeqOutOfMemory(step, batch_size) from error
         losses.append(value)
         on_step(StepReport(step, value, learning_rate, norm, time.perf_counter() - began))
-        if should_stop():
+        if update and should_stop():
             return StepsDone(step + 1, True, losses)
     return StepsDone(stop, False, losses)

@@ -833,6 +833,7 @@ def _create_seq2seq_job(
     The seed is drawn here when left out, and stored with the base and direction."""
     import secrets
 
+    from stratal.pretrained.catalog import get_model
     from stratal.translate.seq2seq_config import Seq2SeqStageConfig
 
     plan = check_seq2seq(session, version)
@@ -842,10 +843,19 @@ def _create_seq2seq_job(
             f"{plan.train_rows}.",
             errors=[FieldProblem(loc=["seq2seq", "batch_size"], msg="too large", code="invalid")],
         )
+    request = config.model_dump(mode="json")
+    if config.init_from is not None:  # Addendum C3, RUN-1.10.AC4
+        request = continue_adapter(
+            session,
+            "seq2seq",
+            config,
+            base_model=f"{plan.base}@{get_model(plan.base).revision}",
+            direction=(plan.source_lang, plan.target_lang),
+        )
     seed = config.seed if config.seed is not None else secrets.randbelow(2**31)
     resolved = Seq2SeqStageConfig.model_validate(
         {
-            **config.model_dump(mode="json"),
+            **request,
             "seed": seed,
             "split_version_id": version.version_id,
             "family": plan.family,
@@ -871,6 +881,39 @@ def _create_seq2seq_job(
         input_version_id=version.version_id,
         queues={"seq2seq": "gpu"},
     )
+
+
+def continue_adapter(
+    session: Session,
+    shape: str,
+    config: Any,
+    *,
+    base_model: str,
+    direction: tuple[str, str] | None = None,
+) -> dict[str, Any]:
+    """A request continuing an adapter (Addendum C3): the adapter checked, and the settings
+    locked to it filled in. ``422`` at ``[shape, field]`` naming why it cannot continue."""
+    from stratal.train import adapter_parent
+
+    defaults = type(config)().model_dump(mode="json")
+    try:
+        parent = adapter_parent.find_parent(
+            session, config.init_from, shape=shape, base_model=base_model, direction=direction
+        )
+        return adapter_parent.lock(
+            shape, config.model_dump(mode="json"), config.model_fields_set, parent, defaults
+        )
+    except adapter_parent.ParentRefused as exc:
+        problem = exc.problem
+        raise ValidationFailed(
+            problem.message,
+            suggested_action="Start from the base, or choose an adapter of this model."
+            if problem.field == "init_from"
+            else f"Leave {problem.field} as the adapter has it.",
+            errors=[
+                FieldProblem(loc=[shape, problem.field], msg=problem.message, code=problem.code)
+            ],
+        ) from exc
 
 
 def create_export_job(session: Session, request: Any) -> tuple[Job, Enqueue, str]:
@@ -1986,6 +2029,13 @@ def report_after_lora(session: Session, job: Job) -> Enqueue | None:
         if version.weights_kind == "full":  # EVAL-1.4: also the newest adapter on the split
             adapter = newest_translation_adapter(session, version)
             others = [adapter] if adapter is not None else []
+        parent = session.get(ModelVersion, version.parent_version_id or "")
+        if (  # Addendum C3: the adapter it continued, when it was trained on the same split
+            parent is not None
+            and parent.weights_kind == "adapter"
+            and parent.dataset_version_id == version.dataset_version_id
+        ):
+            others = [parent.id]
         _, enqueue = create_translate_compare_job(session, version.id, others)
         return enqueue
     _, enqueue = create_img_compare_job(session, version.id)

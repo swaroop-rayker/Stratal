@@ -6075,9 +6075,10 @@ export interface components {
         };
         /**
          * Seq2SeqConfig
-         * @description Settings for a seq2seq run (rule 18). Every field is stored with the run (NFR-4).
-         *     Fixed, not fields: LoRA on every attention projection, fp32, AdamW without weight decay,
-         *     gradient clipping at 1.0, a constant rate after the warm-up.
+         * @description Settings for a seq2seq run (rule 18; Addendum C10). Every field is stored with the run
+         *     (NFR-4). Fixed, not fields: fp32 weights, AdamW (betas 0.9 and 0.98 from scratch).
+         *     Each field added by Addendum C defaults to what the run did before, so a run with
+         *     defaults trains as it did.
          */
         Seq2SeqConfig: {
             /**
@@ -6089,51 +6090,55 @@ export interface components {
             method: "lora" | "scratch";
             /**
              * Rank
-             * @description LoRA rank (S-17: 16). Not used from scratch.
+             * @description LoRA rank (S-17: 16).
              * @default 16
-             * @enum {integer}
              */
-            rank: 4 | 8 | 16 | 32;
+            rank: number;
             /**
              * Alpha
-             * @description LoRA's scale is alpha / rank. Not used from scratch.
+             * @description LoRA's scale is alpha / rank.
              * @default 16
              */
             alpha: number;
             /**
+             * Target Modules
+             * @description Where LoRA goes: self-attention, cross-attention, the feed-forward layers.
+             */
+            target_modules?: ("self_attn" | "cross_attn" | "feed_forward")[];
+            /**
              * Layers
-             * @description From scratch: layers each side · default 4.
+             * @description Layers each side (from scratch).
              * @default 4
              */
             layers: number;
             /**
              * Width
-             * @description From scratch: 128, 256 or 512.
+             * @description Model width (from scratch).
              * @default 256
              * @enum {integer}
              */
             width: 128 | 256 | 512;
             /**
              * Heads
-             * @description From scratch: must divide the width.
+             * @description Must divide the width (from scratch).
              * @default 4
              */
             heads: number;
             /**
              * Label Smoothing
-             * @description From scratch: the training loss's smoothing.
-             * @default 0.1
+             * @description The training loss's smoothing; 0 is none.
+             * @default 0
              */
             label_smoothing: number;
             /**
              * Dropout
-             * @description LoRA dropout; the model's own from scratch (default 0.1).
+             * @description LoRA dropout, or the model's own from scratch.
              * @default 0
              */
             dropout: number;
             /**
              * Learning Rate
-             * @description AdamW's rate after the warm-up (from scratch: 7e-4, then cosine).
+             * @description AdamW's rate after the warm-up.
              * @default 0.0005
              */
             learning_rate: number;
@@ -6143,6 +6148,31 @@ export interface components {
              * @default 100
              */
             warmup_steps: number;
+            /**
+             * Schedule
+             * @description After the warm-up: constant, or down to zero.
+             * @default constant
+             * @enum {string}
+             */
+            schedule: "constant" | "linear" | "cosine";
+            /**
+             * Weight Decay
+             * @description AdamW's weight decay.
+             * @default 0
+             */
+            weight_decay: number;
+            /**
+             * Accumulate
+             * @description Batches per optimizer update.
+             * @default 1
+             */
+            accumulate: number;
+            /**
+             * Grad Clip
+             * @description Gradient norm clip; 0 turns it off.
+             * @default 1
+             */
+            grad_clip: number;
             /**
              * Batch Size
              * @description Pairs per step; at most 16 (S-17: 32 at 128 tokens spilled past 6 GB).
@@ -6157,7 +6187,7 @@ export interface components {
             max_tokens: number;
             /**
              * Epochs
-             * @description Passes over the train pairs (LoRA: at most 10).
+             * @description Passes over the train pairs.
              * @default 1
              */
             epochs: number;
@@ -6184,6 +6214,11 @@ export interface components {
              * @description Drawn and stored when left out.
              */
             seed?: number | null;
+            /**
+             * Init From
+             * @description An adapter version trained here to continue (RUN-1.10.AC4); none starts from the downloaded base.
+             */
+            init_from?: string | null;
         };
         /**
          * Seq2SeqEstimateView

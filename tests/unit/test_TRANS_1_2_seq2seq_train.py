@@ -123,3 +123,55 @@ def test_TRANS_1_2_loop_custom_loss_bad_loss_and_memory() -> None:
     assert caught.value.step == 2
     with pytest.raises(ValueError):
         _run(start=4, stop=2)
+
+
+@pytest.mark.torch
+def test_TRANS_1_2_accumulate_updates_once_with_the_mean_gradient() -> None:
+    """ADR-0028 C10, contract rule 4a: two batches, one update, as by hand."""
+    torch = pytest.importorskip("torch")
+    from stratal.translate.seq2seq_train import CLIP_NORM, STEP_SEED_FACTOR
+
+    model, optimizer, batch_of = _tiny()
+    before = [p.detach().clone() for p in model.parameters()]
+    half = train_seq2seq_lora_steps(
+        model, optimizer, batch_of, 0, 1, rows=12, batch_size=4, seed=7,
+        lr_at=lambda s: 0.01 * (s + 1), on_step=lambda r: None, should_stop=lambda: True,
+        accumulate=2, total=6,
+    )  # fmt: skip
+    assert not half.stopped, "no stop inside an update"
+    assert all(torch.equal(a, b) for a, b in zip(before, model.parameters(), strict=True))
+    train_seq2seq_lora_steps(
+        model, optimizer, batch_of, 1, 2, rows=12, batch_size=4, seed=7,
+        lr_at=lambda s: 0.01 * (s + 1), on_step=lambda r: None, should_stop=lambda: False,
+        accumulate=2, total=6,
+    )  # fmt: skip
+
+    hand, hand_optimizer, hand_batch = _tiny()
+    hand.train()
+    hand_optimizer.zero_grad(set_to_none=True)
+    for step in (0, 1):
+        batch = hand_batch(step_pairs(step, batch_size=4, rows=12, seed=7))
+        torch.manual_seed(7 * STEP_SEED_FACTOR + step)
+        (hand(**batch).loss / 2).backward()
+    torch.nn.utils.clip_grad_norm_(list(hand.parameters()), CLIP_NORM)
+    for group in hand_optimizer.param_groups:
+        group["lr"] = 0.02
+    hand_optimizer.step()
+    for got, want in zip(model.parameters(), hand.parameters(), strict=True):
+        assert torch.allclose(got, want, atol=1e-7)
+
+
+@pytest.mark.torch
+def test_TRANS_1_2_accumulate_closes_a_short_last_update_and_clip_off() -> None:
+    _, reports, _ = _run(start=0, stop=3, accumulate=2, total=3, clip_norm=0.0)
+    assert [r.learning_rate for r in reports] == pytest.approx([0.01, 0.02, 0.03])
+    assert reports[0].grad_norm == 0.0 and reports[1].grad_norm > 0 and reports[2].grad_norm > 0
+    with pytest.raises(ValueError):
+        _run(accumulate=0)
+
+
+@pytest.mark.torch
+def test_TRANS_1_2_accumulate_1_is_the_old_loop() -> None:
+    old, _, _ = _run()
+    new, _, _ = _run(accumulate=1, total=6, clip_norm=1.0)
+    assert new.losses == old.losses

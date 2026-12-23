@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from stratal.core.errors import GpuOom, StratalError
 from stratal.data import registry
-from stratal.db.models import Dataset
+from stratal.db.models import Dataset, ModelVersion
 from stratal.image import lora_checkpoint
 from stratal.image.lora_plan import next_boundary
 from stratal.label.models import ModelInfo
@@ -53,6 +53,7 @@ from stratal.translate.seq2seq_config import (
     Seq2SeqStageConfig,
     lineage_spec,
     lr_at,
+    modules_for,
     steps_for,
 )
 from stratal.translate.seq2seq_train import Seq2SeqOutOfMemory, StepReport, train_seq2seq_lora_steps
@@ -154,6 +155,8 @@ class _Seq2SeqRun:
         self.pad_id = 0
         self.vocab = 0
         self.parameters = 0
+        self.parent_folder: Path | None = None
+        """Addendum C3: the adapter this run continues, when ``init_from`` is set."""
 
     # ------------------------------------------------------------------ registry
     def attach_lineage(self) -> None:
@@ -181,6 +184,14 @@ class _Seq2SeqRun:
             self.lineage_id = lineage.id
             if self.scratch:  # no base version: the model is all its own
                 return
+            if self.config.init_from:  # Addendum C3: checked when the job was made
+                parent = session.get(ModelVersion, self.config.init_from)
+                if parent is None or not parent.weights_path or parent.weights_deleted_at:
+                    raise StratalError(
+                        f"{self.config.init_from}, the adapter to continue, has no weights now.",
+                        suggested_action="Start from the base, or from another adapter.",
+                    )
+                self.parent_folder = self.run.data_dir / parent.weights_path
             base = store.base_of(session, lineage.id)
             if base is None:
                 base = store.add_base(
@@ -208,7 +219,7 @@ class _Seq2SeqRun:
                 lineage_id=self.lineage_id,
                 job_id=self.ctx.job_id,
                 state="partial",
-                parent_version_id=self.base_id or None,
+                parent_version_id=self.config.init_from or self.base_id or None,
                 dataset_version_id=self.config.split_version_id,
                 config=self.config.model_dump(mode="json"),
                 config_hash=self.hash,
@@ -267,7 +278,7 @@ class _Seq2SeqRun:
                 lineage_id=self.lineage_id,
                 job_id=self.ctx.job_id,
                 state="trained",
-                parent_version_id=self.base_id or None,
+                parent_version_id=self.config.init_from or self.base_id or None,
                 dataset_version_id=self.config.split_version_id,
                 config=self.config.model_dump(mode="json"),
                 config_hash=self.hash,
@@ -386,6 +397,36 @@ class _Seq2SeqRun:
             enc["target_in"] = torch.cat([start, shifted], dim=1)
         return {k: v.to("cuda") for k, v in enc.items()}
 
+    def load_parent(self, model: Any, folder: Path) -> None:
+        """Addendum C3: the continued adapter's weights, every LoRA tensor of them."""
+        from peft import set_peft_model_state_dict
+        from safetensors.torch import load_file
+
+        state = load_file(str(folder / ADAPTER_FILE), device="cuda")
+        result = set_peft_model_state_dict(model, state)
+        missing = [k for k in result.missing_keys if "lora_" in k]
+        if result.unexpected_keys or missing:
+            raise StratalError(
+                f"The adapter {self.config.init_from} does not fit this model: "
+                f"{len(missing)} LoRA weights missing, {len(result.unexpected_keys)} unexpected.",
+                suggested_action="Continue it with its own rank and target modules.",
+            )
+
+    def lora_loss(self, smoothing: float) -> Any:
+        """Addendum C10: MarianMT's token loss with label smoothing, padding ignored."""
+        import torch
+
+        def loss_of(model: Any, batch: Any) -> Any:
+            logits = model(**batch).logits
+            return torch.nn.functional.cross_entropy(
+                logits.reshape(-1, logits.shape[-1]),
+                batch["labels"].reshape(-1),
+                ignore_index=-100,
+                label_smoothing=smoothing,
+            )
+
+        return loss_of
+
     def scratch_loss(self, smoothing: float) -> Any:
         """The scratch model's token loss: cross-entropy over the labels, padding ignored."""
         import torch
@@ -455,6 +496,9 @@ class _Seq2SeqRun:
             self.ctx.emit(stage=STAGE, substage="setup", message=f"Building {name}")
         else:
             name = f"{self.family.display} {self.direction} (fp32) + LoRA rank {config.rank}"
+            name += f" on {', '.join(config.target_modules)}"
+            if config.init_from:
+                name += f", continuing {config.init_from}"
             self.ctx.emit(stage=STAGE, substage="setup", message=f"Loading {name}")
         self.attach_lineage()
         with gpu_lease(self.run.engine, holder=f"{self.ctx.job_id}/{STAGE}", wait_s=60):
@@ -501,9 +545,12 @@ class _Seq2SeqRun:
                     r=config.rank,
                     lora_alpha=config.alpha,
                     lora_dropout=config.dropout,
-                    target_modules=list(self.family.target_modules),
+                    target_modules=modules_for(self.family, config.target_modules),
                 )
-                return _Loaded(get_peft_model(model, lora), info)
+                peft_model = get_peft_model(model, lora)
+                if self.parent_folder is not None:
+                    self.load_parent(peft_model, self.parent_folder)
+                return _Loaded(peft_model, info)
 
             advice = SCRATCH_OOM_ADVICE if self.scratch else OOM_ADVICE
             try:
@@ -531,10 +578,17 @@ class _Seq2SeqRun:
         config = self.config
         trainable = [p for p in model.parameters() if p.requires_grad]
         trainable_parameters = sum(p.numel() for p in trainable)
-        if self.scratch:  # rule 29, as S-17b: AdamW (0.9, 0.98) with PyTorch's weight decay
-            optimizer = torch.optim.AdamW(trainable, lr=config.learning_rate, betas=(0.9, 0.98))
+        if self.scratch:  # rule 29, as S-17b: AdamW (0.9, 0.98)
+            optimizer = torch.optim.AdamW(
+                trainable,
+                lr=config.learning_rate,
+                betas=(0.9, 0.98),
+                weight_decay=config.weight_decay,
+            )
         else:
-            optimizer = torch.optim.AdamW(trainable, lr=config.learning_rate, weight_decay=0.0)
+            optimizer = torch.optim.AdamW(
+                trainable, lr=config.learning_rate, weight_decay=config.weight_decay
+            )
         opened = _Opened(model, optimizer)
 
         def load_weights(m: Any, state: dict[str, Any]) -> None:
@@ -571,6 +625,16 @@ class _Seq2SeqRun:
                 message=f"Validation loss of the base: {base_val:.4f} ({len(validation)} pairs)",
                 metrics={"base_val_loss": round(base_val, 6)},
             )
+            if config.init_from:  # RUN-1.10.AC4: where the continued adapter starts
+                start_val = self.validation_loss(model, validation)
+                history[0]["start_val_loss"] = round(start_val, 6)
+                self.ctx.emit(
+                    stage=STAGE,
+                    substage="validate",
+                    message=f"Validation loss of {config.init_from}, the adapter it continues: "
+                    f"{start_val:.4f}",
+                    metrics={"start_val_loss": round(start_val, 6)},
+                )
         # From scratch there is no base to measure: a random model's loss is about ln(vocab).
         base_val = float(history[0]["val_loss"]) if history and history[0].get("base") else None
         if (
@@ -619,18 +683,25 @@ class _Seq2SeqRun:
                 s,
                 learning_rate=config.learning_rate,
                 warmup_steps=config.warmup_steps,
-                cosine_total=total if self.scratch else None,
+                schedule=config.schedule,
+                total=total,
             )
 
-        loss_of = self.scratch_loss(config.label_smoothing) if self.scratch else None
+        if self.scratch:
+            loss_of = self.scratch_loss(config.label_smoothing)
+        elif config.label_smoothing > 0:  # 0: the model's own loss, as before Addendum C
+            loss_of = self.lora_loss(config.label_smoothing)
+        else:
+            loss_of = None
 
         every = [config.validate_every_steps, config.checkpoint_every_steps]
         while step < total:
-            end = next_boundary(step, total, 1, every)
+            end = next_boundary(step, total, config.accumulate, every)
             done = train_seq2seq_lora_steps(
                 model, optimizer, batch_of, step, end,
                 rows=len(train), batch_size=config.batch_size, seed=config.seed,
                 lr_at=rate, loss_of=loss_of, on_step=on_step, should_stop=self.ctx.should_stop,
+                accumulate=config.accumulate, total=total, clip_norm=config.grad_clip,
             )  # fmt: skip
             step = done.next_step
             request = self.ctx.stop_request() if done.stopped else None
@@ -673,6 +744,8 @@ class _Seq2SeqRun:
         }
         if base_val is not None:
             metrics["base_val_loss"] = round(base_val, 6)
+        if history and history[0].get("start_val_loss") is not None:
+            metrics["start_val_loss"] = float(history[0]["start_val_loss"])
         version_id = self.register(model, history, metrics)
         freed = self.remove_checkpoints()
         if self.scratch:

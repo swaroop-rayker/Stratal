@@ -16,6 +16,7 @@ filled in when the request leaves them out.
 """
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
@@ -36,8 +37,13 @@ SCRATCH_DEFAULTS: dict[str, Any] = {
     "warmup_steps": 400,
     "epochs": 5,
     "dropout": 0.1,
+    "label_smoothing": 0.1,
+    "schedule": "cosine",
+    "weight_decay": 0.01,
 }
-"""Rule 29's settings where they differ from the LoRA's; used when the request leaves them out."""
+"""Rule 29's settings where they differ from the LoRA's; used when the request leaves them out.
+``weight_decay`` 0.01 is PyTorch's AdamW default, which the scratch run had before it was a
+field (ADR-0028 As built)."""
 LORA_MAX_EPOCHS = 10
 SCRATCH_ARCHITECTURE = "TinySeq2Seq"
 SCRATCH_NAME = "Seq2seq from scratch"
@@ -46,22 +52,64 @@ MAX_POSITIONS = 512
 """``tiny.MAX_POSITIONS``, here without PyTorch."""
 
 
+TargetGroup = Literal["self_attn", "cross_attn", "feed_forward"]
+DEFAULT_TARGETS: tuple[TargetGroup, ...] = ("self_attn", "cross_attn")
+"""Addendum C10: every attention, self and cross, as before it was a field."""
+
+
 @dataclass(frozen=True)
 class Family:
     name: str
     role: str
     """The allow-list role of the bases it adapts."""
     target_modules: tuple[str, ...]
-    """The modules LoRA wraps: every attention's projections, self and cross."""
+    """The modules LoRA wraps by default: every attention's projections, self and cross."""
     display: str
+    groups: dict[str, tuple[str, ...]]
+    """Addendum C11: each target group's module names, as PEFT matches them (a name, or the
+    end of one after a dot)."""
 
 
+_PROJECTIONS = ("q_proj", "k_proj", "v_proj", "out_proj")
 FAMILIES: dict[str, Family] = {
     "marian": Family(
-        "marian", "translator", ("q_proj", "k_proj", "v_proj", "out_proj"), "MarianMT"
+        "marian",
+        "translator",
+        _PROJECTIONS,
+        "MarianMT",
+        {
+            "self_attn": tuple(f"self_attn.{m}" for m in _PROJECTIONS),
+            "cross_attn": tuple(f"encoder_attn.{m}" for m in _PROJECTIONS),
+            "feed_forward": ("fc1", "fc2"),
+        },
     ),
 }
 """Rule 17: one row per family; MarianMT first (K1: M16 extends it)."""
+
+
+def modules_for(family: Family, groups: Sequence[str]) -> list[str]:
+    """The module names LoRA wraps for the chosen target groups (Addendum C10, C11)."""
+    return [name for group in groups for name in family.groups[group]]
+
+
+def lora_parameters(
+    groups: Sequence[str],
+    *,
+    rank: int,
+    width: int,
+    feed_forward: int,
+    encoder_layers: int,
+    decoder_layers: int,
+) -> int:
+    """A Marian LoRA's trainable parameters: rank × (in + out) for each wrapped matrix.
+    Self-attention is in both stacks, cross-attention in the decoder, ``fc1`` and ``fc2``
+    in both."""
+    per = {
+        "self_attn": 4 * 2 * width * (encoder_layers + decoder_layers),
+        "cross_attn": 4 * 2 * width * decoder_layers,
+        "feed_forward": 2 * (width + feed_forward) * (encoder_layers + decoder_layers),
+    }
+    return rank * sum(per[g] for g in groups)
 
 
 def family_of(role: str) -> Family | None:
@@ -69,9 +117,10 @@ def family_of(role: str) -> Family | None:
 
 
 class Seq2SeqConfig(BaseModel):
-    """Settings for a seq2seq run (rule 18). Every field is stored with the run (NFR-4).
-    Fixed, not fields: LoRA on every attention projection, fp32, AdamW without weight decay,
-    gradient clipping at 1.0, a constant rate after the warm-up."""
+    """Settings for a seq2seq run (rule 18; Addendum C10). Every field is stored with the run
+    (NFR-4). Fixed, not fields: fp32 weights, AdamW (betas 0.9 and 0.98 from scratch).
+    Each field added by Addendum C defaults to what the run did before, so a run with
+    defaults trains as it did."""
 
     model_config = ConfigDict(
         extra="forbid",
@@ -88,17 +137,18 @@ class Seq2SeqConfig(BaseModel):
         description="lora: an adapter on the pulled MarianMT base. scratch: a small "
         "Transformer from random weights with the base's tokenizer (EVAL-1.4).",
     )
-    rank: Literal[4, 8, 16, 32] = Field(
-        default=16, description="LoRA rank (S-17: 16). Not used from scratch."
-    )
-    alpha: int = Field(
-        default=16, ge=1, le=128, description="LoRA's scale is alpha / rank. Not used from scratch."
+    rank: int = Field(default=16, ge=1, le=64, description="LoRA rank (S-17: 16).")
+    alpha: int = Field(default=16, ge=1, le=256, description="LoRA's scale is alpha / rank.")
+    target_modules: list[TargetGroup] = Field(
+        default_factory=lambda: list(DEFAULT_TARGETS),
+        min_length=1,
+        description="Where LoRA goes: self-attention, cross-attention, the feed-forward layers.",
     )
     layers: int = Field(default=4, ge=1, le=8, description="Layers each side (from scratch).")
     width: Literal[128, 256, 512] = Field(default=256, description="Model width (from scratch).")
     heads: int = Field(default=4, ge=1, le=16, description="Must divide the width (from scratch).")
     label_smoothing: float = Field(
-        default=0.1, ge=0.0, le=0.3, description="The training loss's smoothing (from scratch)."
+        default=0.0, ge=0.0, le=0.3, description="The training loss's smoothing; 0 is none."
     )
     dropout: float = Field(
         default=0.0,
@@ -114,6 +164,14 @@ class Seq2SeqConfig(BaseModel):
     )
     warmup_steps: int = Field(
         default=100, ge=0, le=10_000, description="Steps of linear warm-up from zero."
+    )
+    schedule: Literal["constant", "linear", "cosine"] = Field(
+        default="constant", description="After the warm-up: constant, or down to zero."
+    )
+    weight_decay: float = Field(default=0.0, ge=0.0, le=0.1, description="AdamW's weight decay.")
+    accumulate: int = Field(default=1, ge=1, le=64, description="Batches per optimizer update.")
+    grad_clip: float = Field(
+        default=1.0, ge=0.0, le=10.0, description="Gradient norm clip; 0 turns it off."
     )
     batch_size: int = Field(
         default=16,
@@ -140,6 +198,11 @@ class Seq2SeqConfig(BaseModel):
     seed: int | None = Field(
         default=None, ge=0, le=2**31 - 1, description="Drawn and stored when left out."
     )
+    init_from: str | None = Field(
+        default=None,
+        description="An adapter version trained here to continue (RUN-1.10.AC4); none starts "
+        "from the downloaded base.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -158,6 +221,20 @@ class Seq2SeqConfig(BaseModel):
         if info.data.get("method") == "scratch" and width is not None and width % heads:
             raise ValueError(f"{heads} heads do not divide the width, {width}.")
         return heads
+
+    @field_validator("target_modules")
+    @classmethod
+    def _targets_once(cls, groups: list[str]) -> list[str]:
+        if len(set(groups)) != len(groups):
+            raise ValueError("Each target group once.")
+        return groups
+
+    @field_validator("init_from")
+    @classmethod
+    def _no_adapter_from_scratch(cls, init_from: str | None, info: ValidationInfo) -> str | None:
+        if init_from is not None and info.data.get("method") == "scratch":
+            raise ValueError("A model from scratch has no adapter to continue.")
+        return init_from
 
     @field_validator("epochs")
     @classmethod
@@ -187,16 +264,26 @@ def steps_for(train_rows: int, batch_size: int, epochs: int) -> int:
 
 
 def lr_at(
-    step: int, *, learning_rate: float, warmup_steps: int, cosine_total: int | None = None
+    step: int,
+    *,
+    learning_rate: float,
+    warmup_steps: int,
+    cosine_total: int | None = None,
+    schedule: str = "constant",
+    total: int | None = None,
 ) -> float:
-    """Rule 18: linear warm-up from zero over ``warmup_steps``, then constant. With
-    ``cosine_total`` (rule 29, from scratch): after the warm-up the rate falls along a half
-    cosine to zero at step ``cosine_total``."""
+    """Rule 18: linear warm-up from zero over ``warmup_steps``, then constant. ``schedule``
+    ``cosine`` (rule 29) or ``linear`` (Addendum C10) then falls to zero at step ``total``;
+    ``cosine_total`` is the cosine's ``total``, as rule 29 first wrote it."""
+    if cosine_total is not None:
+        schedule, total = "cosine", cosine_total
     if step < warmup_steps:
         return learning_rate * (step + 1) / warmup_steps
-    if cosine_total is None or cosine_total <= warmup_steps:
+    if schedule == "constant" or total is None or total <= warmup_steps:
         return learning_rate
-    done = min(1.0, (step - warmup_steps) / (cosine_total - warmup_steps))
+    done = min(1.0, (step - warmup_steps) / (total - warmup_steps))
+    if schedule == "linear":
+        return learning_rate * (1.0 - done)
     return learning_rate * 0.5 * (1.0 + math.cos(math.pi * done))
 
 
