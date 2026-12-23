@@ -87,7 +87,7 @@ export function axisOf(low: number, high: number): { from: number; to: number; t
   const a = Math.min(0, low);
   const b = Math.max(0, high);
   const span = Math.max(b - a, 0.001);
-  const step = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1].find((s) => span / s <= 5) ?? 1;
+  const step = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10].find((s) => span / s <= 5) ?? 20;
   const from = Math.floor(a / step - (a < 0 ? 0 : 0.5)) * step;
   const to = Math.ceil(b / step + (b > 0 ? 0 : 0.5)) * step;
   const ticks: number[] = [];

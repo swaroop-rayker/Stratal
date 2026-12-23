@@ -3,6 +3,8 @@
 // direction, LoRA on every attention), so the page is Seq2SeqConfig's form, the split, and the
 // estimate from POST /jobs/validate: steps, VRAM and the time at S-17's measured step. There is
 // no *Where to train*: seq2seq runs are local only in M15. ?from=job_… prefills a run's settings.
+// ?kind=scratch (EVAL-1.4, frame D's second half): the same page for a small Transformer from
+// random weights, its size chosen in the Model card with the parameter count live.
 import type { RJSFSchema } from "@rjsf/utils";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -28,6 +30,10 @@ type Estimate = Schemas["Seq2SeqEstimateView"];
 /** Seq2SeqConfig's fields in the form's order (frame D); the rest go in Advanced. */
 export const SEQ_MAIN = ["rank", "alpha", "epochs", "learning_rate", "batch_size", "max_tokens", "seed"];
 export const SEQ_ADVANCED = ["dropout", "warmup_steps", "validate_every_steps", "checkpoint_every_steps", "checkpoint_every_s"];
+/** From scratch: the Model card's fields, then the Training card's (frame D). */
+export const SCRATCH_MODEL = ["layers", "width", "heads", "epochs"];
+export const SCRATCH_MAIN = ["learning_rate", "batch_size", "max_tokens", "seed"];
+export const SCRATCH_ADVANCED = ["dropout", "label_smoothing", "warmup_steps", "validate_every_steps", "checkpoint_every_steps", "checkpoint_every_s"];
 const CONTEXT_BYTES = 0.52 * 2 ** 30;
 const GB = 2 ** 30;
 
@@ -44,12 +50,22 @@ function pick(schema: RJSFSchema, names: string[]): RJSFSchema {
   return { type: "object", properties };
 }
 
-function defaults(schema: RJSFSchema): Values {
+/** The LoRA's epochs stop at its own maximum; the schema's is a scratch run's. */
+function forMethod(schema: RJSFSchema, scratch: boolean): RJSFSchema {
+  const most = (schema as { lora_max_epochs?: number }).lora_max_epochs;
+  const epochs = schema.properties?.epochs;
+  if (scratch || most === undefined || typeof epochs !== "object") return schema;
+  return { ...schema, properties: { ...schema.properties, epochs: { ...epochs, maximum: most } } };
+}
+
+function defaults(schema: RJSFSchema, names: string[], scratch: boolean): Values {
   const out: Values = {};
-  for (const name of [...SEQ_MAIN, ...SEQ_ADVANCED]) {
+  const own = scratch ? (schema as { scratch_defaults?: Values }).scratch_defaults ?? {} : {};
+  for (const name of names) {
     const prop = schema.properties?.[name];
     const value = typeof prop === "object" ? prop.default : undefined;
     if (value !== undefined && value !== null) out[name] = value;
+    if (own[name] !== undefined) out[name] = own[name];
   }
   return out;
 }
@@ -57,7 +73,8 @@ function defaults(schema: RJSFSchema): Values {
 function summary(v: Values): string {
   const n = (k: string) => (typeof v[k] === "number" ? (v[k]).toLocaleString("en-US") : "—");
   const minutes = typeof v.checkpoint_every_s === "number" ? Math.round(v.checkpoint_every_s / 60) : 5;
-  return `dropout ${n("dropout")} · warm-up ${n("warmup_steps")} · validate every ${n("validate_every_steps")} steps · checkpoint every ${n("checkpoint_every_steps")} steps or ${String(minutes)} min`;
+  const smoothing = v.label_smoothing === undefined ? "" : ` · label smoothing ${n("label_smoothing")}`;
+  return `dropout ${n("dropout")}${smoothing} · warm-up ${n("warmup_steps")} · validate every ${n("validate_every_steps")} steps · checkpoint every ${n("checkpoint_every_steps")} steps or ${String(minutes)} min`;
 }
 
 function errorsOf(error: unknown): Record<string, string> {
@@ -72,6 +89,8 @@ function errorsOf(error: unknown): Record<string, string> {
 }
 
 const params = (n: number): string => (n >= 100_000 ? `${(n / 1e6).toFixed(2)} M` : count(n));
+
+const millions = (n: number): string => `${(n / 1e6).toFixed(1)} M`;
 
 export function Seq2SeqRunScreen() {
   const navigate = useNavigate();
@@ -94,20 +113,26 @@ export function Seq2SeqRunScreen() {
   const [failure, setFailure] = useState<unknown>(null);
   const [starting, setStarting] = useState(false);
 
-  useCrumbs([{ label: "Models", to: "/models" }, { label: "New translation fine-tune" }]);
+  const jobConfig = job.data?.stages.find((s) => s.name === "seq2seq")?.config;
+  const scratch = search.get("kind") === "scratch" || (fromJob !== null && jobConfig?.method === "scratch");
+  const main = scratch ? SCRATCH_MAIN : SEQ_MAIN;
+  const more = scratch ? SCRATCH_ADVANCED : SEQ_ADVANCED;
+  const title = scratch ? "New seq2seq from scratch" : "New translation fine-tune";
+  useCrumbs([{ label: "Models", to: "/models" }, { label: title }]);
 
   const initial = useMemo(() => {
     if (!schema.data || (fromJob && !job.data)) return null;
-    const config = job.data?.stages.find((s) => s.name === "seq2seq")?.config ?? {};
-    const kept = Object.fromEntries(Object.entries(config).filter(([k]) => SEQ_MAIN.includes(k) || SEQ_ADVANCED.includes(k)));
-    const out: Values = { ...defaults(schema.data), ...kept };
+    const names = scratch ? [...SCRATCH_MODEL, ...SCRATCH_MAIN, ...SCRATCH_ADVANCED] : [...SEQ_MAIN, ...SEQ_ADVANCED];
+    const kept = Object.fromEntries(Object.entries(jobConfig ?? {}).filter(([k]) => names.includes(k)));
+    const out: Values = { ...defaults(schema.data, names, scratch), ...kept, method: scratch ? "scratch" : "lora" };
     // An out-of-memory run's restart: the setting its error suggested (as SCR-04's for a LoRA).
     for (const field of ["batch_size", "max_tokens"]) {
       const over = search.get(field);
       if (over !== null && Number.isFinite(Number(over))) out[field] = Number(over);
     }
     return out;
-  }, [schema.data, fromJob, job.data, search]);
+  }, [schema.data, fromJob, job.data, jobConfig, scratch, search]);
+  const form = schema.data ? forMethod(schema.data, scratch) : null;
   const values = edits ?? initial;
   const body = useDebounced(values ? JSON.stringify(values) : null, 250);
   const estimate = useQuery({
@@ -144,7 +169,7 @@ export function Seq2SeqRunScreen() {
       const fields = errorsOf(error);
       setServerErrors(fields);
       if (Object.keys(fields).length === 0) setFailure(error);
-      if (Object.keys(fields).some((f) => SEQ_ADVANCED.includes(f))) setAdvanced(true);
+      if (Object.keys(fields).some((f) => more.includes(f))) setAdvanced(true);
       window.setTimeout(() => document.querySelector<HTMLElement>(".scr09 .field.error input, .scr09 [aria-invalid=true]")?.focus(), 0);
     }
   }
@@ -173,11 +198,11 @@ export function Seq2SeqRunScreen() {
   if (!version || notPairs) {
     return (
       <div className="scr09">
-        <div className="phead"><h1>New translation fine-tune</h1></div>
+        <div className="phead"><h1>{title}</h1></div>
         <div className="state">
           <Icon name="translate" />
           <b>{version ? "This version is not a split of parallel text." : "Choose a parallel-text split first."}</b>
-          <p>A translation fine-tune trains on a split of sentence pairs (DATA-5.4).</p>
+          <p>{scratch ? "A translation model" : "A translation fine-tune"} trains on a split of sentence pairs (DATA-5.4).</p>
           <Button variant="primary" size="sm" onClick={() => { setChanging(true); }}>Choose…</Button>
         </div>
         {drawer}
@@ -191,7 +216,7 @@ export function Seq2SeqRunScreen() {
   const cap = card * capFraction;
   const total = found ? found.vram_estimate_mb * 2 ** 20 : 0;
   const lora = found ? found.trainable_parameters * 16 : 0; // weights, gradients and AdamW's two moments, fp32
-  const model = found ? Math.max(0, Math.min(0.3 * GB, total - lora - CONTEXT_BYTES)) : 0;
+  const model = found && !scratch ? Math.max(0, Math.min(0.3 * GB, total - lora - CONTEXT_BYTES)) : 0;
   const activations = Math.max(0, total - model - lora - CONTEXT_BYTES);
   const pct = (n: number) => `${String(Math.min(100, (100 * n) / card))}%`;
   const languages = versionInfo.data?.languages;
@@ -199,8 +224,10 @@ export function Seq2SeqRunScreen() {
   return (
     <div className="scr09">
       <div className="phead">
-        <h1>New translation fine-tune</h1>
-        <span className="sub">A LoRA adapter for MarianMT, learnt from a parallel-text split; it registers an adapter version when it completes (TRANS-1.2, REG-1.3)</span>
+        <h1>{title}</h1>
+        <span className="sub">{scratch
+          ? "A small translation Transformer from random weights, to compare with MarianMT on the same split; it is not offered in chat (EVAL-1.4)"
+          : "A LoRA adapter for MarianMT, learnt from a parallel-text split; it registers an adapter version when it completes (TRANS-1.2, REG-1.3)"}</span>
       </div>
       {fromJob && job.data ? (
         <div className="callout info"><Icon name="info" /><span>Prefilled from <span className="mono">{fromJob}</span>: the same settings{["batch_size", "max_tokens"].some((f) => search.get(f)) ? ", with the one its out-of-memory error suggested" : ""}.</span></div>
@@ -212,21 +239,36 @@ export function Seq2SeqRunScreen() {
         <div className="cards">
           <section className="card">
             <header>
-              <h2>Model</h2><span className="req">TRANS-1.2 · ADR-0028</span>
-              <span className="kindtag" aria-label="Model kind: Translation LoRA"><Icon name="translate" />Translation LoRA</span>
+              <h2>Model</h2><span className="req">{scratch ? "EVAL-1.4" : "TRANS-1.2"} · ADR-0028</span>
+              {scratch
+                ? <span className="kindtag" aria-label="Model kind: Seq2seq from scratch"><Icon name="cube" />Seq2seq from scratch</span>
+                : <span className="kindtag" aria-label="Model kind: Translation LoRA"><Icon name="translate" />Translation LoRA</span>}
               <Button size="sm" variant="ghost" onClick={() => { setChanging(true); }}>Change…</Button>
             </header>
-            <div className="b">
+            {scratch ? (
+              <div className="b">
+                {form && values ? (
+                  <div className="fgrid">
+                    <SchemaForm schema={pick(form, SCRATCH_MODEL)} values={values} serverErrors={errors} onChange={(next) => { setEdits({ ...values, ...next }); }} />
+                  </div>
+                ) : <Skeleton width={480} height={80} />}
+                <div className="facts" aria-live="polite">
+                  <span><b>{found ? millions(found.trainable_parameters) : "—"} parameters</b>{found?.embedding_parameters ? `, ${millions(found.embedding_parameters)} of them the embedding` : ""}</span>
+                  <span>Tokenizer: <span className="mono">{found?.base ?? "…"}</span>’s{found?.vocab ? `, ${count(found.vocab)} tokens` : ""}</span>
+                  <span>tied embeddings · pre-norm · from random weights</span>
+                </div>
+              </div>
+            ) : <div className="b">
               <div className="facts">
                 <span><b>MarianMT {found?.base ?? "…"}</b> {found ? <Badge>{found.base_revision.slice(0, 7)}</Badge> : null}</span>
                 <span>LoRA on every attention (self and cross)</span>
                 <span>fp32 · AdamW</span>
                 <span><b>{found ? params(found.trainable_parameters) : "—"}</b> trainable at rank {rank}</span>
               </div>
-            </div>
+            </div>}
           </section>
           <section className="card">
-            <header><h2>Data</h2><span className="req">TRANS-1.2 · DATA-5.4</span></header>
+            <header><h2>Data</h2><span className="req">{scratch ? "EVAL-1.4" : "TRANS-1.2"} · DATA-5.4</span></header>
             <div className="b">
               <div className="facts">
                 <span className="mono" style={{ color: "var(--text-primary)" }}>{versionInfo.data?.dataset ?? "…"} · {version}</span>
@@ -239,14 +281,14 @@ export function Seq2SeqRunScreen() {
           </section>
           <section className="card">
             <header>
-              <h2>Training</h2><span className="req">TRANS-1.2 · UI-2.3</span><span className="spacer" />
+              <h2>Training</h2><span className="req">{scratch ? "EVAL-1.4" : "TRANS-1.2"} · UI-2.3</span><span className="spacer" />
               <span className="note">form from <span className="mono">GET /config/schemas/seq2seq</span></span>
             </header>
             <div className="b">
-              {schema.data && values ? (
+              {form && values ? (
                 <>
                   <div className="fgrid">
-                    <SchemaForm schema={pick(schema.data, SEQ_MAIN)} values={values} serverErrors={errors} placeholders={{ seed: "drawn" }} onChange={(next) => { setEdits({ ...values, ...next }); }} />
+                    <SchemaForm schema={pick(form, main)} values={values} serverErrors={errors} placeholders={{ seed: "drawn" }} onChange={(next) => { setEdits({ ...values, ...next }); }} />
                   </div>
                   <div className="lora-fold">
                     <Button size="sm" variant="ghost" aria-expanded={advanced} onClick={() => { setAdvanced((a) => !a); }}>
@@ -256,7 +298,7 @@ export function Seq2SeqRunScreen() {
                   </div>
                   {advanced ? (
                     <div className="fgrid">
-                      <SchemaForm schema={pick(schema.data, SEQ_ADVANCED)} values={values} serverErrors={errors} onChange={(next) => { setEdits({ ...values, ...next }); }} />
+                      <SchemaForm schema={pick(form, more)} values={values} serverErrors={errors} onChange={(next) => { setEdits({ ...values, ...next }); }} />
                     </div>
                   ) : null}
                 </>
@@ -265,7 +307,7 @@ export function Seq2SeqRunScreen() {
           </section>
         </div>
         <aside className="card check" aria-label="Estimate">
-          <header><h2>Estimate</h2><span className="req">NFR-1 · TRANS-1.2</span></header>
+          <header><h2>Estimate</h2><span className="req">NFR-1 · {scratch ? "EVAL-1.4" : "TRANS-1.2"}</span></header>
           <div className="b">
             {estimate.isError && refusal === null && Object.keys(estimateErrors).length === 0 ? (
               <ErrorState error={estimate.error} title="The estimate could not be made" onRetry={() => void estimate.refetch()} />
@@ -281,14 +323,20 @@ export function Seq2SeqRunScreen() {
                   <div className="vscale"><span>0</span><span style={{ marginLeft: "auto", marginRight: "9%" }}>cap {bytes(cap)}</span><span>{bytes(card)}</span></div>
                 </div>
                 <div className="kv2">
-                  <span>MarianMT, fp32</span><span>{bytes(model)}</span>
-                  <span>LoRA and AdamW, {params(found.trainable_parameters)} trainable</span><span>{bytes(lora)}</span>
+                  {scratch ? (
+                    <><span>Model and AdamW</span><span>{bytes(lora)}</span></>
+                  ) : (
+                    <>
+                      <span>MarianMT, fp32</span><span>{bytes(model)}</span>
+                      <span>LoRA and AdamW, {params(found.trainable_parameters)} trainable</span><span>{bytes(lora)}</span>
+                    </>
+                  )}
                   <span>Activations and logits × {text(values?.batch_size, "16")} × {text(values?.max_tokens, "128")}</span><span>{bytes(activations)}</span>
                   <span>CUDA context</span><span>{bytes(CONTEXT_BYTES)}</span>
                   <span className="tot">Total</span><span className="tot">{bytes(total)}</span>
                 </div>
                 {total <= cap ? (
-                  <div className="callout ok" role="status"><Icon name="check" /><span>Fits under the cap. S-17 measured 2.5 GB allocated at batch 16.</span></div>
+                  <div className="callout ok" role="status"><Icon name="check" /><span>Fits under the cap.{scratch ? "" : " S-17 measured 2.5 GB allocated at batch 16."}</span></div>
                 ) : (
                   <div className="callout warn" role="status"><Icon name="alert" /><span><b>Over the {bytes(cap)} cap by the estimate.</b> If it runs out of memory, it stops cleanly and suggests batch 8.</span></div>
                 )}
@@ -297,7 +345,7 @@ export function Seq2SeqRunScreen() {
                 ) : null}
                 <div className="plan">
                   Will run <b>{count(found.steps)} steps</b> ({text(values?.epochs, "1")} {values?.epochs === 1 ? "epoch" : "epochs"}) on the <b>GPU queue</b> at about <b>{found.step_seconds.toFixed(3)} s a step</b>: about <b>{duration(found.seconds)}</b>.{" "}
-                  A translation report (base against this adapter on the {count(Math.min(found.test_rows, 3000))} test pairs) is queued when it ends: about <b>{duration(found.report_seconds)}</b>.
+                  A translation report ({scratch ? "MarianMT, the split’s newest fine-tune if there is one, and this model" : "base against this adapter"} on the {count(Math.min(found.test_rows, 3000))} test pairs) is queued when it ends: about <b>{duration(found.report_seconds)}</b>.
                 </div>
               </>
             ) : refusal ? (

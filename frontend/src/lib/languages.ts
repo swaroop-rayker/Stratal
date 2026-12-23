@@ -18,7 +18,7 @@ export function pairText(languages: { source: string; target: string } | null | 
   return languages ? `${languages.source} → ${languages.target}` : null;
 }
 
-/** A pair's place in its source file, from its row key: "test #43", "train #512,966". */
+/** A pair's place in its source file, from its row key: "test #43", "train #51,966". */
 export function rowLabel(rowKey: string): string {
   const [file = "", number = ""] = rowKey.split("#");
   const head = (file.split("/").pop() ?? "").split(/[-_.]/)[0] ?? "";

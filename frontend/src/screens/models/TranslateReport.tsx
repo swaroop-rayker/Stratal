@@ -9,6 +9,7 @@ import { Link } from "react-router";
 
 import { api, call } from "../../api/client";
 import { ErrorState } from "../../components/states";
+import { Modal } from "../../components/Modal";
 import { Button, Icon, type IconName, Skeleton } from "../../components/ui";
 import { count } from "../../lib/format";
 import { scriptFont } from "../../lib/languages";
@@ -23,6 +24,8 @@ interface Interval {
 interface SystemScore {
   name: string;
   label: string;
+  /** Absent in reports made before EVAL-1.4: the base or an adapter. */
+  kind?: "base" | "adapter" | "scratch";
   version_id: string | null;
   bleu: number;
   chrf: number;
@@ -104,16 +107,87 @@ function Line({ text, against, lang }: { text: string; against: string; lang: st
   );
 }
 
+/** *Add a system…* (frame G): the other models trained on this split that can join the report. */
+function AddSystem({ versionId, inReport, open, onClose, onBuild }: {
+  versionId: string;
+  inReport: string[];
+  open: boolean;
+  onClose: () => void;
+  onBuild: (others: string[]) => void;
+}) {
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const offered = useQuery({
+    queryKey: ["model-versions", versionId, "report-systems"],
+    queryFn: () => call(() => api.GET("/api/v1/model-versions/{version_id}/report-systems", { params: { path: { version_id: versionId } } })),
+    enabled: open,
+  });
+  const items = offered.data ?? [];
+  const chosen = (picked ?? inReport).filter((id) => items.some((i) => i.version_id === id));
+  const close = () => { setPicked(null); onClose(); };
+  return (
+    <Modal
+      open={open}
+      onOpenChange={(o) => { if (!o) close(); }}
+      title="Add a system"
+      icon={<Icon name="plus" />}
+      width={520}
+      footer={
+        <>
+          <span className="spacer" />
+          <Button size="sm" variant="ghost" onClick={close}>Cancel</Button>
+          <Button size="sm" variant="primary" disabled={chosen.length === 0} onClick={() => { onBuild(chosen); close(); }}>Build the report</Button>
+        </>
+      }
+    >
+      {offered.isPending ? <Skeleton width={420} height={60} /> : offered.isError ? (
+        <ErrorState error={offered.error} title="The models could not be listed" onRetry={() => void offered.refetch()} />
+      ) : items.length === 0 ? (
+        <p>No other translation model trained on this split has its weights. Train a fine-tune or a model from scratch on it first.</p>
+      ) : (
+        <fieldset className="m15-add">
+          <legend>Compared with the base and this model, on the same test pairs. At most two.</legend>
+          {items.map((i) => (
+            <label key={i.version_id}>
+              <input
+                className="cb"
+                type="checkbox"
+                checked={chosen.includes(i.version_id)}
+                disabled={!chosen.includes(i.version_id) && chosen.length >= 2}
+                onChange={(e) => { setPicked(e.target.checked ? [...chosen, i.version_id] : chosen.filter((c) => c !== i.version_id)); }}
+              />
+              <span className="mono">{i.version_id}</span> {i.label}
+            </label>
+          ))}
+        </fieldset>
+      )}
+    </Modal>
+  );
+}
+
+const kindOf = (s: SystemScore) => s.kind ?? (s.version_id === null ? "base" : "adapter");
+const WHO = { base: "Base", adapter: "LoRA", scratch: "Scratch" } as const;
+
+/** "Scratch: 1.1 BLEU · MarianMT: 10.8 · fine-tuned: 12.0." (EVAL-1.4.AC1: both shown). */
+export function reading(systems: SystemScore[]): string {
+  const best = (k: "base" | "adapter" | "scratch") => {
+    const found = systems.filter((s) => kindOf(s) === k).map((s) => s.bleu);
+    return found.length ? Math.max(...found).toFixed(1) : null;
+  };
+  const tuned = best("adapter");
+  return `Scratch: ${best("scratch") ?? "—"} BLEU · MarianMT: ${best("base") ?? "—"}${tuned ? ` · fine-tuned: ${tuned}` : ""}.`;
+}
+
 export function TranslateReport({ versionId, canBuild }: { versionId: string; canBuild: boolean }) {
   const client = useQueryClient();
   const [all, setAll] = useState(false);
+  const [adding, setAdding] = useState(false);
   const reports = useQuery({
     queryKey: ["model-versions", versionId, "reports"],
     queryFn: () => call(() => api.GET("/api/v1/model-versions/{version_id}/reports", { params: { path: { version_id: versionId } } })),
     refetchInterval: (q) => (q.state.data?.building ? 5000 : false),
   });
   const build = useMutation({
-    mutationFn: () => call(() => api.POST("/api/v1/model-versions/{version_id}/reports", { params: { path: { version_id: versionId } } })),
+    mutationFn: (others: string[]) => call(() => api.POST("/api/v1/model-versions/{version_id}/reports", { params: { path: { version_id: versionId } }, ...(others.length ? { body: { others } } : {}) })),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["model-versions", versionId, "reports"] }),
   });
 
@@ -122,12 +196,20 @@ export function TranslateReport({ versionId, canBuild }: { versionId: string; ca
   const latest = reports.data.items.find((r) => r.kind === "translate_compare") ?? null;
   const building = reports.data.building ?? null;
   const body = latest ? (latest.report as unknown as TranslateBody) : null;
+  const others = body ? body.systems.flatMap((s) => (s.version_id !== null && s.version_id !== versionId ? [s.version_id] : [])) : [];
+  const withScratch = body?.systems.some((s) => kindOf(s) === "scratch") ?? false;
   const header = (
     <header>
       <h3>Translation report</h3>
       {latest && body ? <span className="sub">{count(body.pairs)} test pairs · sacreBLEU · report {latest.id}</span> : null}
       <span className="spacer" style={{ flex: 1 }} />
-      {latest && canBuild && !building ? <Button size="sm" disabled={build.isPending} onClick={() => { build.mutate(); }}><Icon name="refresh" />Rebuild</Button> : null}
+      {latest && canBuild && !building ? (
+        <>
+          <Button size="sm" disabled={build.isPending} onClick={() => { setAdding(true); }}><Icon name="plus" />Add a system…</Button>
+          <Button size="sm" disabled={build.isPending} onClick={() => { build.mutate(others); }}><Icon name="refresh" />Rebuild</Button>
+          <AddSystem versionId={versionId} inReport={others} open={adding} onClose={() => { setAdding(false); }} onBuild={(ids) => { build.mutate(ids); }} />
+        </>
+      ) : null}
     </header>
   );
   if (building) {
@@ -150,9 +232,9 @@ export function TranslateReport({ versionId, canBuild }: { versionId: string; ca
         <div className="state">
           <Icon name="report" />
           <b>No translation report yet.</b>
-          <p>Translates the split’s test pairs with the base and with this adapter, and scores them with sacreBLEU: about 2 min on the GPU.</p>
+          <p>Translates the split’s test pairs with the base and with this model, and scores them with sacreBLEU: about 2 min on the GPU.</p>
           {build.isError ? <ErrorState error={build.error} title="The report could not be started" /> : null}
-          <Button size="sm" variant="primary" disabled={!canBuild || build.isPending} onClick={() => { build.mutate(); }}><Icon name="report" />Build</Button>
+          <Button size="sm" variant="primary" disabled={!canBuild || build.isPending} onClick={() => { build.mutate([]); }}><Icon name="report" />Build</Button>
         </div>
       </section>
     );
@@ -168,6 +250,7 @@ export function TranslateReport({ versionId, canBuild }: { versionId: string; ca
     <section className="ir scr06" aria-label="Translation report">
       {header}
       {build.isError ? <ErrorState error={build.error} title="The report could not be started" /> : null}
+      {withScratch ? <h4 className="m15-h4">Scratch against pretrained</h4> : null}
       <table className="m15-sys">
         <thead><tr><th>System</th><th style={{ textAlign: "right" }}>BLEU</th><th style={{ textAlign: "right" }}>chrF</th><th style={{ textAlign: "right" }}>BLEU vs base</th><th>Verdict</th></tr></thead>
         <tbody>
@@ -175,7 +258,7 @@ export function TranslateReport({ versionId, canBuild }: { versionId: string; ca
             const say = s.bleu_vs_base ? SAY[s.bleu_vs_base.verdict] : null;
             return (
               <tr key={s.name}>
-                <td className={s.version_id ? "mono" : undefined}>{s.version_id ? `${s.version_id} · LoRA` : <>{body.base} <span className="vbase">Base</span></>}</td>
+                <td className={s.version_id ? "mono" : undefined}>{s.version_id ? `${s.version_id} · ${kindOf(s) === "scratch" ? "from scratch" : "LoRA"}` : <>{body.base} <span className="vbase">Base</span></>}</td>
                 <td className="r"><b>{s.bleu.toFixed(2)}</b></td>
                 <td className="r"><b>{s.chrf.toFixed(1)}</b></td>
                 <td className="r">{s.bleu_vs_base ? <>{signed(s.bleu_vs_base.difference)} <span style={{ color: "var(--text-muted)" }}>({signed(s.bleu_vs_base.low)} to {signed(s.bleu_vs_base.high)})</span></> : "—"}</td>
@@ -185,6 +268,7 @@ export function TranslateReport({ versionId, canBuild }: { versionId: string; ca
           })}
         </tbody>
       </table>
+      {withScratch ? <p className="ptext">{reading(body.systems)} The same training pairs; pretraining is the difference.</p> : null}
       <p className="ptext mono" style={{ fontSize: "var(--fs-11)" }}>{body.bleu_signature}</p>
       {interval && axis ? (
         <div>
@@ -195,7 +279,7 @@ export function TranslateReport({ versionId, canBuild }: { versionId: string; ca
             <span className="pt" style={{ left: at(interval.difference) }} />
           </div>
           <div className="rf-ax" aria-hidden="true">{axis.ticks.map((t) => <span key={t}>{Math.abs(t) < 1e-9 ? "0" : signed(t, 1)}</span>)}</div>
-          <p className="ptext">BLEU, LoRA minus base. The bar is the 95 % interval from 1,000 paired resamples, the mark its middle, the dashed line no difference.</p>
+          <p className="ptext">BLEU, {newest && kindOf(newest) === "scratch" ? "from scratch" : "LoRA"} minus base. The bar is the 95 % interval from 1,000 paired resamples, the mark its middle, the dashed line no difference.</p>
         </div>
       ) : null}
       {newest ? (
@@ -209,7 +293,7 @@ export function TranslateReport({ versionId, canBuild }: { versionId: string; ca
             <div><span className="who">Source</span><span>{e.source}</span></div>
             <div><span className="who">Base</span><Line text={baseLine} against={otherLine} lang={lang} /></div>
             {body.systems.filter((s) => s.version_id !== null).map((s) => (
-              <div key={s.name}><span className="who">LoRA</span><Line text={e.outputs[s.name] ?? ""} against={baseLine} lang={lang} /></div>
+              <div key={s.name}><span className="who">{WHO[kindOf(s)]}</span><Line text={e.outputs[s.name] ?? ""} against={baseLine} lang={lang} /></div>
             ))}
             <div><span className="who">Reference</span><span className={scriptFont(lang)} lang={lang}>{e.reference}</span></div>
           </div>

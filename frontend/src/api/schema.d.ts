@@ -1174,10 +1174,34 @@ export interface paths {
         /**
          * Build Img Compare
          * @description Queue the before/after report of a trained SD 1.5 adapter (IMG-1.3): base against
-         *     LoRA on its split's test captions, scored by CLIP. ``422`` for anything but such an
-         *     adapter with its weights.
+         *     LoRA on its split's test captions, scored by CLIP. For a translation adapter or a model
+         *     from scratch, the translation report (TRANS-1.2, EVAL-1.4), with ``others`` when the body
+         *     gives them. ``422`` for anything else.
          */
         post: operations["build_img_compare_api_v1_model_versions__version_id__reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-versions/{version_id}/report-systems": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Report Systems
+         * @description The models *Add a system…* offers for a translation report on this version: trained
+         *     adapters on its base and models from scratch with that tokenizer, newest first, from the
+         *     same split only: a model from another split may have trained on these test pairs. Empty
+         *     for any other version.
+         */
+        get: operations["list_report_systems_api_v1_model_versions__version_id__report_systems_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5557,6 +5581,21 @@ export interface components {
                 [key: string]: number;
             } | null;
         };
+        /**
+         * ReportSystem
+         * @description A model that can join a translation report (TRANS-1.2, EVAL-1.4).
+         */
+        ReportSystem: {
+            /** Version Id */
+            version_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "adapter" | "scratch";
+            /** Label */
+            label: string;
+        };
         /** RequestTimings */
         RequestTimings: {
             /** Route */
@@ -6043,33 +6082,58 @@ export interface components {
         Seq2SeqConfig: {
             /**
              * Method
-             * @description lora: an adapter on the pulled MarianMT base. (A model from scratch, EVAL-1.4, comes with part 3.)
+             * @description lora: an adapter on the pulled MarianMT base. scratch: a small Transformer from random weights with the base's tokenizer (EVAL-1.4).
              * @default lora
-             * @constant
+             * @enum {string}
              */
-            method: "lora";
+            method: "lora" | "scratch";
             /**
              * Rank
-             * @description LoRA rank (S-17: 16).
+             * @description LoRA rank (S-17: 16). Not used from scratch.
              * @default 16
              * @enum {integer}
              */
             rank: 4 | 8 | 16 | 32;
             /**
              * Alpha
-             * @description LoRA's scale is alpha / rank.
+             * @description LoRA's scale is alpha / rank. Not used from scratch.
              * @default 16
              */
             alpha: number;
             /**
+             * Layers
+             * @description From scratch: layers each side · default 4.
+             * @default 4
+             */
+            layers: number;
+            /**
+             * Width
+             * @description From scratch: 128, 256 or 512.
+             * @default 256
+             * @enum {integer}
+             */
+            width: 128 | 256 | 512;
+            /**
+             * Heads
+             * @description From scratch: must divide the width.
+             * @default 4
+             */
+            heads: number;
+            /**
+             * Label Smoothing
+             * @description From scratch: the training loss's smoothing.
+             * @default 0.1
+             */
+            label_smoothing: number;
+            /**
              * Dropout
-             * @description LoRA dropout.
+             * @description LoRA dropout; the model's own from scratch (default 0.1).
              * @default 0
              */
             dropout: number;
             /**
              * Learning Rate
-             * @description AdamW's rate after the warm-up.
+             * @description AdamW's rate after the warm-up (from scratch: 7e-4, then cosine).
              * @default 0.0005
              */
             learning_rate: number;
@@ -6093,7 +6157,7 @@ export interface components {
             max_tokens: number;
             /**
              * Epochs
-             * @description Passes over the train pairs.
+             * @description Passes over the train pairs (LoRA: at most 10).
              * @default 1
              */
             epochs: number;
@@ -6123,10 +6187,17 @@ export interface components {
         };
         /**
          * Seq2SeqEstimateView
-         * @description A translation fine-tune before it starts (TRANS-1.2; SCR-09's estimate card). The step
-         *     time is S-17's on this laptop at batch 16 and 128 tokens, scaled by the batch.
+         * @description A translation fine-tune, or a model from scratch, before it starts (TRANS-1.2,
+         *     EVAL-1.4; SCR-09's estimate card). The step time is S-17's (S-17b's from scratch) on this
+         *     laptop at batch 16 and 128 tokens, scaled by the batch and the tokens.
          */
         Seq2SeqEstimateView: {
+            /**
+             * Method
+             * @default lora
+             * @enum {string}
+             */
+            method: "lora" | "scratch";
             /** Base */
             base: string;
             /** Base Revision */
@@ -6157,6 +6228,12 @@ export interface components {
             vram_estimate_mb: number;
             /** Report Seconds */
             report_seconds: number;
+            /** Vocab */
+            vocab?: number | null;
+            /** Embedding Parameters */
+            embedding_parameters?: number | null;
+            /** Model Bytes */
+            model_bytes?: number | null;
         };
         /** SessionList */
         SessionList: {
@@ -7072,6 +7149,18 @@ export interface components {
         TranslateAdapters: {
             /** Items */
             items: components["schemas"]["TranslateAdapterView"][];
+        };
+        /**
+         * TranslateCompareRequest
+         * @description ``POST /model-versions/{id}/reports`` for a translation model: the systems compared
+         *     besides the base and the version itself (*Add a system…*, ADR-0028 rule 30).
+         */
+        TranslateCompareRequest: {
+            /**
+             * Others
+             * @description Adapters on the same base, or models from scratch with its tokenizer, from GET /model-versions/{id}/report-systems.
+             */
+            others: string[];
         };
         /** TranslateLanguage */
         TranslateLanguage: {
@@ -9281,7 +9370,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["ImgCompareRequest"] | null;
+                "application/json": components["schemas"]["ImgCompareRequest"] | components["schemas"]["TranslateCompareRequest"] | null;
             };
         };
         responses: {
@@ -9292,6 +9381,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_report_systems_api_v1_model_versions__version_id__report_systems_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportSystem"][];
                 };
             };
             /** @description Validation Error */

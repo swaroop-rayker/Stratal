@@ -363,7 +363,7 @@ describe("SCR-03 for parallel text", () => {
     expect(target).toHaveAttribute("lang", "hi");
     expect(target).toHaveClass("m15-hi");
     expect(screen.getByText("test #1")).toBeInTheDocument();
-    expect(screen.getByText("train #512,966").closest("td")).toHaveTextContent("rejected script_mismatch");
+    expect(screen.getByText("train #51,966").closest("td")).toHaveTextContent("rejected script_mismatch");
     expect(screen.getAllByText("test")[0]).toHaveClass("badge");
   });
 

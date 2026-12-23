@@ -10,7 +10,7 @@ import type { StreamEvent } from "../../api/client";
 import { stubApi } from "../../test/api";
 import { FakeSource } from "../../test/eventsource";
 import { deriveLora } from "../job/LoraView";
-import { differing, TranslateReport } from "../models/TranslateReport";
+import { differing, reading, TranslateReport } from "../models/TranslateReport";
 import { RunScreen } from "./RunScreen";
 import { TrainDrawer } from "./TrainDrawer";
 
@@ -40,12 +40,26 @@ const ESTIMATE = {
     step_seconds: 0.094, seconds: 312, vram_estimate_mb: 2700, report_seconds: 120,
   },
 };
+const SCRATCH_ESTIMATE = {
+  ...ESTIMATE,
+  lineage: { id: "ml_2", name: "Seq2seq from scratch · iitb50k", joins: false },
+  seq2seq: {
+    ...ESTIMATE.seq2seq, method: "scratch", steps: 15_365, trainable_parameters: 23_364_096, embedding_parameters: 15_859_200, vocab: 61_950,
+    adapter_bytes: 0, model_bytes: 93_464_576, step_seconds: 0.066, seconds: 1100, vram_estimate_mb: 2800, report_seconds: 172,
+  },
+};
 const SCHEMA = {
   type: "object",
+  scratch_defaults: { learning_rate: 0.0007, warmup_steps: 400, epochs: 5, dropout: 0.1 },
+  lora_max_epochs: 10,
   properties: {
+    layers: { type: "integer", default: 4, minimum: 1, maximum: 8 },
+    width: { enum: [128, 256, 512], default: 256, type: "integer" },
+    heads: { type: "integer", default: 4, minimum: 1, maximum: 16 },
+    label_smoothing: { type: "number", default: 0.1 },
     rank: { enum: [4, 8, 16, 32], default: 16, type: "integer" },
     alpha: { type: "integer", default: 16, minimum: 1, maximum: 128 },
-    epochs: { type: "integer", default: 1, minimum: 1, maximum: 10 },
+    epochs: { type: "integer", default: 1, minimum: 1, maximum: 50 },
     learning_rate: { type: "number", default: 0.0005 },
     batch_size: { type: "integer", default: 16, minimum: 1, maximum: 16 },
     max_tokens: { type: "integer", default: 128, minimum: 32, maximum: 256 },
@@ -99,7 +113,7 @@ describe("TRANS-1.2 screens", () => {
     await waitFor(() => { expect(fine).toBeChecked(); });
     expect(within(kinds).getByRole("radio", { name: /Network/ })).toBeDisabled();
     expect(kinds).toHaveTextContent("Sentence pairs are not trained by the builder.");
-    expect(within(kinds).getByRole("radio", { name: /Seq2seq from scratch/ })).toBeDisabled();
+    expect(within(kinds).getByRole("radio", { name: /Seq2seq from scratch/ })).toBeEnabled();
     expect(within(kinds).queryByRole("radio", { name: /Image LoRA/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Set up the run/ }));
     await waitFor(() => { expect(router.state.location.search).toBe(`?version=${SPLIT}&kind=seq2seq`); });
@@ -170,5 +184,59 @@ describe("TRANS-1.2 screens", () => {
     expect(section).toHaveTextContent("better 1,104same 687worse 716");
     const underlined = [...section.querySelectorAll(".m15-ex u")].map((u) => u.textContent);
     expect(underlined).toEqual(["अपनी", "आपकी"]);
+  });
+});
+
+const score = (name: string, kind: string, bleu: number, difference: number | null) => ({
+  name, kind, label: name, version_id: kind === "base" ? null : name, bleu, chrf: 30, chrf_vs_base: null, better: 1, same: 2, worse: 3,
+  bleu_vs_base: difference === null ? null : { difference, low: difference - 0.4, high: difference + 0.4, verdict: difference > 0 ? "better" : "worse" },
+});
+const SCRATCH_REPORT = {
+  split_version_id: SPLIT, base: "opus-mt-en-hi", base_revision: "43211ff", source_lang: "en", target_lang: "hi", pairs: 2506, decoding: "",
+  systems: [score("base", "base", 9.87, null), score("mv_35a72544e8d0", "adapter", 11.29, 1.42), score("mv_51d0b8e27a6c", "scratch", 1.12, -8.75)],
+  bleu_signature: "nrefs:1", chrf_signature: "", examples: [],
+};
+
+describe("EVAL-1.4 screens", () => {
+  test("test_EVAL_1_4_scr09_sizes_the_model_and_starts_with_its_own_defaults", async () => {
+    const calls = stubApi({ ...routes(), "/api/v1/jobs/validate": SCRATCH_ESTIMATE });
+    const router = renderAt(`/runs/new?version=${SPLIT}&kind=scratch`);
+    expect(await screen.findByRole("heading", { name: "New seq2seq from scratch" })).toBeInTheDocument();
+    expect(await screen.findByText("23.4 M parameters")).toBeInTheDocument();
+    expect(screen.getByText(/15.9 M of them the embedding/)).toBeInTheDocument();
+    expect(screen.getByText(/61,950 tokens/)).toBeInTheDocument();
+    expect(screen.queryByText("rank")).not.toBeInTheDocument();
+    const estimate = screen.getByRole("complementary", { name: "Estimate" });
+    expect(estimate).toHaveTextContent("15,365 steps (5 epochs)");
+    fireEvent.click(within(estimate).getByRole("button", { name: /Start run/ }));
+    await waitFor(() => { expect(router.state.location.pathname).toBe("/jobs/job_0305"); });
+    const posted = calls.find((c) => c.method === "POST" && c.url.pathname === "/api/v1/jobs");
+    expect(posted?.body).toMatchObject({ seq2seq: { method: "scratch", layers: 4, width: 256, heads: 4, epochs: 5, learning_rate: 0.0007, warmup_steps: 400, dropout: 0.1 } });
+    expect((posted?.body as { seq2seq: object }).seq2seq).not.toHaveProperty("rank");
+  });
+
+  test("test_EVAL_1_4_the_report_shows_both_bleus_and_takes_another_system", async () => {
+    expect(reading(SCRATCH_REPORT.systems as never)).toBe("Scratch: 1.1 BLEU · MarianMT: 9.9 · fine-tuned: 11.3.");
+    const id = "mv_51d0b8e27a6c";
+    const calls = stubApi({
+      [`/api/v1/model-versions/${id}/reports`]: { items: [{ id: 42, version_id: SPLIT, kind: "translate_compare", review_session_id: null, job_id: "job_0326", model_version_id: id, created_at: "2026-12-23T10:00:00Z", report: SCRATCH_REPORT }], building: null },
+      [`/api/v1/model-versions/${id}/report-systems`]: [
+        { version_id: "mv_35a72544e8d0", kind: "adapter", label: "MarianMT en→hi · LoRA" },
+        { version_id: "mv_999999999999", kind: "adapter", label: "MarianMT en→hi · LoRA" },
+      ],
+    });
+    render(<QueryClientProvider client={new QueryClient()}><TranslateReport versionId={id} canBuild /></QueryClientProvider>);
+    const section = await screen.findByRole("region", { name: "Translation report" });
+    expect(within(section).getByRole("heading", { name: "Scratch against pretrained" })).toBeInTheDocument();
+    expect(within(section).getByText(`${id} · from scratch`)).toBeInTheDocument();
+    expect(within(section).getByText("mv_35a72544e8d0 · LoRA")).toBeInTheDocument();
+    fireEvent.click(within(section).getByRole("button", { name: "Add a system…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a system" });
+    expect(await within(dialog).findByRole("checkbox", { name: /mv_35a72544e8d0/ })).toBeChecked();
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /mv_999999999999/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Build the report" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "POST")?.body).toEqual({ others: ["mv_35a72544e8d0", "mv_999999999999"] });
+    });
   });
 });

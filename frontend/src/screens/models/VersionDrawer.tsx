@@ -40,6 +40,8 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
   const imageLora = v?.weights_kind === "adapter" && (v.base_model ?? "").startsWith("sd-1.5@");
   // A translation adapter (M15, M15-sheets_v1 frame G): a delta on MarianMT, with its report.
   const translation = v?.weights_kind === "adapter" && (v.base_model ?? "").startsWith("opus-mt-");
+  // A translation model from scratch (EVAL-1.4): full weights, the same report, not in chat.
+  const scratch = (v?.config as { method?: unknown } | null | undefined)?.method === "scratch";
   const usable = v?.state === "trained" && v.weights_status === "present";
   const metrics = (v?.metrics ?? {}) as Record<string, unknown>;
   const loss = (k: string) => (typeof metrics[k] === "number" ? (metrics[k]).toFixed(4) : "—");
@@ -54,7 +56,7 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
           {v ? <VersionLabel state={v.state} /> : null}
         </h2>
       }
-      width={imageLora || translation ? 620 : 560}
+      width={imageLora || translation || scratch ? 620 : 560}
       returnFocus={() => document.querySelector<HTMLElement>(`tr[data-version="${last.current ?? ""}"]`)}
     >
       <div className="scr11 in-dialog" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
@@ -139,6 +141,14 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
                   <span className="mono">{v.remote_run_id ? `${loss("remote_val_loss")} reported · ${loss("val_loss")} here` : loss("val_loss")} · base {loss("base_val_loss")}</span>
                 </>
               ) : null}
+              {scratch ? (
+                <>
+                  <span>Weights</span>
+                  <span className="mono">from scratch{typeof metrics.trainable_parameters === "number" ? ` · ${(metrics.trainable_parameters / 1e6).toFixed(1)} M parameters` : ""} · {bytes(v.weights_bytes)}</span>
+                  <span>Validation loss</span>
+                  <span className="mono">{loss("val_loss")}</span>
+                </>
+              ) : null}
               <span>Config hash</span>
               <span className="mono" title={v.config_hash}>{short(v.config_hash)}</span>
               {v.study_id ? (
@@ -150,7 +160,7 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
               <span>Retention</span>
               <span>{v.retention_reason}</span>
             </div>
-            {translation ? (
+            {translation || scratch ? (
               <TranslateReport versionId={v.id} canBuild={usable} />
             ) : imageLora ? (
               <ImgReport versionId={v.id} canBuild={v.state === "trained" && v.weights_status === "present"} />
@@ -173,7 +183,9 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
                   {v.pinned ? "Unpin" : "Pin"}
                 </Button>
               ) : null}
-              {translation ? (
+              {scratch ? (
+                <span className="note2">For comparing with MarianMT; not offered in chat.</span>
+              ) : translation ? (
                 usable ? <Link className="btn sm primary" to={`/chat?adapter=${v.id}`}><Icon name="translate" />Translate with this adapter</Link> : null
               ) : imageLora ? (
                 v.state === "trained" && v.weights_status === "present" ? (
@@ -195,7 +207,7 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
                   Fine-tune…
                 </Button>
               ) : null}
-              {v.state === "trained" && v.dataset_version_id && !imageLora ? (
+              {v.state === "trained" && v.dataset_version_id && !imageLora && !translation && !scratch ? (
                 // EVAL-1.3: compare with the other versions scored on this version's split.
                 <Button size="sm" onClick={() => { void navigate(`/models/compare?split=${v.dataset_version_id ?? ""}&v=${v.id}`); }}>
                   <Icon name="grid" />

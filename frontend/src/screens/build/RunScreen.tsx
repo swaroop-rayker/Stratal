@@ -190,7 +190,9 @@ export function RunScreen() {
     queryFn: () => call(() => api.GET("/api/v1/jobs/{job_id}", { params: { path: { job_id: fromJob ?? "" } } })),
     enabled: fromJob !== null,
   });
-  if (params.get("kind") === "seq2seq" || (job.data && isSeq2SeqJob(job.data))) return <Seq2SeqRunScreen />;
+  const kind = params.get("kind");
+  // Keyed by kind: changing between the fine-tune and the model from scratch starts a fresh form.
+  if (kind === "seq2seq" || kind === "scratch" || (job.data && isSeq2SeqJob(job.data))) return <Seq2SeqRunScreen key={kind ?? "from"} />;
   if (params.get("kind") === "lora" || (job.data && isLoraJob(job.data))) return <LoraRunScreen />;
   if (fromJob && job.isPending) return <div className="scr09" aria-busy="true"><Skeleton width={320} height={22} /></div>;
   return <ModelRunScreen />;

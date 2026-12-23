@@ -16,7 +16,7 @@ import { useCrumbs } from "../../shell/hooks";
 import { useActiveJobs } from "../../shell/JobIndicator";
 import { ActivityLog, type Level, type LogFilters } from "./ActivityLog";
 import { ACTIVE, failedStage, inputVersion, isTraining, jobSeconds, liveProgress, runningStage, stageSeconds, loraSuggestion, suggestedBatch, trainingModel, trainingPosition, waitingFor } from "./jobs";
-import { deriveLora, text, type LoraData, LoraCharts, LoraResult, LoraSamples, LoraTiles, stepSeconds } from "./LoraView";
+import { deriveLora, isScratch, text, type LoraData, LoraCharts, LoraResult, LoraSamples, LoraTiles, stepSeconds } from "./LoraView";
 import { isLoraJob } from "../build/LoraRun";
 import { isSeq2SeqJob } from "../build/Seq2SeqRun";
 import { ExportResult, ImportView } from "./BundleView";
@@ -369,7 +369,8 @@ function loaderWorkers(job: Job): number | null {
 
 /** The header's facts for an image LoRA: its rank and base (SCR-04finetune frame A). */
 function loraFacts(job: Job): string {
-  const seq = job.stages.find((s) => s.name === "seq2seq")?.config as { rank?: unknown; base?: unknown; source_lang?: unknown; target_lang?: unknown } | undefined;
+  const seq = job.stages.find((s) => s.name === "seq2seq")?.config as { method?: unknown; layers?: unknown; width?: unknown; rank?: unknown; base?: unknown; source_lang?: unknown; target_lang?: unknown } | undefined;
+  if (seq?.method === "scratch") return `from scratch · ${text(seq.source_lang, "?")} → ${text(seq.target_lang, "?")} · ${text(seq.layers, "?")} + ${text(seq.layers, "?")} layers, width ${text(seq.width, "?")}`;
   if (seq) return `base ${text(seq.base, "?")} · ${text(seq.source_lang, "?")} → ${text(seq.target_lang, "?")} · rank ${text(seq.rank, "?")}`;
   const config = job.stages.find((s) => s.name === "lora")?.config as { rank?: unknown; base?: unknown } | undefined;
   return `base ${text(config?.base, "sd-1.5")} · rank ${text(config?.rank, "?")}`;
@@ -628,13 +629,13 @@ export function JobScreen() {
             <>
               <LoraTiles job={j} data={loraData} />
               <div className="lora-main">
-                <LoraCharts data={loraData} />
+                <LoraCharts data={loraData} scratch={isScratch(j)} />
                 {seq2seq ? null : <LoraSamples jobId={j.id} data={loraData} />}
               </div>
             </>
           ) : (
             <div className="lora-main">
-              <div className="lora-empty"><Icon name="clock" />The charts and tiles start with the {seq2seq ? "seq2seq" : "lora"} stage, after the base’s validation loss.</div>
+              <div className="lora-empty"><Icon name="clock" />The charts and tiles start with the {seq2seq ? "seq2seq" : "lora"} stage{isScratch(j) ? "’s first steps" : ", after the base’s validation loss"}.</div>
               {seq2seq ? null : <div className="lora-empty"><Icon name="image" />Samples appear at step 0 (the base), then every few hundred steps.</div>}
             </div>
           )}

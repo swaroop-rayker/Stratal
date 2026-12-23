@@ -140,7 +140,8 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
     classical: ends?.dataset_type === "tabular" && !problem ? null : problem || pairs ? "Classical models train on tables." : `Classical models train on tables. This ${holds} holds ${typeTitle}.`,
   };
   // A translation fine-tune (TRANS-1.2): a parallel-text split, a MarianMT base for its
-  // direction, pulled on this laptop. Seq2seq from scratch (EVAL-1.4) comes with part 3.
+  // direction, pulled on this laptop. Seq2seq from scratch (EVAL-1.4) needs the same
+  // base: it uses its tokenizer (ADR-0028 rule 25).
   const langs = info.data?.languages ?? null;
   const pairSplit = pairs && info.data?.stage === "split";
   const marian = langs ? MARIAN[`${langs.source}>${langs.target}`] ?? null : null;
@@ -156,7 +157,11 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
         : null;
   reasons.scratch = !pairSplit
     ? "A seq2seq model from scratch trains on a split of parallel text."
-    : "Comes with EVAL-1.4, M15's next part: a small Transformer trained from random weights to compare with MarianMT.";
+    : marian === null
+      ? `It uses a MarianMT tokenizer and is compared with that model: there is none for ${direction}.`
+      : marianMissing
+        ? `It uses ${marian}'s tokenizer. Download it first, as above.`
+        : null;
   // An image LoRA: a split of image–caption pairs, and SD 1.5 on this laptop (it never downloads).
   const captioned = ends?.dataset_type === "image_caption" && info.data?.stage === "split";
   const sdMissing = captioned && pretrained.isSuccess && sd?.pulled !== true;
@@ -302,9 +307,8 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
                     extra={marianMissing && marianModel ? <CopyCommand command={marianModel.pull_command} /> : undefined}
                     what={`Adapts MarianMT ${langs ? `${langs.source}→${langs.target}` : ""} to this dataset; stores a small adapter (about 4.5 MB) on the downloaded ${marian ?? "base"}. About 5 min an epoch of 50,000 pairs here.`}
                     to="Next: the run setup" icon="translate" />
-                  <KindCard kind="scratch" title="Seq2seq from scratch" checked={kind === "scratch"} reason={reasons.scratch} current={false} onPick={setKind}
-                    badge="next part"
-                    what="Trains a small translation Transformer from random weights, to compare with MarianMT on the same split (EVAL-1.4)."
+                  <KindCard kind="scratch" title="Seq2seq from scratch" checked={kind === "scratch"} reason={reasons.scratch} current={change?.current === "scratch"} onPick={setKind}
+                    what="Trains a small translation Transformer from random weights, to compare with MarianMT on the same split (EVAL-1.4). About 3.6 min an epoch."
                     to="Next: the run setup" icon="cube" />
                 </>
               ) : null}
@@ -328,8 +332,8 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
   const primary = step === 1
     ? <Button variant="primary" disabled={!picked || !ends} onClick={() => { setStep(2); }}>Next<Icon name="chevron" /></Button>
     : change?.current && sameVersion
-      ? <Button variant="primary" disabled={!kind} onClick={go}>{kind === "classical" ? "Use Classical" : kind === "lora" ? "Use Image LoRA" : kind === "seq2seq" ? "Use the fine-tune" : "Use Network"}</Button>
-      : <Button variant="primary" disabled={!kind} onClick={go}>{kind === "classical" || kind === "lora" || kind === "seq2seq" ? "Set up the run" : kind === "network" ? "Open the builder" : "Next"}{kind ? <Icon name="chevron" /> : null}</Button>;
+      ? <Button variant="primary" disabled={!kind} onClick={go}>{kind === "classical" ? "Use Classical" : kind === "lora" ? "Use Image LoRA" : kind === "seq2seq" ? "Use the fine-tune" : kind === "scratch" ? "Use from scratch" : "Use Network"}</Button>
+      : <Button variant="primary" disabled={!kind} onClick={go}>{kind === "classical" || kind === "lora" || kind === "seq2seq" || kind === "scratch" ? "Set up the run" : kind === "network" ? "Open the builder" : "Next"}{kind ? <Icon name="chevron" /> : null}</Button>;
 
   return (
     <div className="train-steps" onKeyDown={onKey}>
