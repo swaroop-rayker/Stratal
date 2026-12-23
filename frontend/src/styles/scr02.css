@@ -57,3 +57,19 @@
 /* Owner's decision at SCR-02's G3 (2026-11-16): the selected row's sub-lines use text-secondary;
    text-muted on the accent-soft selection measured 4.45:1 in dark. */
 .scr02 .ds[aria-selected=true] .sub { color: var(--text-secondary); }
+/* M15 K12 (UI-2.1): at 1280 px the version table fits its card. *Made* takes the width that is
+   left and cuts its text (under a run's header, which names the job, down to the date); the dataset list scrolls under its header, so the scrollbar no
+   longer narrows *Ingest a folder*. */
+.scr02 .t td.made-cell { width: 100%; max-width: 0; min-width: 90px; }
+.scr02 .t td.made-cell.has-job { min-width: 150px; }
+.scr02 .t td.made-cell.in-run { min-width: 64px; }
+@media (max-width: 1439px) { .scr02 .t td.col-parent { max-width: 80px; overflow: hidden; text-overflow: ellipsis; } }
+.scr02 .made-cell .made { display: flex; min-width: 0; white-space: pre; }
+.scr02 .made-cell .when-job, .scr02 .made .no-run { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.scr02 .list { overflow: hidden; }
+.scr02 .list > [role=listbox] { flex: 1; min-height: 0; overflow: hidden auto; }
+.scr02 .ds { grid-template-columns: minmax(0, 1fr) auto; }
+.scr02 .ds .slug { overflow-wrap: anywhere; }
+.scr02 .list-head { padding-right: var(--sp-2); }
+.scr02 .list-head .btn { flex: none; }
+.scr02 .list-head .btn .wide { margin-left: calc(-1 * var(--sp-1)); }

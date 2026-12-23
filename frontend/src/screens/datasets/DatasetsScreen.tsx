@@ -71,12 +71,12 @@ function MadeBy({ version }: { version: Version }) {
     <span className="made">
       {when(version.created_at, new Date(), false)}
       {version.created_by_job_id ? (
-        <span className="when-job">
+        <span className="when-job" title={version.created_by_job_id}>
           {" · "}
           <span className="mono">{version.created_by_job_id}</span>
         </span>
       ) : (
-        " · no run recorded"
+        <span className="no-run" title="No run recorded">{" · no run recorded"}</span>
       )}
       {state ? <Icon name={icon} className={tone} style={{ color: tone ? undefined : `var(--state-${state})` }} /> : null}
       {state ? <span className="sr-only">{state}</span> : null}
@@ -347,14 +347,14 @@ function VersionsTable({ dataset, onContinue, selection, grouped, onDeleteRun }:
                   <span className="stage-tag">{v.stage}</span>
                   {v.languages ? <> <LangPill languages={v.languages} /></> : null}
                 </td>
-                <td className={v.parent_version_id ? "parent col-parent" : "parent raw col-parent"}>
+                <td className={v.parent_version_id ? "parent col-parent" : "parent raw col-parent"} title={v.parent_version_id ?? undefined}>
                   {v.parent_version_id ?? "raw"}
                 </td>
                 <td>
                   <Counts version={v} />
                 </td>
                 <td className="r">{v.new_blob_bytes ? `+${bytes(v.new_blob_bytes)}` : "0 B"}</td>
-                <td>
+                <td className={runs ? "made-cell in-run" : v.created_by_job_id ? "made-cell has-job" : "made-cell"}>
                   <MadeBy version={v} />
                 </td>
                 <td className="menu">

@@ -109,7 +109,7 @@ describe("Train a model drawer", () => {
     await waitFor(() => { expect(router.state.location.pathname).toBe("/runs/new"); });
     expect(router.state.location.search).toBe("?version=ds_6448d354c9c6&kind=classical");
     expect(await screen.findByLabelText("Model kind: Classical")).toBeInTheDocument();
-    expect(await screen.findByLabelText("Estimator")).toHaveValue("random_forest");
+    await waitFor(() => { expect(screen.getByLabelText("Estimator")).toHaveValue("random_forest"); });
     expect(visited).not.toContain("/models/build");
   });
 
@@ -120,7 +120,7 @@ describe("Train a model drawer", () => {
     const dialog = await screen.findByRole("dialog", { name: "Train a model" });
     const classical = await within(dialog).findByRole("radio", { name: /Classical/ });
     expect(classical).toBeDisabled();
-    expect(within(dialog).getByText("Classical models train on tables. This split holds labelled images.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Classical models train on tables. This split holds labelled images.")).toBeInTheDocument();
     const network = within(dialog).getByRole("radio", { name: /Network/ });
     expect(network).toBeChecked();
     expect(within(dialog).getByRole("button", { name: /Open the builder/ })).toBeEnabled();

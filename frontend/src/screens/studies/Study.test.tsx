@@ -87,7 +87,7 @@ describe("SCR-10", () => {
     renderAt("/studies/st_4c1e9a07b2d3");
 
     expect(await screen.findByText("small_cnn · cifar10")).toBeInTheDocument();
-    expect(screen.getByText("at epoch 3 · median")).toBeInTheDocument();
+    expect(await screen.findByText("at epoch 3 · median")).toBeInTheDocument();
     expect(screen.getByText("over_vram · not run")).toBeInTheDocument();
     const row = screen.getByText("at epoch 3 · median").closest("tr");
     expect(row).not.toBeNull();

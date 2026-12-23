@@ -46,3 +46,11 @@
 @media (max-width: 1279px) {
   .scr07 .acts .btn .lbl { display: none; }
 }
+
+/* M15 K12 (UI-2.1): *Now / outcome* takes the width the other columns leave and cuts its text
+   (the full text is the title), so a row's actions stay in view at 1280 px. */
+.scr07 .t td.now-cell { width: 100%; max-width: 0; min-width: 200px; overflow: hidden; }
+.scr07 .now-cell .now { display: flex; min-width: 0; }
+.scr07 .now-cell .now > * { flex: none; }
+.scr07 .now-cell .now > .why { flex: 0 1 auto; min-width: 0; max-width: none; }
+.scr07 .t td.ds-cell { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }

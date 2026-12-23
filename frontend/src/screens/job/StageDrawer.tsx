@@ -1,14 +1,18 @@
 // SCR-04 stage drawer (frame B; MON-4.2, MON-2.5, MON-3): times, versions, the stage's own
 // metrics, peaks, its resource curves and its events.
 import { useQuery } from "@tanstack/react-query";
+import { lazy } from "react";
 import { Link } from "react-router";
 
 import { api, call, type Job, type JobStage } from "../../api/client";
 import { Drawer } from "../../components/Drawer";
-import { LiveChart, type Series } from "../../components/LiveChart";
+import { ChartSlot } from "../../components/ChartSlot";
+import type { Series } from "../../components/LiveChart";
 import { StatePill } from "../../components/ui";
 import { clock, count, duration, gb } from "../../lib/format";
 import { stageSeconds } from "./jobs";
+
+const LiveChart = lazy(() => import("../../components/LiveChart").then((m) => ({ default: m.LiveChart })));
 
 const STATUS_PILL: Partial<Record<JobStage["status"], "completed" | "failed" | "running" | "cancelled" | "queued">> = {
   completed: "completed",
@@ -124,7 +128,9 @@ export function StageDrawer({ job, stage, now, onClose }: { job: Job; stage: Job
         </table>
       </div>
       {resource.length > 1 ? (
-        <LiveChart series={series} units={["%", "GB"]} label={`Resources during ${stage.name}: ${series.map((s) => s.name).join(", ")}`} />
+        <ChartSlot height={156}>
+          <LiveChart series={series} units={["%", "GB"]} label={`Resources during ${stage.name}: ${series.map((s) => s.name).join(", ")}`} />
+        </ChartSlot>
       ) : (
         <p className="note">{telemetry.isPending ? "Loading samples…" : "No resource samples were taken during this stage (it was too short or reused)."}</p>
       )}

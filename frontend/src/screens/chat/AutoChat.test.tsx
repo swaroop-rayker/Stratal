@@ -144,6 +144,10 @@ describe("SCR-12 Auto", () => {
   test("test_LLM_3_1_answer_with_resends_in_a_manual_mode", async () => {
     const chat = open(turn({ text: "Hm.", details: { route: ROUTE } }));
     chat.events = [["session", { session_id: SESSION, message_id: 3 }], ["done", {}]];
+    // RAG answers from the index the sources name, so they must have arrived.
+    fireEvent.click(await screen.findByRole("button", { name: "Sources" }));
+    await within(await screen.findByRole("dialog", { name: "Sources for Auto" })).findByRole("option", { name: new RegExp(INDEX) });
+    fireEvent.click(screen.getByRole("button", { name: "Sources" }));
     const button = await screen.findByRole("button", { name: "Answer with…" });
     fireEvent.pointerDown(button, { button: 0, ctrlKey: false });
     const item = await screen.findByRole("menuitem", { name: /RAG/ });

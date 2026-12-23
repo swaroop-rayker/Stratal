@@ -122,7 +122,7 @@ describe("SCR-08", () => {
     fireEvent.click(await screen.findByText("c1", { selector: "td" }));
 
     const inspector = await screen.findByRole("region", { name: "Selected layer" });
-    expect(within(inspector).getByText("groups")).toBeInTheDocument();
+    expect(await within(inspector).findByText("groups")).toBeInTheDocument();
     expect(within(inspector).getByText(/Channel groups/)).toBeInTheDocument();
     expect(within(inspector).getByPlaceholderText("inferred: 3")).toBeInTheDocument();
   });
@@ -133,8 +133,8 @@ describe("SCR-08", () => {
     renderAt("/models/build?version=ds_a&view=list");
 
     const palette = await screen.findByRole("region", { name: "Layers" });
-    const lstm = await within(palette).findByRole("button", { name: /LSTM/ });
-    expect(lstm).toHaveAttribute("aria-disabled", "true");
+    await waitFor(() => { expect(within(palette).getByRole("button", { name: /LSTM/ })).toHaveAttribute("aria-disabled", "true"); });
+    const lstm = within(palette).getByRole("button", { name: /LSTM/ });
     expect(lstm).toHaveAttribute("title", "Labelled images take mlp or cnn models");
     expect(within(palette).getByRole("button", { name: /Conv2d/ })).not.toHaveAttribute("aria-disabled");
     expect(unavailable("conv2d", { ...IMAGES, families: ["mlp"] } as never)).toMatch(/take mlp/);
@@ -230,6 +230,7 @@ describe("SCR-09", () => {
 
     expect(await screen.findByText("Fits under the cap.")).toBeInTheDocument();
     expect(screen.queryByText("momentum")).not.toBeInTheDocument(); // Adam: no momentum field
+    await waitFor(() => { expect(screen.getByRole("button", { name: /Start run/ })).toBeEnabled(); });
     fireEvent.click(screen.getByRole("button", { name: /Start run/ }));
 
     await waitFor(() => { expect(router.state.location.pathname).toBe("/jobs/job_0099"); });

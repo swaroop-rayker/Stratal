@@ -1,7 +1,7 @@
 // SCR-13 Overview (approved hi-fi, frames A and B): resource history with the jobs strip,
 // alerts with their actions (MON-2.6, MON-2.7), diagnostics (MON-3.2), loads and unloads
 // (MON-3.3). Sources: ADR-0020 rule 13.
-import { useState, type CSSProperties } from "react";
+import { lazy, useState, type CSSProperties } from "react";
 import { Link } from "react-router";
 
 import {
@@ -18,11 +18,15 @@ import {
   type RangeJob,
   type SystemAlert,
 } from "../../api/monitor";
+import { ChartSlot } from "../../components/ChartSlot";
 import { Drawer } from "../../components/Drawer";
 import { EmptyState, ErrorState } from "../../components/states";
 import { Badge, Icon, Skeleton, StatePill } from "../../components/ui";
 import { clock, duration, stamp } from "../../lib/format";
-import { LanesChart, type Lane } from "./Lanes";
+import { lanesHeight } from "./laneLayout";
+import type { Lane } from "./Lanes";
+
+const LanesChart = lazy(() => import("./Lanes").then((m) => ({ default: m.LanesChart })));
 
 const MB = 1024;
 
@@ -211,7 +215,9 @@ function History({ range, onZoom }: { range: Range; onZoom: (job: RangeJob) => v
             ))}
           </div>
           <div role="img" aria-label={`Resource lanes from ${stamp(data.from)} to ${stamp(data.to)}: ${lanes.map((l) => `${l.label} ${l.sub}`).join("; ")}`}>
-            <LanesChart lanes={lanes} x="time" min={fromMs} max={toMs} xLabel={(ms) => hhmm(ms, span)} tipTitle={(ms) => stamp(new Date(ms).toISOString())} />
+            <ChartSlot height={lanesHeight(lanes.length)}>
+              <LanesChart lanes={lanes} x="time" min={fromMs} max={toMs} xLabel={(ms) => hhmm(ms, span)} tipTitle={(ms) => stamp(new Date(ms).toISOString())} />
+            </ChartSlot>
           </div>
         </div>
       )}

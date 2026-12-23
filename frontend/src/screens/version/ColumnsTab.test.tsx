@@ -1,6 +1,6 @@
 // SCR-03 v4 Columns tab (M11b; approved hi-fi SCR-03columns_v1; DATA-7.5, DATA-7.3).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -138,8 +138,11 @@ describe("SCR-03 Columns tab", () => {
     renderAt(`/versions/${SPLIT.version_id}`);
 
     const table = await screen.findByRole("table", { name: "Rows, 2" });
-    const headers = within(table).getAllByRole("columnheader").map((h) => h.textContent);
-    expect(headers).toEqual(["Row key", "Status", "Reason", "Size", "Split"]);
+    // *Split* comes with the version's statistics.
+    await waitFor(() => {
+      const headers = within(table).getAllByRole("columnheader").map((h) => h.textContent);
+      expect(headers).toEqual(["Row key", "Status", "Reason", "Size", "Split"]);
+    });
     expect(within(table).queryByRole("img")).not.toBeInTheDocument();
     expect(table.querySelector("img")).toBeNull();
     expect(screen.queryByRole("group", { name: "View" })).not.toBeInTheDocument();  });

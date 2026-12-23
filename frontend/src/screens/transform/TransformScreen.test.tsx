@@ -108,7 +108,7 @@ describe("SCR-15", () => {
     renderAt(`/versions/${RAW.version_id}/transform?from=ds_7a1e00c0ffee`);
 
     await screen.findByText("removes ash · 4 → 3 features");
-    const select = within(screen.getByRole("group", { name: "Operation 2: set_kind" })).getByRole("combobox", { name: "set_kind column" });
+    const select = await within(screen.getByRole("group", { name: "Operation 2: set_kind" })).findByRole("combobox", { name: "set_kind column" });
     await waitFor(() => { expect(within(select).queryByRole("option", { name: "ash" })).not.toBeInTheDocument(); });
     expect(within(select).getByRole("option", { name: "magnesium" })).toBeInTheDocument();
   });

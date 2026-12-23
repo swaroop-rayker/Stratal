@@ -336,6 +336,9 @@ Decided by the owner on 2026-12-11 ("Yes, as proposed"), before part 1 was writt
   - **Rule 30 narrowed: a report takes systems from the same split only,** not the same dataset. A model trained on another split of a dataset may have seen this split's test pairs. `GET /model-versions/{id}/report-systems` lists those allowed.
   - A scratch run's own report includes the split's newest adapter, so one report shows all three.
   - `/models` shows a scratch model's validation loss as its main metric, as an adapter's.
+- **Rule 37, charts (2026-12-23).** The rule's fallback applies: charts load lazily, and ECharts stays out of pre-bundling.
+  - Measured in the dev server's image at 400 MB: the pre-bundling step alone was killed for memory 2 times out of 2. The setup without it survived the same load.
+  - How: `React.lazy` around the live chart and the lane chart, in `ChartSlot.tsx`. `/datasets` now loads no chart file; before, a page load could ask for about 590.
 
 ## SPEC changes (entered 2026-12-11)
 

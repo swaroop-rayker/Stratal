@@ -124,7 +124,7 @@ describe("TRANS-1.2 screens", () => {
     renderAt("/models");
     const kinds = await screen.findByRole("group", { name: "What kind of model?" });
     await waitFor(() => { expect(within(kinds).getByRole("radio", { name: /Fine-tune/ })).toBeDisabled(); });
-    expect(kinds).toHaveTextContent("Download opus-mt-en-hi first");
+    await waitFor(() => { expect(kinds).toHaveTextContent("Download opus-mt-en-hi first"); });
     expect(kinds).toHaveTextContent("python -m stratal.cli models pull opus-mt-en-hi");
   });
 

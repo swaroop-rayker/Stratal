@@ -20,7 +20,7 @@ export function stubApi(routes: Record<string, Answer>) {
     }
     const answer = routes[key];
     const value = typeof answer === "function" ? (answer as (u: URL, b: unknown) => unknown)(url, body) : answer;
-    return value instanceof Response ? value : Response.json(value);
+    return value instanceof Response ? value.clone() : Response.json(value); // a body is read once
   });
   vi.stubGlobal("fetch", fetch);
   return calls;

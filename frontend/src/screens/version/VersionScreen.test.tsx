@@ -214,7 +214,7 @@ describe("SCR-03 for corpora", () => {
     expect(within(table).getAllByRole("columnheader", { hidden: true }).map((h) => h.textContent)).toEqual(["Row", "Instruction", "Output", "Status"]);
     for (const gone of [/Train a model/, /Start a review/]) expect(screen.queryByRole("button", { name: gone, hidden: true })).not.toBeInTheDocument();
     const tabs = screen.getByRole("tablist", { name: "Version detail", hidden: true });
-    expect(within(tabs).getAllByRole("tab", { hidden: true }).map((t) => t.textContent)).toEqual(["Rows 3", "Reasons 0", "Distributions", "Compare", "Config"]);
+    await waitFor(() => { expect(within(tabs).getAllByRole("tab", { hidden: true }).map((t) => t.textContent)).toEqual(["Rows 3", "Reasons 0", "Distributions", "Compare", "Config"]); });
 
     const drawer = await screen.findByRole("dialog", { name: /^Pair\s*pairs\.jsonl#0000001/ });
     const format = within(drawer).getByLabelText("Chat format");
@@ -233,14 +233,15 @@ describe("SCR-03 for corpora", () => {
     expect(within(drawer).getByText(/in a chat answer/)).toHaveTextContent("Cited as 1 in a chat answer · Back to the conversation");
     expect(within(drawer).getByRole("link", { name: "Back to the conversation" })).toHaveAttribute("href", "/chat/cs_4854c69731c4");
     expect(await within(drawer).findByText("2,318–3,402 of 39,730 characters")).toBeInTheDocument();
+    // The overlap needs the chunk before it, and the buttons their neighbours: other responses.
+    await waitFor(() => { expect(within(drawer).getByLabelText("Chunk text").querySelector(".ovtag")).toHaveTextContent("overlap"); });
     const text = within(drawer).getByLabelText("Chunk text");
-    expect(text.querySelector(".ovtag")).toHaveTextContent("overlap");
     expect(text.querySelector(".ov")).toHaveTextContent("They are stored with the version."); // 2,351 − 2,318 = 33 characters
     expect(within(drawer).getByText(/241 · 32 shared with the previous chunk/)).toBeInTheDocument();
-    expect(within(drawer).getByRole("button", { name: /Previous chunk/ })).toBeEnabled();
-    expect(within(drawer).getByRole("button", { name: /Next chunk/ })).toBeEnabled();
+    await waitFor(() => { expect(within(drawer).getByRole("button", { name: /Previous chunk/ })).toBeEnabled(); });
+    await waitFor(() => { expect(within(drawer).getByRole("button", { name: /Next chunk/ })).toBeEnabled(); });
     // The drawer takes the room of the Document column.
-    const table = screen.getByRole("table", { name: "Rows, 970", hidden: true });
+    const table = await screen.findByRole("table", { name: "Rows, 970", hidden: true });
     expect(within(table).getAllByRole("columnheader", { hidden: true }).map((h) => h.textContent)).toEqual(["Chunk", "Section", "Tokens", "Text"]);
   });
 
@@ -248,15 +249,15 @@ describe("SCR-03 for corpora", () => {
     const calls = indexRoutes();
     renderVersion(INDEX);
     await waitFor(() => { expect(screen.getByText("Vectors").parentElement).toHaveTextContent("Vectors970384 dimensions · 912 from cache"); });
-    expect(screen.getByText("Documents").parentElement).toHaveTextContent("Documents36752,552 characters");
-    expect(screen.getByText("Chunks").parentElement).toHaveTextContent("Chunks970256 tokens, 32 overlap");
-    expect(screen.getByText("Index on disk").parentElement).toHaveTextContent("1.5 MB");
-    expect(screen.getByText("Embedding model").parentElement).toHaveTextContent("revision 5c38ec7 · query prefix set");
+    await waitFor(() => { expect(screen.getByText("Documents").parentElement).toHaveTextContent("Documents36752,552 characters"); });
+    await waitFor(() => { expect(screen.getByText("Chunks").parentElement).toHaveTextContent("Chunks970256 tokens, 32 overlap"); });
+    await waitFor(() => { expect(screen.getByText("Index on disk").parentElement).toHaveTextContent("1.5 MB"); });
+    await waitFor(() => { expect(screen.getByText("Embedding model").parentElement).toHaveTextContent("revision 5c38ec7 · query prefix set"); });
     const table = await screen.findByRole("table", { name: "Rows, 970" });
     expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Chunk", "Document", "Section", "Tokens", "Text"]);
 
-    const build = await screen.findByRole("button", { name: /Build the retrieval report/ });
-    fireEvent.click(build);
+    await waitFor(() => { expect(screen.getByRole("button", { name: /Build the retrieval report/ })).toBeEnabled(); });
+    fireEvent.click(screen.getByRole("button", { name: /Build the retrieval report/ }));
     expect(await screen.findByText("report screen")).toBeInTheDocument();
     const posted = calls.find((c) => c.method === "POST");
     expect(posted?.url.pathname).toBe(`/api/v1/versions/${INDEX}/reports`);

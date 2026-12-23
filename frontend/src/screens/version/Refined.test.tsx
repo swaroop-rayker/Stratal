@@ -1,7 +1,7 @@
 // LABEL-1.6 on SCR-03 (M13-sheets_v1 frames A and C): a refine version's facts, both captions
 // in the table and in the drawer, and why a row has no refined one.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -99,8 +99,11 @@ describe("SCR-03, refined captions", () => {
   test("test_LABEL_1_6_the_refined_caption_is_the_column_after_the_caption", async () => {
     show(REFINE, [FILTER]);
     const table = await screen.findByRole("table", { name: "Rows, 3" });
-    const heads = within(table).getAllByRole("columnheader").map((h) => h.textContent);
-    expect(heads.indexOf("Refined caption")).toBe(heads.indexOf("Caption") + 1);
+    await waitFor(() => {
+      const heads = within(table).getAllByRole("columnheader").map((h) => h.textContent);
+      expect(heads).toContain("Refined caption");
+      expect(heads.indexOf("Refined caption")).toBe(heads.indexOf("Caption") + 1);
+    });
   });
 
   test("test_LABEL_1_6_a_row_without_a_refined_caption_says_so_and_one_never_tried_does_not", () => {

@@ -109,7 +109,7 @@ describe("SCR-06", () => {
   test("test_EVAL_1_1_headlines_funnel_and_acceptance_interval", async () => {
     routes(report());
     renderReport();
-    expect((await screen.findByText("Rows kept")).parentElement).toHaveTextContent("Rows kept985of 1,000 raw · 98.5% · after 6 stages");
+    await waitFor(() => { expect(screen.getByText("Rows kept").parentElement).toHaveTextContent("Rows kept985of 1,000 raw · 98.5% · after 6 stages"); });
     expect(screen.getByText("0.91")).toBeInTheDocument(); // filter rate, 9 of 994
     expect(await screen.findByText(/9 of 994 captioned rows/)).toHaveTextContent("below CLIP 0.20");
     expect(screen.getByText("90.0")).toBeInTheDocument();
@@ -135,9 +135,10 @@ describe("SCR-06", () => {
     const group = await screen.findByRole("group", { name: "CLIP score distribution: chart or table" });
     fireEvent.click(within(group).getByRole("button", { name: /Table/ }));
     const bins = screen.getByRole("table", { name: "CLIP score bins" });
+    // Whether a bin passes needs the threshold, from another response.
+    await waitFor(() => { expect(within(bins).getAllByRole("row")[1]).toHaveTextContent(/0\.1000\.1502\s*0\.20%yes/); });
     const rows = within(bins).getAllByRole("row").slice(1); // empty bins are left out
     expect(rows).toHaveLength(8);
-    expect(rows[0]).toHaveTextContent(/0\.1000\.1502\s*0\.20%yes/);
     expect(rows[2]).toHaveTextContent(/0\.2000\.25080.*no/);
     expect(within(group).getByRole("button", { name: /Table/ })).toHaveAttribute("aria-pressed", "true");
   });
@@ -290,7 +291,7 @@ describe("SCR-06, the retrieval report", () => {
     const calls = retrievalRoutes(0.55);
     renderReport(`/versions/${INDEX}/report?kind=retrieval`);
     const thresholds = await screen.findByRole("table", { name: "Thresholds" });
-    const current = within(thresholds).getByText("current").closest("tr") as HTMLElement;
+    const current = (await within(thresholds).findByText("current")).closest("tr") as HTMLElement;
     expect(current).toHaveTextContent("0.5550 of 5013 of 15");
     expect(await screen.findByText(/current threshold 0.55, set from this report/)).toBeInTheDocument();
 

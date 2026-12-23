@@ -3,7 +3,7 @@
 // Fast's answer with linked sentences, Better's progress, Hindi↔Kannada with Fast, the counter,
 // asking back, and Caption's attach area and answer.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -286,7 +286,7 @@ describe("SCR-12 Translate and Caption", () => {
     expect(search).toHaveFocus();
     expect(screen.getByRole("group", { name: "Measured here" })).toBeInTheDocument();
     fireEvent.change(search, { target: { value: "mar" } });
-    const hit = screen.getByRole("option", { name: /Marathi/ });
+    const hit = await screen.findByRole("option", { name: /Marathi/ });
     expect(hit.querySelector("mark")).toHaveTextContent("Mar");
     expect(screen.queryByRole("option", { name: /Hindi/ })).not.toBeInTheDocument();
     fireEvent.keyDown(search, { key: "Enter" });
@@ -312,7 +312,7 @@ describe("SCR-12 Translate and Caption", () => {
     fireEvent.click(within(screen.getByRole("group", { name: "Engine" })).getByRole("button", { name: /Better/ }));
     fireEvent.click(screen.getByRole("button", { name: /^To/ }));
     fireEvent.change(await screen.findByRole("combobox", { name: "Search To languages" }), { target: { value: "marathi" } });
-    fireEvent.click(screen.getByRole("option", { name: /Marathi/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Marathi/ }));
     // Back to Fast: Marathi is kept, and the line says why Fast cannot.
     fireEvent.click(within(screen.getByRole("group", { name: "Engine" })).getByRole("button", { name: "Fast" }));
     expect(screen.getByRole("button", { name: /^To/ })).toHaveTextContent("Marathi");
@@ -327,7 +327,7 @@ describe("SCR-12 Translate and Caption", () => {
     fireEvent.click(screen.getByRole("button", { name: /^To/ }));
     const list = await screen.findByRole("listbox", { name: "To" });
     expect(within(list).getAllByRole("option").map((o) => o.querySelector(".nm")?.textContent)).toEqual(["Hindi", "Kannada", "Malayalam", "Tamil", "Telugu"]);
-    expect(within(list).getByRole("option", { name: /Malayalam/ })).toHaveAttribute("title", "opus-mt-en-dra · Tatoeba BLEU 13.1 into Malayalam");
+    await waitFor(() => { expect(within(list).getByRole("option", { name: /Malayalam/ })).toHaveAttribute("title", "opus-mt-en-dra · Tatoeba BLEU 13.1 into Malayalam"); });
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
   });
 
@@ -336,7 +336,7 @@ describe("SCR-12 Translate and Caption", () => {
     fireEvent.keyDown(window, { key: "6", altKey: true });
     fireEvent.click(within(await screen.findByRole("group", { name: "Engine" })).getByRole("button", { name: /Better/ }));
     await type("Bonjour, où est la gare ?");
-    expect(screen.getByRole("button", { name: /^From/ })).toHaveTextContent("English(detected from Latin script)");
+    await waitFor(() => { expect(screen.getByRole("button", { name: /^From/ })).toHaveTextContent("English(detected from Latin script)"); });
     expect(screen.getByText(/Many languages use the Latin script/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^From/ }));
     fireEvent.change(await screen.findByRole("combobox", { name: "Search From languages" }), { target: { value: "fre" } });

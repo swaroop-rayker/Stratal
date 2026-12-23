@@ -165,7 +165,7 @@ describe("SCR-09, a fine-tune", () => {
     expect(step1).toHaveTextContent("LoRA");
 
     const step2 = await screen.findByRole("region", { name: "Step 2: the dataset" });
-    expect(step2).toHaveTextContent(PAIRS);
+    await waitFor(() => { expect(step2).toHaveTextContent(PAIRS); });
     const step3 = await screen.findByRole("region", { name: "Step 3: settings" });
     expect(within(step3).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(step3).queryByText("layers")).not.toBeInTheDocument(); // the scratch model's only
