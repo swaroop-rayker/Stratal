@@ -1,6 +1,6 @@
 # ADR-0028: translation serving, parallel text, seq2seq training and the full chat
 
-**Status:** Accepted by the owner on 2026-12-11, as proposed, with OC-24 to OC-27 ("Approve as proposed"). Addendum C (fine-tuning set up by the user) accepted 2026-12-23. Proposed the same day. It applies the M15 kickoff decisions K2 and K4 to K10, and K12's chart item (approved 2026-12-11, "Approved as recommended"), with the numbers from spike [S-17](../spikes/S-17-translation.md). It also applies K5 as the owner decided it after S-17 ("Build, measure, then decide"). **Addendum B** (every language the pulled translators know) was accepted on 2026-12-12, with OC-28.
+**Status:** Accepted by the owner on 2026-12-11, as proposed, with OC-24 to OC-27 ("Approve as proposed"). Addendum C (fine-tuning set up by the user) accepted 2026-12-23. Addendum D (NLLB, and models trained here, in the fine-tune list) proposed 2026-12-23. Proposed the same day. It applies the M15 kickoff decisions K2 and K4 to K10, and K12's chart item (approved 2026-12-11, "Approved as recommended"), with the numbers from spike [S-17](../spikes/S-17-translation.md). It also applies K5 as the owner decided it after S-17 ("Build, measure, then decide"). **Addendum B** (every language the pulled translators know) was accepted on 2026-12-12, with OC-28.
 
 It builds on:
 - [ADR-0006](ADR-0006-gpu-ownership-and-vram-policy.md) and [ADR-0007](ADR-0007-memory-budget.md);
@@ -599,3 +599,45 @@ C13. **SCR-11 and the report** name the starting point: "from the base" or "cont
   - a continued run's first validation loss equals its parent's last on the same data (RUN-1.10.AC4);
   - the defaults reproduce today's run exactly, with the same seed and the same losses;
   - each estimate stays within 10 % of its measured peak (C9).
+
+## Addendum D: NLLB, and every model trained here, in the fine-tune list (proposed 2026-12-23)
+
+**Status:** Proposed 2026-12-23, for the owner's approval. Not built. Asked by the owner on 2026-12-23: "NLLB-200 is listed in model section in fine-tune but not selectable, make it selectable even though LoRa accuracy did not improve. and also let it list every and any model that is fine-tunable from the model registry." It reverses Addendum A7 and widens C2's list. It also changes the approved mockup `M15-finetune_v1` frame B, where NLLB is greyed.
+
+### Context
+
+- **NLLB.** A7 kept NLLB out of fine-tuning because spike S-17b's LoRA lowered its BLEU on IITB (23.46 → 22.55). S-17b also showed that it runs on this card: the base in bf16, LoRA on every attention at rank 16, batch 4 at 128 tokens, 3,032 MiB allocated at the peak, 0.105 s a step, 18 MB adapters. The owner wants to try it on other data anyway.
+- **The registry.** C2 lists the downloaded bases and the adapters trained on them. Models trained here from their own weights are not listed: the builder's networks (`tabular_mlp`, `lstm_text`), which RUN-1.10 can already continue, and the from-scratch seq2seq model, which nothing can continue yet.
+
+### Decision
+
+D1. **NLLB is fine-tunable with LoRA.** The family table (rule 17) gains a row `nllb`:
+   - **the base:** `nllb-200-distilled-600m`;
+   - **target groups:** the same names as MarianMT's, since NLLB (M2M-100) names its layers the same way: `self_attn.*`, `encoder_attn.*`, `fc1`, `fc2`;
+   - **frozen and trained:** the base in bf16, the LoRA in fp32, as S-17b ran it.
+
+D2. **Its directions:** any split whose two languages are both among NLLB's 202 codes (Addendum B's table). The tokenizer is given the source and target codes (`eng_Latn`, `hin_Deva`, …). Each target begins with its language token, and the report forces that token when it decodes, as the *Better* engine does.
+
+D3. **Its settings** are C10's, with NLLB's own limits and defaults:
+   - **batch:** at most 4, default 4 (S-17b: batch 8 ran out of memory, since the 256,206-token output layer's gradient is about 1 GB);
+   - **memory estimate:** S-17b's 3,032 MiB allocated plus a 20 % margin for the reserved peak, until the first real run measures it (C9's rule). As C9 found for MarianMT, the reserved peak is above the allocated one.
+
+D4. **QLoRA on NLLB stays refused**, with S-17b's reason in words: it saves 0.5 GB on the base but not at the peak (the output layer), and is 2.5 times slower.
+
+D5. **NLLB's report** is rule 30's, with NLLB as the base: beam 4 and the forced target token, on the split's test pairs. A note says what S-17b found on IITB. **An NLLB adapter is not offered in chat:** *Better* stays the base model, run as a job, as Addendum A has it.
+
+D6. **The page says it plainly.** Choosing NLLB shows a note in step 1: "On IITB, LoRA lowered NLLB's BLEU from 23.46 to 22.55 (S-17b). It may still help on other data; the report after the run will show."
+
+D7. **The list also shows "Trained here":** every model in the registry that a stage can continue. Each is grouped by task, with its newest versions as the starting points.
+   - **Builder networks** (classification, regression): method *Full fine-tune* (RUN-1.10: all weights, optional frozen layers and head reset). It continues on SCR-09's network page (`/runs/new?init_from=…`, SCREENS v3), which already does this.
+   - **The from-scratch seq2seq model:** method *Continue training*. It is new: `method: scratch` with `init_from` loads the model's own weights and keeps its layers, width and heads, as C3 keeps an adapter's rank. Its first validation loss equals its parent's last (RUN-1.10.AC4).
+   - **Not listed:** classical models, which only re-fit (ML-1.6 is still a proposal); downloaded models that no stage trains (the captioners, CLIP, the embedder, the GGUF chat model). Adapters stay under their base, as now.
+
+### Consequences
+
+- `GET /fine-tune/bases` gains NLLB's LoRA and a list of trained models. The seq2seq stage gains the `nllb` family and scratch continuation.
+- **Requirements:**
+  - TRANS-1.2 covers NLLB adapters as well as MarianMT's;
+  - RUN-1.10.AC4 is widened to a from-scratch seq2seq model.
+- **Tests:** an NLLB LoRA on a tiny split, on the card, with its estimate checked against the run's peak (C9); scratch continuation starting at its parent's validation loss; the list's groups and refusals.
+- About 2.5 GB more on the card while an NLLB run trains, against MarianMT's 0.3 GB base. One epoch of 50,000 pairs at batch 4 is about 22 minutes (S-17b's 0.105 s a step).
