@@ -377,3 +377,60 @@ def test_MON_3_1_a_lora_run_reports_its_fine_tuning_messages_and_samples(
     assert steps[0] == 0 and steps[-1] > 4 and 4 in steps, steps
     image = api.client.get(f"/api/v1/jobs/{job_id}/samples/0/0.png")
     assert image.status_code == 200 and image.content[:4] == b"\x89PNG"
+
+
+def test_RUN_1_10_AC4_an_image_lora_continues_and_its_targets_run(
+    runner: Runner, tmp_path: Path, tiny_sd: Path
+) -> None:
+    """ADR-0026 Addendum A: an image LoRA continues its own adapter, rank and targets locked
+    (A1, A4); feed-forward and convolution targets train, and generation loads them (A3)."""
+    import json as jsonlib
+
+    from stratal.image.generate_stage import load_adapter
+    from stratal.image.lora_state import modules_for
+
+    api = PipelineApi(runner)
+    version = _split(runner, tmp_path / "src", "lora-continue")
+    first_job = _start(api, runner, version, rank=4)
+    runner.run_queued()
+    runner.collect()
+    assert runner.job(first_job)["state"] == "completed"
+    first = _version_row(first_job)
+    assert first is not None
+    first_loss = float((first.metrics or {})["val_loss"])
+
+    locked = api.client.post(
+        "/api/v1/jobs/validate",
+        json={"kind": "train", "dataset_version": version,
+              "lora": {**CONFIG, "init_from": first.id, "rank": 8}},
+    )  # fmt: skip
+    assert locked.status_code == 422, locked.text
+    assert [e["loc"] for e in locked.json()["errors"]] == [["lora", "rank"]]
+
+    second_job = _start(api, runner, version, init_from=first.id, epochs=1)
+    runner.run_queued()
+    runner.collect()
+    assert runner.job(second_job)["state"] == "completed"
+    second = _version_row(second_job)
+    assert second is not None and second.parent_version_id == first.id
+    assert float((second.metrics or {})["start_val_loss"]) == pytest.approx(first_loss, abs=1e-3)
+    assert (second.config or {})["rank"] == 4
+
+    groups = ["attention", "feed_forward", "resnet_convs"]
+    third_job = _start(api, runner, version, target_modules=groups, schedule="linear", epochs=1)
+    runner.run_queued()
+    runner.collect()
+    assert runner.job(third_job)["state"] == "completed"
+    third = _version_row(third_job)
+    assert third is not None
+    folder = get_settings().data_dir / str(third.weights_path)
+    adapter = jsonlib.loads((folder / "adapter_config.json").read_text(encoding="utf-8"))
+    assert adapter["target_modules"] == list(modules_for(groups))
+    attention_only = int((first.metrics or {})["trainable_parameters"])
+    assert int((third.metrics or {})["trainable_parameters"]) > attention_only * 2
+
+    from diffusers import UNet2DConditionModel
+
+    unet = UNet2DConditionModel.from_pretrained(tiny_sd / "unet", variant="fp16")
+    load_adapter(unet, folder)  # A3: generation takes convolution adapters too
+    assert any("conv1.lora_A" in name for name, _ in unet.named_parameters())

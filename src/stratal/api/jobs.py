@@ -33,7 +33,7 @@ from stratal.mon.store import insert_events
 from stratal.runtime import jobs as job_service
 from stratal.runtime.jobs import Enqueue, PipelineRequest
 from stratal.runtime.states import ACTIVE, TRANSITIONS
-from stratal.train.config import TrainRequest
+from stratal.train.config import LoraConfig, TrainRequest
 
 router = APIRouter()
 
@@ -314,7 +314,8 @@ def _validate_lora(request: TrainRequest, session: Db) -> TrainValidation:
             errors=[{"loc": ["dataset_version"], "msg": "unknown version", "code": "not_found"}],
         ) from exc
     job_service.check_lora(request.lora, version)
-    found = estimate(session, get_settings().data_dir, request.lora, version.version_id)
+    config = LoraConfig.model_validate(job_service.lora_request(session, request.lora))
+    found = estimate(session, get_settings().data_dir, config, version.version_id)
     dataset = session.get(Dataset, version.dataset_id)
     slug = dataset.slug if dataset is not None else "?"
     from stratal.pretrained.catalog import get_model
@@ -328,7 +329,7 @@ def _validate_lora(request: TrainRequest, session: Db) -> TrainValidation:
     )
     existing = session.get(ModelLineage, lineage_id)
     return TrainValidation(
-        parent_version_id=None,
+        parent_version_id=config.init_from,
         checks=[],
         lineage=LineagePlace(
             id=lineage_id,
@@ -503,6 +504,7 @@ def _validate_qlora(request: TrainRequest, session: Db) -> TrainValidation:
                 session, "qlora", config, base_model=f"{base.name}@{base.revision}"
             )
         )
+
     def rows(name: str) -> int:
         split: dict[str, Any] = dict(version.counts.get("split") or {}) if version.counts else {}
         found: dict[str, Any] = dict(dict(split.get("splits") or {}).get(name) or {})

@@ -28,7 +28,7 @@ from stratal.bundles.import_config import ImportStageConfig
 from stratal.core.errors import BundleInvalid
 from stratal.data import registry
 from stratal.db.models import Dataset, RemoteRun
-from stratal.image.lora_state import TARGETS
+from stratal.image.lora_state import modules_for
 from stratal.mon.events import MetricValue, utc_now
 from stratal.pretrained.catalog import get_model, local_path
 from stratal.pretrained.status import models_dir
@@ -195,7 +195,7 @@ def _register(
             lineage_id=lineage.id,
             job_id=ctx.job_id,
             state="trained",
-            parent_version_id=parent.id,
+            parent_version_id=str(row.config.get("init_from") or parent.id),
             dataset_version_id=split_id,
             config=row.config,
             config_hash=config_hash(row.config),
@@ -251,7 +251,7 @@ def run_import(run: StageRun) -> StageResult:
         already_imported=row.state == "imported",
         rank=int(row.config["rank"]),
         alpha=int(row.config["alpha"]),
-        target_modules=list(TARGETS),
+        target_modules=list(modules_for(list(row.config.get("target_modules") or ["attention"]))),
         base_model=f"{base.name}@{base.revision}",
     )
     work = upload.with_name(f".{upload.stem}.d")
@@ -277,7 +277,8 @@ def run_import(run: StageRun) -> StageResult:
         report(current, "passed", f"rank {expected.rank}, alpha {expected.alpha}")
         current = "shape_mismatch"
         checks.check_shapes(
-            tensors, checks.expected_shapes(model_dir / "unet", expected.rank, TARGETS)
+            tensors,
+            checks.expected_shapes(model_dir / "unet", expected.rank, expected.target_modules),
         )
         report(
             current, "passed", f"{len(tensors)} tensors fit SD 1.5's UNet at rank {expected.rank}"

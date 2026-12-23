@@ -705,6 +705,16 @@ def _create_qlora_job(
     )
 
 
+def lora_request(session: Session, config: LoraConfig) -> dict[str, Any]:
+    """An image LoRA's request, a continued adapter's locked settings filled in (A4)."""
+    if config.init_from is None:
+        return config.model_dump(mode="json")
+    from stratal.pretrained.catalog import get_model
+
+    base = get_model(config.base)
+    return continue_adapter(session, "lora", config, base_model=f"{base.name}@{base.revision}")
+
+
 def check_lora(config: LoraConfig, version: DatasetVersion) -> None:
     """Refuse an image LoRA on anything but a split of image-caption pairs, or on a base
     that is not pulled: a run never downloads (NFR-7). Shared by ``POST /jobs`` and
@@ -960,10 +970,24 @@ def create_export_job(session: Session, request: Any) -> tuple[Job, Enqueue, str
     config = request.lora
     seed = config.seed if config.seed is not None else secrets.randbelow(2**31)
     remote_run_id = f"rr_{secrets.token_hex(6)}"
+    if config.init_from is not None:
+        # ADR-0026 Addendum A4 asks a bundle to carry the adapter it continues, but ADR-0027
+        # rule 7 keeps every weights file out of a bundle: refused until the owner decides.
+        raise ValidationFailed(
+            "A bundle cannot continue an adapter yet: ADR-0027 rule 7 keeps every weights "
+            "file out of a bundle, and the continued adapter would be one.",
+            suggested_action="Continue the adapter on this laptop, or export from the base.",
+            errors=[
+                FieldProblem(
+                    loc=["lora", "init_from"], msg="not in a bundle (rule 7)", code="invalid"
+                )
+            ],
+        )
+    lora = lora_request(session, config)
     stage = BundleStageConfig(
         remote_run_id=remote_run_id,
         split_version_id=version.version_id,
-        lora={**config.model_dump(mode="json"), "seed": seed},
+        lora={**lora, "seed": seed},
     ).model_dump(mode="json")
     dataset = session.get(Dataset, version.dataset_id)
     job, enqueue = create_job_from_plan(
@@ -1037,10 +1061,11 @@ def _create_lora_job(
     import secrets
 
     check_lora(config, version)
+    lora = lora_request(session, config)
     version_id = version.version_id
     seed = config.seed if config.seed is not None else secrets.randbelow(2**31)
     resolved = LoraStageConfig.model_validate(
-        {**config.model_dump(mode="json"), "seed": seed, "split_version_id": version_id}
+        {**lora, "seed": seed, "split_version_id": version_id}
     ).model_dump(mode="json")
     dataset = session.get(Dataset, version.dataset_id)
     spec_json: dict[str, Any] = {

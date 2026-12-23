@@ -23,12 +23,12 @@ from sqlalchemy.orm import Session
 
 from stratal.core.errors import GpuOom, StratalError
 from stratal.data import registry
-from stratal.db.models import Dataset
+from stratal.db.models import Dataset, ModelVersion
 from stratal.image import lora_checkpoint
 from stratal.image.encode import load_encoded
 from stratal.image.encode_stage import cache_key, cache_path, split_rows
 from stratal.image.lora_plan import lr_factor, next_boundary
-from stratal.image.lora_state import TARGETS, LoraOutOfMemory, LoraSettings, LoraTrainingState
+from stratal.image.lora_state import LoraOutOfMemory, LoraSettings, LoraTrainingState, modules_for
 from stratal.image.lora_train import UpdateReport, train_lora_steps, validation_loss
 from stratal.label.models import ModelInfo
 from stratal.mon.events import MetricValue, utc_now
@@ -93,6 +93,8 @@ class _LoraRun:
         self.lineage_id = ""
         self.base_id = ""
         self.peak_anon_mb = anon_mb()
+        self.parent_folder: Path | None = None
+        """Addendum A4: the adapter this run continues, when ``init_from`` is set."""
 
     # ------------------------------------------------------------------ registry
     def attach_lineage(self) -> None:
@@ -131,6 +133,32 @@ class _LoraRun:
                     ),
                 )
             self.base_id = base.id
+            if self.config.init_from:  # Addendum A4, ADR-0028 C3: checked at job creation
+                parent = session.get(ModelVersion, self.config.init_from)
+                if parent is None or not parent.weights_path or parent.weights_deleted_at:
+                    raise StratalError(
+                        f"{self.config.init_from}, the adapter to continue, has no weights now.",
+                        suggested_action="Start from the base, or from another adapter.",
+                    )
+                self.parent_folder = self.run.data_dir / parent.weights_path
+
+    def load_parent(self, unet: Any) -> None:
+        """A4: the continued adapter's weights, every LoRA tensor of them, in fp32."""
+        import torch
+        from peft.utils import set_peft_model_state_dict
+        from safetensors.torch import load_file
+
+        assert self.parent_folder is not None
+        state = load_file(str(self.parent_folder / ADAPTER_FILE), device="cuda")
+        state = {k: v.to(torch.float32) for k, v in state.items()}
+        result = set_peft_model_state_dict(unet, state)
+        missing = [k for k in result.missing_keys if "lora_" in k]
+        if result.unexpected_keys or missing:
+            raise StratalError(
+                f"The adapter {self.config.init_from} does not fit this UNet: "
+                f"{len(missing)} LoRA weights missing, {len(result.unexpected_keys)} unexpected.",
+                suggested_action="Continue it with its own rank and target modules.",
+            )
 
     def record_partial(self, history: list[dict[str, Any]]) -> None:
         with Session(self.run.engine) as session, session.begin():
@@ -140,7 +168,7 @@ class _LoraRun:
                 lineage_id=self.lineage_id,
                 job_id=self.ctx.job_id,
                 state="partial",
-                parent_version_id=self.base_id,
+                parent_version_id=self.config.init_from or self.base_id,
                 dataset_version_id=self.config.split_version_id,
                 config=self.config.model_dump(mode="json"),
                 config_hash=self.hash,
@@ -171,7 +199,7 @@ class _LoraRun:
                 "peft_type": "LORA",
                 "r": self.config.rank,
                 "lora_alpha": self.config.alpha,
-                "target_modules": list(TARGETS),
+                "target_modules": list(modules_for(self.config.target_modules)),
                 "init_lora_weights": "gaussian",
                 "base_model_name_or_path": self.base_model,
             }
@@ -200,7 +228,7 @@ class _LoraRun:
                 lineage_id=self.lineage_id,
                 job_id=self.ctx.job_id,
                 state="trained",
-                parent_version_id=self.base_id,
+                parent_version_id=self.config.init_from or self.base_id,
                 dataset_version_id=self.config.split_version_id,
                 config=self.config.model_dump(mode="json"),
                 config_hash=self.hash,
@@ -302,14 +330,19 @@ class _LoraRun:
                 learning_rate=config.learning_rate,
                 weight_decay=config.weight_decay,
                 seed=config.seed,
+                targets=modules_for(config.target_modules),
                 vram_fraction=VRAM_FRACTION,
             )
             state = LoraTrainingState(self.model_dir, settings, batch_size=config.batch_size)
-            name = f"base SD 1.5 + LoRA rank {config.rank}"
+            name = f"base SD 1.5 + LoRA rank {config.rank} on {', '.join(config.target_modules)}"
+            if config.init_from:
+                name += f", continuing {config.init_from}"
             info = ModelInfo(self.base.name, self.base.revision, name, "fp16")
 
             def load() -> _Loaded:
-                state.open()
+                opened = state.open()
+                if self.parent_folder is not None:
+                    self.load_parent(opened.unet)
                 return _Loaded(state, info)
 
             try:
@@ -373,6 +406,16 @@ class _LoraRun:
                 f"({validation.rows} images × 4 timesteps)",
                 metrics={"base_val_loss": round(base_val, 6)},
             )
+            if config.init_from:  # RUN-1.10.AC4: where the continued adapter starts
+                start_val = validation_loss(opened, validation, seed=config.seed)
+                history[0]["start_val_loss"] = round(start_val, 6)
+                self.ctx.emit(
+                    stage=STAGE,
+                    substage="validate",
+                    message=f"Validation loss of {config.init_from}, the adapter it continues: "
+                    f"{start_val:.4f}",
+                    metrics={"start_val_loss": round(start_val, 6)},
+                )
         base_val = float(history[0]["val_loss"])
         if 0 < step < total:
             # E-037: a pause stops before the work due at its step (the stop is checked
@@ -470,6 +513,8 @@ class _LoraRun:
             "peak_vram_reserved_mb": round(torch.cuda.max_memory_reserved() / MB, 1),
             "peak_anon_mb": round(max(self.peak_anon_mb, anon_mb()), 1),
         }
+        if history and history[0].get("start_val_loss") is not None:
+            metrics["start_val_loss"] = float(history[0]["start_val_loss"])
         version_id = self.register(opened.unet, history, metrics)
         freed = self.remove_checkpoints()
         self.ctx.emit(

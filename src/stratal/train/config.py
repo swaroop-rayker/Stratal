@@ -288,9 +288,10 @@ LORA_ALGORITHM_VERSION = 1
 
 
 class LoraConfig(BaseModel):
-    """Settings for an image LoRA of SD 1.5 (IMG-1.2, ADR-0026 rule 12). Every field is
-    recorded with the run (NFR-4). Fixed, not fields: LoRA on the UNet's attention
-    projections, the UNet in fp16 with gradient checkpointing, fp16 autocast, 8-bit AdamW."""
+    """Settings for an image LoRA of SD 1.5 (IMG-1.2, ADR-0026 rule 12; Addendum A1). Every
+    field is recorded with the run (NFR-4). Fixed, not fields: the UNet in fp16 with gradient
+    checkpointing, fp16 autocast, 8-bit AdamW, nothing on the text encoder (A2). Each field
+    Addendum A added defaults to what the run did before it."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -299,10 +300,15 @@ class LoraConfig(BaseModel):
         json_schema_extra={"readOnly": True},
         description="The allow-listed base (role image_gen).",
     )
-    rank: Literal[4, 8, 16] = Field(
-        default=8, description="LoRA rank (S-15: barely changes time or memory)."
+    rank: int = Field(
+        default=8, ge=1, le=64, description="LoRA rank (S-15: barely changes time or memory)."
     )
-    alpha: int = Field(default=8, ge=1, le=64, description="LoRA's scale is alpha / rank.")
+    alpha: int = Field(default=8, ge=1, le=256, description="LoRA's scale is alpha / rank.")
+    target_modules: list[Literal["attention", "feed_forward", "resnet_convs"]] = Field(
+        default_factory=lambda: ["attention"],
+        min_length=1,
+        description="Where LoRA goes in the UNet: attention, feed-forward, ResNet convolutions.",
+    )
     size: Literal[512] = Field(
         default=512, json_schema_extra={"readOnly": True}, description="512 only in M14."
     )
@@ -310,8 +316,8 @@ class LoraConfig(BaseModel):
     accumulate: int = Field(default=1, ge=1, le=16, description="Steps per optimizer update.")
     epochs: int = Field(default=1, ge=1, le=20, description="Passes over the encoded train rows.")
     learning_rate: float = Field(default=1e-4, ge=1e-6, le=1e-3, description="Peak learning rate.")
-    schedule: Literal["constant", "cosine"] = Field(
-        default="constant", description="'cosine' anneals to zero after the warm-up."
+    schedule: Literal["constant", "linear", "cosine"] = Field(
+        default="constant", description="After the warm-up: constant, or down to zero."
     )
     warmup_steps: int = Field(
         default=0, ge=0, le=10_000, description="Optimizer updates of linear warm-up."
@@ -335,6 +341,18 @@ class LoraConfig(BaseModel):
     algorithm_version: int = Field(
         default=LORA_ALGORITHM_VERSION, json_schema_extra={"readOnly": True}
     )
+    init_from: str | None = Field(
+        default=None,
+        description="An image LoRA of this base to continue (RUN-1.10.AC4); none starts from "
+        "the downloaded base.",
+    )
+
+    @field_validator("target_modules")
+    @classmethod
+    def _groups_once(cls, groups: list[str]) -> list[str]:
+        if len(set(groups)) != len(groups):
+            raise ValueError("Each target group once.")
+        return groups
 
 
 class LoraStageConfig(LoraConfig):

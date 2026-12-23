@@ -19,12 +19,25 @@ config, no download).
 """
 
 import gc
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 TARGETS = ("to_q", "to_k", "to_v", "to_out.0")
 """ADR-0026 rule 12: the UNet's attention projections; nothing on the text encoder."""
+TARGET_GROUPS: dict[str, tuple[str, ...]] = {
+    "attention": TARGETS,
+    "feed_forward": ("ff.net.0.proj", "ff.net.2"),
+    "resnet_convs": ("conv1", "conv2"),
+}
+"""ADR-0026 Addendum A1: the target groups and their module names, as PEFT matches them."""
+
+
+def modules_for(groups: "Sequence[str]") -> tuple[str, ...]:
+    """The UNet modules LoRA wraps for the chosen groups (A1); a bundle's ``run.py`` gets
+    the resulting names in its manifest, not the groups."""
+    return tuple(name for group in groups for name in TARGET_GROUPS[group])
 
 
 @dataclass(frozen=True)
@@ -37,6 +50,8 @@ class LoraSettings:
     learning_rate: float = 1e-4
     weight_decay: float = 0.01
     seed: int = 0
+    targets: tuple[str, ...] = TARGETS
+    """A1: the module names LoRA wraps; the attention projections by default."""
     vram_fraction: float = 0.85
     """ADR-0006 rule 8: ``open`` caps PyTorch's allocator at this share of the card before
     loading anything (0 or less: no cap), so a bundle's ``run.py`` gets the same cap."""
@@ -144,7 +159,7 @@ class LoraTrainingState:
                     r=settings.rank,
                     lora_alpha=settings.alpha,
                     init_lora_weights="gaussian",
-                    target_modules=list(TARGETS),
+                    target_modules=list(settings.targets),
                 )
             )
             trainable = [p for p in unet.parameters() if p.requires_grad]
