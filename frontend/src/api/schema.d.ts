@@ -5215,8 +5215,9 @@ export interface components {
         };
         /**
          * QloraConfig
-         * @description Settings for the ``qlora`` stage (LLM-5.1, ADR-0014 Addendum B rule 6). Every field is
-         *     recorded with the run (NFR-4).
+         * @description Settings for the ``qlora`` stage (LLM-5.1, ADR-0014 Addendum B rule 6; Addendum C Q1).
+         *     Every field is recorded with the run (NFR-4). Each field Addendum C added defaults to what
+         *     the run did before it, so a run with defaults trains as it did.
          */
         QloraConfig: {
             /**
@@ -5228,10 +5229,41 @@ export interface components {
             readonly base: "qwen3-1.7b";
             /**
              * Rank
-             * @description LoRA rank on every linear layer.
+             * @description LoRA rank.
              * @default 8
              */
             rank: number;
+            /**
+             * Target Modules
+             * @description The linear layers in every block that get a LoRA.
+             */
+            target_modules?: ("q_proj" | "k_proj" | "v_proj" | "o_proj" | "gate_proj" | "up_proj" | "down_proj")[];
+            /**
+             * Quant Type
+             * @description The base's 4-bit format.
+             * @default nf4
+             * @enum {string}
+             */
+            quant_type: "nf4" | "fp4";
+            /**
+             * Double Quant
+             * @description Quantise the quantisation constants too: about 76 MB less.
+             * @default true
+             */
+            double_quant: boolean;
+            /**
+             * Compute Dtype
+             * @description The 4-bit layers' compute; fp16 adds a gradient scaler.
+             * @default bf16
+             * @enum {string}
+             */
+            compute_dtype: "bf16" | "fp16";
+            /**
+             * Weight Decay
+             * @description AdamW's weight decay.
+             * @default 0
+             */
+            weight_decay: number;
             /**
              * Alpha
              * @description LoRA scaling numerator.
@@ -5276,11 +5308,11 @@ export interface components {
             learning_rate: number;
             /**
              * Schedule
-             * @description 'cosine' anneals to zero after the warm-up.
+             * @description After the warm-up: constant, or down to zero.
              * @default cosine
              * @enum {string}
              */
-            schedule: "constant" | "cosine";
+            schedule: "constant" | "linear" | "cosine";
             /**
              * Warmup Steps
              * @description Optimizer updates of linear warm-up.
@@ -5304,6 +5336,45 @@ export interface components {
              * @default 1
              */
             readonly algorithm_version: number;
+            /**
+             * Init From
+             * @description A QLoRA adapter of this base to continue (RUN-1.10.AC4); none starts from the downloaded base.
+             */
+            init_from?: string | null;
+        };
+        /**
+         * QloraEstimateView
+         * @description A QLoRA run before it starts (LLM-5.1, ADR-0014 Addendum C Q6; SCR-09's estimate).
+         *     The pairs' token lengths are measured when the run starts, so the steps and time here
+         *     assume dolly's mean of about 140 tokens a pair; the VRAM is S-12's fit.
+         */
+        QloraEstimateView: {
+            /** Base */
+            base: string;
+            /** Base Revision */
+            base_revision: string;
+            /** Train Rows */
+            train_rows: number;
+            /** Test Rows */
+            test_rows: number;
+            /** Trainable Parameters */
+            trainable_parameters: number;
+            /** Adapter Bytes */
+            adapter_bytes: number;
+            /** Vram Estimate Mb */
+            vram_estimate_mb: number;
+            /** Cap Mb */
+            cap_mb: number;
+            /** Fits */
+            fits: boolean;
+            /** Steps */
+            steps: number;
+            /** Updates */
+            updates: number;
+            /** Step Seconds */
+            step_seconds: number;
+            /** Seconds */
+            seconds: number;
         };
         /** RNN */
         RNN: {
@@ -7113,6 +7184,7 @@ export interface components {
             memory: components["schemas"]["Memory"] | null;
             lora?: components["schemas"]["LoraEstimateView"] | null;
             seq2seq?: components["schemas"]["Seq2SeqEstimateView"] | null;
+            qlora?: components["schemas"]["QloraEstimateView"] | null;
         };
         /** TrainedModel */
         TrainedModel: {

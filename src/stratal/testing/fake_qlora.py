@@ -53,7 +53,9 @@ class FakeQloraState(QloraState):
         trainable = [p for p in model.parameters() if p.requires_grad]
         for parameter in trainable:
             parameter.data = parameter.data.float()
-        optimizer = torch.optim.AdamW(trainable, lr=self.config.learning_rate, weight_decay=0)
+        optimizer = torch.optim.AdamW(
+            trainable, lr=self.config.learning_rate, weight_decay=self.config.weight_decay
+        )
         self.opened = QloraOpened(
             model=model,
             optimizer=optimizer,

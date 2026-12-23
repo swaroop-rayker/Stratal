@@ -48,6 +48,7 @@ CONFIG = {
     "warmup_steps": 1,
     "learning_rate": 5e-3,
 }
+CONFIG_TARGETS = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
 
 
 @pytest.fixture
@@ -244,3 +245,66 @@ def test_LLM_5_1_a_qlora_run_needs_a_split_of_instruction_pairs(runner: Runner) 
     )
     assert response.status_code == 422
     assert "max_tokens" in response.text
+
+
+def test_RUN_1_10_AC4_a_qlora_adapter_continues_and_settings_run(
+    runner: Runner, tmp_path: Path, tiny_base: Path
+) -> None:
+    """ADR-0014 Addendum C: a QLoRA continues its own adapter, its quantisation locked (Q4);
+    target modules, a linear schedule and weight decay are settings (Q1)."""
+    from stratal.train.config import qlora_trainable
+
+    api = PipelineApi(runner)
+    version = _split(runner, tmp_path / "src", "qlora-continue")
+    first_job = _start(api, runner, version)
+    runner.run_queued()
+    runner.collect()
+    assert runner.job(first_job)["state"] == "completed"
+    with Session(get_engine()) as session:
+        first = store.run_version(session, first_job)
+        assert first is not None
+        first_id, first_loss = first.id, float((first.metrics or {})["held_out_loss"])
+
+    def validate(**qlora: Any) -> Any:
+        return api.client.post(
+            "/api/v1/jobs/validate",
+            json={"kind": "train", "dataset_version": version, "qlora": {**CONFIG, **qlora}},
+        )
+
+    locked = validate(init_from=first_id, quant_type="fp4")
+    assert locked.status_code == 422, locked.text
+    assert [e["loc"] for e in locked.json()["errors"]] == [["qlora", "quant_type"]]
+    estimate = validate(init_from=first_id)
+    assert estimate.status_code == 200, estimate.text
+    body = estimate.json()
+    assert body["parent_version_id"] == first_id
+    assert body["qlora"]["trainable_parameters"] == qlora_trainable(4, CONFIG_TARGETS)
+
+    second_job = _start(api, runner, version, init_from=first_id, epochs=1)
+    runner.run_queued()
+    runner.collect()
+    assert runner.job(second_job)["state"] == "completed"
+    with Session(get_engine()) as session:
+        second = store.run_version(session, second_job)
+        assert second is not None and second.parent_version_id == first_id
+        metrics = second.metrics or {}
+        assert float(metrics["start_held_out_loss"]) == pytest.approx(first_loss, abs=1e-3)
+        assert (second.config or {})["quant_type"] == "nf4"
+
+    third_job = _start(
+        api,
+        runner,
+        version,
+        target_modules=["q_proj", "v_proj"],
+        schedule="linear",
+        weight_decay=0.01,
+        epochs=1,
+    )
+    runner.run_queued()
+    runner.collect()
+    assert runner.job(third_job)["state"] == "completed"
+    with Session(get_engine()) as session:
+        third = store.run_version(session, third_job)
+        assert third is not None and third.parent_version_id != first_id
+        # The tiny Qwen3: q 64 -> 64 and v 64 -> 32 in each of 2 blocks, at rank 4.
+        assert (third.metrics or {})["trainable_parameters"] == 4 * (128 + 96) * 2

@@ -321,6 +321,13 @@
   - The adapter `mv_a7d8c997ffb6` is 34.9 MB, its base `mv_417c84e28f49` the pulled model.
   - Much of the fall is the model learning dolly's short, direct answers; it says little about new knowledge.
 
+### As built (Addendum C, 2026-12-23)
+
+- `QloraConfig` gains Q1's fields; `QloraState.open` reads them, and builds a `GradScaler` with fp16 compute, which the loop uses and the checkpoint keeps (Q3). The continuation checks are ADR-0028 Addendum C's, in `train/adapter_parent.py`.
+- `POST /jobs/validate` now validates QLoRA too: the same refusals as `POST /jobs` (`check_qlora`), and `qlora`: trainable parameters, VRAM, rough steps and time.
+- **The estimate is S-12's worst case:** sequences packed to the budget. It gives 4,614 MiB at the defaults against S-12's 4,610. `job_0204`'s real batches peaked at 2,662 MiB (with the context), since dolly's pairs are shorter. The time assumes a mean of 140 tokens a pair and S-12's 0.39 s a step; `job_0204` took about 0.49 s a step. Both are refined after C9's measurements.
+- Tested with the fakes on a tiny Qwen3 (`test_RUN_1_10_AC4_a_qlora_adapter_continues_and_settings_run`): continuing keeps the quantisation (a request for `fp4` is `422` at `quant_type`), the continued run starts at its parent's held-out loss, and two targets train the parameters their shapes give. `fp4`, `fp16` compute and the real 4-bit load are measured on the real base in C9, since the fakes load the base unquantised.
+
 ## Addendum C — QLoRA set up by the user (LLM-5.1, RUN-1.10.AC4), proposed 2026-12-23
 
 **Status:** Accepted by the owner on 2026-12-23 ("Approved, you write"): the agent writes every change, the QLoRA loading and its VRAM estimate (owner units, ADR-0014 rule 15) included. It applies the shared rules C1–C9 of [ADR-0028 Addendum C](ADR-0028-translation-and-seq2seq.md) to QLoRA of the LLM. QLoRA is reached from *Fine-tune (LoRA, QLoRA)* on SCR-09, by choosing Qwen3-1.7B or one of its adapters.

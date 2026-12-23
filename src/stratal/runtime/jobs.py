@@ -641,11 +641,9 @@ def _create_classical_job(
     )
 
 
-def _create_qlora_job(
-    session: Session, config: QloraConfig, version: DatasetVersion
-) -> tuple[Job, Enqueue]:
-    """QLoRA of the LLM on a split of instruction pairs, on the GPU queue (LLM-5.1, ADR-0014
-    Addendum B rule 5). The base must be pulled: a run never downloads (NFR-7)."""
+def check_qlora(config: QloraConfig, version: DatasetVersion) -> None:
+    """Refuse QLoRA on anything but a split of instruction pairs, or on a base that is not
+    pulled: a run never downloads (NFR-7). Shared by ``POST /jobs`` and ``/jobs/validate``."""
     from stratal.core.errors import ModelNotPulled
     from stratal.core.settings import get_settings
     from stratal.pretrained.catalog import local_path
@@ -672,7 +670,23 @@ def _create_qlora_job(
             suggested_action=exc.suggested_action,
             errors=[FieldProblem(loc=["qlora", "base"], msg="not pulled", code="not_pulled")],
         ) from exc
+
+
+def _create_qlora_job(
+    session: Session, config: QloraConfig, version: DatasetVersion
+) -> tuple[Job, Enqueue]:
+    """QLoRA of the LLM on a split of instruction pairs, on the GPU queue (LLM-5.1, ADR-0014
+    Addendum B rule 5). The base must be pulled: a run never downloads (NFR-7)."""
+    check_qlora(config, version)
+    version_id = version.version_id
     resolved = config.model_dump(mode="json")
+    if config.init_from is not None:  # Addendum C3, ADR-0014 Q4, RUN-1.10.AC4
+        from stratal.pretrained.catalog import get_model
+
+        base = get_model(config.base)
+        resolved = QloraConfig.model_validate(
+            continue_adapter(session, "qlora", config, base_model=f"{base.name}@{base.revision}")
+        ).model_dump(mode="json")
     dataset = session.get(Dataset, version.dataset_id)
     spec_json: dict[str, Any] = {
         "kind": "train",

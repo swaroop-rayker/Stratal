@@ -5,6 +5,7 @@ themselves are built by :func:`stratal.train.reference.build_model`, in the
 images that have PyTorch.
 """
 
+from collections.abc import Sequence
 from typing import Any, Literal
 
 from pydantic import (
@@ -161,10 +162,47 @@ QLORA_TARGETS = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj",
 QLORA_ALGORITHM_VERSION = 1
 """Bumped whenever the QLoRA loop changes what a run with the same config produces."""
 
+QloraTarget = Literal["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+QWEN3_1_7B_SHAPES: dict[str, tuple[int, int]] = {
+    "q_proj": (2048, 2048),
+    "k_proj": (2048, 1024),
+    "v_proj": (2048, 1024),
+    "o_proj": (2048, 2048),
+    "gate_proj": (2048, 6144),
+    "up_proj": (2048, 6144),
+    "down_proj": (6144, 2048),
+}
+"""Each target's (in, out) in every one of Qwen3-1.7B's 28 blocks, from its config.json."""
+QWEN3_1_7B_LAYERS = 28
+QLORA_BASE_MB = 1266.0
+"""S-12: the 4-bit base on the card, with double quantisation."""
+QLORA_NO_DOUBLE_QUANT_MB = 76.0
+"""ADR-0014 Q6: double quantisation saves about 0.37 bits on each of about 1.4 B quantised
+weights; without it the base is this much larger."""
+QLORA_CONTEXT_MB = 90.0
+QLORA_MB_PER_TOKEN = 6.2
+"""S-12's peak of 4,610 MiB at rank 8, every target and 512 tokens a step, less the base,
+the context and the LoRA's own share, spread over the 512 tokens: activations and logits."""
+
+
+def qlora_trainable(rank: int, targets: Sequence[str]) -> int:
+    """A QLoRA's trainable parameters on Qwen3-1.7B: rank × (in + out) per wrapped matrix."""
+    per_block = sum(sum(QWEN3_1_7B_SHAPES[t]) for t in targets)
+    return rank * per_block * QWEN3_1_7B_LAYERS
+
+
+def qlora_estimate_mb(config: "QloraConfig") -> float:
+    """ADR-0014 Addendum C Q6: the run's peak on the card, NFR-1 counting. LoRA weights and
+    gradients in fp32 and 8-bit AdamW's two moments: 10 bytes a trainable parameter."""
+    lora_mb = qlora_trainable(config.rank, config.target_modules) * 10 / 2**20
+    base_mb = QLORA_BASE_MB + (0.0 if config.double_quant else QLORA_NO_DOUBLE_QUANT_MB)
+    return round(base_mb + QLORA_CONTEXT_MB + lora_mb + QLORA_MB_PER_TOKEN * config.token_budget, 1)
+
 
 class QloraConfig(BaseModel):
-    """Settings for the ``qlora`` stage (LLM-5.1, ADR-0014 Addendum B rule 6). Every field is
-    recorded with the run (NFR-4)."""
+    """Settings for the ``qlora`` stage (LLM-5.1, ADR-0014 Addendum B rule 6; Addendum C Q1).
+    Every field is recorded with the run (NFR-4). Each field Addendum C added defaults to what
+    the run did before it, so a run with defaults trains as it did."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -173,7 +211,20 @@ class QloraConfig(BaseModel):
         json_schema_extra={"readOnly": True},
         description="The allow-listed base (role llm_base), loaded in 4-bit NF4.",
     )
-    rank: int = Field(default=8, ge=1, le=64, description="LoRA rank on every linear layer.")
+    rank: int = Field(default=8, ge=1, le=64, description="LoRA rank.")
+    target_modules: list[QloraTarget] = Field(
+        default_factory=lambda: list(QLORA_TARGETS),
+        min_length=1,
+        description="The linear layers in every block that get a LoRA.",
+    )
+    quant_type: Literal["nf4", "fp4"] = Field(default="nf4", description="The base's 4-bit format.")
+    double_quant: bool = Field(
+        default=True, description="Quantise the quantisation constants too: about 76 MB less."
+    )
+    compute_dtype: Literal["bf16", "fp16"] = Field(
+        default="bf16", description="The 4-bit layers' compute; fp16 adds a gradient scaler."
+    )
+    weight_decay: float = Field(default=0.0, ge=0.0, le=0.1, description="AdamW's weight decay.")
     alpha: int = Field(default=16, ge=1, le=256, description="LoRA scaling numerator.")
     dropout: float = Field(default=0.05, ge=0, le=0.5, description="Dropout on LoRA's input.")
     max_tokens: int = Field(
@@ -191,8 +242,8 @@ class QloraConfig(BaseModel):
     accumulate: int = Field(default=8, ge=1, le=64, description="Steps per optimizer update.")
     epochs: int = Field(default=1, ge=1, le=10, description="Passes over the train split.")
     learning_rate: float = Field(default=2e-4, gt=0, le=1e-2, description="Peak learning rate.")
-    schedule: Literal["constant", "cosine"] = Field(
-        default="cosine", description="'cosine' anneals to zero after the warm-up."
+    schedule: Literal["constant", "linear", "cosine"] = Field(
+        default="cosine", description="After the warm-up: constant, or down to zero."
     )
     warmup_steps: int = Field(
         default=20, ge=0, le=10_000, description="Optimizer updates of linear warm-up."
@@ -209,6 +260,18 @@ class QloraConfig(BaseModel):
     algorithm_version: int = Field(
         default=QLORA_ALGORITHM_VERSION, json_schema_extra={"readOnly": True}
     )
+    init_from: str | None = Field(
+        default=None,
+        description="A QLoRA adapter of this base to continue (RUN-1.10.AC4); none starts "
+        "from the downloaded base.",
+    )
+
+    @field_validator("target_modules")
+    @classmethod
+    def _targets_once(cls, targets: list[str]) -> list[str]:
+        if len(set(targets)) != len(targets):
+            raise ValueError("Each target module once.")
+        return targets
 
     @model_validator(mode="after")
     def _budget_holds_a_pair(self) -> "QloraConfig":

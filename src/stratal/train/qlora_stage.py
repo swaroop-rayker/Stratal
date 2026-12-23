@@ -41,7 +41,7 @@ from sqlalchemy.orm import Session
 from stratal.core.errors import GpuOom, StratalError
 from stratal.data import registry
 from stratal.data.corpus import chat_messages
-from stratal.db.models import Dataset
+from stratal.db.models import Dataset, ModelVersion
 from stratal.label.models import ModelInfo
 from stratal.mon.events import MetricValue, utc_now
 from stratal.pretrained.catalog import PretrainedModel, get_model, local_path
@@ -53,7 +53,7 @@ from stratal.runtime.jobs import config_hash
 from stratal.runtime.stages import StageResult, StageRun
 from stratal.storage.manifest import STATUS_ACCEPTED
 from stratal.train import checkpoint as ckpt
-from stratal.train.config import QLORA_TARGETS, QloraConfig
+from stratal.train.config import QloraConfig
 from stratal.train.qlora_eval import IGNORE, AnswerBatch, HeldOutLoss, held_out_loss
 from stratal.train.qlora_state import QloraState, qlora_oom_error, token_batches
 
@@ -241,6 +241,7 @@ def save_checkpoint(
     config_hash_: str,
     history: list[dict[str, Any]],
     base_loss: dict[str, Any],
+    scaler: Any = None,
 ) -> Path:
     """Adapter, optimizer, schedule and random states (rule 10); nothing is pickled (NFR-8).
     Written through temporary names; older checkpoints are removed after."""
@@ -267,6 +268,7 @@ def save_checkpoint(
         "optimizer": optim_meta,
         "scheduler": scheduler.state_dict(),
         "python_random": [version, list(internal), gauss],
+        "scaler": scaler.state_dict() if scaler is not None else None,
     }
     stem = f"ckpt-{position.updates:09d}"
     _write(folder / f"{stem}.safetensors", lambda p: save_file(tensors, str(p)))
@@ -277,7 +279,9 @@ def save_checkpoint(
     return folder / f"{stem}.json"
 
 
-def restore_checkpoint(meta_path: Path, *, model: Any, optimizer: Any, scheduler: Any) -> dict:
+def restore_checkpoint(
+    meta_path: Path, *, model: Any, optimizer: Any, scheduler: Any, scaler: Any = None
+) -> dict:
     from peft.utils import set_peft_model_state_dict
 
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -293,6 +297,8 @@ def restore_checkpoint(meta_path: Path, *, model: Any, optimizer: Any, scheduler
         )
     optimizer.load_state_dict(_unflatten_optimizer(tensors, meta["optimizer"]))
     scheduler.load_state_dict(meta["scheduler"])
+    if scaler is not None and meta.get("scaler"):
+        scaler.load_state_dict(meta["scaler"])
     torch.set_rng_state(tensors["rng/torch"])
     cuda = [tensors[k] for k in sorted(tensors) if k.startswith("rng/cuda/")]
     if cuda:
@@ -342,7 +348,10 @@ def _schedule(optimizer: Any, config: QloraConfig, total_updates: int) -> Any:
         if config.schedule == "constant":
             return 1.0
         span = max(total_updates - warmup, 1)
-        return 0.5 * (1 + math.cos(math.pi * min(update - warmup, span) / span))
+        done = min(update - warmup, span) / span
+        if config.schedule == "linear":  # Addendum C Q1
+            return 1.0 - done
+        return 0.5 * (1 + math.cos(math.pi * done))
 
     return torch.optim.lr_scheduler.LambdaLR(optimizer, factor)
 
@@ -360,6 +369,8 @@ class _QloraRun:
         self.base_model = f"{self.base.name}@{self.base.revision}"
         self.lineage_id = ""
         self.base_id = ""
+        self.parent_folder: Path | None = None
+        """Addendum C3: the adapter this run continues, when ``init_from`` is set."""
         self.pad_id = 0
         self.peak_anon_mb = anon_mb()
 
@@ -402,6 +413,29 @@ class _QloraRun:
                     ),
                 )
             self.base_id = base.id
+            if self.config.init_from:  # Addendum C3: checked when the job was made
+                parent = session.get(ModelVersion, self.config.init_from)
+                if parent is None or not parent.weights_path or parent.weights_deleted_at:
+                    raise StratalError(
+                        f"{self.config.init_from}, the adapter to continue, has no weights now.",
+                        suggested_action="Start from the base, or from another adapter.",
+                    )
+                self.parent_folder = self.run.data_dir / parent.weights_path
+
+    def load_parent(self, model: Any) -> None:
+        """Addendum C3: the continued adapter's weights, every LoRA tensor of them."""
+        from peft.utils import set_peft_model_state_dict
+
+        assert self.parent_folder is not None
+        state = load_file(str(self.parent_folder / ADAPTER_FILE), device="cuda")
+        result = set_peft_model_state_dict(model, state)
+        missing = [k for k in result.missing_keys if "lora_" in k]
+        if result.unexpected_keys or missing:
+            raise StratalError(
+                f"The adapter {self.config.init_from} does not fit this model: "
+                f"{len(missing)} LoRA weights missing, {len(result.unexpected_keys)} unexpected.",
+                suggested_action="Continue it with its own rank, targets and quantisation.",
+            )
 
     def record_partial(self, history: list[dict[str, Any]]) -> None:
         with Session(self.run.engine) as session, session.begin():
@@ -411,7 +445,7 @@ class _QloraRun:
                 lineage_id=self.lineage_id,
                 job_id=self.ctx.job_id,
                 state="partial",
-                parent_version_id=self.base_id,
+                parent_version_id=self.config.init_from or self.base_id,
                 dataset_version_id=self.run.input_version_id,
                 config=self.config.model_dump(mode="json"),
                 config_hash=self.hash,
@@ -464,7 +498,7 @@ class _QloraRun:
                 lineage_id=self.lineage_id,
                 job_id=self.ctx.job_id,
                 state="trained",
-                parent_version_id=self.base_id,
+                parent_version_id=self.config.init_from or self.base_id,
                 dataset_version_id=self.run.input_version_id,
                 config=self.config.model_dump(mode="json"),
                 config_hash=self.hash,
@@ -512,6 +546,7 @@ class _QloraRun:
             config_hash_=self.hash,
             history=history,
             base_loss=base_loss,
+            scaler=getattr(opened, "scaler", None),
         )
         size = meta.stat().st_size + meta.with_suffix(".safetensors").stat().st_size
         with Session(self.run.engine) as session, session.begin():
@@ -572,12 +607,19 @@ class _QloraRun:
             torch.cuda.set_per_process_memory_fraction(VRAM_FRACTION)
             cap_mb = torch.cuda.get_device_properties(0).total_memory * VRAM_FRACTION / MB
             manager = VramManager(TorchGpu(), sink=self.ctx, stage=STAGE)
-            name = f"{self.base.display.split(' (')[0]} in 4-bit + LoRA rank {config.rank}"
-            info = ModelInfo(self.base.name, self.base.revision, name, "nf4")
+            name = (
+                f"{self.base.display.split(' (')[0]} in 4-bit {config.quant_type} "
+                f"({config.compute_dtype} compute) + LoRA rank {config.rank}"
+            )
+            if config.init_from:
+                name += f", continuing {config.init_from}"
+            info = ModelInfo(self.base.name, self.base.revision, name, config.quant_type)
             state = self.units.state(model_dir=self.model_dir, config=config)
 
             def load() -> _Loaded:
-                state.open()
+                opened = state.open()
+                if self.parent_folder is not None:
+                    self.load_parent(opened.model)
                 return _Loaded(state, info)
 
             try:
@@ -607,12 +649,13 @@ class _QloraRun:
         opened = state.opened
         assert opened is not None
         model, optimizer = opened.model, opened.optimizer
+        scaler = getattr(opened, "scaler", None)  # fp16 compute only (Addendum C Q3)
         scheduler = _schedule(optimizer, config, total_updates)
         self.ctx.emit(
             stage=STAGE,
             substage="setup",
             message=f"Gradient checkpointing on · {opened.trainable_parameters / 1e6:.1f} M "
-            f"trainable parameters · {', '.join(QLORA_TARGETS)} · "
+            f"trainable parameters · {', '.join(config.target_modules)} · "
             f"{config.epochs} epoch(s), {total_updates:,} updates of {config.accumulate} "
             f"steps of ≤ {config.token_budget} tokens",
             metrics={
@@ -626,7 +669,9 @@ class _QloraRun:
         base_loss: dict[str, Any] = {}
         latest = ckpt.latest(self.folder)
         if latest is not None and json.loads(latest.read_text())["config_hash"] == self.hash:
-            meta = restore_checkpoint(latest, model=model, optimizer=optimizer, scheduler=scheduler)
+            meta = restore_checkpoint(
+                latest, model=model, optimizer=optimizer, scheduler=scheduler, scaler=scaler
+            )
             position = Position(**meta["position"])
             history, base_loss = list(meta["history"]), dict(meta["base_held_out"])
             self.ctx.emit(
@@ -648,6 +693,16 @@ class _QloraRun:
                 f"pairs, {measured.tokens:,} tokens)",
                 metrics={"base_held_out_loss": round(measured.loss, 5)},
             )
+            if config.init_from:  # RUN-1.10.AC4: where the continued adapter starts
+                started = self.units.held_out(model, (_on_card(b) for b in test_batches))
+                base_loss["start_loss"] = started.loss
+                self.ctx.emit(
+                    stage=STAGE,
+                    substage="held_out",
+                    message=f"Held-out loss of {config.init_from}, the adapter it continues: "
+                    f"{started.loss:.4f}",
+                    metrics={"start_held_out_loss": round(started.loss, 5)},
+                )
         model.train()
         last_save = last_progress = time.monotonic()
         started = time.monotonic()
@@ -669,7 +724,8 @@ class _QloraRun:
                         attention_mask=batch.attention_mask,
                         labels=batch.labels,
                     ).loss
-                    (loss / config.accumulate).backward()
+                    scaled = loss / config.accumulate
+                    (scaler.scale(scaled) if scaler is not None else scaled).backward()
                 except torch.OutOfMemoryError as exc:
                     optimizer.zero_grad(set_to_none=True)
                     raise self.units.oom_error(
@@ -684,7 +740,11 @@ class _QloraRun:
                 last_of_epoch = index == len(batches) - 1
                 if pending < config.accumulate and not last_of_epoch:
                     continue
-                optimizer.step()
+                if scaler is not None:  # fp16: unscale, skip a step with inf, adjust the scale
+                    scaler.step(optimizer)
+                    scaler.update()
+                else:
+                    optimizer.step()
                 scheduler.step()
                 optimizer.zero_grad(set_to_none=True)
                 pending = 0
@@ -746,6 +806,11 @@ class _QloraRun:
             "left_out_test": pairs.left_out["test"],
             "trainable_parameters": opened.trainable_parameters,
             "updates": position.updates,
+            **(
+                {"start_held_out_loss": round(float(base_loss["start_loss"]), 5)}
+                if base_loss.get("start_loss") is not None
+                else {}
+            ),
             "peak_vram_reserved_mb": round(torch.cuda.max_memory_reserved() / MB, 1),
             "peak_anon_mb": round(max(self.peak_anon_mb, anon_mb()), 1),
         }

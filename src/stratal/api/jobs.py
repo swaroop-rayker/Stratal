@@ -255,6 +255,26 @@ class Seq2SeqEstimateView(BaseModel):
     """From scratch: the registered model's size, fp32."""
 
 
+class QloraEstimateView(BaseModel):
+    """A QLoRA run before it starts (LLM-5.1, ADR-0014 Addendum C Q6; SCR-09's estimate).
+    The pairs' token lengths are measured when the run starts, so the steps and time here
+    assume dolly's mean of about 140 tokens a pair; the VRAM is S-12's fit."""
+
+    base: str
+    base_revision: str
+    train_rows: int
+    test_rows: int
+    trainable_parameters: int
+    adapter_bytes: int
+    vram_estimate_mb: float
+    cap_mb: float
+    fits: bool
+    steps: int
+    updates: int
+    step_seconds: float
+    seconds: float
+
+
 class TrainValidation(BaseModel):
     """What ``POST /jobs`` would make of a network's run, or an image LoRA's, without making
     it (RUN-1.10, ADR-0014 Addendum A rule 12; IMG-1.2)."""
@@ -273,6 +293,8 @@ class TrainValidation(BaseModel):
     """Set for an image LoRA: its rows, steps, encode cache, VRAM and time (IMG-1.2)."""
     seq2seq: Seq2SeqEstimateView | None = None
     """Set for a translation fine-tune: its pairs, steps, VRAM and time (TRANS-1.2)."""
+    qlora: QloraEstimateView | None = None
+    """Set for a QLoRA run: its trainable parameters, VRAM and rough time (LLM-5.1)."""
 
 
 def _validate_lora(request: TrainRequest, session: Db) -> TrainValidation:
@@ -447,6 +469,76 @@ def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
     )
 
 
+QLORA_CAP_MB = 5.5 * 1024
+"""NFR-1: 5.5 GB, counted as S-12 counts (the reserved peak plus the CUDA context)."""
+QLORA_MEAN_PAIR_TOKENS = 140
+QLORA_STEP_SECONDS = 0.39
+"""S-12: a step of 512 tokens on this card."""
+
+
+def _validate_qlora(request: TrainRequest, session: Db) -> TrainValidation:
+    """A QLoRA run's checks and estimate (LLM-5.1, ADR-0014 Addendum C Q6): the same refusals
+    as ``POST /jobs``, a continued adapter's locked settings filled in."""
+    import math
+
+    from stratal.data import registry
+    from stratal.pretrained.catalog import get_model
+    from stratal.train.config import QloraConfig, qlora_estimate_mb, qlora_trainable
+
+    config = request.qlora
+    assert config is not None
+    try:
+        version = registry.get_version(session, request.dataset_version)
+    except NotFound as exc:
+        raise ValidationFailed(
+            f"dataset_version {request.dataset_version!r} is not a known dataset version.",
+            suggested_action="List versions with GET /datasets/{slug}/versions and use one.",
+            errors=[{"loc": ["dataset_version"], "msg": "unknown version", "code": "not_found"}],
+        ) from exc
+    job_service.check_qlora(config, version)
+    base = get_model(config.base)
+    if config.init_from is not None:
+        config = QloraConfig.model_validate(
+            job_service.continue_adapter(
+                session, "qlora", config, base_model=f"{base.name}@{base.revision}"
+            )
+        )
+    def rows(name: str) -> int:
+        split: dict[str, Any] = dict(version.counts.get("split") or {}) if version.counts else {}
+        found: dict[str, Any] = dict(dict(split.get("splits") or {}).get(name) or {})
+        return int(found.get("rows", 0))
+
+    train_rows, test_rows = rows("train"), rows("test")
+    trainable = qlora_trainable(config.rank, config.target_modules)
+    vram = qlora_estimate_mb(config)
+    steps = math.ceil(train_rows * QLORA_MEAN_PAIR_TOKENS / config.token_budget) * config.epochs
+    step_seconds = round(QLORA_STEP_SECONDS * config.token_budget / 512, 3)
+    return TrainValidation(
+        parent_version_id=config.init_from,
+        checks=[],
+        lineage=None,
+        freeze_problems=[],
+        trainable_parameters=trainable,
+        frozen_parameters=0,
+        memory=None,
+        qlora=QloraEstimateView(
+            base=base.name,
+            base_revision=base.revision,
+            train_rows=train_rows,
+            test_rows=test_rows,
+            trainable_parameters=trainable,
+            adapter_bytes=trainable * 4 + 4096,
+            vram_estimate_mb=vram,
+            cap_mb=QLORA_CAP_MB,
+            fits=vram <= QLORA_CAP_MB,
+            steps=steps,
+            updates=math.ceil(steps / config.accumulate),
+            step_seconds=step_seconds,
+            seconds=round(steps * step_seconds + 30, 1),
+        ),
+    )
+
+
 @router.post("/jobs/validate", tags=["jobs"], response_model=TrainValidation)
 def validate_train(request: TrainRequest, session: Db) -> TrainValidation:
     """Check a network's run, or an image LoRA's, as ``POST /jobs`` would, and create nothing
@@ -462,11 +554,12 @@ def validate_train(request: TrainRequest, session: Db) -> TrainValidation:
         return _validate_lora(request, session)
     if request.seq2seq is not None:
         return _validate_seq2seq(request, session)
+    if request.qlora is not None:
+        return _validate_qlora(request, session)
     if request.config is None:
         raise ValidationFailed(
-            "Only a network's run or an image LoRA is validated here; a classical model or a "
-            "QLoRA run always starts fresh.",
-            suggested_action="Send 'config' or 'lora', not 'classical' or 'qlora'.",
+            "A classical model is not validated here: it always starts fresh.",
+            suggested_action="Send 'config', 'lora', 'qlora' or 'seq2seq', not 'classical'.",
             errors=[
                 {
                     "loc": ["classical" if request.classical is not None else "qlora"],
