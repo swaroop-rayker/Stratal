@@ -356,7 +356,7 @@ describe("SCR-03 for parallel text", () => {
     const languages = { source: "en", target: "hi" };
     const rows: Row[] = [
       pair("test-00000-of-00001.parquet#000000001", "A black box in your car?", HI) as Row,
-      pair("train-00000-of-00001.parquet#000512966", "GNOME", "GNOME", { split: "train", status: "rejected", reason_code: "script_mismatch" }) as Row,
+      pair("train-00000-of-00001.parquet#000051966", "GNOME", "GNOME", { split: "train", status: "rejected", reason_code: "script_mismatch" }) as Row,
     ];
     render(<table><tbody>{rows.map((r) => <tr key={r.row_key}><CorpusCells kind="parallel" row={r} withDocument={false} languages={languages} /></tr>)}</tbody></table>);
     const target = screen.getByText(HI).closest("td");
