@@ -213,6 +213,7 @@ This document is the source of truth for what Stratal must do. It restates every
   - `RUN-1.10.AC1` a run started from a version begins with that version's exact weights (its first validation loss equals the parent's on the same data) and registers with it as parent.
   - `RUN-1.10.AC2` frozen layers' weights are unchanged after the run; the other layers' are changed.
   - `RUN-1.10.AC3` a version whose output size or input shape differs from the new dataset's is refused before the run with the mismatch named, unless the head is reset (`reset_head: true`), which re-initialises only the locked head.
+  - `RUN-1.10.AC4` (approved 2026-12-23, SCREENS v11 open point 14 (b)) a LoRA or QLoRA fine-tune may start from an adapter version trained here, not only from the downloaded base; it keeps the adapter's rank and target layers and registers with it as parent.
 - **RUN-1.11** `[P1][2]` `⚑ CL-19` The user shall be able to delete finished jobs' history (the job, its stages, transitions, events, process samples and folder): one job, a selection, or every job of a time period. Queued, running, paused and stalled jobs are refused. What a job made stays, its "made by" link shown as a deleted job ([ADR-0024](decisions/ADR-0024-deleting-data.md)).
   - `RUN-1.11.AC1` deleting a period's jobs removes exactly the finished jobs created in it, including ones not loaded on the page, and nulls every reference to them.
 
@@ -239,8 +240,17 @@ This document is the source of truth for what Stratal must do. It restates every
 - **BUILD-1.9** `[P2][2]` Graph (non-sequential) architectures with skip connections.
   - `BUILD-1.9.AC1` a residual block builds and trains.
 
-> **Added at the owner's request on 2026-12-23 and approved the same day** ("Approved"): the free-form model builder (`docs/drafts/architecture-templates-and-inspector-proposal-v1.md` §2a; mockup `docs/design/screens/SCR-08freeform_v1.html`). Phase `[6]` is provisional; its milestone is set at that milestone's kickoff. The templates (BUILD-2.1–2.4) and the inspector (REG-1.9, 1.10) in the same draft are not approved yet. Which new layers are owner units 👤 is decided at the kickoff (ADR-0012).
+> **Added at the owner's request on 2026-12-23 and approved the same day** ("Approved"; the templates and the inspector approved later that day): the free-form model builder and the architecture templates (`docs/drafts/architecture-templates-and-inspector-proposal-v1.md` §2a; mockup `docs/design/screens/SCR-08freeform_v1.html`). Phase `[6]` is provisional; its milestone is set at that milestone's kickoff. The draft's training objectives per family (RUN-1.17–1.21, IMG-1.5, EVAL-1.8, DATA-5.7) are agreed in direction and specified at each family's kickoff. Which new layers are owner units 👤 is decided at the kickoff (ADR-0012).
 
+- **BUILD-2.1** `[P1][6]` Architecture templates: ViT; detection and dense heads; encoder-only, decoder-only and encoder–decoder LMs; mixture of experts; GAN; latent diffusion (UNet); DiT; multimodal (dual encoder or captioner). Each is a graph of repeated blocks with typed fields, built on the free-form builder (BUILD-2.5).
+  - `BUILD-2.1.AC1` for every template, at its defaults and at each preset, the shown parameter count equals `sum(p.numel())` of the compiled model, and the presets equal their published or file-header counts.
+- **BUILD-2.2** `[P1][6]` Every field and toggle of a template shall be editable, with ranges and cross-field checks (heads divide width, key/value heads divide heads, the patch divides the image, top-k ≤ experts, GroupNorm channels, U-Net levels fit the grid).
+  - `BUILD-2.2.AC1` each check has a test that names the field.
+  - `BUILD-2.2.AC2` each toggle changes the compiled model as its help says.
+- **BUILD-2.3** `[P1][6]` A template's structure shall be drawn as a diagram generated from its spec: a repeat drawn once with ×N; cross-attention, skips and conditioning between columns; each block's output shape and parameters.
+  - `BUILD-2.3.AC1` the diagram's per-block counts sum to the total.
+- **BUILD-2.4** `[P1][6]` A design over §5's 100 M trainable parameters, or whose weights, gradients and AdamW alone exceed the card's cap, can be built, saved and inspected, not trained. Frozen pretrained parts are counted apart and must be on the allow-list.
+  - `BUILD-2.4.AC1` the run is refused before it starts, with the field to change.
 - **BUILD-2.5** `[P1][6]` The free-form builder: any directed graph without cycles of library layers and blocks, with several inputs and outputs and named ports (such as cross-attention's `q` and `kv`).
   - `BUILD-2.5.AC1` a design with two inputs and two losses (the mockup's frame A) compiles, its parameter count equals `sum(p.numel())`, and it trains on `coco10k`.
   - `BUILD-2.5.AC2` a cycle is refused, naming the edge that closes it.
@@ -296,6 +306,11 @@ This document is the source of truth for what Stratal must do. It restates every
   - `REG-1.4.AC1` /predict returns results for a sample input.
 - **REG-1.5** `[P1][2]` `⚑ CL-19` The registry screen shall list the pretrained models on the allow-list: role and use, revision, licence, size, and whether each is pulled and verified; and remove a pulled model's files after a warning that names what stops working until it is pulled again. Refused while a running job uses it or inference is answering with it; pulling again is a download, shown as its command.
   - `REG-1.5.AC1` the list matches the catalog and the stamp files; a removal frees the folder and refuses a model in use.
+- **REG-1.9** `[P1][6]` A downloaded model, or one placed in `.\inspect\`, shall be inspected without loading its weights: metadata, config, tensors grouped by name, a parameter check (template against headers, tied tensors counted once), and a diagram from its template or from its tensor names. Approved 2026-12-23 (draft `architecture-templates-and-inspector-proposal-v1.md` §4).
+  - `REG-1.9.AC1` only headers and metadata are read (safetensors JSON header, capped at 100 MB; `config.json`; GGUF metadata with caps); pickle is refused; an oversize or malformed header is refused without reading further.
+  - `REG-1.9.AC2` every pulled model's inspected count matches its headers, with tied tensors counted once.
+- **REG-1.10** `[P2][6]` An inspected model whose architecture maps to a template shall open in the builder as a from-scratch design (BUILD-2.4's limits apply).
+  - `REG-1.10.AC1` the builder's count equals the inspector's.
 
 #### REG-2 Weight Retention Policy
 

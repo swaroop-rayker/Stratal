@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **v10 approved by the owner on 2026-12-12** (M15 part 1b: TRANS-1.1, UI-1.1; ADR-0028 Addendum B, OC-28): §3f's v10 subsection, open point 13, with the recommended option in each of its choices. **v9 approved by the owner on 2026-12-11** (phase 5, M15: TRANS-1.1, TRANS-1.2, DATA-5.4, EVAL-1.4, UI-1.1; ADR-0028 and Addendum A, ADR-0025 Addendum A): §3f, Flows 10 and 11, open point 12, with the recommended option in each of its choices. **v8 approved by the owner on 2026-12-04** (phase 4, M14: IMG-1.1–1.4, REG-1.3; ADR-0026, ADR-0027, ADR-0015 Addendum B): §3e, Flows 8 and 9, open point 11. **v7 approved by the owner on 2026-12-01** (phase 3, M13: LLM-3.1, LLM-3.2, LLM-4.1, LABEL-1.6, LABEL-1.7; ADR-0025): §3d, open point 10. **v6 approved by the owner on 2026-11-29**: M12c, housekeeping and model choice (DATA-3.6, DATA-3.7, RUN-1.11, REG-3.1, REG-1.5, LLM-1.2, a slice of UI-1.1; ADR-0024): §3c, open point 9. **v5 approved by the owner on 2026-11-27** (phase 3, M12: SCR-12's phase-3 slice, corpora and indexes on SCR-02 and SCR-03, the retrieval report on SCR-06, Flow 5 in steps, Flow 7; open point 8). **v4, amended on 2026-11-24 at the owner's request, the amendment approved the same day**: the *Start pipeline* drawer, type first (DATA-1.4, DATA-5.2, DATA-7.1; M11b scope, commit `3c9e48e`; open point 7). **v4 approved by the owner on 2026-11-24** (tabular transforms, M11b, DATA-7.1–7.5: SCR-15 the transform editor, SCR-03's *Columns* tab and *Transform…* action, Flow 6; open point 6). **v3, approved by the owner on 2026-11-20** (Gate 1 revision: choosing the model kind after the split — the *Train a model* drawer, SCR-03, SCR-08, SCR-09, SCR-11, Flow 4 steps 1–3; open point 5). v2 approved by the owner on 2026-11-17 (phase-2 screens detailed in §3a, Flow 4 in steps, Flow 3's phase-2 part). v1 approved 2026-11-15. Changes from here on are new versions and need approval |
+| Status | **v11 and v12 approved by the owner on 2026-12-23** (v11: fine-tuning set up by the user, open point 14; v12: the free-form builder, architecture templates and the model inspector). **v10 approved by the owner on 2026-12-12** (M15 part 1b: TRANS-1.1, UI-1.1; ADR-0028 Addendum B, OC-28): §3f's v10 subsection, open point 13, with the recommended option in each of its choices. **v9 approved by the owner on 2026-12-11** (phase 5, M15: TRANS-1.1, TRANS-1.2, DATA-5.4, EVAL-1.4, UI-1.1; ADR-0028 and Addendum A, ADR-0025 Addendum A): §3f, Flows 10 and 11, open point 12, with the recommended option in each of its choices. **v8 approved by the owner on 2026-12-04** (phase 4, M14: IMG-1.1–1.4, REG-1.3; ADR-0026, ADR-0027, ADR-0015 Addendum B): §3e, Flows 8 and 9, open point 11. **v7 approved by the owner on 2026-12-01** (phase 3, M13: LLM-3.1, LLM-3.2, LLM-4.1, LABEL-1.6, LABEL-1.7; ADR-0025): §3d, open point 10. **v6 approved by the owner on 2026-11-29**: M12c, housekeeping and model choice (DATA-3.6, DATA-3.7, RUN-1.11, REG-3.1, REG-1.5, LLM-1.2, a slice of UI-1.1; ADR-0024): §3c, open point 9. **v5 approved by the owner on 2026-11-27** (phase 3, M12: SCR-12's phase-3 slice, corpora and indexes on SCR-02 and SCR-03, the retrieval report on SCR-06, Flow 5 in steps, Flow 7; open point 8). **v4, amended on 2026-11-24 at the owner's request, the amendment approved the same day**: the *Start pipeline* drawer, type first (DATA-1.4, DATA-5.2, DATA-7.1; M11b scope, commit `3c9e48e`; open point 7). **v4 approved by the owner on 2026-11-24** (tabular transforms, M11b, DATA-7.1–7.5: SCR-15 the transform editor, SCR-03's *Columns* tab and *Transform…* action, Flow 6; open point 6). **v3, approved by the owner on 2026-11-20** (Gate 1 revision: choosing the model kind after the split — the *Train a model* drawer, SCR-03, SCR-08, SCR-09, SCR-11, Flow 4 steps 1–3; open point 5). v2 approved by the owner on 2026-11-17 (phase-2 screens detailed in §3a, Flow 4 in steps, Flow 3's phase-2 part). v1 approved 2026-11-15. Changes from here on are new versions and need approval |
 | Builds on | [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) v1 (Gate 0, approved 2026-11-15) |
 | Data sources | Endpoints are from [API.md](API.md). Phase-2 screens name the endpoints their milestone adds (*planned*). Phase-3 to phase-5 interfaces are not specified yet, so those screens are outlines and are detailed at their phase kickoff |
 | Approvals | Logged in [design/APPROVALS.md](design/APPROVALS.md) |
@@ -745,9 +745,9 @@ Report states: not built, building (the job's progress, about 3 min for 2,507 pa
 
 **Not changed:** *Auto* (its route line and asking back keep English, Hindi and Kannada); *Caption*; parallel text on SCR-02 and SCR-03.
 
-### v11 (proposed 2026-12-23): fine-tuning you set up yourself, and the seq2seq structure
+### v11 (approved 2026-12-23): fine-tuning you set up yourself, and the seq2seq structure
 
-**Proposed, not approved.** Asked by the owner on 2026-12-23. It replaces the two seq2seq kinds above and the image LoRA's kind (v8). Mockup: `design/screens/M15-finetune_v1.html`.
+**Approved by the owner on 2026-12-23**, with the recommended option in each of open point 14's choices; the seq2seq structure frames (F–H) are built as the encoder–decoder template (v12), not in M15. Asked by the owner on 2026-12-23. It replaces the two seq2seq kinds above and the image LoRA's kind (v8). Mockup: `design/screens/M15-finetune_v1.html`.
 
 | Where | Change | Source |
 |---|---|---|
@@ -759,9 +759,9 @@ Report states: not built, building (the job's progress, about 3 min for 2,507 pa
 
 Kaggle/Colab bundles stay for the image LoRA, in step 3.
 
-### v12 (proposed 2026-12-23): architecture templates and the model inspector
+### v12 (approved 2026-12-23): the free-form builder, architecture templates and the model inspector
 
-**Partly approved.** The SCR-08 free-form row was approved by the owner on 2026-12-23 (BUILD-2.5–2.10); the template and inspector rows are still proposed. Asked by the owner on 2026-12-23. Requirements and milestones are in `drafts/architecture-templates-and-inspector-proposal-v1.md`; the mockup is `design/screens/SCR-08templates_v1.html`.
+**Approved by the owner on 2026-12-23**: the free-form row first (BUILD-2.5–2.10), then the template and inspector rows (BUILD-2.1–2.4, REG-1.9, 1.10), with the draft's recommended options T-A to T-I. Asked by the owner on 2026-12-23. Requirements and milestones are in `drafts/architecture-templates-and-inspector-proposal-v1.md`; the mockup is `design/screens/SCR-08templates_v1.html`.
 
 | Where | Change | Source |
 |---|---|---|
@@ -1027,7 +1027,7 @@ On IIT Bombay English–Hindi (`sources/iitb-en-hi-raw`), opus-mt-en-hi pulled.
    - **(c) Gate 2.** *Recommended:* straight to hi-fi, one file `SCR-12translate_v2.html` with only what changes: both menus open (*Fast* and *Better*, one filtered), the shared-script line, the line for a language *Fast* lacks, a Tamil answer and a right-to-left Arabic one, the empty filter, both themes. The alternative is a low-fi first.
 
    **Decided 2026-12-12 by the owner: the recommended option in each of (a) to (c)** ("Approved"). One searchable menu each for *From* and *To*; a shared script's default marked and the line to choose *From*; straight to hi-fi, `SCR-12translate_v2.html`.
-14. **Fine-tuning you set up yourself, and the seq2seq structure (v11, proposed 2026-12-23).** Recommended options first:
+14. **Fine-tuning you set up yourself, and the seq2seq structure (v11). Decided 2026-12-23: the recommended option in each, (a) to (e).**
     - (a) *Which models?* **Those Stratal can fine-tune today** (four MarianMT, Qwen3-1.7B, Stable Diffusion 1.5), or wait for M16's adapters for every model type.
     - (b) *Continue an adapter?* **Yes: a run may start from an adapter version** and records it as parent. This widens RUN-1.10, which covers full weights only.
     - (c) *QLoRA on MarianMT?* **Greyed**, since a 0.3 GB base gains almost nothing, or build and measure it. LoRA on Qwen does not fit the card by estimate (7.0 GB against the 5.1 GB cap).
