@@ -1,6 +1,6 @@
 # ADR-0028: translation serving, parallel text, seq2seq training and the full chat
 
-**Status:** Accepted by the owner on 2026-12-11, as proposed, with OC-24 to OC-27 ("Approve as proposed"). Addendum C (fine-tuning set up by the user) accepted 2026-12-23. Addendum D (NLLB, and models trained here, in the fine-tune list) proposed 2026-12-23. Proposed the same day. It applies the M15 kickoff decisions K2 and K4 to K10, and K12's chart item (approved 2026-12-11, "Approved as recommended"), with the numbers from spike [S-17](../spikes/S-17-translation.md). It also applies K5 as the owner decided it after S-17 ("Build, measure, then decide"). **Addendum B** (every language the pulled translators know) was accepted on 2026-12-12, with OC-28.
+**Status:** Accepted by the owner on 2026-12-11, as proposed, with OC-24 to OC-27 ("Approve as proposed"). Addendum C (fine-tuning set up by the user) accepted 2026-12-23. Addendum D (NLLB, and models trained here, in the fine-tune list) accepted 2026-12-23. Proposed the same day. It applies the M15 kickoff decisions K2 and K4 to K10, and K12's chart item (approved 2026-12-11, "Approved as recommended"), with the numbers from spike [S-17](../spikes/S-17-translation.md). It also applies K5 as the owner decided it after S-17 ("Build, measure, then decide"). **Addendum B** (every language the pulled translators know) was accepted on 2026-12-12, with OC-28.
 
 It builds on:
 - [ADR-0006](ADR-0006-gpu-ownership-and-vram-policy.md) and [ADR-0007](ADR-0007-memory-budget.md);
@@ -602,7 +602,7 @@ C13. **SCR-11 and the report** name the starting point: "from the base" or "cont
 
 ## Addendum D: NLLB, and every model trained here, in the fine-tune list (proposed 2026-12-23)
 
-**Status:** Proposed 2026-12-23, for the owner's approval. Not built. Asked by the owner on 2026-12-23: "NLLB-200 is listed in model section in fine-tune but not selectable, make it selectable even though LoRa accuracy did not improve. and also let it list every and any model that is fine-tunable from the model registry." It reverses Addendum A7 and widens C2's list. It also changes the approved mockup `M15-finetune_v1` frame B, where NLLB is greyed.
+**Status:** Accepted by the owner on 2026-12-23 ("Approved"). Asked by the owner on 2026-12-23: "NLLB-200 is listed in model section in fine-tune but not selectable, make it selectable even though LoRa accuracy did not improve. and also let it list every and any model that is fine-tunable from the model registry." It reverses Addendum A7 and widens C2's list. It also changes the approved mockup `M15-finetune_v1` frame B, where NLLB is greyed.
 
 ### Context
 

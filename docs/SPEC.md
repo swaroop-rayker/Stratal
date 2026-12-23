@@ -213,7 +213,7 @@ This document is the source of truth for what Stratal must do. It restates every
   - `RUN-1.10.AC1` a run started from a version begins with that version's exact weights (its first validation loss equals the parent's on the same data) and registers with it as parent.
   - `RUN-1.10.AC2` frozen layers' weights are unchanged after the run; the other layers' are changed.
   - `RUN-1.10.AC3` a version whose output size or input shape differs from the new dataset's is refused before the run with the mismatch named, unless the head is reset (`reset_head: true`), which re-initialises only the locked head.
-  - `RUN-1.10.AC4` (approved 2026-12-23, SCREENS v11 open point 14 (b)) a LoRA or QLoRA fine-tune may start from an adapter version trained here, not only from the downloaded base; it keeps the adapter's rank and target layers and registers with it as parent.
+  - `RUN-1.10.AC4` (approved 2026-12-23, SCREENS v11 open point 14 (b)) a LoRA or QLoRA fine-tune may start from an adapter version trained here, not only from the downloaded base; it keeps the adapter's rank and target layers and registers with it as parent. Widened on 2026-12-23 (ADR-0028 Addendum D): a from-scratch seq2seq model may continue from its own trained version too, keeping its layers, width and heads.
 - **RUN-1.11** `[P1][2]` `⚑ CL-19` The user shall be able to delete finished jobs' history (the job, its stages, transitions, events, process samples and folder): one job, a selection, or every job of a time period. Queued, running, paused and stalled jobs are refused. What a job made stays, its "made by" link shown as a deleted job ([ADR-0024](decisions/ADR-0024-deleting-data.md)).
   - `RUN-1.11.AC1` deleting a period's jobs removes exactly the finished jobs created in it, including ones not loaded on the page, and nulls every reference to them.
 
@@ -413,6 +413,7 @@ retention:
 - **TRANS-1.1** `[P0][5]` Serve a pretrained translation model (MarianMT / NLLB-600M distilled).
   - `TRANS-1.1.AC1` translates the supported language pairs.
 - **TRANS-1.2** `[P1][5]` Fine-tune MarianMT on a parallel-text dataset version.
+  - Widened on 2026-12-23 at the owner's request (ADR-0028 Addendum D): NLLB-200-distilled-600M is fine-tuned with LoRA too, on any pair of its languages; its adapters are not served in chat.
   - `TRANS-1.2.AC1` BLEU on test improves over base.
 
 ### Module UI
