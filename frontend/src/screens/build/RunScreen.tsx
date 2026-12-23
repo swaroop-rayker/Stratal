@@ -28,6 +28,7 @@ import { layerTypes } from "./layers";
 import { AddParameter, type LayerField, StudyCard, type StudyLimits, type SpaceRow, TuneButton, TuneEditor, tuneHelper } from "./StudyParts";
 import { FreezeCard, StartFromCard, useCandidates, useTrainValidate } from "./FineTune";
 import { isLoraJob, LoraRunScreen } from "./LoraRun";
+import { FineTuneRunScreen } from "./FineTuneRun";
 import { isSeq2SeqJob, Seq2SeqRunScreen } from "./Seq2SeqRun";
 import { TrainDrawer, trainable } from "./TrainDrawer";
 import { isTunable, largest, NETWORK_TUNABLE, paths, spaceErrors, specProblem, startSpec, toMarker, TRIAL_START_S, type TuneSpec } from "./study";
@@ -192,6 +193,7 @@ export function RunScreen() {
   });
   const kind = params.get("kind");
   // Keyed by kind: changing between the fine-tune and the model from scratch starts a fresh form.
+  if (kind === "finetune") return <FineTuneRunScreen />;
   if (kind === "seq2seq" || kind === "scratch" || (job.data && isSeq2SeqJob(job.data))) return <Seq2SeqRunScreen key={kind ?? "from"} />;
   if (params.get("kind") === "lora" || (job.data && isLoraJob(job.data))) return <LoraRunScreen />;
   if (fromJob && job.isPending) return <div className="scr09" aria-busy="true"><Skeleton width={320} height={22} /></div>;
@@ -492,7 +494,7 @@ function ModelRunScreen() {
       open={choosing}
       onOpenChange={setChoosing}
       version={version}
-      change={{ current: kind, leftBehind, onPick: setMode }}
+      change={{ current: kind, leftBehind, onPick: (k) => { if (k !== "finetune") setMode(k); } }}
       returnFocus={() => chooseButton.current}
     />
   );

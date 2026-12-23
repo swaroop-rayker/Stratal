@@ -155,7 +155,7 @@ class Seq2SeqConfig(BaseModel):
     rank: int = Field(default=16, ge=1, le=64, description="LoRA rank (S-17: 16).")
     alpha: int = Field(default=16, ge=1, le=256, description="LoRA's scale is alpha / rank.")
     target_modules: list[TargetGroup] = Field(
-        default_factory=lambda: list(DEFAULT_TARGETS),
+        default=list(DEFAULT_TARGETS),  # a value, not a factory: the schema shows it (UI-2.3)
         min_length=1,
         description="Where LoRA goes: self-attention, cross-attention, the feed-forward layers.",
     )

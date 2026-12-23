@@ -116,3 +116,20 @@ def test_TRANS_1_2_C9_the_estimate_is_the_measured_peak() -> None:
     assert lora_vram_mb(1_179_648) == 3260.0  # job_0329: 3,169 reserved + 90 context
     assert lora_vram_mb(8_650_752) == pytest.approx(3169 + 90 + 334, abs=5)  # job_0330
     assert lora_vram_mb(500_000) == 3260.0
+
+
+def test_TRANS_1_2_C7_every_target_default_is_in_the_schema() -> None:
+    """SCR-09 reads the defaults from the schema (C7); a factory default would be missing."""
+    from stratal.train.config import LoraConfig, QloraConfig
+
+    for model, want in (
+        (Seq2SeqConfig, ["self_attn", "cross_attn"]),
+        (LoraConfig, ["attention"]),
+        (
+            QloraConfig,
+            ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+        ),
+    ):
+        assert model.model_json_schema()["properties"]["target_modules"]["default"] == want
+        first, second = model(), model()
+        assert first.target_modules is not second.target_modules

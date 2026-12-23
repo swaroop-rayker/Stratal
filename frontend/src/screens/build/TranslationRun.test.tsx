@@ -109,21 +109,21 @@ describe("TRANS-1.2 screens", () => {
     stubApi(routes());
     const router = renderAt("/models");
     const kinds = await screen.findByRole("group", { name: "What kind of model?" });
-    const fine = await within(kinds).findByRole("radio", { name: /Translation fine-tune/ });
+    const fine = await within(kinds).findByRole("radio", { name: /Fine-tune \(LoRA, QLoRA\)/ });
     await waitFor(() => { expect(fine).toBeChecked(); });
     expect(within(kinds).getByRole("radio", { name: /Network/ })).toBeDisabled();
     expect(kinds).toHaveTextContent("Sentence pairs are not trained by the builder.");
     expect(within(kinds).getByRole("radio", { name: /Seq2seq from scratch/ })).toBeEnabled();
     expect(within(kinds).queryByRole("radio", { name: /Image LoRA/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Set up the run/ }));
-    await waitFor(() => { expect(router.state.location.search).toBe(`?version=${SPLIT}&kind=seq2seq`); });
+    fireEvent.click(screen.getByRole("button", { name: /Choose the model/ }));
+    await waitFor(() => { expect(router.state.location.search).toBe(`?version=${SPLIT}&kind=finetune`); });
   });
 
   test("test_TRANS_1_2_a_missing_base_greys_the_fine_tune_with_its_pull_command", async () => {
     stubApi(routes(false));
     renderAt("/models");
     const kinds = await screen.findByRole("group", { name: "What kind of model?" });
-    await waitFor(() => { expect(within(kinds).getByRole("radio", { name: /Translation fine-tune/ })).toBeDisabled(); });
+    await waitFor(() => { expect(within(kinds).getByRole("radio", { name: /Fine-tune/ })).toBeDisabled(); });
     expect(kinds).toHaveTextContent("Download opus-mt-en-hi first");
     expect(kinds).toHaveTextContent("python -m stratal.cli models pull opus-mt-en-hi");
   });

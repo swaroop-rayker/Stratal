@@ -1,0 +1,41 @@
+/* SCR-09's fine-tune (SCREENS v11; mockup M15-finetune_v1 frames A–E, G2 2026-12-23): the
+   step markers, the model and lineage picker, the method cards and the grouped settings.
+   Copied from the approved mockup's ft- classes, tokens only. */
+.ft-step { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); font: var(--fw-semibold) var(--fs-11) var(--font-mono); flex: none; }
+.ft-step.done { background: var(--success-soft); color: var(--success); } .ft-step.done svg.i { width: 12px; height: 12px; }
+.scr09 .card > .b > .ft-choose { height: auto; max-height: none; min-height: max-content; } .ft-choose { flex: none; display: grid; grid-template-columns: 250px 1fr; border: var(--bw) solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.ft-choose > div { min-width: 0; } .ft-choose > div + div { border-left: var(--bw) solid var(--border); }
+.ft-grp { padding: var(--sp-2) var(--sp-3) var(--sp-1); font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
+.ft-m { display: block; padding: var(--sp-2) var(--sp-3); border-left: 2px solid transparent; font-size: var(--fs-13); color: var(--text-primary); }
+.ft-m small { display: block; font-size: var(--fs-11); color: var(--text-muted); }
+.ft-m[aria-selected=true] { background: var(--accent-soft); border-left-color: var(--accent); } .ft-m[aria-selected=true] small { color: var(--text-secondary); }
+.ft-m[aria-disabled=true] { color: var(--text-secondary); }
+.ft-line { display: grid; grid-template-columns: 16px 1fr auto; gap: 2px var(--sp-3); align-items: start; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-12); color: var(--text-secondary); position: relative; }
+.ft-line input { accent-color: var(--accent); margin: 3px 0 0; } .ft-line b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.ft-line.on { background: var(--accent-soft); } .ft-line.kid { margin-left: var(--sp-6); border-left: var(--bw) solid var(--border-strong); }
+.ft-line .num { font: var(--fs-12) var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
+.ft-sum { display: flex; align-items: center; gap: var(--sp-2) var(--sp-4); flex-wrap: wrap; font-size: var(--fs-12); color: var(--text-secondary); } .ft-sum b { color: var(--text-primary); }
+.ft-methods { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.ft-h { margin: var(--sp-2) 0 0; padding-top: var(--sp-3); border-top: var(--bw) solid var(--border); font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); display: flex; gap: var(--sp-2); align-items: center; }
+.ft-g { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-3) var(--sp-4); }
+.ft-g .field { min-width: 0; } .ft-g .field .input, .ft-g .field .select { width: 100%; box-sizing: border-box; }
+.ft-g .field > label { display: flex; gap: var(--sp-2); align-items: center; } .ft-g .type { font: var(--fs-11) var(--font-mono); color: var(--text-muted); }
+.ft-chg { margin-left: auto; font-size: var(--fs-11); color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.ft-checks { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); font-size: var(--fs-12); color: var(--text-primary); } .ft-checks label { display: inline-flex; gap: var(--sp-2); align-items: center; } .ft-checks input { accent-color: var(--accent); }
+.ft-t { width: 100%; border-collapse: collapse; font-size: var(--fs-12); } .ft-t th { text-align: left; font-weight: var(--fw-medium); color: var(--text-muted); padding: var(--sp-1) var(--sp-3); border-bottom: var(--bw) solid var(--border); }
+.ft-t td { padding: var(--sp-2) var(--sp-3); border-bottom: var(--bw) solid var(--border); color: var(--text-secondary); } .ft-t tr.on td { background: var(--accent-soft); } .ft-t b { color: var(--text-primary); } .ft-t tr:last-child td { border-bottom: 0; }
+.ft-first { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3); border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); font-size: var(--fs-12); color: var(--text-secondary); } .ft-first b { display: block; font-size: var(--fs-14); color: var(--text-primary); }
+
+.ft-choose .ft-m { width: 100%; text-align: left; font: inherit; font-size: var(--fs-13); background: none; border: 0; border-left: 2px solid transparent; cursor: pointer; }
+.ft-choose .ft-m:focus-visible, .ft-line:has(input:focus-visible) { outline: var(--focus-width) solid var(--focus); outline-offset: -2px; }
+.ft-choose .ft-m[aria-disabled=true] { cursor: default; }
+.ft-line { cursor: pointer; }
+.ft-choose .kid-name { display: block; margin-left: var(--sp-6); padding: var(--sp-2) var(--sp-3) 0; color: var(--text-muted); font-size: var(--fs-12); }
+.ft-locked { color: var(--text-muted); font-size: var(--fs-11); margin-left: auto; }
+.ft-g .field .input[disabled], .ft-g .field .select[disabled] { opacity: .7; }
+.ft-t tbody tr { cursor: pointer; } .ft-t tbody tr[aria-disabled=true] { cursor: default; color: var(--text-muted); }
+.ft-t tbody tr:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -2px; }
+.ft-methods .kc { grid-template-columns: 16px 1fr; }
+.ft-chg { background: none; border: 0; padding: 0; cursor: pointer; font-family: inherit; }
+.ft-choose .ft-m[aria-selected=true] { background: var(--accent-soft); border-left-color: var(--accent); }
+.ft-choose .ft-m[aria-selected=true] small { color: var(--text-secondary); }

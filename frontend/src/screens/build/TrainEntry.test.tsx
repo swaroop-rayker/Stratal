@@ -94,7 +94,7 @@ describe("Train a model drawer", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Train a model" });
     await within(dialog).findByRole("option", { name: "wine" });
-    fireEvent.change(within(dialog).getByLabelText("Dataset"), { target: { value: "wine" } });
+    fireEvent.change(within(dialog).getByLabelText("Or start from a dataset"), { target: { value: "wine" } });
     const versionSelect = within(dialog).getByLabelText("Version to train on");
     await waitFor(() => { expect(within(versionSelect).getAllByRole("option")).toHaveLength(2); }); // the clean_table version is not offered
     fireEvent.change(versionSelect, { target: { value: "ds_6448d354c9c6" } });

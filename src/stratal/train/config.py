@@ -213,7 +213,7 @@ class QloraConfig(BaseModel):
     )
     rank: int = Field(default=8, ge=1, le=64, description="LoRA rank.")
     target_modules: list[QloraTarget] = Field(
-        default_factory=lambda: list(QLORA_TARGETS),
+        default=list(QLORA_TARGETS),  # a value, not a factory: the schema shows it (UI-2.3)
         min_length=1,
         description="The linear layers in every block that get a LoRA.",
     )
@@ -305,7 +305,7 @@ class LoraConfig(BaseModel):
     )
     alpha: int = Field(default=8, ge=1, le=256, description="LoRA's scale is alpha / rank.")
     target_modules: list[Literal["attention", "feed_forward", "resnet_convs"]] = Field(
-        default_factory=lambda: ["attention"],
+        default=["attention"],  # a value, not a factory: the schema shows it (UI-2.3)
         min_length=1,
         description="Where LoRA goes in the UNet: attention, feed-forward, ResNet convolutions.",
     )
