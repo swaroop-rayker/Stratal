@@ -1,6 +1,6 @@
 # ADR-0026 — Image generation, LoRA training and the before/after report
 
-**Status:** Addendum A (the image LoRA set up by the user) proposed 2026-12-23. Accepted by the owner on 2026-12-04, as proposed, with departures D1 to D3 and OC-19, OC-21 and OC-22 ("Approve as proposed"). It applies the M14 kickoff decisions K3 to K7, K11, K12 and K15 (approved 2026-12-02, "approved and M13b first. then M14"), with the numbers of spikes [S-14](../spikes/S-14-generation.md) and [S-15](../spikes/S-15-lora.md). Three points depart from what was approved and are listed apart under *Departures from the kickoff*. Bundles (IMG-1.4, K8, K9) are ADR-0027's; adapters on a pulled base (REG-1.3, K10) are ADR-0015 Addendum B's. Builds on [ADR-0006](ADR-0006-gpu-ownership-and-vram-policy.md), [ADR-0007](ADR-0007-memory-budget.md), [ADR-0014](ADR-0014-training-jobs.md) (Addendum B, QLoRA, is the pattern followed here), [ADR-0016](ADR-0016-inference-service.md), [ADR-0021](ADR-0021-llm-serving.md) and [ADR-0025](ADR-0025-router-and-refinement.md); amends ADR-0025's fallback table for `image_gen`.
+**Status:** Addendum A (the image LoRA set up by the user) accepted 2026-12-23. Accepted by the owner on 2026-12-04, as proposed, with departures D1 to D3 and OC-19, OC-21 and OC-22 ("Approve as proposed"). It applies the M14 kickoff decisions K3 to K7, K11, K12 and K15 (approved 2026-12-02, "approved and M13b first. then M14"), with the numbers of spikes [S-14](../spikes/S-14-generation.md) and [S-15](../spikes/S-15-lora.md). Three points depart from what was approved and are listed apart under *Departures from the kickoff*. Bundles (IMG-1.4, K8, K9) are ADR-0027's; adapters on a pulled base (REG-1.3, K10) are ADR-0015 Addendum B's. Builds on [ADR-0006](ADR-0006-gpu-ownership-and-vram-policy.md), [ADR-0007](ADR-0007-memory-budget.md), [ADR-0014](ADR-0014-training-jobs.md) (Addendum B, QLoRA, is the pattern followed here), [ADR-0016](ADR-0016-inference-service.md), [ADR-0021](ADR-0021-llm-serving.md) and [ADR-0025](ADR-0025-router-and-refinement.md); amends ADR-0025's fallback table for `image_gen`.
 
 ## Context
 
@@ -192,7 +192,7 @@ None beyond K2's diffusers 0.43.0 (locked 2026-12-03). bitsandbytes and PEFT are
 
 ## Addendum A — the image LoRA set up by the user (IMG-1.2, RUN-1.10.AC4), proposed 2026-12-23
 
-**Status:** Proposed 2026-12-23, for the owner's approval. Not built. It applies the shared rules C1–C9 of [ADR-0028 Addendum C](ADR-0028-translation-and-seq2seq.md) to the image LoRA. *Image LoRA (SD 1.5)* leaves the drawer and is reached from *Fine-tune (LoRA, QLoRA)* by choosing Stable Diffusion 1.5 or one of its adapters.
+**Status:** Accepted by the owner on 2026-12-23 ("Approved, you write"): the agent writes every change, the QLoRA loading and its VRAM estimate (owner units, ADR-0014 rule 15) included. It applies the shared rules C1–C9 of [ADR-0028 Addendum C](ADR-0028-translation-and-seq2seq.md) to the image LoRA. *Image LoRA (SD 1.5)* leaves the drawer and is reached from *Fine-tune (LoRA, QLoRA)* by choosing Stable Diffusion 1.5 or one of its adapters.
 
 ### Decision
 

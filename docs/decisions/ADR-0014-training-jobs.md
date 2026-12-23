@@ -1,6 +1,6 @@
 # ADR-0014 — Training jobs: checkpoints, pause and resume, device choice
 
-**Status:** Accepted by the owner on 2026-11-17, as proposed (M8). Addendum C (QLoRA set up by the user) proposed 2026-12-23. Addendum A (fine-tuning, RUN-1.10) accepted by the owner on 2026-11-20 ("Approve both"). Addendum B (QLoRA, LLM-5.1, M13b) accepted by the owner on 2026-12-03 ("Approve as proposed").
+**Status:** Accepted by the owner on 2026-11-17, as proposed (M8). Addendum C (QLoRA set up by the user) accepted 2026-12-23. Addendum A (fine-tuning, RUN-1.10) accepted by the owner on 2026-11-20 ("Approve both"). Addendum B (QLoRA, LLM-5.1, M13b) accepted by the owner on 2026-12-03 ("Approve as proposed").
 
 ## Context
 
@@ -323,7 +323,7 @@
 
 ## Addendum C — QLoRA set up by the user (LLM-5.1, RUN-1.10.AC4), proposed 2026-12-23
 
-**Status:** Proposed 2026-12-23, for the owner's approval. Not built. It applies the shared rules C1–C9 of [ADR-0028 Addendum C](ADR-0028-translation-and-seq2seq.md) to QLoRA of the LLM. QLoRA is reached from *Fine-tune (LoRA, QLoRA)* on SCR-09, by choosing Qwen3-1.7B or one of its adapters.
+**Status:** Accepted by the owner on 2026-12-23 ("Approved, you write"): the agent writes every change, the QLoRA loading and its VRAM estimate (owner units, ADR-0014 rule 15) included. It applies the shared rules C1–C9 of [ADR-0028 Addendum C](ADR-0028-translation-and-seq2seq.md) to QLoRA of the LLM. QLoRA is reached from *Fine-tune (LoRA, QLoRA)* on SCR-09, by choosing Qwen3-1.7B or one of its adapters.
 
 ### Decision
 

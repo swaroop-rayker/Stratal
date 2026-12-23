@@ -1,6 +1,6 @@
 # ADR-0028: translation serving, parallel text, seq2seq training and the full chat
 
-**Status:** Accepted by the owner on 2026-12-11, as proposed, with OC-24 to OC-27 ("Approve as proposed"). Addendum C (fine-tuning set up by the user) proposed 2026-12-23. Proposed the same day. It applies the M15 kickoff decisions K2 and K4 to K10, and K12's chart item (approved 2026-12-11, "Approved as recommended"), with the numbers from spike [S-17](../spikes/S-17-translation.md). It also applies K5 as the owner decided it after S-17 ("Build, measure, then decide"). **Addendum B** (every language the pulled translators know) was accepted on 2026-12-12, with OC-28.
+**Status:** Accepted by the owner on 2026-12-11, as proposed, with OC-24 to OC-27 ("Approve as proposed"). Addendum C (fine-tuning set up by the user) accepted 2026-12-23. Proposed the same day. It applies the M15 kickoff decisions K2 and K4 to K10, and K12's chart item (approved 2026-12-11, "Approved as recommended"), with the numbers from spike [S-17](../spikes/S-17-translation.md). It also applies K5 as the owner decided it after S-17 ("Build, measure, then decide"). **Addendum B** (every language the pulled translators know) was accepted on 2026-12-12, with OC-28.
 
 It builds on:
 - [ADR-0006](ADR-0006-gpu-ownership-and-vram-policy.md) and [ADR-0007](ADR-0007-memory-budget.md);
@@ -479,7 +479,7 @@ B6. **Not changed:**
 
 ## Addendum C: fine-tuning set up by the user, one kind for every pulled base (proposed 2026-12-23)
 
-**Status:** Proposed 2026-12-23, for the owner's approval. Not built. It applies SCREENS v11 and `design/screens/M15-finetune_v1.html`, approved by the owner on 2026-12-23 with the recommended option in each of open point 14's choices (a)–(e), and RUN-1.10.AC4. Rules C1–C9 are shared by every fine-tune; ADR-0014 Addendum C (QLoRA of the LLM) and ADR-0026 Addendum A (the image LoRA) add what is specific to each. Rules C10–C13 are this ADR's own: MarianMT's LoRA.
+**Status:** Accepted by the owner on 2026-12-23 ("Approved, you write"): the agent writes every change, the QLoRA loading and its VRAM estimate (owner units, ADR-0014 rule 15) included. It applies SCREENS v11 and `design/screens/M15-finetune_v1.html`, approved by the owner on 2026-12-23 with the recommended option in each of open point 14's choices (a)–(e), and RUN-1.10.AC4. Rules C1–C9 are shared by every fine-tune; ADR-0014 Addendum C (QLoRA of the LLM) and ADR-0026 Addendum A (the image LoRA) add what is specific to each. Rules C10–C13 are this ADR's own: MarianMT's LoRA.
 
 ### Context
 
