@@ -280,7 +280,7 @@ The model pins are [ADR-0009 Addendum A](ADR-0009-florence-2-native-transformers
     - the chart change;
     - the screens.
 
-## As built (in progress)
+## As built
 
 Decided by the owner on 2026-12-11 ("Yes, as proposed"), before part 1 was written:
 
@@ -339,6 +339,7 @@ Decided by the owner on 2026-12-11 ("Yes, as proposed"), before part 1 was writt
 - **Rule 37, charts (2026-12-23).** The rule's fallback applies: charts load lazily, and ECharts stays out of pre-bundling.
   - Measured in the dev server's image at 400 MB: the pre-bundling step alone was killed for memory 2 times out of 2. The setup without it survived the same load.
   - How: `React.lazy` around the live chart and the lane chart, in `ChartSlot.tsx`. `/datasets` now loads no chart file; before, a page load could ask for about 590.
+- **Rule 36, the acceptance run (2026-12-23).** Every cell answered on the live stack. The fine-tune run again with the first one's config and seed reached the same validation loss (3.991115) and BLEU 11.27 against 11.29 (OC-25 and OC-27 met). The figures are in README's *Phase-5 acceptance*.
 
 ## SPEC changes (entered 2026-12-11)
 

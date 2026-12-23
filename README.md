@@ -2,7 +2,7 @@
 
 A local, end-to-end ML lifecycle platform that runs on consumer hardware. It turns raw data into versioned datasets, trains and fine-tunes models, evaluates them, and serves them through a chat UI and an engineer dashboard.
 
-**Status:** phases 1 to 4 are finished, and phase 5 (translation and the full chat, milestone M15) is being accepted. Next is M16, a free-form model builder. Progress is tracked in [docs/MILESTONES.md](docs/MILESTONES.md).
+**Status:** phases 1 to 4 are finished, and phase 5 (translation and the full chat, milestone M15) passed its acceptance run on 2026-12-23. Next is M16, a free-form model builder. Progress is tracked in [docs/MILESTONES.md](docs/MILESTONES.md).
 
 ## Target machine
 
@@ -180,6 +180,24 @@ On SCR-08 a CNN was built layer by layer from the palette on the CIFAR-10 split 
 
 - **The LoRA moves SD 1.5 very little.** One epoch at rank 8 and learning rate 1e-4 lowers the validation loss by 0.1 %. Its pictures look more like COCO's photos (+0.033) and match their captions slightly less (−0.008). The requirements ask for the report, not for an improvement; stronger settings are a question for later.
 - **The first attempt, on 2026-12-08, hung** at step 3,866 after an NVIDIA driver error (ERRORS E-036). This run is the second, the next day.
+
+### Phase-5 acceptance (M15, 2026-12-23)
+
+`tests/acceptance/test_M15_phase5_acceptance.py` ran on the live stack, through the API as the screens do. Every check passed, in about 16 minutes over two runs (see the last note).
+
+| Requirement | Measured |
+|---|---|
+| **UI-1.1** (every model type, by hand and through *Auto*) | 8 of 8. By hand, model loads included: LLM 8.5 s, caption 19.4 s, one image 34.5 s, translation 2.6 s. *Auto* chose the right route each time |
+| **TRANS-1.1** (every supported pair) | *Fast*: 10 of 10 directions, 0.5–2.9 s. *Better*: 6 of 6 among English, Hindi and Kannada, 18–25 s with NLLB's load. Hindi→Kannada through *Auto*: 20 s |
+| **`gpu_busy`** | While the LoRA trained, the LLM, both translation engines and image generation refused and named the job |
+| **TRANS-1.2** (a LoRA beats its base) | iitb50k, 3,073 steps in 8 min (`job_0348`, `mv_fa3dbe00f08d`). Report 40, 2,506 test pairs: **BLEU 9.87 → 11.27**, +1.40 (95 % +1.08 to +1.76); chrF 32.3 → 34.6; 1,321 sentences better, 383 the same, 802 worse |
+| **EVAL-1.4** (scratch against pretrained, one split) | Report 39: BLEU **1.17** from scratch, **9.87** for MarianMT |
+| **NFR-4** (one seed, final validation losses within 2 %) | **3.991115 and 3.991115**, against the first run of 2026-12-12. BLEU 11.29 and 11.27. *Fast* from English and *Better*'s Hindi→Kannada gave the same text twice |
+| **NFR-1** (VRAM under 5.5 GB) | The card peaked at **3.7 GB** (drawing an image) and 3.6 GB (training) |
+| **NFR-2** (RAM under 9 GB) | The WSL VM peaked at **5.2 GB** |
+
+- **The checks test the script, not the meaning.** "Every pair translates" means an answer in the right script. Quality is measured for English→Hindi only.
+- **Two runs.** In the first, two very short answers fell between the monitor's 10 s samples, and the training check looked for the new version in the wrong field. Both were mistakes in the test. It was corrected, and those three checks then passed, the last on the same trained LoRA.
 
 ## Documentation
 

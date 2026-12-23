@@ -50,6 +50,11 @@ OPUS_KN = os.environ.get("STRATAL_ACCEPTANCE_KN_SPLIT", "ds_b2944365c8cd")
 FIRST_RUN = os.environ.get("STRATAL_ACCEPTANCE_FIRST_LORA", "mv_35a72544e8d0")
 EVAL_REPORT = int(os.environ.get("STRATAL_ACCEPTANCE_EVAL_REPORT", "39"))
 SEED = 17  # FIRST_RUN's
+LORA_RUN: dict[str, str] = {}
+"""The training test's job, for the result test; or an earlier acceptance run's finished job,
+named by STRATAL_ACCEPTANCE_LORA_JOB, to check its result without training again."""
+if "STRATAL_ACCEPTANCE_LORA_JOB" in os.environ:
+    LORA_RUN["job"] = os.environ["STRATAL_ACCEPTANCE_LORA_JOB"]
 RAM_BUDGET_MB = 9 * 1024
 VRAM_BUDGET_MB = 5.5 * 1024
 SCRIPTS = {
@@ -140,12 +145,22 @@ def _picture() -> str:
 
 
 def _peaks(since: datetime, until: datetime) -> tuple[float, float]:
-    with Session(get_engine()) as session:
-        ram, card = session.execute(
-            select(
-                func.max(ResourceSample.ram_used_mb), func.max(ResourceSample.vram_used_mb)
-            ).where(ResourceSample.ts >= since, ResourceSample.ts <= until)
-        ).one()
+    """The highest RAM and VRAM sampled in the window, from which the first sample after it
+    is not left out: the monitor samples every 10 s when no job runs, and an answer can be
+    shorter. The model it loaded is still held then (60 s), so the sample shows it."""
+    ram = card = None
+    for _ in range(8):
+        with Session(get_engine()) as session:
+            last, ram, card = session.execute(
+                select(
+                    func.max(ResourceSample.ts),
+                    func.max(ResourceSample.ram_used_mb),
+                    func.max(ResourceSample.vram_used_mb),
+                ).where(ResourceSample.ts >= since)
+            ).one()
+        if last is not None and last >= until:
+            break
+        time.sleep(3)
     assert ram is not None and card is not None, "no resource samples: is the monitor running?"
     return float(ram), float(card)
 
@@ -155,7 +170,6 @@ def budgets(request: pytest.FixtureRequest) -> Iterator[None]:
     """NFR-1 and NFR-2 over each test, from the monitor's samples."""
     since = datetime.now(UTC)
     yield
-    time.sleep(3)  # the last samples are written
     ram, card = _peaks(since, datetime.now(UTC))
     minutes = (datetime.now(UTC) - since).total_seconds() / 60
     print(
@@ -276,7 +290,7 @@ def _wait(what: str, minutes: float, done: Any) -> Any:
     raise AssertionError(f"{what}: not in {minutes:.0f} minutes")
 
 
-def test_TRANS_1_2_AC1_a_lora_beats_its_base_and_chat_is_gpu_busy_meanwhile() -> None:
+def test_TRANS_1_2_a_lora_trains_and_chat_is_gpu_busy_meanwhile() -> None:
     body = {"kind": "train", "dataset_version": IITB, "seq2seq": {"seed": SEED}}
     job_id = _call("POST", "/jobs", body)["id"]
 
@@ -302,8 +316,17 @@ def test_TRANS_1_2_AC1_a_lora_beats_its_base_and_chat_is_gpu_busy_meanwhile() ->
         assert job["state"] not in ("failed", "cancelled"), job
         return job if job["state"] == "completed" else None
 
-    job = _wait(job_id, 60, finished)
-    version_id = job["stages"][0]["output_model_version_id"]
+    _wait(job_id, 60, finished)
+    LORA_RUN["job"] = job_id
+
+
+def test_TRANS_1_2_AC1_the_lora_beats_its_base_and_repeats_the_first_run() -> None:
+    assert "job" in LORA_RUN, "the training test did not finish"
+    job_id = LORA_RUN["job"]
+    job = _call("GET", f"/jobs/{job_id}")
+    config = job["stages"][0]["config"]
+    assert (job["state"], config["seed"], config["split_version_id"]) == ("completed", SEED, IITB)
+    version_id = job["model_version_id"]
 
     def reported() -> Json | None:
         found = _call("GET", f"/model-versions/{version_id}/reports")["items"]
