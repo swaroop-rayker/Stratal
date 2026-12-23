@@ -761,7 +761,7 @@ Kaggle/Colab bundles stay for the image LoRA, in step 3.
 
 ### v12 (proposed 2026-12-23): architecture templates and the model inspector
 
-**Proposed, not approved.** Asked by the owner on 2026-12-23. Requirements and milestones are in `drafts/architecture-templates-and-inspector-proposal-v1.md`; the mockup is `design/screens/SCR-08templates_v1.html`.
+**Partly approved.** The SCR-08 free-form row was approved by the owner on 2026-12-23 (BUILD-2.5–2.10); the template and inspector rows are still proposed. Asked by the owner on 2026-12-23. Requirements and milestones are in `drafts/architecture-templates-and-inspector-proposal-v1.md`; the mockup is `design/screens/SCR-08templates_v1.html`.
 
 | Where | Change | Source |
 |---|---|---|

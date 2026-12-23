@@ -239,6 +239,23 @@ This document is the source of truth for what Stratal must do. It restates every
 - **BUILD-1.9** `[P2][2]` Graph (non-sequential) architectures with skip connections.
   - `BUILD-1.9.AC1` a residual block builds and trains.
 
+> **Added at the owner's request on 2026-12-23 and approved the same day** ("Approved"): the free-form model builder (`docs/drafts/architecture-templates-and-inspector-proposal-v1.md` §2a; mockup `docs/design/screens/SCR-08freeform_v1.html`). Phase `[6]` is provisional; its milestone is set at that milestone's kickoff. The templates (BUILD-2.1–2.4) and the inspector (REG-1.9, 1.10) in the same draft are not approved yet. Which new layers are owner units 👤 is decided at the kickoff (ADR-0012).
+
+- **BUILD-2.5** `[P1][6]` The free-form builder: any directed graph without cycles of library layers and blocks, with several inputs and outputs and named ports (such as cross-attention's `q` and `kv`).
+  - `BUILD-2.5.AC1` a design with two inputs and two losses (the mockup's frame A) compiles, its parameter count equals `sum(p.numel())`, and it trains on `coco10k`.
+  - `BUILD-2.5.AC2` a cycle is refused, naming the edge that closes it.
+- **BUILD-2.6** `[P1][6]` A layer library in groups: inputs and losses; dense and embedding; convolution and pooling; normalisation; activations; attention and positions; recurrent; transformations; routes and merges; regularisation; generative parts; template blocks; frozen pretrained parts from the allow-list. Each entry has a schema, shape inference and a parameter formula.
+  - `BUILD-2.6.AC1` each entry has a test against its PyTorch equivalent where one exists, and a test of its inferred shape.
+- **BUILD-2.7** `[P1][6]` Blocks: a group of nodes saved with exposed fields; repeated ×N with own or shared weights; nested; reused across models.
+  - `BUILD-2.7.AC1` a block saved and reloaded rebuilds identically.
+  - `BUILD-2.7.AC2` shared repeats hold one set of weights.
+- **BUILD-2.8** `[P1][6]` Routes and merges (branch, add, concat, multiply, gate, top-k router, switch, weighted sum, stop gradient), with shape checks per port; each problem offers one-click fixes.
+  - `BUILD-2.8.AC1` each fix leaves a graph with no problem at that place.
+- **BUILD-2.9** `[P1][6]` Each output carries a loss, a target, a weight and a metric; a run optimises the weighted sum and records each loss.
+  - `BUILD-2.9.AC1` a model with two outputs reports both losses and their total on SCR-04.
+- **BUILD-2.10** `[P2][6]` A code view: the generated PyTorch (read only) and the spec; export and import of specs. An import is validated, never executed. No user-written code runs (NFR-8).
+  - `BUILD-2.10.AC1` an exported spec imported elsewhere gives the same structure hash.
+
 ### Module ML — Classical ML
 
 - **ML-1.1** `[P0][2]` The system shall support Linear/Ridge/Lasso, Logistic Regression, SVM, Decision Tree, Random Forest, Gradient Boosting, KNN, Naive Bayes.
