@@ -759,6 +759,17 @@ Report states: not built, building (the job's progress, about 3 min for 2,507 pa
 
 Kaggle/Colab bundles stay for the image LoRA, in step 3.
 
+### v12 (proposed 2026-12-23): architecture templates and the model inspector
+
+**Proposed, not approved.** Asked by the owner on 2026-12-23. Requirements and milestones are in `drafts/architecture-templates-and-inspector-proposal-v1.md`; the mockup is `design/screens/SCR-08templates_v1.html`.
+
+| Where | Change | Source |
+|---|---|---|
+| SCR-08, start | A gallery of the ten templates in four groups, each with its default size and the data it trains on. A template the split cannot train is greyed, with its reason | `GET /model-specs/templates` *planned*, `GET /dataset-types` |
+| SCR-08, builder | A *Template* and *Start from* selector (known models' shapes). The left panel has whole-model fields, the right the selected block's fields by section. The diagram is generated: a repeat drawn once with ×N, links between columns (memory, skips, generated images, image vector). The summary shows trainable, active (MoE), frozen and fixed parameters, and weights, gradients and AdamW. Over §5 or the card is a problem: the design saves, it does not train | `POST /model-specs/validate`, extended |
+| SCR-11, *Downloaded* | *Inspect* on each row, and a list of files in `.\inspect\` | `GET /pretrained-models/{name}/inspect` *planned* |
+| SCR-11, inspect page | Files and metadata; each config key and the template field it fills; the parameter check (template against headers, tied tensors explained); tensors grouped by repeated name; the template's diagram, read only, or a module tree from tensor names; *Open in the builder…*. Refused files (pickle, oversize headers) give their reason | the same |
+
 ## 4. Later screens (outline)
 
 Detailed at each phase kickoff, when their interfaces are specified. Listed now so the shell and the phase-1 screens leave room.
