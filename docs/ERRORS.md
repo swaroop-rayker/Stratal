@@ -35,6 +35,16 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-039 — A translation report paused for heat ended cancelled
+
+- **Date:** 2026-12-23
+- **Seen:** `job_0327`, the report queued by the real EVAL-1.4 run `job_0325`. Translating the third system, the GPU reached 81 °C; the heat guard paused the job (RUN-1.6), and the stage then reported "stopped at a safe point on request" and the job ended `cancelled`, with no error and no report.
+- **Where:** M15, `translate/compare_stage.py` (TRANS-1.2, EVAL-1.4; written by the agent in part 2); RUN-1.2, RUN-1.6
+- **Cause:** both translation loops raised `JobCancelled` whenever `should_stop()` was true, and a pause request makes it true as well. The image report and the training stages call `raise_if_cancelled()`, which raises `JobPaused` for a pause.
+- **Fix:** both loops call `_stop()`, which raises `JobPaused` for a pause and `JobCancelled` otherwise. A paused report resumes from the start of its one stage: about three minutes, and nothing partial is stored.
+- **Guard:** `test_E039_a_report_asked_to_pause_pauses_and_resumed_completes` (`tests/integration/test_E039_report_pause.py`, the hook `stratal.testing.compare_pause_at`). It failed before the fix (the report ended `cancelled`) and passes after it, on the card, with the TRANS-1.2 and EVAL-1.4 run tests.
+- **Status:** verified
+
 ### E-038 — A bundle stopped on Colab: its preinstalled torchao is too old for PEFT
 
 - **Date:** 2026-12-09

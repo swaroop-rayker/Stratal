@@ -18,7 +18,7 @@ import json
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from sqlalchemy.orm import Session
 
@@ -144,7 +144,7 @@ def scratch_translate(run: StageRun, config: TranslateCompareConfig) -> Translat
         try:
             for start in range(0, len(order), SCRATCH_BATCH):
                 if run.ctx.should_stop():
-                    raise JobCancelled(run.ctx.job_id)
+                    _stop(run)
                 chunk = order[start : start + SCRATCH_BATCH]
                 enc = tokenizer(
                     [config.prefix + sources[i] for i in chunk],
@@ -171,6 +171,13 @@ def scratch_translate(run: StageRun, config: TranslateCompareConfig) -> Translat
         return texts
 
     return translate
+
+
+def _stop(run: StageRun) -> NoReturn:
+    """Stop at a safe point the way the job was asked to (E-039): a pause, the heat guard's
+    included, raises :class:`JobPaused` so the report resumes; anything else cancels."""
+    run.ctx.raise_if_cancelled()
+    raise JobCancelled(run.ctx.job_id)
 
 
 def marian_translate(run: StageRun, config: TranslateCompareConfig) -> Translate:
@@ -202,7 +209,7 @@ def marian_translate(run: StageRun, config: TranslateCompareConfig) -> Translate
             gc.collect()
             torch.cuda.empty_cache()
         if done.stopped:
-            raise JobCancelled(run.ctx.job_id)
+            _stop(run)
         return [t or "" for t in done.texts]
 
     return translate
