@@ -12,6 +12,7 @@ from stratal.api.builder import router as builder_router
 from stratal.api.bundles import router as bundles_router
 from stratal.api.chat import router as chat_router
 from stratal.api.datasets import router as datasets_router
+from stratal.api.fine_tune import router as fine_tune_router
 from stratal.api.generations import router as generations_router
 from stratal.api.health import router as health_router
 from stratal.api.jobs import router as jobs_router
@@ -74,4 +75,5 @@ def create_app() -> FastAPI:
     app.include_router(purge_router, prefix=API_PREFIX)
     app.include_router(generations_router, prefix=API_PREFIX)
     app.include_router(bundles_router, prefix=API_PREFIX)
+    app.include_router(fine_tune_router, prefix=API_PREFIX)
     return app

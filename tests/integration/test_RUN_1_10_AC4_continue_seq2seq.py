@@ -127,6 +127,17 @@ def test_RUN_1_10_AC4_a_seq2seq_lora_continues_an_adapter(runner: Runner, tmp_pa
         names = [s["name"] for s in report.report["systems"]]
     assert names == ["base", first.id, second.id]
 
+    # ADR-0028 C2: the bases list both adapters in their lineage, newest first, as SCR-09's
+    # step 1 offers them to continue.
+    listed = api.client.get("/api/v1/fine-tune/bases").json()["items"]
+    marian = next(b for b in listed if b["name"] == "opus-mt-en-hi")
+    versions = [v["version_id"] for lin in marian["lineages"] for v in lin["versions"]]
+    assert versions[:2] == [second.id, first.id]
+    shown = next(
+        v for lin in marian["lineages"] for v in lin["versions"] if v["version_id"] == second.id
+    )
+    assert (shown["rank"], shown["metric"], shown["parent_version_id"]) == (8, "val_loss", first.id)
+
 
 @pytest.mark.usefixtures("marian")
 def test_TRANS_1_2_C10_new_settings_run(runner: Runner, tmp_path: Path) -> None:

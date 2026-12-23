@@ -2101,6 +2101,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/fine-tune/bases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fine Tune Bases
+         * @description Every base a fine-tune adapts, pulled or not, with its methods and its adapters
+         *     (ADR-0028 Addendum C2). NLLB is listed, refused with its reason (C4).
+         */
+        get: operations["fine_tune_bases_api_v1_fine_tune_bases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2133,6 +2154,25 @@ export interface components {
             lineage_id: string;
             /** Lineage Name */
             lineage_name: string;
+        };
+        /** AdapterView */
+        AdapterView: {
+            /** Version Id */
+            version_id: string;
+            /** Created At */
+            created_at: string;
+            /** Dataset Version Id */
+            dataset_version_id: string | null;
+            /** Rank */
+            rank: number | null;
+            /** Epochs */
+            epochs: number | null;
+            /** Metric */
+            metric: string | null;
+            /** Value */
+            value: number | null;
+            /** Parent Version Id */
+            parent_version_id: string | null;
         };
         /**
          * Add
@@ -2211,6 +2251,42 @@ export interface components {
              * @enum {string}
              */
             type: "avg_pool2d";
+        };
+        /** BaseView */
+        BaseView: {
+            /** Name */
+            name: string;
+            /** Display */
+            display: string;
+            /**
+             * Family
+             * @enum {string}
+             */
+            family: "marian" | "qwen" | "sd" | "nllb";
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "translation" | "language" | "images";
+            /** Pulled */
+            pulled: boolean;
+            /** Pull Command */
+            pull_command: string;
+            /** Weights Bytes */
+            weights_bytes: number;
+            /** Data */
+            data: string;
+            /** Directions */
+            directions: string[][];
+            /** Methods */
+            methods: components["schemas"]["MethodView"][];
+            /** Lineages */
+            lineages: components["schemas"]["LineageView"][];
+        };
+        /** BasesView */
+        BasesView: {
+            /** Items */
+            items: components["schemas"]["BaseView"][];
         };
         /**
          * BatchNorm
@@ -3866,6 +3942,20 @@ export interface components {
             source: "global" | "lineage";
             last_run: components["schemas"]["RetentionLastRun"] | null;
         };
+        /** LineageView */
+        LineageView: {
+            /** Lineage Id */
+            lineage_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "lora" | "qlora";
+            /** Versions */
+            versions: components["schemas"]["AdapterView"][];
+        };
         /** Linear */
         Linear: {
             /**
@@ -3906,9 +3996,10 @@ export interface components {
         };
         /**
          * LoraConfig
-         * @description Settings for an image LoRA of SD 1.5 (IMG-1.2, ADR-0026 rule 12). Every field is
-         *     recorded with the run (NFR-4). Fixed, not fields: LoRA on the UNet's attention
-         *     projections, the UNet in fp16 with gradient checkpointing, fp16 autocast, 8-bit AdamW.
+         * @description Settings for an image LoRA of SD 1.5 (IMG-1.2, ADR-0026 rule 12; Addendum A1). Every
+         *     field is recorded with the run (NFR-4). Fixed, not fields: the UNet in fp16 with gradient
+         *     checkpointing, fp16 autocast, 8-bit AdamW, nothing on the text encoder (A2). Each field
+         *     Addendum A added defaults to what the run did before it.
          */
         LoraConfig: {
             /**
@@ -3922,15 +4013,19 @@ export interface components {
              * Rank
              * @description LoRA rank (S-15: barely changes time or memory).
              * @default 8
-             * @enum {integer}
              */
-            rank: 4 | 8 | 16;
+            rank: number;
             /**
              * Alpha
              * @description LoRA's scale is alpha / rank.
              * @default 8
              */
             alpha: number;
+            /**
+             * Target Modules
+             * @description Where LoRA goes in the UNet: attention, feed-forward, ResNet convolutions.
+             */
+            target_modules?: ("attention" | "feed_forward" | "resnet_convs")[];
             /**
              * Size
              * @description 512 only in M14.
@@ -3964,11 +4059,11 @@ export interface components {
             learning_rate: number;
             /**
              * Schedule
-             * @description 'cosine' anneals to zero after the warm-up.
+             * @description After the warm-up: constant, or down to zero.
              * @default constant
              * @enum {string}
              */
-            schedule: "constant" | "cosine";
+            schedule: "constant" | "linear" | "cosine";
             /**
              * Warmup Steps
              * @description Optimizer updates of linear warm-up.
@@ -4014,6 +4109,11 @@ export interface components {
              * @default 1
              */
             readonly algorithm_version: number;
+            /**
+             * Init From
+             * @description An image LoRA of this base to continue (RUN-1.10.AC4); none starts from the downloaded base.
+             */
+            init_from?: string | null;
         };
         /**
          * LoraEstimateView
@@ -4156,6 +4256,20 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** MethodView */
+        MethodView: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "lora" | "qlora";
+            /** Allowed */
+            allowed: boolean;
+            /** Shape */
+            shape: ("seq2seq" | "lora" | "qlora") | null;
+            /** Reason */
+            reason: string | null;
         };
         /** ModelLineage */
         ModelLineage: {
@@ -11064,6 +11178,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fine_tune_bases_api_v1_fine_tune_bases_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BasesView"];
                 };
             };
         };

@@ -325,6 +325,7 @@ Decided by the owner on 2026-12-11 ("Yes, as proposed"), before part 1 was writt
   - Accumulation is in the step loop (contract rule 4a); with 1 it is the old loop, by test.
   - The continuation rules (C3) live in `train/adapter_parent.py`, shared by the three families.
   - A report after a continued run includes the parent only when it was trained on the same split, by rule 30 as narrowed in part 3; otherwise it is the base against the new adapter.
+  - `GET /fine-tune/bases` (C2) is `api/fine_tune.py`; its refusals are C4's, with Qwen's unquantised LoRA estimated at 7.0 GB from the weights file and S-12's activations.
   - On the card: a continued run's first validation loss equals its parent's last within 1e-4, and feed-forward targets train 2,162,688 parameters at rank 16, as estimated (`test_RUN_1_10_AC4_*`, `test_TRANS_1_2_C10_*`).
 - **EVAL-1.4, the model from scratch (2026-12-23).**
   - `method: scratch` runs in the same `seq2seq` stage and loop as the LoRA. Its random weights come from the seed; its checkpoint holds the whole model (`lora_checkpoint`'s `weights_of` and `load_weights`). The loss is label-smoothed for training and plain for validation, so runs compare.
