@@ -14,7 +14,9 @@ examples with every system's line, not the full outputs.
 """
 
 import gc
+import hashlib
 import json
+import shutil
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -103,7 +105,11 @@ def _systems(run: StageRun, config: TranslateCompareConfig) -> list[System]:
     return found
 
 
-Translate = Callable[[list[str], Path | None, Callable[[int, int], None]], list[str]]
+Translate = Callable[
+    [list[str], Path | None, Callable[[int, int], None]], tuple[list[str | None], bool]
+]
+"""Translates what it can: the texts, ``None`` where a stop request came first, and whether
+it stopped. The stage saves them before it pauses (E-039)."""
 
 
 def scratch_translate(run: StageRun, config: TranslateCompareConfig) -> Translate:
@@ -112,7 +118,7 @@ def scratch_translate(run: StageRun, config: TranslateCompareConfig) -> Translat
 
     def translate(
         sources: list[str], folder: Path | None, progress: Callable[[int, int], None]
-    ) -> list[str]:
+    ) -> tuple[list[str | None], bool]:
         import torch
         from safetensors.torch import load_file
         from transformers import AutoTokenizer
@@ -140,11 +146,13 @@ def scratch_translate(run: StageRun, config: TranslateCompareConfig) -> Translat
         eos = int(saved.get("eos_id", tokenizer.eos_token_id))
         limit = 256
         order = sorted(range(len(sources)), key=lambda i: len(sources[i]))
-        texts = [""] * len(sources)
+        texts: list[str | None] = [None] * len(sources)
+        stopped = False
         try:
             for start in range(0, len(order), SCRATCH_BATCH):
                 if run.ctx.should_stop():
-                    _stop(run)
+                    stopped = True
+                    break
                 chunk = order[start : start + SCRATCH_BATCH]
                 enc = tokenizer(
                     [config.prefix + sources[i] for i in chunk],
@@ -168,9 +176,30 @@ def scratch_translate(run: StageRun, config: TranslateCompareConfig) -> Translat
             del model
             gc.collect()
             torch.cuda.empty_cache()
-        return texts
+        return texts, stopped
 
     return translate
+
+
+def _kept(path: Path, name: str, digest: str) -> list[str | None] | None:
+    """A system's translations saved before a pause, if they are for these test pairs;
+    ``None`` where it had not reached."""
+    if not path.is_file():
+        return None
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    if saved.get("name") != name or saved.get("sources") != digest:
+        return None
+    return [None if t is None else str(t) for t in saved["texts"]]
+
+
+def _keep(path: Path, name: str, digest: str, texts: list[str | None]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(
+        json.dumps({"name": name, "sources": digest, "texts": texts}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    temporary.replace(path)
 
 
 def _stop(run: StageRun) -> NoReturn:
@@ -185,7 +214,7 @@ def marian_translate(run: StageRun, config: TranslateCompareConfig) -> Translate
 
     def translate(
         sources: list[str], adapter: Path | None, progress: Callable[[int, int], None]
-    ) -> list[str]:
+    ) -> tuple[list[str | None], bool]:
         import torch
 
         from stratal.translate.batches import TranslateOutOfMemory, translate_batches
@@ -208,9 +237,7 @@ def marian_translate(run: StageRun, config: TranslateCompareConfig) -> Translate
             del translator
             gc.collect()
             torch.cuda.empty_cache()
-        if done.stopped:
-            _stop(run)
-        return [t or "" for t in done.texts]
+        return list(done.texts), done.stopped
 
     return translate
 
@@ -238,20 +265,48 @@ def run_translate_compare(run: StageRun, *, compare: Callable[..., Any]) -> Stag
     marian = marian_translate(run, config)
     scratch = scratch_translate(run, config)
     outputs: dict[str, list[str]] = {}
+    partial = run.data_dir / "jobs" / ctx.job_id / "report"
+    """Each finished system's translations, so a paused report resumes at the next system
+    (E-039): the heat guard tends to pause it at the same point each time."""
+    digest = hashlib.sha256("\n".join(sources).encode()).hexdigest()
     peak_mb = 0.0
     with gpu_lease(run.engine, holder=f"{ctx.job_id}/{STAGE}", wait_s=60):
         torch.cuda.set_per_process_memory_fraction(VRAM_FRACTION)
         torch.cuda.reset_peak_memory_stats()
         for number, (name, folder, label, kind) in enumerate(systems, start=1):
+            saved = _kept(partial / f"{number}.json", name, digest)
+            kept: list[str | None] = saved if saved is not None else [None] * len(sources)
+            todo = [i for i, t in enumerate(kept) if t is None]
+            if not todo:
+                outputs[name] = [t or "" for t in kept]
+                ctx.emit(
+                    stage=STAGE,
+                    substage="translate",
+                    message=f"Reusing system {number} of {len(systems)}: {label}, translated "
+                    "before the pause",
+                    step=number * len(sources),
+                    total=len(systems) * len(sources),
+                )
+                continue
             ctx.emit(
                 stage=STAGE,
                 substage="translate",
                 message=f"Translating {len(sources):,} test pairs · system {number} of "
-                f"{len(systems)}: {label}",
+                f"{len(systems)}: {label}"
+                + (
+                    f", from pair {len(sources) - len(todo) + 1:,}"
+                    if len(todo) < len(sources)
+                    else ""
+                ),
                 metrics={"system": number, "systems": len(systems), "estimate_mb": ESTIMATE_MB},
             )
 
-            def progress(done: int, total: int, number: int = number) -> None:
+            already = len(sources) - len(todo)
+
+            def progress(
+                done: int, total: int, number: int = number, already: int = already
+            ) -> None:
+                done, total = done + already, total + already
                 ctx.emit(
                     stage=STAGE,
                     substage="translate",
@@ -261,7 +316,15 @@ def run_translate_compare(run: StageRun, *, compare: Callable[..., Any]) -> Stag
                     total=len(systems) * total,
                 )
 
-            outputs[name] = (scratch if kind == SCRATCH else marian)(sources, folder, progress)
+            got, stopped = (scratch if kind == SCRATCH else marian)(
+                [sources[i] for i in todo], folder, progress
+            )
+            for i, text in zip(todo, got, strict=True):
+                kept[i] = text
+            _keep(partial / f"{number}.json", name, digest, kept)
+            if stopped:
+                _stop(run)
+            outputs[name] = [t or "" for t in kept]
         peak_mb = torch.cuda.max_memory_reserved() / MB
     ctx.emit(
         stage=STAGE, substage="score", message="Scoring: BLEU, chrF and 1,000 paired resamples"
@@ -369,4 +432,5 @@ def run_translate_compare(run: StageRun, *, compare: Callable[..., Any]) -> Stag
         f"{newest_score['worse']}",
         metrics=metrics,
     )
+    shutil.rmtree(partial, ignore_errors=True)  # the report is stored: nothing to resume
     return StageResult(output_version_id=config.split_version_id, metrics=metrics)

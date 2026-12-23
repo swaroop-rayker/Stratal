@@ -4,7 +4,9 @@
 and resumed it completes, instead of ending cancelled with nothing stored.
 
 A tiny LoRA run of the pulled opus-mt-en-hi queues its report (TRANS-1.2 rule 24); the hook
-:mod:`stratal.testing.compare_pause_at` asks that report to pause before its first system.
+:mod:`stratal.testing.compare_pause_at` asks that report to pause before its second
+system; resumed, it reuses the first system's translations, and leaves nothing behind once
+the report is stored.
 Skipped when opus-mt-en-hi is not pulled. Markers ``integration`` and ``torch``.
 """
 
@@ -91,6 +93,10 @@ def test_E039_a_report_asked_to_pause_pauses_and_resumed_completes(
     runner.run_queued()
     runner.collect()
     assert runner.job(report_id)["state"] == "completed"
+    said = [str(e["message"]) for e in runner.events(report_id)]
+    assert sum("Translating 8 test pairs · system 1 of 2" in m for m in said) == 1, said
+    assert any(m.startswith("Reusing system 1 of 2") for m in said), said
+    assert not (get_settings().data_dir / "jobs" / report_id / "report").exists()
     with Session(get_engine()) as session:
         stored = session.scalars(
             select(EvalReport).where(EvalReport.kind == "translate_compare")
