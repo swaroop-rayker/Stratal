@@ -2,7 +2,7 @@
 
 A local, end-to-end ML lifecycle platform that runs on consumer hardware. It turns raw data into versioned datasets, trains and fine-tunes models, evaluates them, and serves them through a chat UI and an engineer dashboard.
 
-**Status:** milestone M0 (environment and skeleton). The stack starts, the API answers a health check, and the GPU is usable from containers. No pipeline features exist yet; ingestion is milestone M1. Progress is tracked in [docs/MILESTONES.md](docs/MILESTONES.md).
+**Status:** phases 1 to 4 are finished, and phase 5 (translation and the full chat, milestone M15) is being accepted. Next is M16, a free-form model builder. Progress is tracked in [docs/MILESTONES.md](docs/MILESTONES.md).
 
 ## Target machine
 
@@ -49,6 +49,7 @@ You need Docker Desktop (WSL2 backend) and git. Python runs only inside containe
 | Quality gates plus GPU tests | `.\scripts\check.ps1 -Gpu` |
 | Quality gates plus the timing benchmarks (NFR-11) | `.\scripts\check.ps1 -Bench` |
 | Phase-1 acceptance run on the live stack | `docker compose run --rm dev pytest -q -s -m acceptance tests/acceptance` |
+| Phase-5 acceptance: chat's four model types, translation and a fine-tune (about 30 minutes, longer if the card gets hot; quiet machine) | `docker compose --profile gpu up -d`, then `docker compose run --rm dev pytest -q -s -m acceptance tests/acceptance/test_M15_phase5_acceptance.py` |
 | Store a job's events the database missed | `docker compose run --rm dev python -m stratal.cli events backfill --job job_0042` (or `--all`) |
 | Logs | `docker compose logs -f api` (or `worker-cpu`, `monitor`, `beat`) |
 | Apply database migrations | `docker compose run --rm dev alembic upgrade head` |
@@ -66,6 +67,12 @@ You need Docker Desktop (WSL2 backend) and git. Python runs only inside containe
 2. On the export job's page: **Download bundle** and **Colab notebook**. Put the zip in Google Drive (any folder) or keep it on the laptop.
 3. In Colab: **File → Upload notebook**, then **Runtime → Run all**. Allow Drive when Colab asks, or pick the zip when the notebook asks. About 10–15 minutes on the free T4.
 4. Save the `rr_…-output.zip` it downloads into **`.\imports`**. Within a minute Stratal imports it (the same eight checks as an upload) and moves the file to `.\imports\done\`, or to `.\imports\refused\` with a `.txt` giving the reason. Or upload it on **Models → Import LoRA…**
+
+### Translating, and fine-tuning a translator (TRANS-1.1, TRANS-1.2)
+
+1. Pull the models once: `docker compose run --rm dev python -m stratal.cli models pull --all`.
+2. **Chat → Translate**: *Fast* (MarianMT) translates between English and Hindi, Kannada, Malayalam, Tamil or Telugu. *Better* (NLLB-200) translates between any of 202 languages, as a GPU job of about 20 to 40 seconds. NLLB's licence is CC BY-NC: no commercial use.
+3. **To fine-tune:** put a folder of sentence pairs in `.\sources`, ingest it as *Parallel text*, then choose *Train a model…* on its split. The report compares the result with the model it started from.
 
 ## Benchmarks (NFR-3)
 

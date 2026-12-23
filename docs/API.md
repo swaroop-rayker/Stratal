@@ -53,8 +53,11 @@ Every error response uses RFC 9457 problem details with media type `application/
 | `model_not_pulled` | 409 | An allowed model that has not been downloaded; run time never downloads (NFR-7) |
 | `llm_unavailable` | 503 | The LLM service is down, timed out, is still preparing its model, or did not give VRAM back after an unload (M12, ADR-0021) |
 | `llm_busy` | 503 | Answers run one at a time and four already wait; try again in a few seconds (M12, ADR-0021 rule 8) |
-| `route_unavailable` | 501 | *Auto* chose a route with no model yet: image generation (phase 4), translation (phase 5); ask the LLM instead (M13, LLM-3.2) |
+| `route_unavailable` | 501 | *Auto* chose a route `inference` has no model for; ask the LLM instead (M13, LLM-3.2). Every route has one since M15 |
 | `adapter_not_servable` | 422 | `/predict` on an LLM adapter or its pulled base: the LLM is served by Ollama from a GGUF file, and an adapter would first need converting (M13b, LLM-5.1, ADR-0014 Addendum B rule 17) |
+| `pair_unsupported` | 422 | The translation model does not cover this direction, or source and target are the same language; the message names *Better* when it does (M15, TRANS-1.1) |
+| `text_too_long` | 422 | More than 2,000 characters to translate at once (M15, TRANS-1.1) |
+| `no_text` | 422 | Nothing to translate, or a text without letters whose language cannot be found (M15, TRANS-1.1) |
 | `image_required` | 422 | *Auto* chose the captioner and no image is attached (M13, LLM-3.2) |
 | `no_image_embeddings` | 409 | Image search on a version with no CLIP image vectors; the label stage computes them, a query never does (M12, LLM-2.4) |
 | `plan_changed` | 409 | What a purge would delete changed since its plan was shown; the problem carries the new `plan` to confirm (M12c, ADR-0024 rule 1, §3.15) |
@@ -740,4 +743,4 @@ Listed so the phase-1 design leaves room. Each is specified at its phase kickoff
 | 2 | `hpo_study` and `eval` jobs; comparison views. Train jobs, pause and resume (§3.3), the registry and retention (§3.9), settings (§3.10) and the model builder (§3.11) are built |
 | 3 | Router decisions (M13). Chat with token streaming over SSE, RAG corpora and indexes, and image search are built in M12 (§3.14, §3.6, §3.2) |
 | 4 | Image generation; LoRA jobs; export and import of remote bundles |
-| 5 | Translation; full chat with manual and auto mode |
+| 5 | Built in M15: parallel text (§3.2, §3.3), translation runs and their report (§3.3, §3.6), chat's *Translate* and *Caption* and *Auto* over every model type (§3.14) |

@@ -78,11 +78,11 @@ flowchart LR
 | `redis` | Celery broker, event stream buffer, live fan-out, control flags | M0 | no | 0.25 GB |
 | `api` | HTTP and SSE. Loads no models and does not import PyTorch | M0 | no | 0.4 GB |
 | `worker-cpu` | CPU stages: ingest, clean, preprocess, filter, split, evaluate; since M8 also training on the CPU, from its own image with PyTorch's CPU build (`ml-cpu` extra, ADR-0014 rule 11; 1.97 GB against `api`'s 650 MB); since M12 the corpus stages `chunk`, `index` (bge embeddings) and `retrieval_eval`; since M14 `bundle`, which exports a LoRA run as a zip to train on Kaggle or Colab ([ADR-0027](decisions/ADR-0027-remote-offload-bundles.md)) | M2 | no | 1.9 GB (2.5 GB until M12) |
-| `worker-gpu` | GPU stages, one at a time: label and training; since M13b `qlora`, the LLM's 4-bit fine-tune with LoRA, whose adapter registers on the pulled base ([ADR-0014](decisions/ADR-0014-training-jobs.md) Addendum B); since M14 SD 1.5's `generate`, `encode` and `lora` (text→image and its LoRA, [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md)), `img_compare` (the adapter's report against the base) and `lora_import` (a remote run's result, checked and registered, ADR-0027) | M2 | yes | 2.75 GB (4.5 GB until M8, 3.25 GB until M12) |
+| `worker-gpu` | GPU stages, one at a time: label and training; since M13b `qlora`, the LLM's 4-bit fine-tune with LoRA, whose adapter registers on the pulled base ([ADR-0014](decisions/ADR-0014-training-jobs.md) Addendum B); since M14 SD 1.5's `generate`, `encode` and `lora` (text→image and its LoRA, [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md)), `img_compare` (the adapter's report against the base) and `lora_import` (a remote run's result, checked and registered, ADR-0027); since M15 `seq2seq` (a translation LoRA or a model from scratch), `translate_compare` (its report) and `translate` (NLLB for chat's *Better*, [ADR-0028](decisions/ADR-0028-translation-and-seq2seq.md)) | M2 | yes | 2,400 MiB (4.5 GB until M8, 3.25 GB until M12, 2,650 MiB until M15) |
 | `monitor` | Collector (events to Postgres), sampler (psutil + NVML) with the resource alerts, watchdog (dead and stalled jobs, heat, bottleneck diagnostics; M11) | M2 | NVML only | 0.25 GB |
 | `frontend` | Vite dev server for the web UI (React, SPEC §7.4); proxies `/api` to `api`. Its checks run on demand in `frontend-tools` (1.5 GB, profile `dev`, like `dev`) | M6 | no | 0.4 GB |
 | `beat` | Scheduled maintenance: telemetry downsampling (NFR-12); since M14b, the drop folder's pickup every 30 s (IMG-1.4.AC2, [ADR-0027](decisions/ADR-0027-remote-offload-bundles.md) Addendum A3), with the drop folder mounted at `/imports` (read-write) and the data volume, to copy a result into `bundles/` | M7 | no | 0.2 GB |
-| `inference` | Long-lived process that holds at most one model for `/predict` (REG-1.4, ADR-0016); since M12 also Ollama's adapter (the LLM's lease, load and unload), RAG's retrieval and image search, with bge-small and CLIP's text tower on the CPU ([ADR-0021](decisions/ADR-0021-llm-serving.md), [ADR-0022](decisions/ADR-0022-corpora-and-retrieval.md)); the `worker-gpu` image, profile `gpu`, port 8100 on the Compose network only | M8 | yes | 1.35 GB (1.25 GB until M12) |
+| `inference` | Long-lived process that holds at most one model for `/predict` (REG-1.4, ADR-0016); since M12 also Ollama's adapter (the LLM's lease, load and unload), RAG's retrieval and image search, with bge-small and CLIP's text tower on the CPU ([ADR-0021](decisions/ADR-0021-llm-serving.md), [ADR-0022](decisions/ADR-0022-corpora-and-retrieval.md)); since M13 the router and Florence-2 for chat; since M15 MarianMT, for chat's *Fast* translation (ADR-0028); the `worker-gpu` image, profile `gpu`, port 8100 on the Compose network only | M8 | yes | 1,800 MiB (1.25 GB until M12, 1,350 MiB until M13, 1,550 MiB until M15) |
 | `ollama` | Local LLM serving (LLM-1.1): Qwen3-1.7B Q4_K_M, built from the allow-list's verified file. Pinned image, profile `gpu`, only on the internal network `llm` with `inference`, so it reaches nothing outside the host (NFR-7); `inference` decides when it loads and unloads (ADR-0021) | M12 | yes | 1.0 GB |
 | Host script | PowerShell on Windows: keeps the laptop awake while jobs run, reports sleep and resume | M2 | – | – |
 
@@ -138,6 +138,16 @@ As built in M3, memoization applies to every stage that consumes a version (`run
 **Caption refinement (M13, ADR-0025).** An optional `refine` stage between `filter` and `split`, on the GPU queue. Each distinct caption goes once through the LLM, its output constrained to a schema and checked, cached by the caption's text. The job holds the GPU lease and drives Ollama itself (`worker-gpu` is on the `llm` network); Ollama is told to unload after 30 s without a call, and `inference` clears what a killed job leaves.
 
 **The assistant (M13, LLM-4.1).** The LLM with six fixed, read-only look-ups (`stratal.inference.tools`), each one `READ ONLY` transaction with a 2 s timeout, at most three per answer, in one answer slot. The answer's numbers and IDs are checked against the look-ups.
+
+**Parallel text (M15, DATA-5.4, [ADR-0028](decisions/ADR-0028-translation-and-seq2seq.md)).** A `parallel_text` dataset runs `ingest → clean_text → split` on the CPU worker, one row per sentence pair. Ingest can keep a random sample of the training pairs and the split each source file's name gives; `clean_text` rejects pairs with an empty side, a side too long, very different lengths or the wrong script. The language pair is manifest metadata that every later stage inherits.
+
+**Translation in chat (M15, TRANS-1.1, ADR-0028).** There are two engines:
+- ***Fast*** is MarianMT inside `inference`, loaded through the same holder and GPU lease as every other model there. It covers English with Hindi, Kannada, Malayalam, Tamil and Telugu, ten directions, and can use an adapter trained here.
+- ***Better*** is NLLB-200, any pair of its 202 languages. It needs more host memory than `inference` has, so `api` queues a one-stage `translate` job, follows its progress and streams the answer. *Auto* hands Hindi↔Kannada to it.
+
+Either way the text is split into sentences, batched by length, and put back in order (`stratal.translate.batches`).
+
+**Translation training (M15, TRANS-1.2, EVAL-1.4, ADR-0028).** One GPU stage, `seq2seq`, trains a LoRA on MarianMT or NLLB, or a small Transformer from random weights built only from Stratal's own layers. A finished run queues a `translate_compare` job, which translates the split's test pairs with each system and compares BLEU and chrF with a paired bootstrap.
 
 ## 4. Running a job
 
@@ -265,12 +275,15 @@ Everything Stratal owns lives on one Docker volume, `stratal-data`, on the Linux
 │                                 the text's hash and dialect; derived, so safe to delete
 ├── manifests/<version_id>.parquet  one immutable manifest per dataset version
 ├── jobs/<job_id>/                per-job log, event spool; for training, checkpoints/ (in-run, latest only)
-│                                 and, for a table or a text, rows/ (compact files, M12b, ADR-0023)
+│                                 and, for a table or a text, rows/ (compact files, M12b, ADR-0023); for a
+│                                 translation report, report/ (finished translations, until it is stored; E-039)
 ├── models/<name>/<revision>/     pretrained models from the allow-list, verified by `models pull`
 ├── registry/<lineage>/<version>/ model.safetensors + model.json for a base or trained version (M8,
 │                                 ADR-0015); written as <version>.part/ and renamed into place; an adapter
 │                                 (M13b, M14) holds only its LoRA weights and names its base (REG-1.3)
 ├── generated/<id>/               one text→image request's PNGs and settings (M14, IMG-1.1)
+├── translated/<job_id>.json      a chat translation by NLLB, from its job to the API, which deletes it once
+│                                 read (M15, ADR-0028 Addendum A)
 ├── cache/lora-encode/<key>       a split's latents and text embeddings for SD 1.5 at 512 px (M14, IMG-1.2);
 │                                 derived, so safe to delete
 ├── bundles/<run>.zip             an exported LoRA bundle, and <run>-import.zip, the result uploaded back (M14)
@@ -359,6 +372,7 @@ Stratal/
 │   ├── eval/           reports and metrics; since M12 hit@k and the frozen RAG question sets (`eval/rag/`)
 │   ├── train/          training: config, reference models, image loader, checkpoints, weights, the train stage (M8)
 │   ├── image/          text→image and LoRA for SD 1.5: generate, encode, train, checkpoints, the estimate (M14)
+│   ├── translate/      translation: languages, MarianMT and NLLB, batching, chat's job, seq2seq fine-tuning and the from-scratch model, the report (M15)
 │   ├── bundles/        LoRA bundles: export, the allow-list, the bundle's own run.py, the import checks (M14)
 │   ├── purge/          deleting as a job: the plan, its token and the run (M12c)
 │   ├── build/          the model builder: layer and graph specs, shapes, counts, templates (plain Python); compile and from-scratch layers (PyTorch) (M9)
@@ -384,7 +398,7 @@ Domain code in `data/`, `label/` and `eval/` does not import Celery, Redis or Fa
 | 2 | Training runtime, model builder, classical ML, HPO, registry, retention | `inference` service; checkpoints and pause/resume; registry tables; retention as a job; thermal and stall actions in the watchdog |
 | 3 | LLM, RAG, router, tools | Built in M12: the `ollama` service behind the GPU lease, on its own internal network; corpora and FAISS indexes as dataset versions; chat over SSE. M13: the LangGraph router in the API, tools, QLoRA |
 | 4 | Text→image and LoRA | Built in M14: SD 1.5 generation and LoRA in `worker-gpu`, the heaviest VRAM user; adapters stored as deltas on the pulled base (REG-1.3); bundles exported on the CPU queue for Kaggle or Colab and their results imported through eight checks, recorded in `remote_runs` (ADR-0026, ADR-0027) |
-| 5 | Translation, chat UI | Translation models in `inference`; chat screen over SSE |
+| 5 | Translation, chat UI | Built in M15: MarianMT in `inference` and NLLB as a short GPU job; the `parallel_text` dataset type; translation LoRAs and a seq2seq model from scratch as one stage, `seq2seq`; chat with every model type in manual and *Auto* mode (ADR-0028) |
 
 ## 13. Not decided yet
 
