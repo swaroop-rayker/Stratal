@@ -274,11 +274,6 @@ def test_IMG_1_4_AC2_the_round_trip_through_the_drop_folder(
         assert row is not None and row.state == "imported" and row.version_id
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADR-0026 Addendum A4 against ADR-0027 rule 7 (no weights in a bundle): the owner "
-    "decides whether a bundle may carry the adapter it continues",
-)
 def test_RUN_1_10_AC4_a_bundle_continues_a_local_adapter(
     runner: Runner, tmp_path: Path, tiny_sd: Path
 ) -> None:

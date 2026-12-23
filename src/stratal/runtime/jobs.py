@@ -970,19 +970,7 @@ def create_export_job(session: Session, request: Any) -> tuple[Job, Enqueue, str
     config = request.lora
     seed = config.seed if config.seed is not None else secrets.randbelow(2**31)
     remote_run_id = f"rr_{secrets.token_hex(6)}"
-    if config.init_from is not None:
-        # ADR-0026 Addendum A4 asks a bundle to carry the adapter it continues, but ADR-0027
-        # rule 7 keeps every weights file out of a bundle: refused until the owner decides.
-        raise ValidationFailed(
-            "A bundle cannot continue an adapter yet: ADR-0027 rule 7 keeps every weights "
-            "file out of a bundle, and the continued adapter would be one.",
-            suggested_action="Continue the adapter on this laptop, or export from the base.",
-            errors=[
-                FieldProblem(
-                    loc=["lora", "init_from"], msg="not in a bundle (rule 7)", code="invalid"
-                )
-            ],
-        )
+    # ADR-0026 Addendum A4, ADR-0027 Addendum B: a bundle may carry the adapter it continues
     lora = lora_request(session, config)
     stage = BundleStageConfig(
         remote_run_id=remote_run_id,
