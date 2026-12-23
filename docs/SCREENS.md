@@ -745,6 +745,20 @@ Report states: not built, building (the job's progress, about 3 min for 2,507 pa
 
 **Not changed:** *Auto* (its route line and asking back keep English, Hindi and Kannada); *Caption*; parallel text on SCR-02 and SCR-03.
 
+### v11 (proposed 2026-12-23): fine-tuning you set up yourself, and the seq2seq structure
+
+**Proposed, not approved.** Asked by the owner on 2026-12-23. It replaces the two seq2seq kinds above and the image LoRA's kind (v8). Mockup: `design/screens/M15-finetune_v1.html`.
+
+| Where | Change | Source |
+|---|---|---|
+| Drawer, step 2 | *Translation fine-tune (MarianMT LoRA)* and *Image LoRA (SD 1.5)* become one kind, ***Fine-tune (LoRA, QLoRA)***. *Seq2seq from scratch* leads to the builder | `GET /dataset-types` |
+| Drawer, step 1 | *Fine-tune a model*: choose the model before the dataset | |
+| SCR-09, fine-tune | Three numbered steps on one page:<br>1. **Model** and where to start in its lineage: the base, or an adapter trained here;<br>2. **Dataset**: the splits that model learns from, the others with the reason they do not fit;<br>3. **Method** (LoRA or QLoRA, a method that does not work for the model greyed with its reason) **and every setting**: adapter, target modules, training, schedule, quantisation, run | `GET /pretrained-models`, `GET /models`, `GET /config/schemas/{name}`, `POST /jobs/validate` |
+| SCR-08, seq2seq | The structure as a diagram: encoder, decoder, cross-attention, repeated layers drawn once with their count, shapes and parameter counts. One template. Editable: layers, heads, feed-forward size and activation per side; width, positions and dropout for the whole model | `POST /jobs/validate`, extended |
+| SCR-09, seq2seq | The structure as one line with *Edit the structure*; the training settings as now | `POST /jobs/validate` |
+
+Kaggle/Colab bundles stay for the image LoRA, in step 3.
+
 ## 4. Later screens (outline)
 
 Detailed at each phase kickoff, when their interfaces are specified. Listed now so the shell and the phase-1 screens leave room.
@@ -1001,6 +1015,12 @@ On IIT Bombay English–Hindi (`sources/iitb-en-hi-raw`), opus-mt-en-hi pulled.
    - **(c) Gate 2.** *Recommended:* straight to hi-fi, one file `SCR-12translate_v2.html` with only what changes: both menus open (*Fast* and *Better*, one filtered), the shared-script line, the line for a language *Fast* lacks, a Tamil answer and a right-to-left Arabic one, the empty filter, both themes. The alternative is a low-fi first.
 
    **Decided 2026-12-12 by the owner: the recommended option in each of (a) to (c)** ("Approved"). One searchable menu each for *From* and *To*; a shared script's default marked and the line to choose *From*; straight to hi-fi, `SCR-12translate_v2.html`.
+14. **Fine-tuning you set up yourself, and the seq2seq structure (v11, proposed 2026-12-23).** Recommended options first:
+    - (a) *Which models?* **Those Stratal can fine-tune today** (four MarianMT, Qwen3-1.7B, Stable Diffusion 1.5), or wait for M16's adapters for every model type.
+    - (b) *Continue an adapter?* **Yes: a run may start from an adapter version** and records it as parent. This widens RUN-1.10, which covers full weights only.
+    - (c) *QLoRA on MarianMT?* **Greyed**, since a 0.3 GB base gains almost nothing, or build and measure it. LoRA on Qwen does not fit the card by estimate (7.0 GB against the 5.1 GB cap).
+    - (d) *More settings:* **target modules, schedule, weight decay, accumulation and quantisation become fields.** They need addenda to ADR-0014, ADR-0026 and ADR-0028 before any code.
+    - (e) *How free is the structure?* **Sizes and counts, with fixed wiring.** Free wiring of an encoder–decoder stays with M16 (BUILD-1.11).
 
 ## Revision history
 
