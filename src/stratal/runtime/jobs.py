@@ -764,9 +764,10 @@ class Seq2SeqPlan:
     test_rows: int
 
 
-def check_seq2seq(session: Session, version: DatasetVersion) -> Seq2SeqPlan:
+def check_seq2seq(session: Session, version: DatasetVersion, family: str = "marian") -> Seq2SeqPlan:
     """Rule 16: a split of parallel text whose language pair has a MarianMT base that is
-    pulled. Shared by ``POST /jobs`` and ``POST /jobs/validate``; raises
+    pulled, or, for ``family`` ``nllb`` (Addendum D2), whose two languages NLLB knows.
+    Shared by ``POST /jobs`` and ``POST /jobs/validate``; raises
     :class:`ValidationFailed` at ``["seq2seq", "dataset_version"]`` naming the reason."""
     from stratal.core.errors import ModelNotPulled
     from stratal.core.settings import get_settings
@@ -774,8 +775,8 @@ def check_seq2seq(session: Session, version: DatasetVersion) -> Seq2SeqPlan:
     from stratal.pretrained.catalog import get_model, local_path
     from stratal.pretrained.status import models_dir
     from stratal.translate.languages import name as language_name
-    from stratal.translate.pairs import DIRECTIONS
-    from stratal.translate.seq2seq_config import family_of
+    from stratal.translate.pairs import DIRECTIONS, NLLB_CODES
+    from stratal.translate.seq2seq_config import FAMILIES, family_of
 
     def refuse(detail: str, msg: str, action: str, code: str = "invalid") -> ValidationFailed:
         return ValidationFailed(
@@ -803,8 +804,16 @@ def check_seq2seq(session: Session, version: DatasetVersion) -> Seq2SeqPlan:
             "Ingest the source again as parallel text, naming its languages.",
         )
     source, target = languages["source"], languages["target"]
-    way = DIRECTIONS.get((source, target))
-    if way is None:
+    way = DIRECTIONS.get((source, target)) if family == "marian" else None
+    if family == "nllb":
+        unknown = [c for c in (source, target) if c not in NLLB_CODES]
+        if unknown:
+            raise refuse(
+                f"NLLB-200 does not know {', '.join(language_name(c) for c in unknown)}.",
+                "a language NLLB does not know",
+                "Fine-tune NLLB on a pair of its 202 languages.",
+            )
+    elif way is None:
         raise refuse(
             f"There is no MarianMT base for {language_name(source)} → "
             f"{language_name(target)}: Fast translates to and from English only (ADR-0028 "
@@ -812,9 +821,10 @@ def check_seq2seq(session: Session, version: DatasetVersion) -> Seq2SeqPlan:
             "no MarianMT base for this direction",
             "Fine-tune on a dataset with English on one side.",
         )
-    base = get_model(way.model)
-    family = family_of(base.role)
-    if family is None:
+    row = FAMILIES[family] if family == "nllb" else None
+    base = get_model(row.base if row is not None else way.model if way is not None else "")
+    found = row if row is not None else family_of(base.role)
+    if found is None:
         raise refuse(
             f"{base.name} is not in a family the seq2seq stage adapts.",
             "no family",
@@ -842,8 +852,8 @@ def check_seq2seq(session: Session, version: DatasetVersion) -> Seq2SeqPlan:
         base=base.name,
         source_lang=source,
         target_lang=target,
-        prefix=way.prefix,
-        family=family.name,
+        prefix=way.prefix if way is not None else "",
+        family=found.name,
         train_rows=train_rows,
         validation_rows=int(by_split.get("val", 0)),
         test_rows=int(by_split.get("test", 0)),
@@ -860,7 +870,7 @@ def _create_seq2seq_job(
     from stratal.pretrained.catalog import get_model
     from stratal.translate.seq2seq_config import Seq2SeqStageConfig
 
-    plan = check_seq2seq(session, version)
+    plan = check_seq2seq(session, version, config.family)
     if config.batch_size > plan.train_rows:
         raise ValidationFailed(
             f"Batches of {config.batch_size} need at least as many training pairs; there are "
@@ -868,10 +878,10 @@ def _create_seq2seq_job(
             errors=[FieldProblem(loc=["seq2seq", "batch_size"], msg="too large", code="invalid")],
         )
     request = config.model_dump(mode="json")
-    if config.init_from is not None:  # Addendum C3, RUN-1.10.AC4
+    if config.init_from is not None:  # Addendum C3 and D7, RUN-1.10.AC4
         request = continue_adapter(
             session,
-            "seq2seq",
+            "scratch" if config.method == "scratch" else "seq2seq",
             config,
             base_model=f"{plan.base}@{get_model(plan.base).revision}",
             direction=(plan.source_lang, plan.target_lang),
@@ -935,7 +945,11 @@ def continue_adapter(
             if problem.field == "init_from"
             else f"Leave {problem.field} as the adapter has it.",
             errors=[
-                FieldProblem(loc=[shape, problem.field], msg=problem.message, code=problem.code)
+                FieldProblem(
+                    loc=["seq2seq" if shape == "scratch" else shape, problem.field],
+                    msg=problem.message,
+                    code=problem.code,
+                )
             ],
         ) from exc
 

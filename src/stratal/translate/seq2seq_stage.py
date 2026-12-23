@@ -50,6 +50,7 @@ from stratal.translate.seq2seq_config import (
     SCRATCH_VRAM_ESTIMATE_MB,
     VALIDATION_PAIRS,
     VRAM_ESTIMATE_MB,
+    Family,
     Seq2SeqStageConfig,
     lineage_spec,
     lr_at,
@@ -63,6 +64,14 @@ VRAM_FRACTION = 0.85
 MB = 2**20
 PROGRESS_EVERY_S = 1.0
 EVAL_BATCH = 16
+
+
+def eval_batch(family: Family) -> int:
+    """Pairs per validation batch (E-040): NLLB's 256,206-token logits overflow the card at
+    16 pairs, so a family validates at most at its largest training batch, known to fit."""
+    return min(EVAL_BATCH, family.max_batch)
+
+
 ADAPTER_FILE = "adapter_model.safetensors"
 ADAPTER_CONFIG = "adapter_config.json"
 MODEL_FILE = "model.safetensors"
@@ -182,9 +191,7 @@ class _Seq2SeqRun:
                 else f"{self.family.display} {self.direction} · LoRA",  # rule 21
             )
             self.lineage_id = lineage.id
-            if self.scratch:  # no base version: the model is all its own
-                return
-            if self.config.init_from:  # Addendum C3: checked when the job was made
+            if self.config.init_from:  # Addendum C3 and D7: checked when the job was made
                 parent = session.get(ModelVersion, self.config.init_from)
                 if parent is None or not parent.weights_path or parent.weights_deleted_at:
                     raise StratalError(
@@ -192,6 +199,8 @@ class _Seq2SeqRun:
                         suggested_action="Start from the base, or from another adapter.",
                     )
                 self.parent_folder = self.run.data_dir / parent.weights_path
+            if self.scratch:  # no base version: the model is all its own
+                return
             base = store.base_of(session, lineage.id)
             if base is None:
                 base = store.add_base(
@@ -397,6 +406,17 @@ class _Seq2SeqRun:
             enc["target_in"] = torch.cat([start, shifted], dim=1)
         return {k: v.to("cuda") for k, v in enc.items()}
 
+    def amp(self) -> Any:
+        """Addendum D1: NLLB's frozen base is bf16, so its forward passes run under bf16
+        autocast, as spike S-17b trained it; MarianMT and the scratch model run in fp32."""
+        import contextlib
+
+        import torch
+
+        if self.family.weights == "bf16":
+            return torch.autocast("cuda", dtype=torch.bfloat16)
+        return contextlib.nullcontext()
+
     def load_parent(self, model: Any, folder: Path) -> None:
         """Addendum C3: the continued adapter's weights, every LoRA tensor of them."""
         from peft import set_peft_model_state_dict
@@ -412,12 +432,22 @@ class _Seq2SeqRun:
                 suggested_action="Continue it with its own rank and target modules.",
             )
 
+    def own_loss(self) -> Any:
+        """The model's own loss from its labels, under the family's autocast (D1)."""
+
+        def loss_of(model: Any, batch: Any) -> Any:
+            with self.amp():
+                return model(**batch).loss
+
+        return loss_of
+
     def lora_loss(self, smoothing: float) -> Any:
         """Addendum C10: MarianMT's token loss with label smoothing, padding ignored."""
         import torch
 
         def loss_of(model: Any, batch: Any) -> Any:
-            logits = model(**batch).logits
+            with self.amp():
+                logits = model(**batch).logits
             return torch.nn.functional.cross_entropy(
                 logits.reshape(-1, logits.shape[-1]),
                 batch["labels"].reshape(-1),
@@ -452,10 +482,12 @@ class _Seq2SeqRun:
         before = self.truncated
         plain = self.scratch_loss(0.0)  # rule 20: no smoothing, so runs compare
         with torch.no_grad():
-            for start in range(0, len(pairs), EVAL_BATCH):
-                batch = self.encode(pairs[start : start + EVAL_BATCH])
+            size = eval_batch(self.family)
+            for start in range(0, len(pairs), size):
+                batch = self.encode(pairs[start : start + size])
                 count = int((batch["labels"] != -100).sum())
-                loss = plain(model, batch) if self.scratch else model(**batch).loss
+                with self.amp():
+                    loss = plain(model, batch) if self.scratch else model(**batch).loss
                 total += float(loss) * count
                 tokens += count
         self.truncated = before  # only training pairs are counted
@@ -495,7 +527,10 @@ class _Seq2SeqRun:
             )
             self.ctx.emit(stage=STAGE, substage="setup", message=f"Building {name}")
         else:
-            name = f"{self.family.display} {self.direction} (fp32) + LoRA rank {config.rank}"
+            name = (
+                f"{self.family.display} {self.direction} ({self.family.weights}) "
+                f"+ LoRA rank {config.rank}"
+            )
             name += f" on {', '.join(config.target_modules)}"
             if config.init_from:
                 name += f", continuing {config.init_from}"
@@ -506,7 +541,7 @@ class _Seq2SeqRun:
             torch.cuda.reset_peak_memory_stats()
             cap_mb = torch.cuda.get_device_properties(0).total_memory * VRAM_FRACTION / MB
             manager = VramManager(TorchGpu(), sink=self.ctx, stage=STAGE)
-            info = ModelInfo(self.base.name, self.base.revision, name, "fp32")
+            info = ModelInfo(self.base.name, self.base.revision, name, self.family.weights)
 
             def build() -> _Loaded:
                 from stratal.translate.tiny import TinyConfig, TinySeq2Seq
@@ -529,15 +564,40 @@ class _Seq2SeqRun:
                     raise StratalError(
                         f"Built {counted:,} parameters, expected {self.parameters:,}."
                     )
+                if self.parent_folder is not None:  # D7: continue its own trained weights
+                    from safetensors.torch import load_file
+
+                    state = load_file(str(self.parent_folder / MODEL_FILE), device="cuda")
+                    model.load_state_dict(state, strict=True)
                 return _Loaded(model, info)
 
             def load() -> _Loaded:
-                self.tokenizer = AutoTokenizer.from_pretrained(
-                    self.model_dir, local_files_only=True
+                if self.family.name == "nllb":  # D1, D2: bf16, with the pair's NLLB codes
+                    from transformers import AutoModelForSeq2SeqLM
+
+                    from stratal.translate.pairs import NLLB_CODES
+
+                    self.tokenizer = AutoTokenizer.from_pretrained(
+                        self.model_dir,
+                        src_lang=NLLB_CODES[config.source_lang],
+                        tgt_lang=NLLB_CODES[config.target_lang],
+                        local_files_only=True,
+                    )
+                    base_model = AutoModelForSeq2SeqLM.from_pretrained(
+                        self.model_dir, dtype=torch.bfloat16, local_files_only=True
+                    ).to("cuda")
+                else:
+                    self.tokenizer = AutoTokenizer.from_pretrained(
+                        self.model_dir, local_files_only=True
+                    )
+                    base_model = None
+                model = (
+                    base_model
+                    if base_model is not None
+                    else MarianMTModel.from_pretrained(
+                        self.model_dir, dtype=torch.float32, local_files_only=True
+                    ).to("cuda")
                 )
-                model = MarianMTModel.from_pretrained(
-                    self.model_dir, dtype=torch.float32, local_files_only=True
-                ).to("cuda")
                 # Rule 19, OC-27: LoRA's initial weights are random too; from the seed, so two
                 # runs with the same seed start alike (and a resume restores them anyway).
                 torch.manual_seed(config.seed)
@@ -615,6 +675,16 @@ class _Seq2SeqRun:
                 message=f"Resuming at step {step:,} of {total:,} from the checkpoint",
                 metrics={"step": step},
             )
+        if not history and self.scratch and config.init_from:  # D7, RUN-1.10.AC4
+            start_val = self.validation_loss(model, validation)
+            history.append({"step": 0, "val_loss": round(start_val, 6), "start": True})
+            self.ctx.emit(
+                stage=STAGE,
+                substage="validate",
+                message=f"Validation loss of {config.init_from}, the model it continues: "
+                f"{start_val:.4f}",
+                metrics={"start_val_loss": round(start_val, 6)},
+            )
         if not history and not self.scratch:
             with model.disable_adapter():
                 base_val = self.validation_loss(model, validation)
@@ -687,12 +757,13 @@ class _Seq2SeqRun:
                 total=total,
             )
 
+        loss_of: Any = None  # the model's own loss, as before Addendum C
         if self.scratch:
             loss_of = self.scratch_loss(config.label_smoothing)
-        elif config.label_smoothing > 0:  # 0: the model's own loss, as before Addendum C
+        elif config.label_smoothing > 0:
             loss_of = self.lora_loss(config.label_smoothing)
-        else:
-            loss_of = None
+        elif self.family.weights == "bf16":  # D1: NLLB's own loss, under bf16 autocast
+            loss_of = self.own_loss()
 
         every = [config.validate_every_steps, config.checkpoint_every_steps]
         while step < total:
@@ -746,6 +817,8 @@ class _Seq2SeqRun:
             metrics["base_val_loss"] = round(base_val, 6)
         if history and history[0].get("start_val_loss") is not None:
             metrics["start_val_loss"] = float(history[0]["start_val_loss"])
+        if history and history[0].get("start"):
+            metrics["start_val_loss"] = float(history[0]["val_loss"])
         version_id = self.register(model, history, metrics)
         freed = self.remove_checkpoints()
         if self.scratch:

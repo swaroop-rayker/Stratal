@@ -219,10 +219,17 @@ def marian_translate(run: StageRun, config: TranslateCompareConfig) -> Translate
 
         from stratal.translate.batches import TranslateOutOfMemory, translate_batches
         from stratal.translate.marian import MarianTranslator
+        from stratal.translate.nllb import NllbTranslator
+        from stratal.translate.pairs import NLLB
 
-        translator = MarianTranslator(
-            config.base, models_dir(run.data_dir), prefix=config.prefix, adapter_dir=adapter
-        )
+        if config.base == NLLB:  # ADR-0028 Addendum D5: NLLB's own report, beam 4
+            translator: Any = NllbTranslator(
+                models_dir(run.data_dir), config.source_lang, config.target_lang, adapter
+            )
+        else:
+            translator = MarianTranslator(
+                config.base, models_dir(run.data_dir), prefix=config.prefix, adapter_dir=adapter
+            )
         try:
             done = translate_batches(
                 sources, translator, on_batch=progress, should_stop=run.ctx.should_stop

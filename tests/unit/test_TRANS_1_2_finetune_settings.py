@@ -74,7 +74,6 @@ def test_TRANS_1_2_C10_settings_refused() -> None:
         {"accumulate": 0},
         {"weight_decay": 0.2},
         {"grad_clip": -1},
-        {"method": "scratch", "init_from": "mv_0123456789ab"},
     ]
     for bad in cases:
         with pytest.raises(ValidationError):

@@ -14,17 +14,24 @@ from sqlalchemy.orm import Session
 
 from stratal.db.models import ModelLineage, ModelVersion
 
-SHAPES: dict[str, str] = {"seq2seq-lora": "seq2seq", "lora": "lora", "qlora": "qlora"}
+SHAPES: dict[str, str] = {
+    "seq2seq-lora": "seq2seq",
+    "lora": "lora",
+    "qlora": "qlora",
+    "seq2seq-scratch": "scratch",
+}
 """A lineage's ``model_spec`` name → the request shape that trains its adapters (C1)."""
 SHAPE_NAMES: dict[str, str] = {
     "seq2seq": "translation LoRA",
     "lora": "image LoRA",
     "qlora": "QLoRA",
+    "scratch": "seq2seq model from scratch",
 }
 LOCKED: dict[str, tuple[str, ...]] = {
     "seq2seq": ("rank", "alpha", "target_modules"),
     "lora": ("rank", "alpha", "target_modules"),
     "qlora": ("rank", "alpha", "target_modules", "quant_type", "double_quant", "compute_dtype"),
+    "scratch": ("layers", "width", "heads"),
 }
 """C3, ADR-0014 Q4: the settings a continued adapter keeps; its weights need them."""
 
@@ -65,7 +72,8 @@ def find_parent(
 ) -> Parent:
     """The adapter to continue, or :class:`ParentRefused` naming why not (C3): it must be
     an adapter trained here, of the same request shape, on the same base and revision,
-    with its weights kept; a translation adapter also in the same direction."""
+    with its weights kept; a translation adapter also in the same direction. A model from
+    scratch (shape ``scratch``, Addendum D7) is a full version, its tokenizer the base."""
 
     def refuse(message: str, code: str = "invalid") -> ParentRefused:
         return ParentRefused(Problem("init_from", message, code))
@@ -76,14 +84,20 @@ def find_parent(
     lineage = session.get(ModelLineage, version.lineage_id)
     spec = lineage.model_spec if lineage is not None else {}
     found = SHAPES.get(str(spec.get("name", "")))
-    if version.weights_kind != "adapter" or found is None:
-        raise refuse(f"{version_id} is not an adapter trained here; only adapters continue.")
+    full = shape == "scratch"
+    if found is None or version.weights_kind != ("full" if full else "adapter"):
+        what = "a seq2seq model from scratch" if full else "an adapter trained here"
+        raise refuse(f"{version_id} is not {what}; only those continue here.")
     if found != shape:
         raise refuse(
             f"{version_id} is a {SHAPE_NAMES[found]} adapter; it continues only as a "
             f"{SHAPE_NAMES[found]}, not a {SHAPE_NAMES[shape]}."
         )
-    if version.base_model != base_model:
+    if full:
+        tokenizer = f"{spec.get('tokenizer')}@{spec.get('revision')}"
+        if tokenizer != base_model:
+            raise refuse(f"{version_id} uses {tokenizer}'s tokenizer, not {base_model}'s.")
+    elif version.base_model != base_model:
         raise refuse(f"{version_id} was trained on {version.base_model}, not {base_model}.")
     if version.state != "trained" or version.weights_deleted_at is not None:
         raise refuse(f"{version_id} has no weights to continue: it is {version.state}.")

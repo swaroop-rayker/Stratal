@@ -749,6 +749,8 @@ Report states: not built, building (the job's progress, about 3 min for 2,507 pa
 
 **Approved by the owner on 2026-12-23**, with the recommended option in each of open point 14's choices; the seq2seq structure frames (F–H) are built as the encoder–decoder template (v12), not in M15. Asked by the owner on 2026-12-23. It replaces the two seq2seq kinds above and the image LoRA's kind (v8). Mockup: `design/screens/M15-finetune_v1.html`.
 
+**Changed by ADR-0028 Addendum D** (approved by the owner on 2026-12-23, "Approved"), to frame B of the mockup: NLLB-200 is no longer greyed. Choosing it shows S-17b's result as a warning note in step 1, LoRA is allowed (QLoRA refused with its reason), and step 2 takes any split whose two languages NLLB knows. Step 1 also ends with a fourth group, **Trained here**: the seq2seq models from scratch (method *Continue training*, which starts from the newest version and keeps the layers, width and heads) and the builder networks (method *Full fine-tune*, whose button reads "Fine-tune on the network page" and opens SCR-09's network page with `?init_from=`). A trained model has no "downloaded base" line.
+
 | Where | Change | Source |
 |---|---|---|
 | Drawer, step 2 | *Translation fine-tune (MarianMT LoRA)* and *Image LoRA (SD 1.5)* become one kind, ***Fine-tune (LoRA, QLoRA)***. *Seq2seq from scratch* leads to the builder | `GET /dataset-types` |

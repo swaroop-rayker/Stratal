@@ -8,6 +8,9 @@
 //      generated from the shape's schema, each changed one with its way back to the default.
 // The estimate is POST /jobs/validate's; the run starts with POST /jobs (or POST /bundles for
 // an image LoRA trained on Kaggle or Colab). ?version= fills step 2, ?model= and ?from= step 1.
+// ADR-0028 Addendum D: NLLB-200 is a LoRA base for any pair of its languages (D1-D6), and
+// "Trained here" lists the models trained from their own weights (D7): the seq2seq model from
+// scratch continues here; a builder network goes to its own fine-tune page (RUN-1.10).
 import type { RJSFSchema } from "@rjsf/utils";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -29,7 +32,7 @@ type Base = Schemas["BaseView"];
 type Adapter = Schemas["AdapterView"];
 type Validation = Schemas["TrainValidation"];
 type Version = Schemas["Version"];
-type Shape = "seq2seq" | "lora" | "qlora";
+type Shape = "seq2seq" | "lora" | "qlora" | "scratch";
 type Values = Record<string, unknown>;
 
 /** Each shape's settings, grouped as the mockup groups them (frames C and D). */
@@ -46,6 +49,12 @@ export const SECTIONS: Record<Shape, [string, string[]][]> = {
     ["Training", ["epochs", "learning_rate", "accumulate", "max_tokens", "token_budget", "weight_decay"]],
     ["Schedule and run", ["schedule", "warmup_steps", "seed", "checkpoint_every_s"]],
   ],
+  scratch: [
+    ["Model", ["layers", "width", "heads"]],
+    ["Training", ["epochs", "learning_rate", "batch_size", "accumulate", "max_tokens", "label_smoothing", "dropout"]],
+    ["Schedule and optimizer", ["schedule", "warmup_steps", "weight_decay", "grad_clip"]],
+    ["Run", ["seed", "validate_every_steps", "checkpoint_every_steps", "checkpoint_every_s"]],
+  ],
   lora: [
     ["Adapter", ["rank", "alpha", "target_modules"]],
     ["Training", ["epochs", "learning_rate", "batch_size", "accumulate", "weight_decay"]],
@@ -59,15 +68,25 @@ export const LOCKED: Record<Shape, string[]> = {
   seq2seq: ["rank", "alpha", "target_modules"],
   lora: ["rank", "alpha", "target_modules"],
   qlora: ["rank", "alpha", "target_modules", "quant_type", "double_quant", "compute_dtype"],
+  scratch: ["layers", "width", "heads"],
 };
 
 const FACTS: Record<Shape, string> = {
   seq2seq: "fp32 · AdamW · the base's tokenizer",
   qlora: "frozen base in 4-bit · LoRA in fp32 · 8-bit AdamW · gradient checkpointing",
   lora: "UNet frozen in fp16 · gradient checkpointing · 8-bit AdamW · nothing on the text encoder",
+  scratch: "fp32 · AdamW · MarianMT's tokenizer · starts from the chosen version's weights",
 };
-const SCHEMA_OF: Record<Shape, string> = { seq2seq: "seq2seq", lora: "lora", qlora: "qlora" };
-const GROUP_TITLE: Record<Base["group"], string> = { translation: "Translation", language: "Language model", images: "Images" };
+const NLLB_FACTS = "frozen base in bf16 · LoRA in fp32 · bf16 autocast · AdamW · NLLB's tokenizer, the pair's codes";
+const SCHEMA_OF: Record<Shape, string> = { seq2seq: "seq2seq", lora: "lora", qlora: "qlora", scratch: "seq2seq" };
+const GROUP_TITLE: Record<Base["group"], string> = { translation: "Translation", language: "Language model", images: "Images", trained: "Trained here" };
+const METHOD_NAME: Record<Schemas["MethodView"]["method"], string> = { lora: "LoRA", qlora: "QLoRA", full: "Full fine-tune", continue: "Continue training" };
+const METHOD_WHAT: Record<Schemas["MethodView"]["method"], string> = {
+  lora: "Trains small matrices beside the frozen full-precision weights.",
+  qlora: "Loads the frozen base in 4-bit, so a model this size fits the card.",
+  full: "Trains every weight from the chosen version, on the network page.",
+  continue: "Trains every weight on, from the chosen version; its structure stays.",
+};
 const NO_DIRECTION: [string, string][] = [];
 
 function fields(shape: Shape): string[] {
@@ -79,12 +98,15 @@ function defaultOf(prop: RJSFSchema | undefined): unknown {
   return prop ? plain(prop).default : undefined;
 }
 
-/** The form's starting values: every shown field's default. */
-export function defaultsOf(schema: RJSFSchema, shape: Shape): Values {
+/** The form's starting values: every shown field's default, a family's own first (the
+ * schema's ``scratch_defaults`` and ``nllb_defaults``, ADR-0028 Addendum D3). */
+export function defaultsOf(schema: RJSFSchema, shape: Shape, family?: string): Values {
   const props = (schema.properties ?? {}) as Record<string, RJSFSchema>;
+  const extra = schema as { scratch_defaults?: Values; nllb_defaults?: Values };
+  const own = shape === "scratch" ? extra.scratch_defaults : family === "nllb" ? extra.nllb_defaults : undefined;
   const out: Values = {};
   for (const name of fields(shape)) {
-    const value = defaultOf(props[name]);
+    const value = own && name in own ? own[name] : defaultOf(props[name]);
     if (value !== undefined && value !== null) out[name] = value;
   }
   return out;
@@ -100,18 +122,25 @@ function same(a: unknown, b: unknown): boolean {
 
 /** What POST /jobs takes (C1): the settings, the seed only when given, a continued adapter's
  * locked settings left to the server, which fills them from the adapter (C3). */
-export function requestOf(shape: Shape, values: Values, from: string | null): Values {
+export function requestOf(shape: Shape, values: Values, from: string | null, family?: string): Values {
   const out: Values = {};
   for (const [name, value] of Object.entries(values)) {
     if (value === null || value === "" || (from && LOCKED[shape].includes(name))) continue;
     out[name] = value;
   }
   if (shape === "seq2seq") out.method = "lora";
+  if (shape === "seq2seq" && family === "nllb") out.family = "nllb";
+  if (shape === "scratch") out.method = "scratch";
   if (from) out.init_from = from;
   return out;
 }
 
-function errorsOf(error: unknown, shape: Shape): Record<string, string> {
+/** The request key of POST /jobs a shape is sent under. */
+function keyOf(shape: Shape): string {
+  return shape === "scratch" ? "seq2seq" : shape;
+}
+
+function errorsOf(error: unknown, shape: string): Record<string, string> {
   const found: Record<string, string> = {};
   if (error instanceof ApiError) {
     for (const e of error.problem.errors) {
@@ -227,12 +256,14 @@ function StepMark({ n, done }: { n: number; done: boolean }) {
 
 /** Why a base cannot learn from the chosen split, or null when it can. */
 function misfit(base: Base, version: Version | null): string | null {
-  if (!version) return null;
+  if (!version || base.family === "network") return null;
   if (version.dtype !== base.data) return `Learns from ${FINETUNE_DATA[base.data] ?? base.data}; this split is ${FINETUNE_DATA[version.dtype ?? ""] ?? version.dtype ?? "another type"}.`;
   const langs = version.languages;
   if (base.directions.length && langs && !base.directions.some(([s, t]) => s === langs.source && t === langs.target)) {
     return `Translates ${base.directions.map(([s, t]) => `${s} → ${t}`).join(", ")}; this split is ${langs.source} → ${langs.target}.`;
   }
+  const unknown = base.languages.length && langs ? [langs.source, langs.target].filter((c) => !base.languages.includes(c)) : [];
+  if (unknown.length) return `${base.display} does not know ${unknown.map(langName).join(" or ")}.`;
   return null;
 }
 
@@ -249,7 +280,7 @@ export function FineTuneRunScreen() {
   const [modelDone, setModelDone] = useState(search.get("model") !== null);
   const [versionId, setVersionId] = useState<string | null>(search.get("version"));
   const [dataDone, setDataDone] = useState(search.get("version") !== null);
-  const [method, setMethod] = useState<"lora" | "qlora" | null>(null);
+  const [method, setMethod] = useState<Schemas["MethodView"]["method"] | null>(null);
   const [edits, setEdits] = useState<Values | null>(null);
   const [where, setWhere] = useState<"here" | "bundle">("here");
   const [failure, setFailure] = useState<unknown>(null);
@@ -277,7 +308,8 @@ export function FineTuneRunScreen() {
 
   const allowedMethods = base?.methods.filter((m) => m.allowed) ?? [];
   const chosen = base?.methods.find((m) => m.method === method && m.allowed) ?? allowedMethods[0] ?? null;
-  const shape: Shape | null = chosen?.shape ?? null;
+  // A network is fine-tuned on its own page (D7), so it never reaches step 3 here.
+  const shape: Shape | null = chosen?.shape && chosen.shape !== "network" ? chosen.shape : null;
   const schema = useStageSchema(shape ? SCHEMA_OF[shape] : "seq2seq", shape !== null);
   const adapterInfo = useQuery({
     queryKey: ["model-versions", from],
@@ -286,29 +318,41 @@ export function FineTuneRunScreen() {
   });
   const form: RJSFSchema | null = shape && schema.data ? schema.data : null;
   const props = (form?.properties ?? {}) as Record<string, RJSFSchema>;
-  const initial = form && shape ? defaultsOf(form, shape) : null;
+  const family = base?.family;
+  const initial = form && shape ? defaultsOf(form, shape, family) : null;
   const config: Values = adapterInfo.data?.config ?? {};
   const lockedValues: Values = from && shape ? Object.fromEntries(LOCKED[shape].map((k) => [k, config[k] ?? defaultOf(props[k])])) : {};
   const values = initial ? { ...initial, ...(edits ?? {}), ...lockedValues } : null;
 
   const ready = modelDone && dataDone && base !== null && version !== null && shape !== null && values !== null && misfit(base, version) === null;
-  const body = ready ? requestOf(shape, values, from) : null;
+  const body = ready ? requestOf(shape, values, from, family) : null;
   const debounced = useDebounced(body, 300);
   const estimate = useQuery({
     queryKey: ["fine-tune-validate", shape, version?.version_id, debounced],
-    queryFn: () => call(() => api.POST("/api/v1/jobs/validate", { body: { kind: "train", dataset_version: version?.version_id ?? "", [shape ?? "seq2seq"]: debounced } as never })),
+    queryFn: () => call(() => api.POST("/api/v1/jobs/validate", { body: { kind: "train", dataset_version: version?.version_id ?? "", [keyOf(shape ?? "seq2seq")]: debounced } as never })),
     enabled: ready && debounced !== null,
     placeholderData: keepPreviousData,
     retry: false,
   });
-  const serverErrors = { ...errorsOf(estimate.error, shape ?? "seq2seq"), ...errorsOf(failure, shape ?? "seq2seq") };
-  const refusal = estimate.error instanceof ApiError && Object.keys(errorsOf(estimate.error, shape ?? "seq2seq")).length === 0 ? estimate.error.problem : null;
+  const key = keyOf(shape ?? "seq2seq");
+  const serverErrors = { ...errorsOf(estimate.error, key), ...errorsOf(failure, key) };
+  const refusal = estimate.error instanceof ApiError && Object.keys(errorsOf(estimate.error, key)).length === 0 ? estimate.error.problem : null;
 
   function pickBase(name: string) {
     setBaseName(name);
-    setFrom(null);
+    const own = items.find((b) => b.name === name);
+    // D7: a model trained here has no downloaded base; it starts from its newest version.
+    setFrom(own?.group === "trained" ? own.lineages[0]?.versions[0]?.version_id ?? null : null);
     setMethod(null);
     setEdits(null);
+  }
+
+  function useModel() {
+    if (base?.family === "network" && from) {
+      void navigate(`/runs/new?init_from=${from}`); // RUN-1.10's page, its own checks (D7)
+      return;
+    }
+    setModelDone(true);
   }
 
   async function start() {
@@ -318,7 +362,7 @@ export function FineTuneRunScreen() {
     try {
       const made = where === "bundle" && shape === "lora"
         ? await call(() => api.POST("/api/v1/bundles", { body: { dataset_version: version.version_id, lora: body } as never }))
-        : await call(() => api.POST("/api/v1/jobs", { body: { kind: "train", dataset_version: version.version_id, [shape]: body } as never }));
+        : await call(() => api.POST("/api/v1/jobs", { body: { kind: "train", dataset_version: version.version_id, [keyOf(shape)]: body } as never }));
       void navigate(`/jobs/${(made as { id: string }).id}`);
     } catch (error) {
       setFailure(error);
@@ -339,7 +383,7 @@ export function FineTuneRunScreen() {
   }
 
   // ------------------------------------------------------------------ step 1: the model
-  const groups = (["translation", "language", "images"] as const).map((g) => [g, items.filter((b) => b.group === g)] as const).filter(([, list]) => list.length);
+  const groups = (["translation", "language", "images", "trained"] as const).map((g) => [g, items.filter((b) => b.group === g)] as const).filter(([, list]) => list.length);
   const modelCard = (
     <section className="card" aria-label="Step 1: the model">
       <header>
@@ -351,7 +395,8 @@ export function FineTuneRunScreen() {
           <div aria-busy="true" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}><Skeleton width={320} /><Skeleton width={420} /><Skeleton width={240} /></div>
         ) : modelDone && base ? (
           <div className="ft-sum">
-            <b>{base.display}</b><span className="mono">{base.name}</span>
+            <b>{base.display}</b>
+            {base.group === "trained" ? null : <span className="mono">{base.name}</span>}
             <span>{from ? <>continues <span className="mono">{from}</span></> : "starts from the downloaded base"}</span>
           </div>
         ) : (
@@ -364,11 +409,14 @@ export function FineTuneRunScreen() {
                     {list.map((b) => {
                       const why = misfit(b, version) ?? (b.methods.some((m) => m.allowed || m.reason?.startsWith("Download")) ? null : b.methods[0]?.reason ?? null);
                       const adapters = b.lineages.reduce((n, l) => n + l.versions.length, 0);
+                      const trained = b.group === "trained";
                       return (
                         <button key={b.name} type="button" role="option" className="ft-m" aria-selected={b.name === baseName} aria-disabled={why !== null || undefined}
                           onClick={() => { if (why === null) pickBase(b.name); }}>
                           {b.display}
-                          <small>{why ?? `${bytes(b.weights_bytes)} · ${adapters === 0 ? "no adapters" : `${String(adapters)} ${adapters === 1 ? "adapter" : "adapters"}`}${b.pulled ? "" : " · not downloaded"}`}</small>
+                          <small>{why ?? (trained
+                            ? `${b.family === "network" ? "builder network" : "seq2seq from scratch"}${b.task ? ` · ${b.task}` : ""} · ${String(adapters)} ${adapters === 1 ? "version" : "versions"}`
+                            : `${bytes(b.weights_bytes)} · ${adapters === 0 ? "no adapters" : `${String(adapters)} ${adapters === 1 ? "adapter" : "adapters"}`}${b.pulled ? "" : " · not downloaded"}`)}</small>
                         </button>
                       );
                     })}
@@ -379,24 +427,31 @@ export function FineTuneRunScreen() {
                 {base ? (
                   <>
                     <div className="ft-grp">Start from · {base.display} and its lineage</div>
+                    {base.note ? (
+                      <div className="ft-line" style={{ display: "block" }}>
+                        <div className="callout warn"><Icon name="info" /><span>{base.note}</span></div>
+                      </div>
+                    ) : null}
                     {!base.pulled ? (
                       <div className="ft-line" style={{ display: "block" }}>
                         <div className="callout info"><Icon name="info" /><span><b>{base.display} is not downloaded</b> ({bytes(base.weights_bytes)}). Run:</span></div>
                         <CopyCommand command={base.pull_command} />
                       </div>
                     ) : null}
-                    <label className={from === null ? "ft-line on" : "ft-line"}>
-                      <input type="radio" name="ft-from" checked={from === null} onChange={() => { setFrom(null); setEdits(null); }} />
-                      <span><b>The downloaded base</b><br /><span className="mono">{base.name}</span> · a new adapter in its lineage</span>
-                      <span className="num" />
-                    </label>
+                    {base.group === "trained" ? null : (
+                      <label className={from === null ? "ft-line on" : "ft-line"}>
+                        <input type="radio" name="ft-from" checked={from === null} onChange={() => { setFrom(null); setEdits(null); }} />
+                        <span><b>The downloaded base</b><br /><span className="mono">{base.name}</span> · a new adapter in its lineage</span>
+                        <span className="num" />
+                      </label>
+                    )}
                     {base.lineages.map((lineage) => (
                       <div key={lineage.lineage_id}>
                         <span className="kid-name">{lineage.name}</span>
                         {lineage.versions.map((a) => (
                           <label key={a.version_id} className={from === a.version_id ? "ft-line kid on" : "ft-line kid"}>
                             <input type="radio" name="ft-from" checked={from === a.version_id} onChange={() => { setFrom(a.version_id); setMethod(lineage.method); setEdits(null); }} />
-                            <span><b className="mono">{a.version_id}</b> <Badge>adapter</Badge><br />{adapterLine(a)} · continue training this adapter</span>
+                            <span><b className="mono">{a.version_id}</b> <Badge>{base.group === "trained" ? "model" : "adapter"}</Badge><br />{adapterLine(a)} · {base.family === "network" ? "fine-tune it on the network page" : base.group === "trained" ? "continue training this model" : "continue training this adapter"}</span>
                             <span className="num">{metricText(a)}</span>
                           </label>
                         ))}
@@ -404,7 +459,11 @@ export function FineTuneRunScreen() {
                     ))}
                     {base.lineages.length ? (
                       <div className="ft-line" style={{ display: "flex", gap: "var(--sp-2)", color: "var(--text-muted)" }}>
-                        <Icon name="info" /><span>Continuing keeps the adapter’s rank and layers, and the new version joins its lineage with it as parent.</span>
+                        <Icon name="info" /><span>{base.family === "network"
+                          ? "A builder network fine-tunes on its own page: freezing layers, resetting the head, its checks (RUN-1.10)."
+                          : base.family === "scratch"
+                            ? "Continuing keeps the model’s layers, width and heads, and the new version joins its lineage with it as parent."
+                            : "Continuing keeps the adapter’s rank and layers, and the new version joins its lineage with it as parent."}</span>
                       </div>
                     ) : null}
                   </>
@@ -413,7 +472,7 @@ export function FineTuneRunScreen() {
             </div>
             <div style={{ display: "flex" }}>
               <span className="spacer" />
-              <Button variant="primary" disabled={!base || !base.pulled} onClick={() => { setModelDone(true); }}>Use this model<Icon name="chevron" /></Button>
+              <Button variant="primary" disabled={!base || !base.pulled || (base.group === "trained" && !from)} onClick={useModel}>{base?.family === "network" ? "Fine-tune on the network page" : "Use this model"}<Icon name="chevron" /></Button>
             </div>
           </>
         )}
@@ -486,14 +545,14 @@ export function FineTuneRunScreen() {
             <label key={m.method} className="kc" aria-disabled={!m.allowed || (from !== null && m.method !== chosen?.method) || undefined}>
               <input type="radio" name="ft-method" checked={chosen?.method === m.method} disabled={!m.allowed || (from !== null && m.method !== chosen?.method)}
                 onChange={() => { setMethod(m.method); setEdits(null); }} />
-              <b>{m.method === "lora" ? "LoRA" : "QLoRA"}{m.allowed ? null : <Badge>not here</Badge>}</b>
+              <b>{METHOD_NAME[m.method]}{m.allowed ? null : <Badge>not here</Badge>}</b>
               {m.allowed
-                ? <span className="what">{m.method === "lora" ? "Trains small matrices beside the frozen full-precision weights." : "Loads the frozen base in 4-bit, so a model this size fits the card."}</span>
+                ? <span className="what">{METHOD_WHAT[m.method]}</span>
                 : <span className="why"><Icon name="info" /><span>{m.reason}</span></span>}
             </label>
           ))}
         </fieldset>
-        {shape ? <div className="facts"><span>{FACTS[shape]}</span></div> : null}
+        {shape ? <div className="facts"><span>{family === "nllb" ? NLLB_FACTS : FACTS[shape]}</span></div> : null}
         {schema.isError ? <ErrorState error={schema.error} title="The settings could not be loaded" onRetry={() => void schema.refetch()} /> : !values || !shape ? <Skeleton width={480} height={160} /> : (
           SECTIONS[shape].map(([title, names]) => (
             <div key={title}>
@@ -554,7 +613,7 @@ export function FineTuneRunScreen() {
             </div>
             <div className="kv2">
               <span>Trainable parameters</span><span>{params(trainable)}</span>
-              <span>Adapter, about</span><span>{bytes(trainable * 4)}</span>
+              <span>{shape === "scratch" ? "Model, about" : "Adapter, about"}</span><span>{bytes(trainable * 4)}</span>
               <span className="tot">Peak on the card</span><span className="tot">{bytes(total)}</span>
             </div>
             {fits
@@ -568,7 +627,7 @@ export function FineTuneRunScreen() {
         ) : (
           <span className="skeleton" style={{ width: 300, height: 120, display: "inline-block" }} />
         )}
-        {failure && Object.keys(errorsOf(failure, shape ?? "seq2seq")).length === 0 ? <ErrorState error={failure} title="The run could not be started" /> : null}
+        {failure && Object.keys(errorsOf(failure, key)).length === 0 ? <ErrorState error={failure} title="The run could not be started" /> : null}
         <Button variant="primary" disabled={!canStart} onClick={() => { void start(); }}>{where === "bundle" && shape === "lora" ? "Export bundle" : "Start run"}<Icon name="play" /></Button>
         <span className="note">Opens the job’s live view (SCR-04).</span>
       </div>

@@ -357,7 +357,6 @@ def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
         SCRATCH_NAME,
         SCRATCH_STEP_SECONDS,
         SCRATCH_VRAM_ESTIMATE_MB,
-        STEP_SECONDS,
         VALIDATION_PAIRS,
         lineage_spec,
         lora_parameters,
@@ -376,17 +375,17 @@ def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
             suggested_action="List versions with GET /datasets/{slug}/versions and use one.",
             errors=[{"loc": ["dataset_version"], "msg": "unknown version", "code": "not_found"}],
         ) from exc
-    plan = job_service.check_seq2seq(session, version)
+    plan = job_service.check_seq2seq(session, version, config.family)
     base = get_model(plan.base)
     model_config = jsonlib.loads(
         (local_path(models_dir(get_settings().data_dir), base.name) / "config.json").read_text()
     )
     width = int(model_config.get("d_model", 512))
     family = FAMILIES[plan.family]
-    if config.init_from is not None:  # Addendum C3: the same checks as POST /jobs
+    if config.init_from is not None:  # Addendum C3 and D7: the same checks as POST /jobs
         locked = job_service.continue_adapter(
             session,
-            "seq2seq",
+            "scratch" if config.method == "scratch" else "seq2seq",
             config,
             base_model=f"{base.name}@{base.revision}",
             direction=(plan.source_lang, plan.target_lang),
@@ -407,9 +406,10 @@ def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
             encoder_layers=int(model_config.get("encoder_layers", 6)),
             decoder_layers=int(model_config.get("decoder_layers", 6)),
         )
-        step_base, vram_mb = STEP_SECONDS, lora_vram_mb(trainable)
+        step_base, vram_mb = family.step_seconds, lora_vram_mb(trainable, family.name)
     steps = steps_for(plan.train_rows, config.batch_size, config.epochs)
-    step_seconds = round(step_base * config.batch_size / 16 * config.max_tokens / 128, 4)
+    per = 16 if scratch else family.default_batch  # the batch the step time was measured at
+    step_seconds = round(step_base * config.batch_size / per * config.max_tokens / 128, 4)
     validation = min(plan.validation_rows, VALIDATION_PAIRS)
     validations = steps // config.validate_every_steps + 2
     seconds = steps * step_seconds + validations * validation / 16 * 0.05 + 15

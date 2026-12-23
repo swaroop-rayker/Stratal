@@ -2262,12 +2262,12 @@ export interface components {
              * Family
              * @enum {string}
              */
-            family: "marian" | "qwen" | "sd" | "nllb";
+            family: "marian" | "qwen" | "sd" | "nllb" | "network" | "scratch";
             /**
              * Group
              * @enum {string}
              */
-            group: "translation" | "language" | "images";
+            group: "translation" | "language" | "images" | "trained";
             /** Pulled */
             pulled: boolean;
             /** Pull Command */
@@ -2278,6 +2278,15 @@ export interface components {
             data: string;
             /** Directions */
             directions: string[][];
+            /**
+             * Languages
+             * @default []
+             */
+            languages: string[];
+            /** Note */
+            note?: string | null;
+            /** Task */
+            task?: string | null;
             /** Methods */
             methods: components["schemas"]["MethodView"][];
             /** Lineages */
@@ -3952,7 +3961,7 @@ export interface components {
              * Method
              * @enum {string}
              */
-            method: "lora" | "qlora";
+            method: "lora" | "qlora" | "full" | "continue";
             /** Versions */
             versions: components["schemas"]["AdapterView"][];
         };
@@ -4024,8 +4033,11 @@ export interface components {
             /**
              * Target Modules
              * @description Where LoRA goes in the UNet: attention, feed-forward, ResNet convolutions.
+             * @default [
+             *       "attention"
+             *     ]
              */
-            target_modules?: ("attention" | "feed_forward" | "resnet_convs")[];
+            target_modules: ("attention" | "feed_forward" | "resnet_convs")[];
             /**
              * Size
              * @description 512 only in M14.
@@ -4263,11 +4275,11 @@ export interface components {
              * Method
              * @enum {string}
              */
-            method: "lora" | "qlora";
+            method: "lora" | "qlora" | "full" | "continue";
             /** Allowed */
             allowed: boolean;
             /** Shape */
-            shape: ("seq2seq" | "lora" | "qlora") | null;
+            shape: ("seq2seq" | "lora" | "qlora" | "scratch" | "network") | null;
             /** Reason */
             reason: string | null;
         };
@@ -5350,8 +5362,17 @@ export interface components {
             /**
              * Target Modules
              * @description The linear layers in every block that get a LoRA.
+             * @default [
+             *       "q_proj",
+             *       "k_proj",
+             *       "v_proj",
+             *       "o_proj",
+             *       "gate_proj",
+             *       "up_proj",
+             *       "down_proj"
+             *     ]
              */
-            target_modules?: ("q_proj" | "k_proj" | "v_proj" | "o_proj" | "gate_proj" | "up_proj" | "down_proj")[];
+            target_modules: ("q_proj" | "k_proj" | "v_proj" | "o_proj" | "gate_proj" | "up_proj" | "down_proj")[];
             /**
              * Quant Type
              * @description The base's 4-bit format.
@@ -6274,6 +6295,13 @@ export interface components {
              */
             method: "lora" | "scratch";
             /**
+             * Family
+             * @description The base a LoRA adapts: MarianMT for the split's direction, or NLLB-200 for any pair of its languages (Addendum D).
+             * @default marian
+             * @enum {string}
+             */
+            family: "marian" | "nllb";
+            /**
              * Rank
              * @description LoRA rank (S-17: 16).
              * @default 16
@@ -6288,8 +6316,12 @@ export interface components {
             /**
              * Target Modules
              * @description Where LoRA goes: self-attention, cross-attention, the feed-forward layers.
+             * @default [
+             *       "self_attn",
+             *       "cross_attn"
+             *     ]
              */
-            target_modules?: ("self_attn" | "cross_attn" | "feed_forward")[];
+            target_modules: ("self_attn" | "cross_attn" | "feed_forward")[];
             /**
              * Layers
              * @description Layers each side (from scratch).

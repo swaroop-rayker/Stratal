@@ -460,3 +460,20 @@ def test_REG_2_8_a_queued_fine_tune_holds_its_parent_and_a_parent_is_held_by_wei
         )
     plan = api.post("/retention/plan", {"lineage_id": parent["lineage_id"]}, 200)["lineages"][0]
     assert parent["id"] not in {d["version_id"] for d in plan["blocked"]}, "nothing holds it now"
+
+
+def test_RUN_1_10_AC4_D7_a_trained_network_is_listed_to_fine_tune(
+    runner: Runner, tmp_path: Path
+) -> None:
+    """ADR-0028 Addendum D7: ``GET /fine-tune/bases`` lists builder networks trained here
+    under "Trained here", for a full fine-tune on the network page."""
+    api = Api(runner)
+    split = labelled_split(runner, tmp_path / "src", "ft-listed")
+    parent = api.train(split, CNN)
+    listed = api.get("/fine-tune/bases")["items"]
+    mine = next(b for b in listed if b["name"] == parent["lineage_id"])
+    assert (mine["group"], mine["family"], mine["task"]) == ("trained", "network", "classification")
+    assert mine["methods"] == [
+        {"method": "full", "allowed": True, "shape": "network", "reason": None}
+    ]
+    assert [v["version_id"] for v in mine["lineages"][0]["versions"]] == [parent["id"]]

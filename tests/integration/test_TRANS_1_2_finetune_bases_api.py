@@ -60,7 +60,9 @@ def test_TRANS_1_2_C2_the_bases_and_their_methods(runner: Runner) -> None:
     qwen = methods("qwen3-1.7b")
     assert not qwen["lora"]["allowed"] and "Over the 5.1 GB cap" in qwen["lora"]["reason"]
     assert "7.0 GB" in qwen["lora"]["reason"]
-    assert all(not m["allowed"] for m in bases["nllb-200-distilled-600m"]["methods"])
+    nllb = methods("nllb-200-distilled-600m")  # Addendum D1, D4; not pulled in this test
+    assert nllb["lora"]["reason"] == "Download NLLB-200 distilled 600M first."
+    assert "2.5 times slower" in nllb["qlora"]["reason"]
     assert "fp16 and already fits" in methods("sd-1.5")["qlora"]["reason"]
     groups = [b["group"] for b in response.json()["items"]]
-    assert groups == sorted(groups, key=["translation", "language", "images"].index)
+    assert groups == sorted(groups, key=["translation", "language", "images", "trained"].index)

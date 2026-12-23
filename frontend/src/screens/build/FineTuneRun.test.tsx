@@ -1,7 +1,8 @@
 // SCR-09's fine-tune (SCREENS v11; mockup M15-finetune_v1 frames B–E, G2 2026-12-23;
 // ADR-0028 Addendum C, ADR-0014 Addendum C; RUN-1.10.AC4, TRANS-1.2, LLM-5.1): the three
 // steps, the refusals with their reasons, the settings with their defaults, continuing an
-// adapter with its settings locked, and the start.
+// adapter with its settings locked, and the start. ADR-0028 Addendum D: NLLB-200 as a LoRA
+// base, and "Trained here" (a seq2seq model from scratch continued, a network sent to its page).
 import type { RJSFSchema } from "@rjsf/utils";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -17,10 +18,12 @@ const PAIRS = "ds_9acf9ce02c78";
 const KANNADA = "ds_b2944365c8cd";
 const DOLLY = "ds_5f7730b1d682";
 const ADAPTER = "mv_35a72544e8d0";
+const SCRATCH = "mv_e1c4985e44c7";
+const NETWORK = "mv_4b1f0c2d9a77";
 
 const lora = (shape: string) => ({ method: "lora", allowed: true, shape, reason: null });
 const BASES = {
-  items: [
+  items: ([
     {
       name: "opus-mt-en-hi", display: "MarianMT English→Hindi", family: "marian", group: "translation", pulled: true,
       pull_command: "docker compose run --rm dev python -m stratal.cli models pull opus-mt-en-hi", weights_bytes: 305_801_816,
@@ -32,11 +35,9 @@ const BASES = {
     },
     {
       name: "nllb-200-distilled-600m", display: "NLLB-200 distilled 600M", family: "nllb", group: "translation", pulled: true,
-      pull_command: "x", weights_bytes: 2_460_355_912, data: "parallel_text", directions: [],
-      methods: [
-        { method: "lora", allowed: false, shape: null, reason: "Not fine-tuned here: its LoRA did not improve on IITB." },
-        { method: "qlora", allowed: false, shape: null, reason: "Not fine-tuned here: its LoRA did not improve on IITB." },
-      ],
+      pull_command: "x", weights_bytes: 2_460_355_912, data: "parallel_text", directions: [], languages: ["en", "hi", "kn", "ta"],
+      note: "On IITB, LoRA lowered NLLB's BLEU from 23.46 to 22.55 (S-17b).",
+      methods: [lora("seq2seq"), { method: "qlora", allowed: false, shape: null, reason: "S-17b: 4-bit saves 0.5 GB on the base but not at the peak." }],
       lineages: [],
     },
     {
@@ -51,7 +52,23 @@ const BASES = {
       methods: [{ method: "lora", allowed: false, shape: null, reason: "Download Stable Diffusion 1.5 (fp16) first." }, { method: "qlora", allowed: false, shape: null, reason: "Not offered." }],
       lineages: [],
     },
-  ],
+    {
+      name: "ml_42b6a576c07b", display: "Seq2seq from scratch · iitb50k", family: "scratch", group: "trained", pulled: true,
+      pull_command: "", weights_bytes: 0, data: "parallel_text", directions: [["en", "hi"]], task: "translation",
+      methods: [{ method: "continue", allowed: true, shape: "scratch", reason: null }],
+      lineages: [{ lineage_id: "ml_42b6a576c07b", name: "Seq2seq from scratch · iitb50k", method: "continue", versions: [
+        { version_id: SCRATCH, created_at: "2026-12-20T10:00:00Z", dataset_version_id: PAIRS, rank: null, epochs: 5, metric: "val_loss", value: 4.12, parent_version_id: null },
+      ] }],
+    },
+    {
+      name: "ml_81bd4b2d4518", display: "tabular_mlp · bangalore-housing-prices", family: "network", group: "trained", pulled: true,
+      pull_command: "", weights_bytes: 0, data: "", directions: [], task: "regression",
+      methods: [{ method: "full", allowed: true, shape: "network", reason: null }],
+      lineages: [{ lineage_id: "ml_81bd4b2d4518", name: "tabular_mlp · bangalore-housing-prices", method: "full", versions: [
+        { version_id: NETWORK, created_at: "2026-12-01T10:00:00Z", dataset_version_id: "ds_1", rank: null, epochs: 20, metric: "val_rmse", value: 0.41, parent_version_id: null },
+      ] }],
+    },
+  ] as Record<string, unknown>[]).map((b) => ({ languages: [], note: null, task: null, ...b })),
 };
 const split = (id: string, dataset: string, dtype: string, train: number, languages: { source: string; target: string } | null) => ({
   version_id: id, dataset, stage: "split", dtype, row_count: train + 20, created_at: "2026-12-11T13:46:17Z", languages,
@@ -66,10 +83,15 @@ const SEQ2SEQ_SCHEMA = {
     target_modules: { type: "array", items: { enum: ["self_attn", "cross_attn", "feed_forward"] }, default: ["self_attn", "cross_attn"] },
     epochs: { type: "integer", minimum: 1, maximum: 50, default: 1 },
     learning_rate: { type: "number", default: 0.0005 },
+    batch_size: { type: "integer", minimum: 1, maximum: 64, default: 16 },
     schedule: { enum: ["constant", "linear", "cosine"], default: "constant" },
     seed: { anyOf: [{ type: "integer" }, { type: "null" }], default: null },
     layers: { type: "integer", default: 4 },
+    width: { enum: [128, 256, 512], default: 256 },
+    heads: { type: "integer", default: 4 },
   },
+  scratch_defaults: { learning_rate: 0.0007, schedule: "cosine" },
+  nllb_defaults: { batch_size: 4 },
 };
 const QLORA_SCHEMA = {
   type: "object",
@@ -101,6 +123,7 @@ function routes(extra: Record<string, unknown> = {}) {
     "/api/v1/config/schemas/seq2seq": SEQ2SEQ_SCHEMA,
     "/api/v1/config/schemas/qlora": QLORA_SCHEMA,
     [`/api/v1/model-versions/${ADAPTER}`]: { id: ADAPTER, config: { rank: 32, alpha: 32, target_modules: ["self_attn", "cross_attn"] } },
+    [`/api/v1/model-versions/${SCRATCH}`]: { id: SCRATCH, config: { method: "scratch", layers: 3, width: 256, heads: 4 } },
     "/api/v1/system": { vram_total_mb: 6141 },
     "/api/v1/jobs/validate": (_u: URL, body: unknown) => ((body as { qlora?: unknown }).qlora ? QLORA_ESTIMATE(4614) : SEQ_ESTIMATE),
     "/api/v1/jobs": { id: "job_0400" },
@@ -132,7 +155,7 @@ describe("SCR-09, a fine-tune", () => {
     const models = await screen.findByRole("listbox", { name: "Models" });
     await waitFor(() => { expect(within(models).getByRole("option", { name: /MarianMT English→Hindi/ })).toHaveAttribute("aria-selected", "true"); });
     expect(within(models).getByRole("option", { name: /Qwen3/ })).toHaveTextContent("Learns from instruction pairs; this split is parallel text.");
-    expect(within(models).getByRole("option", { name: /NLLB/ })).toHaveAttribute("aria-disabled", "true");
+    expect(within(models).getByRole("option", { name: /NLLB/ })).not.toHaveAttribute("aria-disabled");
     expect(screen.getByText("MarianMT en→hi · LoRA · iitb50k")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Use this model/ }));
 
@@ -226,9 +249,70 @@ describe("SCR-09, a fine-tune", () => {
   });
 
   test("test_TRANS_1_2_C1_the_request_and_defaults_helpers", () => {
-    expect(defaultsOf(SEQ2SEQ_SCHEMA as RJSFSchema, "seq2seq")).toEqual({ rank: 16, alpha: 16, target_modules: ["self_attn", "cross_attn"], epochs: 1, learning_rate: 0.0005, schedule: "constant" });
+    expect(defaultsOf(SEQ2SEQ_SCHEMA as RJSFSchema, "seq2seq")).toEqual({ rank: 16, alpha: 16, target_modules: ["self_attn", "cross_attn"], epochs: 1, learning_rate: 0.0005, batch_size: 16, schedule: "constant" });
+    expect(defaultsOf(SEQ2SEQ_SCHEMA as RJSFSchema, "seq2seq", "nllb")).toMatchObject({ batch_size: 4, rank: 16 });
+    expect(defaultsOf(SEQ2SEQ_SCHEMA as RJSFSchema, "scratch")).toMatchObject({ layers: 4, width: 256, learning_rate: 0.0007, schedule: "cosine" });
+    expect(requestOf("seq2seq", { rank: 8 }, null, "nllb")).toEqual({ rank: 8, method: "lora", family: "nllb" });
+    expect(requestOf("scratch", { layers: 3, epochs: 2 }, SCRATCH)).toEqual({ epochs: 2, method: "scratch", init_from: SCRATCH });
     expect(requestOf("seq2seq", { rank: 32, seed: null, epochs: 2 }, null)).toEqual({ rank: 32, epochs: 2, method: "lora" });
     expect(requestOf("qlora", { rank: 32, quant_type: "nf4", epochs: 2 }, ADAPTER)).toEqual({ epochs: 2, init_from: ADAPTER });
+  });
+
+  test("test_TRANS_1_2_D1_an_nllb_lora_with_its_note_and_its_own_batch", async () => {
+    const calls = stubApi(routes());
+    const router = renderAt("/runs/new?kind=finetune");
+    const models = await screen.findByRole("listbox", { name: "Models" });
+    fireEvent.click(within(models).getByRole("option", { name: /NLLB/ }));
+    expect(await screen.findByText(/23.46 to 22.55/)).toBeInTheDocument(); // D6
+    fireEvent.click(screen.getByRole("button", { name: /Use this model/ }));
+    const step2 = await screen.findByRole("region", { name: "Step 2: the dataset" });
+    const rows = await within(step2).findAllByRole("row");
+    const kannada = rows.find((r) => r.textContent.includes(KANNADA)) as HTMLElement;
+    expect(kannada).not.toHaveAttribute("aria-disabled"); // D2: any pair of NLLB's languages
+    fireEvent.click(kannada);
+    const step3 = await screen.findByRole("region", { name: "Step 3: method and settings" });
+    expect(within(step3).getByRole("radio", { name: /^LoRA/ })).toBeChecked();
+    expect(within(step3).getByRole("radio", { name: /QLoRA/ })).toBeDisabled();
+    expect(step3).toHaveTextContent("frozen base in bf16");
+    expect(await within(step3).findByRole("textbox", { name: /batch_size/ })).toHaveValue("4");
+    const estimate = screen.getByRole("complementary", { name: "Estimate" });
+    await waitFor(() => { expect(within(estimate).getByRole("button", { name: /Start run/ })).toBeEnabled(); });
+    fireEvent.click(within(estimate).getByRole("button", { name: /Start run/ }));
+    await waitFor(() => { expect(router.state.location.pathname).toBe("/jobs/job_0400"); });
+    const [job] = posted(calls, "/api/v1/jobs");
+    expect(job?.dataset_version).toBe(KANNADA);
+    expect(job?.seq2seq).toMatchObject({ method: "lora", family: "nllb", batch_size: 4 });
+  });
+
+  test("test_RUN_1_10_AC4_D7_a_model_from_scratch_continues_with_its_structure", async () => {
+    const calls = stubApi(routes());
+    renderAt(`/runs/new?kind=finetune&version=${PAIRS}`);
+    const models = await screen.findByRole("listbox", { name: "Models" });
+    expect(within(models).getByText("Trained here")).toBeInTheDocument();
+    fireEvent.click(within(models).getByRole("option", { name: /Seq2seq from scratch/ }));
+    expect(screen.queryByText("The downloaded base")).not.toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: new RegExp(SCRATCH) })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: /Use this model/ }));
+    const step3 = await screen.findByRole("region", { name: "Step 3: method and settings" });
+    expect(within(step3).getByRole("radio", { name: /Continue training/ })).toBeChecked();
+    const layers = await within(step3).findByRole("textbox", { name: /layers/ });
+    await waitFor(() => { expect(layers).toHaveValue("3"); });
+    expect(layers).toBeDisabled();
+    const estimate = screen.getByRole("complementary", { name: "Estimate" });
+    await within(estimate).findByText(/3,073 steps/);
+    const body = posted(calls, "/api/v1/jobs/validate").at(-1);
+    expect(body?.seq2seq).toMatchObject({ method: "scratch", init_from: SCRATCH });
+    expect(body?.seq2seq).not.toHaveProperty("layers");
+  });
+
+  test("test_RUN_1_10_AC4_D7_a_network_goes_to_its_own_page", async () => {
+    stubApi(routes());
+    const router = renderAt("/runs/new?kind=finetune");
+    const models = await screen.findByRole("listbox", { name: "Models" });
+    fireEvent.click(within(models).getByRole("option", { name: /tabular_mlp/ }));
+    expect(within(models).getByRole("option", { name: /tabular_mlp/ })).toHaveTextContent("builder network · regression · 1 version");
+    fireEvent.click(screen.getByRole("button", { name: /Fine-tune on the network page/ }));
+    await waitFor(() => { expect(router.state.location.search).toBe(`?init_from=${NETWORK}`); });
   });
 
   test("test_TRANS_1_2_C1_the_drawer_starts_a_fine_tune_from_a_model", async () => {

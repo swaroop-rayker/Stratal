@@ -33,10 +33,12 @@ DEFAULT_TRAINABLE = 1_179_648
 """Rank 16 on every attention of opus-mt's 6 + 6 layers: the default the estimate starts from."""
 
 
-def lora_vram_mb(trainable: int) -> float:
-    """C8, C9: a MarianMT LoRA's peak on the card at batch 16 and 128 tokens."""
-    extra = max(0, trainable - DEFAULT_TRAINABLE) * VRAM_PER_TRAINABLE_BYTES / 2**20
-    return round(VRAM_ESTIMATE_MB + extra, 1)
+def lora_vram_mb(trainable: int, family: str = "marian") -> float:
+    """C8, C9, D3: a translation LoRA's peak on the card at its family's default batch and
+    128 tokens, plus each trainable parameter beyond the measured default's."""
+    row = FAMILIES[family]
+    extra = max(0, trainable - row.default_trainable) * VRAM_PER_TRAINABLE_BYTES / 2**20
+    return round(row.vram_mb + extra, 1)
 
 
 STEP_SECONDS = 0.094
@@ -83,23 +85,58 @@ class Family:
     groups: dict[str, tuple[str, ...]]
     """Addendum C11: each target group's module names, as PEFT matches them (a name, or the
     end of one after a dot)."""
+    base: str = ""
+    """Addendum D1: the one allow-listed base, when the family has one; MarianMT's base
+    follows from the direction instead (rule 1)."""
+    weights: str = "fp32"
+    """The frozen base's precision on the card."""
+    max_batch: int = 16
+    default_batch: int = 16
+    vram_mb: float = 0.0
+    """The run's peak at ``default_batch`` and 128 tokens with the default targets, NFR-1
+    counting: measured (C9), or S-17b's allocated peak plus a margin until measured (D3)."""
+    default_trainable: int = 0
+    """Trainable parameters at rank 16 on every attention: where ``vram_mb`` was measured."""
+    step_seconds: float = 0.094
+    """A step at ``default_batch`` and 128 tokens on this card."""
 
 
 _PROJECTIONS = ("q_proj", "k_proj", "v_proj", "out_proj")
+_GROUPS = {
+    "self_attn": tuple(f"self_attn.{m}" for m in _PROJECTIONS),
+    "cross_attn": tuple(f"encoder_attn.{m}" for m in _PROJECTIONS),
+    "feed_forward": ("fc1", "fc2"),
+}
+"""MarianMT and NLLB (M2M-100) name their layers alike (Addendum D1)."""
 FAMILIES: dict[str, Family] = {
     "marian": Family(
         "marian",
         "translator",
         _PROJECTIONS,
         "MarianMT",
-        {
-            "self_attn": tuple(f"self_attn.{m}" for m in _PROJECTIONS),
-            "cross_attn": tuple(f"encoder_attn.{m}" for m in _PROJECTIONS),
-            "feed_forward": ("fc1", "fc2"),
-        },
+        _GROUPS,
+        vram_mb=3260.0,  # C9, job_0329
+        default_trainable=1_179_648,
+        step_seconds=0.094,
+    ),
+    "nllb": Family(
+        "nllb",
+        "translator",
+        _PROJECTIONS,
+        "NLLB-200",
+        _GROUPS,
+        base="nllb-200-distilled-600m",
+        weights="bf16",
+        max_batch=4,
+        default_batch=4,
+        vram_mb=4490.0,  # C9, D3: job_0336, 4,401 MiB reserved + 90 context (S-17b: 3,032 alloc.)
+        default_trainable=4_718_592,
+        step_seconds=0.163,  # job_0336's mean (S-17b: 0.105)
     ),
 }
-"""Rule 17: one row per family; MarianMT first (K1: M16 extends it)."""
+"""Rule 17: one row per family; MarianMT first (K1), NLLB second (Addendum D1)."""
+NLLB_DEFAULTS: dict[str, Any] = {"batch_size": 4}
+"""Addendum D3: NLLB's own defaults, used when the request leaves them out."""
 
 
 def modules_for(family: Family, groups: Sequence[str]) -> list[str]:
@@ -128,7 +165,9 @@ def lora_parameters(
 
 
 def family_of(role: str) -> Family | None:
-    return next((f for f in FAMILIES.values() if f.role == role), None)
+    """The family a base of this role is adapted by, when its direction picks the base:
+    MarianMT's (rule 17). NLLB is chosen by name (Addendum D1)."""
+    return next((f for f in FAMILIES.values() if f.role == role and not f.base), None)
 
 
 class Seq2SeqConfig(BaseModel):
@@ -143,6 +182,7 @@ class Seq2SeqConfig(BaseModel):
         # SCR-09's form reads these: a field's schema has one default and one maximum.
         json_schema_extra={
             "scratch_defaults": SCRATCH_DEFAULTS,
+            "nllb_defaults": NLLB_DEFAULTS,
             "lora_max_epochs": LORA_MAX_EPOCHS,
         },
     )
@@ -151,6 +191,11 @@ class Seq2SeqConfig(BaseModel):
         default="lora",
         description="lora: an adapter on the pulled MarianMT base. scratch: a small "
         "Transformer from random weights with the base's tokenizer (EVAL-1.4).",
+    )
+    family: Literal["marian", "nllb"] = Field(
+        default="marian",
+        description="The base a LoRA adapts: MarianMT for the split's direction, or NLLB-200 "
+        "for any pair of its languages (Addendum D).",
     )
     rank: int = Field(default=16, ge=1, le=64, description="LoRA rank (S-17: 16).")
     alpha: int = Field(default=16, ge=1, le=256, description="LoRA's scale is alpha / rank.")
@@ -227,6 +272,8 @@ class Seq2SeqConfig(BaseModel):
             fields = cast(dict[str, Any], data)
             if fields.get("method") == "scratch":
                 return {**SCRATCH_DEFAULTS, **fields}
+            if fields.get("family") == "nllb":
+                return {**NLLB_DEFAULTS, **fields}
         return cast(Any, data)
 
     @field_validator("heads")
@@ -244,12 +291,21 @@ class Seq2SeqConfig(BaseModel):
             raise ValueError("Each target group once.")
         return groups
 
-    @field_validator("init_from")
+    @field_validator("batch_size")
     @classmethod
-    def _no_adapter_from_scratch(cls, init_from: str | None, info: ValidationInfo) -> str | None:
-        if init_from is not None and info.data.get("method") == "scratch":
-            raise ValueError("A model from scratch has no adapter to continue.")
-        return init_from
+    def _family_batch(cls, batch: int, info: ValidationInfo) -> int:
+        family = FAMILIES.get(str(info.data.get("family", "marian")))
+        if family is not None and info.data.get("method") == "lora" and batch > family.max_batch:
+            raise ValueError(
+                f"{family.display} takes at most {family.max_batch} pairs a step on this card."
+            )
+        return batch
+
+    @model_validator(mode="after")
+    def _scratch_is_marian_tokenized(self) -> "Seq2SeqConfig":
+        if self.method == "scratch" and self.family != "marian":
+            raise ValueError("A model from scratch uses MarianMT's tokenizer (rule 25).")
+        return self
 
     @field_validator("epochs")
     @classmethod
@@ -264,7 +320,6 @@ class Seq2SeqStageConfig(Seq2SeqConfig):
 
     seed: int = Field(ge=0, le=2**31 - 1)  # type: ignore[assignment]
     split_version_id: str
-    family: str = "marian"
     base: str
     """The allow-list name of the base, e.g. ``opus-mt-en-hi``."""
     source_lang: str

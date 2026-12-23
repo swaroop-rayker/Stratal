@@ -22,7 +22,9 @@ BEAMS = 4
 
 
 class NllbTranslator:
-    def __init__(self, models_dir: Path, source: str, target: str) -> None:
+    def __init__(
+        self, models_dir: Path, source: str, target: str, adapter_dir: Path | None = None
+    ) -> None:
         from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
 
         entry = get_model(NLLB)
@@ -34,6 +36,10 @@ class NllbTranslator:
         model = AutoModelForSeq2SeqLM.from_pretrained(
             folder, dtype=torch.float16, device_map="cuda", local_files_only=True
         )
+        if adapter_dir is not None:  # ADR-0028 Addendum D5: an NLLB adapter, for its report
+            from peft import PeftModel
+
+            model = PeftModel.from_pretrained(model, adapter_dir).merge_and_unload()
         model.eval()
         self.model: torch.nn.Module | None = model
         self._info = ModelInfo(NLLB, entry.revision, entry.display, "fp16")

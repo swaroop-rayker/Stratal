@@ -20,11 +20,13 @@ from stratal.pretrained.catalog import CATALOG, PretrainedModel
 from stratal.pretrained.status import state_of
 from stratal.train.adapter_parent import SHAPES
 from stratal.train.config import QLORA_CONTEXT_MB, QLORA_MB_PER_TOKEN
-from stratal.translate.pairs import DIRECTIONS, NLLB
+from stratal.translate.pairs import DIRECTIONS, NLLB, NLLB_CODES
 
 router = APIRouter()
 
-Method = Literal["lora", "qlora"]
+Method = Literal["lora", "qlora", "full", "continue"]
+NETWORKS = {"graph", "mlp", "small_cnn"}
+"""The lineage spec names of builder networks, which RUN-1.10 continues (Addendum D7)."""
 PULL = "docker compose run --rm dev python -m stratal.cli models pull"
 CAP_GB = 5.1
 """NFR-1's cap as SCR-09 shows it (0.85 of the 6 GB card)."""
@@ -33,7 +35,7 @@ CAP_GB = 5.1
 class MethodView(BaseModel):
     method: Method
     allowed: bool
-    shape: Literal["seq2seq", "lora", "qlora"] | None
+    shape: Literal["seq2seq", "lora", "qlora", "scratch", "network"] | None
     """The request field ``POST /jobs`` takes for it (C1); ``None`` when refused."""
     reason: str | None
 
@@ -60,8 +62,8 @@ class LineageView(BaseModel):
 class BaseView(BaseModel):
     name: str
     display: str
-    family: Literal["marian", "qwen", "sd", "nllb"]
-    group: Literal["translation", "language", "images"]
+    family: Literal["marian", "qwen", "sd", "nllb", "network", "scratch"]
+    group: Literal["translation", "language", "images", "trained"]
     pulled: bool
     pull_command: str
     weights_bytes: int
@@ -69,6 +71,12 @@ class BaseView(BaseModel):
     """The dataset type it learns from."""
     directions: list[list[str]]
     """A translator's language pairs, ``[source, target]``; empty for the others."""
+    languages: list[str] = []
+    """NLLB's languages, any pair of which it learns from (Addendum D2); empty otherwise."""
+    note: str | None = None
+    """What to know before choosing it, shown in step 1 (Addendum D6)."""
+    task: str | None = None
+    """A model trained here: its task (classification, regression, translation)."""
     methods: list[MethodView]
     lineages: list[LineageView]
 
@@ -106,9 +114,15 @@ def _methods(model: PretrainedModel, family: str, pulled: bool) -> list[MethodVi
             return refused(method, f"Download {model.display} first.")
         return MethodView(method=method, allowed=True, shape=shape, reason=None)
 
-    if family == "nllb":
-        why = "Not fine-tuned here: its LoRA did not improve on IITB (ADR-0028 Addendum A7)."
-        return [refused("lora", why), refused("qlora", why)]
+    if family == "nllb":  # Addendum D1, D4
+        return [
+            allowed("lora", "seq2seq"),
+            refused(
+                "qlora",
+                "S-17b: 4-bit saves 0.5 GB on the base but not at the peak, the output layer, "
+                "and is 2.5 times slower.",
+            ),
+        ]
     if family == "marian":
         return [
             allowed("lora", "seq2seq"),
@@ -132,6 +146,91 @@ def _methods(model: PretrainedModel, family: str, pulled: bool) -> list[MethodVi
         allowed("lora", "lora"),
         refused("qlora", "Not offered: the UNet is fp16 and already fits the card."),
     ]
+
+
+NLLB_NOTE = (
+    "On IITB, LoRA lowered NLLB's BLEU from 23.46 to 22.55 (S-17b). It may still help on "
+    "other data; the report after the run will show."
+)
+METRICS = ("held_out_loss", "val_loss", "val_accuracy", "val_rmse")
+
+
+def _versions(session: Db, lineage_id: str, kind: str) -> list[AdapterView]:
+    rows = session.scalars(
+        select(ModelVersion)
+        .where(
+            ModelVersion.lineage_id == lineage_id,
+            ModelVersion.weights_kind == kind,
+            ModelVersion.state == "trained",
+            ModelVersion.weights_deleted_at.is_(None),
+        )
+        .order_by(ModelVersion.created_at.desc())
+    ).all()
+    found: list[AdapterView] = []
+    for row in rows:
+        config: dict[str, Any] = dict(row.config or {})
+        metrics: dict[str, Any] = dict(row.metrics or {})
+        metric = next((m for m in METRICS if isinstance(metrics.get(m), int | float)), None)
+        value = metrics.get(metric) if metric else None
+        found.append(
+            AdapterView(
+                version_id=row.id,
+                created_at=row.created_at.isoformat(),
+                dataset_version_id=row.dataset_version_id,
+                rank=int(config["rank"]) if isinstance(config.get("rank"), int) else None,
+                epochs=int(config["epochs"]) if isinstance(config.get("epochs"), int) else None,
+                metric=metric,
+                value=float(value) if isinstance(value, int | float) else None,
+                parent_version_id=row.parent_version_id,
+            )
+        )
+    return found
+
+
+def _trained(session: Db) -> list[BaseView]:
+    """Addendum D7: the models trained here from their own weights that a stage continues:
+    builder networks (RUN-1.10, on the network page) and the seq2seq model from scratch."""
+    items: list[BaseView] = []
+    for lineage in session.scalars(select(ModelLineage).order_by(ModelLineage.created_at)).all():
+        spec: dict[str, Any] = dict(lineage.model_spec or {})
+        name = str(spec.get("name", ""))
+        if name in NETWORKS:
+            family, method, shape = "network", "full", "network"
+        elif name == "seq2seq-scratch":
+            family, method, shape = "scratch", "continue", "scratch"
+        else:
+            continue
+        versions = _versions(session, lineage.id, "full")
+        if not versions:
+            continue
+        direction = str(spec.get("direction", ""))
+        pair = direction.split(">") if ">" in direction else []
+        items.append(
+            BaseView(
+                name=lineage.id,
+                display=lineage.name,
+                family=family,  # type: ignore[arg-type]
+                group="trained",
+                pulled=True,
+                pull_command="",
+                weights_bytes=0,
+                data="parallel_text" if family == "scratch" else "",
+                directions=[pair] if pair else [],
+                methods=[
+                    MethodView(method=method, allowed=True, shape=shape, reason=None)  # type: ignore[arg-type]
+                ],
+                lineages=[
+                    LineageView(
+                        lineage_id=lineage.id,
+                        name=lineage.name,
+                        method=method,  # type: ignore[arg-type]
+                        versions=versions,
+                    )
+                ],
+                task=lineage.task,
+            )
+        )
+    return items
 
 
 def _lineages(session: Db, model: PretrainedModel) -> list[LineageView]:
@@ -196,6 +295,7 @@ def fine_tune_bases(session: Db) -> BasesView:
             continue
         pulled = state_of(data_dir, model).pulled
         directions = [[d.source, d.target] for d in DIRECTIONS.values() if d.model == model.name]
+        languages = sorted(NLLB_CODES) if family == "nllb" else []
         group: Literal["translation", "language", "images"] = (
             "translation"
             if family in ("marian", "nllb")
@@ -217,8 +317,10 @@ def fine_tune_bases(session: Db) -> BasesView:
                 directions=directions,
                 methods=_methods(model, family, pulled),
                 lineages=_lineages(session, model),
+                languages=languages,
+                note=NLLB_NOTE if family == "nllb" else None,
             )
         )
-    order = {"translation": 0, "language": 1, "images": 2}
+    order = {"translation": 0, "language": 1, "images": 2, "trained": 3}
     items.sort(key=lambda b: (order[b.group], b.name))
-    return BasesView(items=items)
+    return BasesView(items=[*items, *_trained(session)])

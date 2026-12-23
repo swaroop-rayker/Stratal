@@ -35,6 +35,16 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-040 — An NLLB LoRA ran out of memory on its first validation
+
+- **Date:** 2026-12-23
+- **Seen:** `job_0335`, the first real NLLB LoRA (ADR-0028 Addendum D, C9's measurement) on `iitb50k`'s split. It failed `gpu_oom` measuring the base's validation loss, before step 1: 4,744 MiB reserved with 300 MiB free on the card.
+- **Where:** M15, `translate/seq2seq_stage.py` (TRANS-1.2; written by the agent for Addendum D, not yet committed)
+- **Cause:** validation ran 16 pairs a batch, a size set for MarianMT. NLLB's output layer has 256,206 tokens, so 16 pairs at 128 tokens give about 1 GB of bf16 logits, and twice that once the loss upcasts them to fp32, on top of the 1.2 GB base. The integration test did not see it: its split has 8 validation pairs at 32 tokens.
+- **Fix:** `eval_batch()` validates at most at the family's largest training batch (NLLB 4; MarianMT and the scratch model still 16). `job_0336` then trained (1,049 steps, the base's validation loss 1.7150 → 1.5483 at step 500) and measured the peak: 4,401 MiB reserved, which with the CUDA context became NLLB's estimate (4,490, 23 % above the 3,640 from S-17b). Cancelled after the measurement, as C9's runs were.
+- **Guard:** `test_E040_nllb_validates_at_its_training_batch` (`tests/unit/test_E040_nllb_validation_batch.py`); the real run above.
+- **Status:** verified
+
 ### E-039 — A translation report paused for heat ended cancelled
 
 - **Date:** 2026-12-23
