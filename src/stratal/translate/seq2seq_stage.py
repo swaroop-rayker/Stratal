@@ -1,7 +1,8 @@
 # pyright: basic, reportMissingImports=false
 # PyTorch, transformers and PEFT are installed only in the worker images.
 """The ``seq2seq`` stage: a LoRA of a pulled MarianMT base on a split of parallel text
-(TRANS-1.2, REG-1.3; ADR-0028 rules 15 to 24).
+(TRANS-1.2, REG-1.3; ADR-0028 rules 15 to 24), or a small Transformer from scratch with the
+base's tokenizer (EVAL-1.4, rules 25 to 29).
 
 It loads the base in fp32 with LoRA on every attention projection (the family table's), measures
 the base's validation loss, then trains with the owner's
@@ -10,6 +11,11 @@ next validation or checkpoint boundary. A pause writes a checkpoint and stops; a
 retry after a kill continues from it, replaying the missed steps exactly (rule 19). At the end:
 the validation loss and an ``adapter`` version on the base, holding only the adapter's files
 (about 4.5 MB). A completed run queues its translation report (rule 24, the supervisor).
+
+From scratch, the same loop trains :class:`~stratal.translate.tiny.TinySeq2Seq` with a
+label-smoothed loss and a cosine rate; there is no base to measure first, and the registered
+version is the whole model (``model.safetensors`` and ``config.json``, about 89 MB) in a
+lineage of its own, "Seq2seq from scratch" (rule 25).
 """
 
 import json
@@ -39,9 +45,13 @@ from stratal.storage.manifest import STATUS_ACCEPTED, iter_rows
 from stratal.train import checkpoint as ckpt
 from stratal.translate.seq2seq_config import (
     FAMILIES,
+    SCRATCH_ARCHITECTURE,
+    SCRATCH_NAME,
+    SCRATCH_VRAM_ESTIMATE_MB,
     VALIDATION_PAIRS,
     VRAM_ESTIMATE_MB,
     Seq2SeqStageConfig,
+    lineage_spec,
     lr_at,
     steps_for,
 )
@@ -54,7 +64,10 @@ PROGRESS_EVERY_S = 1.0
 EVAL_BATCH = 16
 ADAPTER_FILE = "adapter_model.safetensors"
 ADAPTER_CONFIG = "adapter_config.json"
+MODEL_FILE = "model.safetensors"
+MODEL_CONFIG = "config.json"
 RUN_FILE = "run.json"
+SCRATCH_OOM_ADVICE = "Train with batch_size 8, max_tokens 96, or a smaller width."
 LICENCE = "CC BY 4.0 (the MarianMT base's, Helsinki-NLP OPUS-MT)"
 OOM_ADVICE = "Train with batch_size 8, or max_tokens 96."
 
@@ -137,6 +150,10 @@ class _Seq2SeqRun:
         self.peak_anon_mb = anon_mb()
         self.truncated = 0
         self.tokenizer: Any = None
+        self.scratch = config.method == "scratch"
+        self.pad_id = 0
+        self.vocab = 0
+        self.parameters = 0
 
     # ------------------------------------------------------------------ registry
     def attach_lineage(self) -> None:
@@ -144,13 +161,10 @@ class _Seq2SeqRun:
             version = registry.get_version(session, self.config.split_version_id)
             dataset = session.get(Dataset, version.dataset_id)
             assert dataset is not None
-            spec = {
-                "name": "seq2seq-lora",
-                "family": self.family.name,
-                "base": self.base.name,
-                "revision": self.base.revision,
-                "direction": f"{self.config.source_lang}>{self.config.target_lang}",
-            }
+            c = self.config
+            spec = lineage_spec(
+                c.method, c.family, self.base.name, self.base.revision, c.source_lang, c.target_lang
+            )
             lineage = store.ensure_lineage(
                 session,
                 model_spec=spec,
@@ -158,11 +172,15 @@ class _Seq2SeqRun:
                 dataset_slug=dataset.slug,
                 input_shape=[],
                 classes=[],
-                parameters=0,
+                parameters=self.parameters,
                 task="translation",
-                name=f"{self.family.display} {self.direction} · LoRA",  # rule 21
+                name=SCRATCH_NAME  # rule 25
+                if self.scratch
+                else f"{self.family.display} {self.direction} · LoRA",  # rule 21
             )
             self.lineage_id = lineage.id
+            if self.scratch:  # no base version: the model is all its own
+                return
             base = store.base_of(session, lineage.id)
             if base is None:
                 base = store.add_base(
@@ -190,18 +208,19 @@ class _Seq2SeqRun:
                 lineage_id=self.lineage_id,
                 job_id=self.ctx.job_id,
                 state="partial",
-                parent_version_id=self.base_id,
+                parent_version_id=self.base_id or None,
                 dataset_version_id=self.config.split_version_id,
                 config=self.config.model_dump(mode="json"),
                 config_hash=self.hash,
                 history=history,
-                adapter_of=self.base_model,
+                adapter_of=None if self.scratch else self.base_model,
             )
 
     def register(
         self, model: Any, history: list[dict[str, Any]], metrics: dict[str, MetricValue]
     ) -> str:
-        """Write the adapter's files, then mark the version ``trained`` (rule 21, REG-1.3)."""
+        """Write the adapter's files, or the scratch model's (rule 25), then mark the version
+        ``trained`` (rule 21, REG-1.3)."""
         with Session(self.run.engine) as session, session.begin():
             store.lock_lineage(session, self.lineage_id)
             existing = store.run_version(session, self.ctx.job_id)
@@ -210,18 +229,22 @@ class _Seq2SeqRun:
             partial = folder.with_name(folder.name + ".part")
             shutil.rmtree(partial, ignore_errors=True)
             partial.mkdir(parents=True)
-            model.save_pretrained(str(partial), safe_serialization=True)
-            config_path = partial / ADAPTER_CONFIG
-            adapter_config = json.loads(config_path.read_text(encoding="utf-8"))
-            adapter_config["base_model_name_or_path"] = self.base_model
-            config_path.write_text(json.dumps(adapter_config, indent=2), encoding="utf-8")
-            for extra in partial.iterdir():  # README.md and the like: only the adapter is kept
-                if extra.name not in (ADAPTER_FILE, ADAPTER_CONFIG):
-                    extra.unlink()
+            if self.scratch:
+                self.save_scratch(model, partial)
+            else:
+                model.save_pretrained(str(partial), safe_serialization=True)
+                config_path = partial / ADAPTER_CONFIG
+                adapter_config = json.loads(config_path.read_text(encoding="utf-8"))
+                adapter_config["base_model_name_or_path"] = self.base_model
+                config_path.write_text(json.dumps(adapter_config, indent=2), encoding="utf-8")
+                for extra in partial.iterdir():  # README.md and the like: only the adapter
+                    if extra.name not in (ADAPTER_FILE, ADAPTER_CONFIG):
+                        extra.unlink()
             (partial / RUN_FILE).write_text(
                 json.dumps(
                     {
                         "version_id": version_id,
+                        "method": self.config.method,
                         "base_model": self.base_model,
                         "family": self.family.name,
                         "source_lang": self.config.source_lang,
@@ -238,13 +261,13 @@ class _Seq2SeqRun:
             shutil.rmtree(folder, ignore_errors=True)
             os.replace(partial, folder)
             size = sum(p.stat().st_size for p in folder.iterdir())
-            metrics["adapter_bytes"] = size
+            metrics["model_bytes" if self.scratch else "adapter_bytes"] = size
             store.record_run(
                 session,
                 lineage_id=self.lineage_id,
                 job_id=self.ctx.job_id,
                 state="trained",
-                parent_version_id=self.base_id,
+                parent_version_id=self.base_id or None,
                 dataset_version_id=self.config.split_version_id,
                 config=self.config.model_dump(mode="json"),
                 config_hash=self.hash,
@@ -253,9 +276,40 @@ class _Seq2SeqRun:
                 version_id=version_id,
                 weights_bytes=size,
                 trained_at=utc_now(),
-                adapter_of=self.base_model,
+                adapter_of=None if self.scratch else self.base_model,
             )
         return version_id
+
+    def save_scratch(self, model: Any, folder: Path) -> None:
+        """Rule 25: the whole model in safetensors, and what rebuilds it: the architecture,
+        and the tokenizer's model and revision."""
+        from safetensors.torch import save_file
+
+        tensors = {k: v.detach().cpu().contiguous() for k, v in model.state_dict().items()}
+        save_file(tensors, str(folder / MODEL_FILE))
+        c = model.config
+        (folder / MODEL_CONFIG).write_text(
+            json.dumps(
+                {
+                    "architecture": SCRATCH_ARCHITECTURE,
+                    "vocab": c.vocab,
+                    "pad_id": c.pad_id,
+                    "eos_id": int(self.tokenizer.eos_token_id),
+                    "layers": c.layers,
+                    "width": c.width,
+                    "heads": c.heads,
+                    "dropout": c.dropout,
+                    "parameters": self.parameters,
+                    "tokenizer": self.base.name,
+                    "tokenizer_revision": self.base.revision,
+                    "source_lang": self.config.source_lang,
+                    "target_lang": self.config.target_lang,
+                    "prefix": self.config.prefix,
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
 
     def already_registered(self) -> StageResult | None:
         with Session(self.run.engine) as session:
@@ -285,6 +339,7 @@ class _Seq2SeqRun:
             update=step,
             history=history,
             extra={"kind": STAGE, "config_hash": self.hash, "truncated": self.truncated},
+            weights_of=(lambda m: m.state_dict()) if self.scratch else None,
         )
         size = meta.stat().st_size + meta.with_suffix(".safetensors").stat().st_size
         with Session(self.run.engine) as session, session.begin():
@@ -323,7 +378,28 @@ class _Seq2SeqRun:
         target_full = (enc["labels"] != pad).sum(dim=1) >= limit
         self.truncated += int((source_full | target_full).sum())
         enc["labels"][enc["labels"] == pad] = -100
+        if self.scratch:  # the decoder's input: the labels one to the right after the start
+            import torch
+
+            shifted = enc["labels"][:, :-1].masked_fill(enc["labels"][:, :-1] == -100, pad)
+            start = torch.full((shifted.shape[0], 1), pad, dtype=shifted.dtype)
+            enc["target_in"] = torch.cat([start, shifted], dim=1)
         return {k: v.to("cuda") for k, v in enc.items()}
+
+    def scratch_loss(self, smoothing: float) -> Any:
+        """The scratch model's token loss: cross-entropy over the labels, padding ignored."""
+        import torch
+
+        def loss_of(model: Any, batch: Any) -> Any:
+            logits = model(batch["input_ids"], batch["target_in"])
+            return torch.nn.functional.cross_entropy(
+                logits.reshape(-1, logits.shape[-1]),
+                batch["labels"].reshape(-1),
+                ignore_index=-100,
+                label_smoothing=smoothing,
+            )
+
+        return loss_of
 
     def validation_loss(self, model: Any, pairs: list[Pair]) -> float:
         """Rule 20: the mean token loss over the validation pairs, in eval mode."""
@@ -333,11 +409,13 @@ class _Seq2SeqRun:
         total = 0.0
         tokens = 0
         before = self.truncated
+        plain = self.scratch_loss(0.0)  # rule 20: no smoothing, so runs compare
         with torch.no_grad():
             for start in range(0, len(pairs), EVAL_BATCH):
                 batch = self.encode(pairs[start : start + EVAL_BATCH])
                 count = int((batch["labels"] != -100).sum())
-                total += float(model(**batch).loss) * count
+                loss = plain(model, batch) if self.scratch else model(**batch).loss
+                total += float(loss) * count
                 tokens += count
         self.truncated = before  # only training pairs are counted
         model.train()
@@ -361,15 +439,53 @@ class _Seq2SeqRun:
                 f"at batches of {config.batch_size}.",
                 suggested_action="Train on a split with validation pairs and more train pairs.",
             )
+        if self.scratch:
+            from stratal.translate.seq2seq_config import scratch_size
+
+            model_config = json.loads((self.model_dir / MODEL_CONFIG).read_text(encoding="utf-8"))
+            self.vocab = int(model_config["vocab_size"])
+            self.pad_id = int(model_config["pad_token_id"])
+            size = scratch_size(self.vocab, config.layers, config.width)
+            self.parameters = size.parameters
+            name = (
+                f"a {size.parameters / 1e6:.1f} M-parameter Transformer from random weights "
+                f"({config.layers} + {config.layers} layers, width {config.width}; "
+                f"{size.embedding / 1e6:.1f} M of it the embedding; {self.base.name}'s tokenizer)"
+            )
+            self.ctx.emit(stage=STAGE, substage="setup", message=f"Building {name}")
+        else:
+            name = f"{self.family.display} {self.direction} (fp32) + LoRA rank {config.rank}"
+            self.ctx.emit(stage=STAGE, substage="setup", message=f"Loading {name}")
         self.attach_lineage()
-        name = f"{self.family.display} {self.direction} (fp32) + LoRA rank {config.rank}"
-        self.ctx.emit(stage=STAGE, substage="setup", message=f"Loading {name}")
         with gpu_lease(self.run.engine, holder=f"{self.ctx.job_id}/{STAGE}", wait_s=60):
             torch.cuda.set_per_process_memory_fraction(VRAM_FRACTION)
             torch.cuda.reset_peak_memory_stats()
             cap_mb = torch.cuda.get_device_properties(0).total_memory * VRAM_FRACTION / MB
             manager = VramManager(TorchGpu(), sink=self.ctx, stage=STAGE)
             info = ModelInfo(self.base.name, self.base.revision, name, "fp32")
+
+            def build() -> _Loaded:
+                from stratal.translate.tiny import TinyConfig, TinySeq2Seq
+
+                self.tokenizer = AutoTokenizer.from_pretrained(
+                    self.model_dir, local_files_only=True
+                )
+                torch.manual_seed(config.seed)  # OC-27: the random weights come from the seed
+                tiny = TinyConfig(
+                    vocab=self.vocab,
+                    pad_id=self.pad_id,
+                    layers=config.layers,
+                    width=config.width,
+                    heads=config.heads,
+                    dropout=config.dropout,
+                )
+                model = TinySeq2Seq(tiny).to("cuda")
+                counted = sum(p.numel() for p in model.parameters())
+                if counted != self.parameters:  # the estimate's count is the model's
+                    raise StratalError(
+                        f"Built {counted:,} parameters, expected {self.parameters:,}."
+                    )
+                return _Loaded(model, info)
 
             def load() -> _Loaded:
                 self.tokenizer = AutoTokenizer.from_pretrained(
@@ -389,15 +505,20 @@ class _Seq2SeqRun:
                 )
                 return _Loaded(get_peft_model(model, lora), info)
 
+            advice = SCRATCH_OOM_ADVICE if self.scratch else OOM_ADVICE
             try:
-                loaded = manager.load(load, name=name, estimate_mb=VRAM_ESTIMATE_MB)
+                loaded = manager.load(
+                    build if self.scratch else load,
+                    name=name,
+                    estimate_mb=SCRATCH_VRAM_ESTIMATE_MB if self.scratch else VRAM_ESTIMATE_MB,
+                )
                 return self._train(loaded.model, train, validation, total, cap_mb)
             except Seq2SeqOutOfMemory as exc:
-                raise GpuOom(str(exc), suggested_action=OOM_ADVICE) from exc
+                raise GpuOom(str(exc), suggested_action=advice) from exc
             except torch.OutOfMemoryError as exc:
                 raise GpuOom(
                     "Out of GPU memory loading or validating the model.",
-                    suggested_action=OOM_ADVICE,
+                    suggested_action=advice,
                 ) from exc
             finally:
                 manager.unload()
@@ -410,8 +531,15 @@ class _Seq2SeqRun:
         config = self.config
         trainable = [p for p in model.parameters() if p.requires_grad]
         trainable_parameters = sum(p.numel() for p in trainable)
-        optimizer = torch.optim.AdamW(trainable, lr=config.learning_rate, weight_decay=0.0)
+        if self.scratch:  # rule 29, as S-17b: AdamW (0.9, 0.98) with PyTorch's weight decay
+            optimizer = torch.optim.AdamW(trainable, lr=config.learning_rate, betas=(0.9, 0.98))
+        else:
+            optimizer = torch.optim.AdamW(trainable, lr=config.learning_rate, weight_decay=0.0)
         opened = _Opened(model, optimizer)
+
+        def load_weights(m: Any, state: dict[str, Any]) -> None:
+            m.load_state_dict({k: v.to("cuda") for k, v in state.items()}, strict=True)
+
         self.ctx.emit(
             stage=STAGE,
             substage="setup",
@@ -424,7 +552,7 @@ class _Seq2SeqRun:
         history: list[dict[str, Any]] = []
         latest = lora_checkpoint.latest(self.folder)
         if latest is not None and json.loads(latest.read_text())["config_hash"] == self.hash:
-            meta = lora_checkpoint.restore(latest, opened)
+            meta = lora_checkpoint.restore(latest, opened, load_weights if self.scratch else None)
             step, history = int(meta["step"]), list(meta["history"])
             self.truncated = int(meta.get("truncated", 0))
             self.ctx.emit(
@@ -433,7 +561,7 @@ class _Seq2SeqRun:
                 message=f"Resuming at step {step:,} of {total:,} from the checkpoint",
                 metrics={"step": step},
             )
-        if not history:
+        if not history and not self.scratch:
             with model.disable_adapter():
                 base_val = self.validation_loss(model, validation)
             history.append({"step": 0, "val_loss": round(base_val, 6), "base": True})
@@ -443,11 +571,12 @@ class _Seq2SeqRun:
                 message=f"Validation loss of the base: {base_val:.4f} ({len(validation)} pairs)",
                 metrics={"base_val_loss": round(base_val, 6)},
             )
-        base_val = float(history[0]["val_loss"])
+        # From scratch there is no base to measure: a random model's loss is about ln(vocab).
+        base_val = float(history[0]["val_loss"]) if history and history[0].get("base") else None
         if (
             0 < step < total
             and step % config.validate_every_steps == 0
-            and history[-1]["step"] != step
+            and (not history or history[-1]["step"] != step)
         ):
             self._validate(model, validation, step, history, base_val)  # E-037, as the image run
         last_save = time.monotonic()
@@ -486,7 +615,14 @@ class _Seq2SeqRun:
             return self.encode([train[i] for i in indices])
 
         def rate(s: int) -> float:
-            return lr_at(s, learning_rate=config.learning_rate, warmup_steps=config.warmup_steps)
+            return lr_at(
+                s,
+                learning_rate=config.learning_rate,
+                warmup_steps=config.warmup_steps,
+                cosine_total=total if self.scratch else None,
+            )
+
+        loss_of = self.scratch_loss(config.label_smoothing) if self.scratch else None
 
         every = [config.validate_every_steps, config.checkpoint_every_steps]
         while step < total:
@@ -494,7 +630,7 @@ class _Seq2SeqRun:
             done = train_seq2seq_lora_steps(
                 model, optimizer, batch_of, step, end,
                 rows=len(train), batch_size=config.batch_size, seed=config.seed,
-                lr_at=rate, on_step=on_step, should_stop=self.ctx.should_stop,
+                lr_at=rate, loss_of=loss_of, on_step=on_step, should_stop=self.ctx.should_stop,
             )  # fmt: skip
             step = done.next_step
             request = self.ctx.stop_request() if done.stopped else None
@@ -520,10 +656,13 @@ class _Seq2SeqRun:
                 self.checkpoint(opened, step, total, history)
                 last_save = time.monotonic()
         final = self._validate(model, validation, step, history, base_val)
-        self.ctx.emit(stage=STAGE, substage="save", message="Saving adapter")
+        self.ctx.emit(
+            stage=STAGE,
+            substage="save",
+            message="Saving the model" if self.scratch else "Saving adapter",
+        )
         metrics: dict[str, MetricValue] = {
             "val_loss": round(final, 6),
-            "base_val_loss": round(base_val, 6),
             "steps": total,
             "trainable_parameters": trainable_parameters,
             "train_rows": len(train),
@@ -532,14 +671,25 @@ class _Seq2SeqRun:
             "peak_vram_reserved_mb": round(torch.cuda.max_memory_reserved() / MB, 1),
             "peak_anon_mb": round(max(self.peak_anon_mb, anon_mb()), 1),
         }
+        if base_val is not None:
+            metrics["base_val_loss"] = round(base_val, 6)
         version_id = self.register(model, history, metrics)
         freed = self.remove_checkpoints()
+        if self.scratch:
+            what = (
+                f"the model {int(metrics['model_bytes']) / MB:.1f} MB "
+                f"({self.parameters / 1e6:.1f} M parameters, {self.base.name}'s tokenizer); "
+                f"validation loss {final:.4f}"
+            )
+        else:
+            what = (
+                f"adapter {int(metrics['adapter_bytes']) / MB:.1f} MB on {self.base_model}; "
+                f"validation loss {final:.4f} against the base's {base_val:.4f}"
+            )
         self.ctx.emit(
             stage=STAGE,
             substage="finish",
-            message=f"Registered {version_id}: adapter "
-            f"{int(metrics['adapter_bytes']) / MB:.1f} MB on {self.base_model}; validation loss "
-            f"{final:.4f} against the base's {base_val:.4f}; {self.truncated:,} pairs cut at "
+            message=f"Registered {version_id}: {what}; {self.truncated:,} pairs cut at "
             f"{config.max_tokens} tokens; checkpoints removed ({freed / MB:.1f} MB)",
             metrics={**metrics, "model_version_id": version_id},
         )
@@ -551,19 +701,20 @@ class _Seq2SeqRun:
         validation: list[Pair],
         step: int,
         history: list[dict[str, Any]],
-        base_val: float,
+        base_val: float | None,
     ) -> float:
         value = self.validation_loss(model, validation)
         history.append({"step": step, "val_loss": round(value, 6)})
+        metrics: dict[str, MetricValue] = {"val_loss": round(value, 6), "step": step}
+        against = ""
+        if base_val is not None:
+            metrics["base_val_loss"] = round(base_val, 6)
+            against = f" (base {base_val:.4f})"
         self.ctx.emit(
             stage=STAGE,
             substage="validate",
-            message=f"Validation loss {value:.4f} at step {step:,} (base {base_val:.4f})",
-            metrics={
-                "val_loss": round(value, 6),
-                "base_val_loss": round(base_val, 6),
-                "step": step,
-            },
+            message=f"Validation loss {value:.4f} at step {step:,}{against}",
+            metrics=metrics,
         )
         return value
 

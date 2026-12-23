@@ -223,10 +223,13 @@ class LoraEstimateView(BaseModel):
 
 
 class Seq2SeqEstimateView(BaseModel):
-    """A translation fine-tune before it starts (TRANS-1.2; SCR-09's estimate card). The step
-    time is S-17's on this laptop at batch 16 and 128 tokens, scaled by the batch."""
+    """A translation fine-tune, or a model from scratch, before it starts (TRANS-1.2,
+    EVAL-1.4; SCR-09's estimate card). The step time is S-17's (S-17b's from scratch) on this
+    laptop at batch 16 and 128 tokens, scaled by the batch and the tokens."""
 
+    method: Literal["lora", "scratch"] = "lora"
     base: str
+    """The MarianMT base; from scratch, the model whose tokenizer it uses (rule 25)."""
     base_revision: str
     family: str
     source_lang: str
@@ -242,7 +245,14 @@ class Seq2SeqEstimateView(BaseModel):
     seconds: float
     vram_estimate_mb: float
     report_seconds: float
-    """The translation report queued after the run: two systems over the test pairs."""
+    """The translation report queued after the run: two systems over the test pairs (three
+    after a scratch run, with the newest adapter on the split)."""
+    vocab: int | None = None
+    """From scratch: the tokenizer's vocabulary, the embedding's rows."""
+    embedding_parameters: int | None = None
+    """From scratch: the tied embedding's share of ``trainable_parameters``."""
+    model_bytes: int | None = None
+    """From scratch: the registered model's size, fp32."""
 
 
 class TrainValidation(BaseModel):
@@ -321,9 +331,14 @@ def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
     from stratal.registry import store
     from stratal.translate.seq2seq_config import (
         FAMILIES,
+        SCRATCH_NAME,
+        SCRATCH_STEP_SECONDS,
+        SCRATCH_VRAM_ESTIMATE_MB,
         STEP_SECONDS,
         VALIDATION_PAIRS,
         VRAM_ESTIMATE_MB,
+        lineage_spec,
+        scratch_size,
         steps_for,
     )
 
@@ -347,9 +362,17 @@ def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
         model_config.get("decoder_layers", 6)
     )  # the decoder's self and cross attention
     family = FAMILIES[plan.family]
-    trainable = config.rank * 2 * width * len(family.target_modules) * layers
+    scratch = config.method == "scratch"
+    vocab = int(model_config.get("vocab_size", 0))
+    size = scratch_size(vocab, config.layers, config.width)
+    if scratch:
+        trainable = size.parameters
+        step_base, vram_mb = SCRATCH_STEP_SECONDS, SCRATCH_VRAM_ESTIMATE_MB
+    else:
+        trainable = config.rank * 2 * width * len(family.target_modules) * layers
+        step_base, vram_mb = STEP_SECONDS, VRAM_ESTIMATE_MB
     steps = steps_for(plan.train_rows, config.batch_size, config.epochs)
-    step_seconds = round(STEP_SECONDS * config.batch_size / 16 * config.max_tokens / 128, 4)
+    step_seconds = round(step_base * config.batch_size / 16 * config.max_tokens / 128, 4)
     validation = min(plan.validation_rows, VALIDATION_PAIRS)
     validations = steps // config.validate_every_steps + 2
     seconds = steps * step_seconds + validations * validation / 16 * 0.05 + 15
@@ -357,26 +380,29 @@ def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
     slug = dataset.slug if dataset is not None else "?"
     direction = f"{plan.source_lang}→{plan.target_lang}"
     lineage_id, _ = store.lineage_key(
-        model_spec={
-            "name": "seq2seq-lora",
-            "family": family.name,
-            "base": base.name,
-            "revision": base.revision,
-            "direction": f"{plan.source_lang}>{plan.target_lang}",
-        },
+        model_spec=lineage_spec(
+            config.method,
+            family.name,
+            base.name,
+            base.revision,
+            plan.source_lang,
+            plan.target_lang,
+        ),
         dataset_slug=slug,
         input_shape=[],
         classes=[],
     )
     existing = session.get(ModelLineage, lineage_id)
+    new_name = (
+        f"{SCRATCH_NAME} · {slug}" if scratch else f"{family.display} {direction} · LoRA · {slug}"
+    )
+    systems = 3 if scratch else 2
     return TrainValidation(
         parent_version_id=None,
         checks=[],
         lineage=LineagePlace(
             id=lineage_id,
-            name=existing.name
-            if existing is not None
-            else f"{family.display} {direction} · LoRA · {slug}",
+            name=existing.name if existing is not None else new_name,
             joins=existing is not None,
         ),
         freeze_problems=[],
@@ -384,6 +410,7 @@ def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
         frozen_parameters=0,
         memory=None,
         seq2seq=Seq2SeqEstimateView(
+            method=config.method,
             base=base.name,
             base_revision=base.revision,
             family=family.name,
@@ -394,11 +421,14 @@ def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
             test_rows=plan.test_rows,
             steps=steps,
             trainable_parameters=trainable,
-            adapter_bytes=trainable * 4 + 4096,
+            adapter_bytes=0 if scratch else trainable * 4 + 4096,
             step_seconds=step_seconds,
             seconds=round(seconds, 1),
-            vram_estimate_mb=VRAM_ESTIMATE_MB,
-            report_seconds=round(15 + 2 * min(plan.test_rows, 3000) / 48, 1),
+            vram_estimate_mb=vram_mb,
+            report_seconds=round(15 + systems * min(plan.test_rows, 3000) / 48, 1),
+            vocab=vocab if scratch else None,
+            embedding_parameters=size.embedding if scratch else None,
+            model_bytes=trainable * 4 + 8192 if scratch else None,
         ),
     )
 

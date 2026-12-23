@@ -21,7 +21,7 @@ def test_TRANS_1_2_the_settings_and_their_bounds() -> None:
     with pytest.raises(ValidationError):
         Seq2SeqConfig(batch_size=32)  # S-17: 32 at 128 tokens spills past 6 GB
     with pytest.raises(ValidationError):
-        Seq2SeqConfig(method="scratch")  # type: ignore[arg-type]  # part 3, EVAL-1.4
+        Seq2SeqConfig(epochs=11)  # a LoRA's most; from scratch may have 50 (EVAL-1.4)
     schema = Seq2SeqConfig.model_json_schema()
     assert schema["properties"]["batch_size"]["maximum"] == 16
 

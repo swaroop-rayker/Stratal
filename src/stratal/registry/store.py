@@ -339,14 +339,16 @@ def _main_metric(version: ModelVersion) -> float | None:
 
 def _metric_of(version: ModelVersion) -> tuple[str | None, float | None]:
     """The version's main metric and its name: validation accuracy, or for an adapter
-    without one its validation loss (an image LoRA, IMG-1.2)."""
+    without one, or a translation model from scratch, its validation loss (IMG-1.2,
+    EVAL-1.4)."""
     if version.metrics is None:
         return None, None
     value = version.metrics.get(MAIN_METRIC)
     if isinstance(value, int | float):
         return MAIN_METRIC, float(value)
     loss = version.metrics.get("val_loss")
-    if version.weights_kind == "adapter" and isinstance(loss, int | float):
+    scratch = (version.config or {}).get("method") == "scratch"
+    if (version.weights_kind == "adapter" or scratch) and isinstance(loss, int | float):
         return "val_loss", float(loss)
     return None, None
 

@@ -9,7 +9,7 @@ from sqlalchemy import and_, or_, select
 
 from stratal.api import schemas
 from stratal.api.jobs import Db, Queue, Redis
-from stratal.core.errors import NotFound, StratalError
+from stratal.core.errors import NotFound, StratalError, ValidationFailed
 from stratal.data import registry
 from stratal.db.models import Dataset, DatasetVersion, EvalReport
 from stratal.runtime import jobs as job_service
@@ -162,36 +162,123 @@ class ReportList(BaseModel):
     (SCR-04 and SCR-11 show it as "building")."""
 
 
-def _is_translation_adapter(session: Db, version_id: str) -> bool:
+class TranslateCompareRequest(BaseModel):
+    """``POST /model-versions/{id}/reports`` for a translation model: the systems compared
+    besides the base and the version itself (*Add a system…*, ADR-0028 rule 30)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    others: list[str] = Field(
+        min_length=1,
+        max_length=2,
+        description="Adapters on the same base, or models from scratch with its tokenizer, "
+        "from GET /model-versions/{id}/report-systems.",
+    )
+
+
+class ReportSystem(BaseModel):
+    """A model that can join a translation report (TRANS-1.2, EVAL-1.4)."""
+
+    version_id: str
+    kind: Literal["adapter", "scratch"]
+    label: str
+
+
+def _translation_base(session: Db, version_id: str) -> str | None:
+    """``name@revision`` of the MarianMT a translation adapter adapts, or a model from
+    scratch tokenizes with (EVAL-1.4); ``None`` for any other version."""
     from stratal.db.models import ModelVersion
     from stratal.pretrained.catalog import get_model
+    from stratal.translate.compare_stage import system_kind
 
     version = session.get(ModelVersion, version_id)
-    if version is None or not version.base_model:
-        return False
+    if version is None:
+        return None
+    config: dict[str, Any] = version.config or {}
+    name = str(config.get("base") or (version.base_model or "").split("@")[0])
     try:
-        return get_model(version.base_model.split("@")[0]).role == "translator"
+        base = get_model(name)
     except StratalError:  # not on the allow-list
-        return False
+        return None
+    if base.role != "translator":
+        return None
+    wanted = f"{base.name}@{base.revision}"
+    if version.weights_kind == "adapter" or system_kind(session, version, wanted) is not None:
+        return wanted
+    return None
 
 
 @router.post("/model-versions/{version_id}/reports", status_code=202, response_model=schemas.Job)
 def build_img_compare(
-    version_id: str, session: Db, enqueue: Queue, bus: Redis, body: ImgCompareRequest | None = None
+    version_id: str,
+    session: Db,
+    enqueue: Queue,
+    bus: Redis,
+    body: ImgCompareRequest | TranslateCompareRequest | None = None,
 ) -> Json:
     """Queue the before/after report of a trained SD 1.5 adapter (IMG-1.3): base against
-    LoRA on its split's test captions, scored by CLIP. ``422`` for anything but such an
-    adapter with its weights."""
+    LoRA on its split's test captions, scored by CLIP. For a translation adapter or a model
+    from scratch, the translation report (TRANS-1.2, EVAL-1.4), with ``others`` when the body
+    gives them. ``422`` for anything else."""
     with session.begin():
-        if _is_translation_adapter(session, version_id):  # TRANS-1.2, ADR-0028 rule 30
-            job, first = job_service.create_translate_compare_job(session, version_id)
+        if _translation_base(session, version_id) is not None:  # ADR-0028 rule 30
+            others = body.others if isinstance(body, TranslateCompareRequest) else None
+            job, first = job_service.create_translate_compare_job(session, version_id, others)
         else:
+            if isinstance(body, TranslateCompareRequest):
+                raise ValidationFailed(
+                    f"{version_id} is not a translation model; 'others' is for those.",
+                    suggested_action="Send the image report's settings, or none.",
+                    errors=[
+                        {"loc": ["others"], "msg": "not a translation model", "code": "invalid"}
+                    ],
+                )
             settings = (body or ImgCompareRequest()).model_dump()
             job, first = job_service.create_img_compare_job(session, version_id, settings)
         view = job_service.job_view(session, job)
     enqueue(first)
     job_service.after_commit(bus, job.id)
     return view
+
+
+@router.get("/model-versions/{version_id}/report-systems", response_model=list[ReportSystem])
+def list_report_systems(version_id: str, session: Db) -> list[ReportSystem]:
+    """The models *Add a system…* offers for a translation report on this version: trained
+    adapters on its base and models from scratch with that tokenizer, newest first, from the
+    same split only: a model from another split may have trained on these test pairs. Empty
+    for any other version."""
+    from stratal.db.models import ModelLineage, ModelVersion
+    from stratal.translate.compare_stage import system_kind
+
+    wanted = _translation_base(session, version_id)
+    own = session.get(ModelVersion, version_id)
+    if wanted is None or own is None:
+        return []
+    rows = session.scalars(
+        select(ModelVersion)
+        .where(
+            ModelVersion.id != version_id,
+            ModelVersion.dataset_version_id == own.dataset_version_id,
+            ModelVersion.state == "trained",
+            ModelVersion.weights_status == "present",
+            ModelVersion.weights_kind.in_(("adapter", "full")),
+        )
+        .order_by(ModelVersion.created_at.desc())
+    )
+    found: list[ReportSystem] = []
+    for row in rows:
+        kind = system_kind(session, row, wanted)
+        if kind is None:
+            continue
+        lineage = session.get(ModelLineage, row.lineage_id)
+        found.append(
+            ReportSystem(
+                version_id=row.id,
+                kind="scratch" if kind == "scratch" else "adapter",
+                label=lineage.name if lineage is not None else row.id,
+            )
+        )
+    return found
 
 
 @router.get("/model-versions/{version_id}/reports", response_model=ReportList)

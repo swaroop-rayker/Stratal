@@ -70,16 +70,21 @@ def save(
     update: int,
     history: list[dict[str, Any]],
     extra: dict[str, Any],
+    weights_of: Callable[[Any], dict[str, Any]] | None = None,
 ) -> Path:
-    """Write a checkpoint at ``step`` (an accumulation boundary); returns its JSON's path."""
-    from peft.utils import get_peft_model_state_dict
+    """Write a checkpoint at ``step`` (an accumulation boundary); returns its JSON's path.
+    ``weights_of`` gives the tensors to keep instead of the LoRA's (EVAL-1.4: a scratch
+    model's whole state)."""
     from safetensors.torch import save_file
 
+    if weights_of is None:
+        from peft.utils import get_peft_model_state_dict
+
+        state = get_peft_model_state_dict(opened.unet)
+    else:
+        state = weights_of(opened.unet)
     folder.mkdir(parents=True, exist_ok=True)
-    tensors = {
-        f"adapter/{k}": v.detach().cpu().contiguous()
-        for k, v in get_peft_model_state_dict(opened.unet).items()
-    }
+    tensors = {f"adapter/{k}": v.detach().cpu().contiguous() for k, v in state.items()}
     optim_tensors, optim_meta = _flatten(opened.optimizer)
     tensors.update(optim_tensors)
     meta = {
@@ -107,10 +112,12 @@ def latest(folder: Path) -> Path | None:
     return found[-1] if found else None
 
 
-def restore(meta_path: Path, opened: Any) -> dict[str, Any]:
+def restore(
+    meta_path: Path, opened: Any, load_weights: Callable[[Any, dict[str, Any]], None] | None = None
+) -> dict[str, Any]:
     """Load a checkpoint into an opened state; returns its JSON (step, update, history…).
-    A LoRA weight that does not fit refuses the checkpoint."""
-    from peft.utils import set_peft_model_state_dict
+    A LoRA weight that does not fit refuses the checkpoint. ``load_weights`` loads the
+    tensors instead of PEFT (EVAL-1.4; it must refuse what does not fit)."""
     from safetensors.torch import load_file
 
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -118,9 +125,14 @@ def restore(meta_path: Path, opened: Any) -> dict[str, Any]:
     adapter = {
         k.removeprefix("adapter/"): v for k, v in tensors.items() if k.startswith("adapter/")
     }
-    result = set_peft_model_state_dict(opened.unet, adapter)
-    if getattr(result, "unexpected_keys", None):
-        raise ValueError(f"The checkpoint {meta_path.name} does not fit this LoRA.")
+    if load_weights is not None:
+        load_weights(opened.unet, adapter)
+    else:
+        from peft.utils import set_peft_model_state_dict
+
+        result = set_peft_model_state_dict(opened.unet, adapter)
+        if getattr(result, "unexpected_keys", None):
+            raise ValueError(f"The checkpoint {meta_path.name} does not fit this LoRA.")
     opened.optimizer.load_state_dict(_unflatten(tensors, meta["optimizer"]))
     opened.scaler.load_state_dict(meta["scaler"])
     return meta

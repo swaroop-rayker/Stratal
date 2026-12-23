@@ -319,6 +319,14 @@ Decided by the owner on 2026-12-11 ("Yes, as proposed"), before part 1 was writt
   - The text box sets `dir="auto"`, so Arabic and Hebrew are typed right to left.
   - Measured live: Tamil and Telugu with *Fast*; English → Marathi with *Better* in 18.8 s (5.6 s cold start); Arabic → English with *Better* in 14.7 s.
 
+- **EVAL-1.4, the model from scratch (2026-12-23).**
+  - `method: scratch` runs in the same `seq2seq` stage and loop as the LoRA. Its random weights come from the seed; its checkpoint holds the whole model (`lora_checkpoint`'s `weights_of` and `load_weights`). The loss is label-smoothed for training and plain for validation, so runs compare.
+  - No base loss is measured, and the version has no parent: there is nothing it was adapted from.
+  - AdamW keeps PyTorch's default weight decay (0.01), as spike S-17 did; rule 29 does not name it.
+  - **Rule 30 narrowed: a report takes systems from the same split only,** not the same dataset. A model trained on another split of a dataset may have seen this split's test pairs. `GET /model-versions/{id}/report-systems` lists those allowed.
+  - A scratch run's own report includes the split's newest adapter, so one report shows all three.
+  - `/models` shows a scratch model's validation loss as its main metric, as an adapter's.
+
 ## SPEC changes (entered 2026-12-11)
 
 | ID | Where | Change |

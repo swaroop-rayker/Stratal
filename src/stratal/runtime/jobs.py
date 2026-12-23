@@ -29,7 +29,7 @@ from stratal.core.errors import (
     ValidationFailed,
 )
 from stratal.data import registry, transform, transform_stage
-from stratal.db.models import Checkpoint, Dataset, DatasetVersion, Job, JobStage
+from stratal.db.models import Checkpoint, Dataset, DatasetVersion, Job, JobStage, ModelVersion
 from stratal.hpo.config import StudyRequest
 from stratal.ml.params import ClassicalConfig
 from stratal.mon.events import utc_now
@@ -1859,35 +1859,55 @@ def create_img_compare_job(
 def create_translate_compare_job(
     session: Session, adapter_version_id: str, others: list[str] | None = None
 ) -> tuple[Job, Enqueue]:
-    """The translation report of a trained MarianMT adapter (TRANS-1.2, ADR-0028 rule 30): a
-    one-stage job on the GPU queue comparing the base with ``others`` and the adapter, on
-    the adapter's split's test pairs. ``422`` for anything but such an adapter."""
+    """The translation report of a trained MarianMT adapter (TRANS-1.2, ADR-0028 rule 30), or
+    of a model from scratch with a MarianMT tokenizer (EVAL-1.4): a one-stage job on the GPU
+    queue comparing the base with ``others`` and the version, on the version's split's test
+    pairs. ``422`` for anything else, and for an ``others`` entry that is not such a model."""
     from stratal.db.models import ModelVersion
     from stratal.pretrained.catalog import get_model
     from stratal.translate.compare_config import TranslateCompareConfig
+    from stratal.translate.compare_stage import system_kind
 
-    def refuse(detail: str) -> ValidationFailed:
+    def refuse(detail: str, at: str = "version_id") -> ValidationFailed:
         return ValidationFailed(
             detail,
-            suggested_action="Build the report from a trained translation adapter's page.",
-            errors=[
-                FieldProblem(loc=["version_id"], msg="not a translation adapter", code="invalid")
-            ],
+            suggested_action="Build the report from a trained translation model's page.",
+            errors=[FieldProblem(loc=[at], msg="not a translation model", code="invalid")],
         )
 
     version = session.get(ModelVersion, adapter_version_id)
-    if version is None or version.weights_kind != "adapter" or not version.base_model:
-        raise refuse(f"{adapter_version_id} is not an adapter version.")
+    if version is None or version.weights_kind not in ("adapter", "full"):
+        raise refuse(f"{adapter_version_id} is not a translation model version.")
     if version.state != "trained" or version.weights_status != "present":
         raise refuse(f"{adapter_version_id} has no trained weights.")
     run = version.config or {}
-    base_name = str(run.get("base") or version.base_model.split("@")[0])
+    base_name = str(run.get("base") or (version.base_model or "").split("@")[0])
     try:
         base = get_model(base_name)
     except StratalError as exc:
         raise refuse(f"{adapter_version_id}'s base {base_name} is not on the allow-list.") from exc
-    if base.role != "translator" or version.dataset_version_id is None:
-        raise refuse(f"{adapter_version_id} is not a translation adapter.")
+    wanted = f"{base.name}@{base.revision}"
+    if (
+        base.role != "translator"
+        or version.dataset_version_id is None
+        or system_kind(session, version, wanted) is None
+    ):
+        raise refuse(f"{adapter_version_id} is not a translation adapter or model from scratch.")
+    for other in others or []:
+        found = session.get(ModelVersion, other)
+        if (
+            found is None
+            or other == adapter_version_id
+            or (others or []).count(other) > 1
+            or found.dataset_version_id != version.dataset_version_id
+            or system_kind(session, found, wanted) is None
+        ):
+            raise refuse(
+                f"{other} cannot join this report: it must be another trained adapter on "
+                f"{wanted}, or a model from scratch with its tokenizer, from the same split "
+                "(a model from another split may have trained on these test pairs).",
+                at="others",
+            )
     systems = [*(others or []), adapter_version_id]
     try:
         resolved = TranslateCompareConfig.model_validate(
@@ -1925,6 +1945,31 @@ def create_translate_compare_job(
     )
 
 
+def newest_translation_adapter(session: Session, scratch: ModelVersion) -> str | None:
+    """The newest trained adapter on a scratch model's tokenizer base and split (EVAL-1.4,
+    ADR-0028 rule 31): the "fine-tuned" row of "Scratch against pretrained"."""
+    from stratal.db.models import ModelVersion
+    from stratal.pretrained.catalog import get_model
+
+    config: dict[str, Any] = scratch.config or {}
+    try:
+        base = get_model(str(config.get("base", "")))
+    except StratalError:
+        return None
+    return session.scalars(
+        select(ModelVersion.id)
+        .where(
+            ModelVersion.weights_kind == "adapter",
+            ModelVersion.base_model == f"{base.name}@{base.revision}",
+            ModelVersion.dataset_version_id == scratch.dataset_version_id,
+            ModelVersion.state == "trained",
+            ModelVersion.weights_status == "present",
+        )
+        .order_by(ModelVersion.created_at.desc())
+        .limit(1)
+    ).first()
+
+
 def report_after_lora(session: Session, job: Job) -> Enqueue | None:
     """Rule 22: a completed image LoRA run queues its before/after report. ``None`` for any
     other job, or a run that registered nothing."""
@@ -1937,7 +1982,11 @@ def report_after_lora(session: Session, job: Job) -> Enqueue | None:
     if version is None or version.state != "trained":
         return None
     if "seq2seq" in names:  # ADR-0028 rule 24: the base against the new adapter
-        _, enqueue = create_translate_compare_job(session, version.id)
+        others: list[str] = []
+        if version.weights_kind == "full":  # EVAL-1.4: also the newest adapter on the split
+            adapter = newest_translation_adapter(session, version)
+            others = [adapter] if adapter is not None else []
+        _, enqueue = create_translate_compare_job(session, version.id, others)
         return enqueue
     _, enqueue = create_img_compare_job(session, version.id)
     return enqueue
