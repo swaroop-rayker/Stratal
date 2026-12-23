@@ -751,6 +751,8 @@ Report states: not built, building (the job's progress, about 3 min for 2,507 pa
 
 **Changed by ADR-0028 Addendum D** (approved by the owner on 2026-12-23, "Approved"), to frame B of the mockup: NLLB-200 is no longer greyed. Choosing it shows S-17b's result as a warning note in step 1, LoRA is allowed (QLoRA refused with its reason), and step 2 takes any split whose two languages NLLB knows. Step 1 also ends with a fourth group, **Trained here**: the seq2seq models from scratch (method *Continue training*, which starts from the newest version and keeps the layers, width and heads) and the builder networks (method *Full fine-tune*, whose button reads "Fine-tune on the network page" and opens SCR-09's network page with `?init_from=`). A trained model has no "downloaded base" line.
 
+**Changed at the owner's request on 2026-12-23** ("Choose the method earlier"): the method cards (LoRA, QLoRA, or for a trained model *Continue training* or *Full fine-tune*) move from step 3 (frames C and D) to step 1, above *Start from*. Choosing a method lists only that method's adapters to continue, and step 1's summary names the method. Step 3 becomes *Settings · <method>*. The settings show the model's own defaults and limits (NLLB: batch 1–4, default 4; the scratch model: its own learning rate and schedule), so "reset to" offers the value the server will use.
+
 | Where | Change | Source |
 |---|---|---|
 | Drawer, step 2 | *Translation fine-tune (MarianMT LoRA)* and *Image LoRA (SD 1.5)* become one kind, ***Fine-tune (LoRA, QLoRA)***. *Seq2seq from scratch* leads to the builder | `GET /dataset-types` |

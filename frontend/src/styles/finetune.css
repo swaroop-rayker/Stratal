@@ -39,3 +39,5 @@
 .ft-chg { background: none; border: 0; padding: 0; cursor: pointer; font-family: inherit; }
 .ft-choose .ft-m[aria-selected=true] { background: var(--accent-soft); border-left-color: var(--accent); }
 .ft-choose .ft-m[aria-selected=true] small { color: var(--text-secondary); }
+/* The method, chosen with the model in step 1 (owner's change, 2026-12-23). */
+.ft-method-pick { display: grid; margin: 0; border: 0; padding: 0 var(--sp-3) var(--sp-3); }

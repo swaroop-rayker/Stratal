@@ -1,11 +1,12 @@
 // SCR-09 for a fine-tune of any pulled base (SCREENS v11; mockup M15-finetune_v1 frames B–E,
 // G2 2026-12-23; ADR-0028 Addendum C, ADR-0014 Addendum C, ADR-0026 Addendum A; RUN-1.10.AC4,
 // TRANS-1.2, LLM-5.1, IMG-1.2, UI-2.3, NFR-1). One page, three numbered steps:
-//   1. the model, and where to start in its lineage (the downloaded base, or an adapter trained
-//      here), from GET /fine-tune/bases;
+//   1. the model, its method (LoRA or QLoRA, a refused one greyed with its reason; moved here
+//      from step 3 at the owner's request, 2026-12-23) and where to start in its lineage (the
+//      downloaded base, or an adapter trained here), from GET /fine-tune/bases;
 //   2. the dataset split it learns from, those that do not fit saying why;
-//   3. the method (LoRA or QLoRA, a refused one greyed with its reason) and every setting,
-//      generated from the shape's schema, each changed one with its way back to the default.
+//   3. every setting, generated from the shape's schema, each changed one with its way back to
+//      the default.
 // The estimate is POST /jobs/validate's; the run starts with POST /jobs (or POST /bundles for
 // an image LoRA trained on Kaggle or Colab). ?version= fills step 2, ?model= and ?from= step 1.
 // ADR-0028 Addendum D: NLLB-200 is a LoRA base for any pair of its languages (D1-D6), and
@@ -82,7 +83,7 @@ const SCHEMA_OF: Record<Shape, string> = { seq2seq: "seq2seq", lora: "lora", qlo
 const GROUP_TITLE: Record<Base["group"], string> = { translation: "Translation", language: "Language model", images: "Images", trained: "Trained here" };
 const METHOD_NAME: Record<Schemas["MethodView"]["method"], string> = { lora: "LoRA", qlora: "QLoRA", full: "Full fine-tune", continue: "Continue training" };
 const METHOD_WHAT: Record<Schemas["MethodView"]["method"], string> = {
-  lora: "Trains small matrices beside the frozen full-precision weights.",
+  lora: "Trains small matrices beside the frozen weights, kept in their own precision.",
   qlora: "Loads the frozen base in 4-bit, so a model this size fits the card.",
   full: "Trains every weight from the chosen version, on the network page.",
   continue: "Trains every weight on, from the chosen version; its structure stays.",
@@ -96,6 +97,20 @@ function fields(shape: Shape): string[] {
 /** A field's default, its nullable form flattened (the seed is drawn when left empty). */
 function defaultOf(prop: RJSFSchema | undefined): unknown {
   return prop ? plain(prop).default : undefined;
+}
+
+/** A field's schema as this model takes it: the family's own default, and NLLB's batch limit
+ * (ADR-0028 Addendum D3), so the helper and "reset to" say what the server will use. */
+export function propFor(schema: RJSFSchema, name: string, shape: Shape, family?: string): RJSFSchema | undefined {
+  const prop = ((schema.properties ?? {}) as Record<string, RJSFSchema>)[name];
+  if (!prop) return undefined;
+  const extra = schema as { scratch_defaults?: Values; nllb_defaults?: Values };
+  const own = shape === "scratch" ? extra.scratch_defaults : family === "nllb" ? extra.nllb_defaults : undefined;
+  const out: RJSFSchema = own && name in own ? { ...plain(prop), default: own[name] as RJSFSchema["default"] } : prop;
+  if (family === "nllb" && name === "batch_size") {
+    return { ...plain(out), maximum: 4, description: "Pairs per step; at most 4 for NLLB (S-17b: 8 ran out of memory)." };
+  }
+  return out;
 }
 
 /** The form's starting values: every shown field's default, a family's own first (the
@@ -338,6 +353,12 @@ export function FineTuneRunScreen() {
   const serverErrors = { ...errorsOf(estimate.error, key), ...errorsOf(failure, key) };
   const refusal = estimate.error instanceof ApiError && Object.keys(errorsOf(estimate.error, key)).length === 0 ? estimate.error.problem : null;
 
+  function pickMethod(m: Schemas["MethodView"]["method"]) {
+    setMethod(m);
+    if (base?.group !== "trained") setFrom(null); // an adapter continues only by its own method
+    setEdits(null);
+  }
+
   function pickBase(name: string) {
     setBaseName(name);
     const own = items.find((b) => b.name === name);
@@ -384,6 +405,24 @@ export function FineTuneRunScreen() {
 
   // ------------------------------------------------------------------ step 1: the model
   const groups = (["translation", "language", "images", "trained"] as const).map((g) => [g, items.filter((b) => b.group === g)] as const).filter(([, list]) => list.length);
+  const lineages = base ? base.lineages.filter((l) => base.group === "trained" || chosen === null || l.method === chosen.method) : [];
+  const methodCards = base ? (
+    <>
+    <div className="ft-grp" id="ft-method-title">Method</div>
+    <fieldset className="ft-methods kinds ft-method-pick" aria-labelledby="ft-method-title">
+      {base.methods.map((m) => (
+        <label key={m.method} className="kc" aria-disabled={!m.allowed || undefined}>
+          <input type="radio" name="ft-method" checked={chosen?.method === m.method} disabled={!m.allowed}
+            onChange={() => { pickMethod(m.method); }} />
+          <b>{METHOD_NAME[m.method]}{m.allowed ? null : <Badge>not offered</Badge>}</b>
+          {m.allowed
+            ? <span className="what">{METHOD_WHAT[m.method]}</span>
+            : <span className="why"><Icon name="info" /><span>{m.reason}</span></span>}
+        </label>
+      ))}
+    </fieldset>
+    </>
+  ) : null;
   const modelCard = (
     <section className="card" aria-label="Step 1: the model">
       <header>
@@ -397,6 +436,7 @@ export function FineTuneRunScreen() {
           <div className="ft-sum">
             <b>{base.display}</b>
             {base.group === "trained" ? null : <span className="mono">{base.name}</span>}
+            {chosen ? <span>{METHOD_NAME[chosen.method]}</span> : null}
             <span>{from ? <>continues <span className="mono">{from}</span></> : "starts from the downloaded base"}</span>
           </div>
         ) : (
@@ -426,6 +466,7 @@ export function FineTuneRunScreen() {
               <div>
                 {base ? (
                   <>
+                    {methodCards}
                     <div className="ft-grp">Start from · {base.display} and its lineage</div>
                     {base.note ? (
                       <div className="ft-line" style={{ display: "block" }}>
@@ -445,7 +486,7 @@ export function FineTuneRunScreen() {
                         <span className="num" />
                       </label>
                     )}
-                    {base.lineages.map((lineage) => (
+                    {lineages.map((lineage) => (
                       <div key={lineage.lineage_id}>
                         <span className="kid-name">{lineage.name}</span>
                         {lineage.versions.map((a) => (
@@ -457,7 +498,7 @@ export function FineTuneRunScreen() {
                         ))}
                       </div>
                     ))}
-                    {base.lineages.length ? (
+                    {lineages.length ? (
                       <div className="ft-line" style={{ display: "flex", gap: "var(--sp-2)", color: "var(--text-muted)" }}>
                         <Icon name="info" /><span>{base.family === "network"
                           ? "A builder network fine-tunes on its own page: freezing layers, resetting the head, its checks (RUN-1.10)."
@@ -472,7 +513,7 @@ export function FineTuneRunScreen() {
             </div>
             <div style={{ display: "flex" }}>
               <span className="spacer" />
-              <Button variant="primary" disabled={!base || !base.pulled || (base.group === "trained" && !from)} onClick={useModel}>{base?.family === "network" ? "Fine-tune on the network page" : "Use this model"}<Icon name="chevron" /></Button>
+              <Button variant="primary" disabled={!base || !base.pulled || chosen === null || (base.group === "trained" && !from)} onClick={useModel}>{base?.family === "network" ? "Fine-tune on the network page" : "Use this model"}<Icon name="chevron" /></Button>
             </div>
           </>
         )}
@@ -531,27 +572,14 @@ export function FineTuneRunScreen() {
 
   // ------------------------------------------------------------------ step 3: method and settings
   const settingsCard = !modelDone || !dataDone || !base || !version ? (
-    <section className="card collapsed"><header><StepMark n={3} done={false} /><h2>Method and settings</h2></header></section>
+    <section className="card collapsed"><header><StepMark n={3} done={false} /><h2>Settings</h2></header></section>
   ) : (
-    <section className="card" aria-label="Step 3: method and settings">
+    <section className="card" aria-label="Step 3: settings">
       <header>
-        <StepMark n={3} done={false} /><h2>Method and settings</h2><span className="req">UI-2.3 · ADR-0028 C</span><span className="spacer" />
+        <StepMark n={3} done={false} /><h2>Settings{chosen ? ` · ${METHOD_NAME[chosen.method]}` : ""}</h2><span className="req">UI-2.3 · ADR-0028 C</span><span className="spacer" />
         <Button size="sm" variant="ghost" disabled={edits === null} onClick={() => { setEdits(null); }}>Reset to defaults</Button>
       </header>
       <div className="b">
-        <fieldset className="ft-methods kinds">
-          <legend className="sr-only">Method</legend>
-          {base.methods.map((m) => (
-            <label key={m.method} className="kc" aria-disabled={!m.allowed || (from !== null && m.method !== chosen?.method) || undefined}>
-              <input type="radio" name="ft-method" checked={chosen?.method === m.method} disabled={!m.allowed || (from !== null && m.method !== chosen?.method)}
-                onChange={() => { setMethod(m.method); setEdits(null); }} />
-              <b>{METHOD_NAME[m.method]}{m.allowed ? null : <Badge>not here</Badge>}</b>
-              {m.allowed
-                ? <span className="what">{METHOD_WHAT[m.method]}</span>
-                : <span className="why"><Icon name="info" /><span>{m.reason}</span></span>}
-            </label>
-          ))}
-        </fieldset>
         {shape ? <div className="facts"><span>{family === "nllb" ? NLLB_FACTS : FACTS[shape]}</span></div> : null}
         {schema.isError ? <ErrorState error={schema.error} title="The settings could not be loaded" onRetry={() => void schema.refetch()} /> : !values || !shape ? <Skeleton width={480} height={160} /> : (
           SECTIONS[shape].map(([title, names]) => (
@@ -559,7 +587,7 @@ export function FineTuneRunScreen() {
               <div className="ft-h">{title}</div>
               <div className="ft-g">
                 {names.map((n) => {
-                  const prop = props[n];
+                  const prop = form ? propFor(form, n, shape, family) : undefined;
                   return prop ? (
                     <Field key={n} name={n} prop={prop} value={values[n]} error={serverErrors[n]}
                       lockedBy={from && LOCKED[shape].includes(n) ? from : null}

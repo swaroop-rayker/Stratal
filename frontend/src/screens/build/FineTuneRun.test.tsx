@@ -157,14 +157,17 @@ describe("SCR-09, a fine-tune", () => {
     expect(within(models).getByRole("option", { name: /Qwen3/ })).toHaveTextContent("Learns from instruction pairs; this split is parallel text.");
     expect(within(models).getByRole("option", { name: /NLLB/ })).not.toHaveAttribute("aria-disabled");
     expect(screen.getByText("MarianMT en→hi · LoRA · iitb50k")).toBeInTheDocument();
+    const step1 = screen.getByRole("region", { name: "Step 1: the model" });
+    expect(within(step1).getByRole("radio", { name: /^LoRA/ })).toBeChecked(); // chosen with the model
+    expect(within(step1).getByRole("radio", { name: /QLoRA/ })).toBeDisabled();
+    expect(step1).toHaveTextContent("4-bit saves almost nothing");
     fireEvent.click(screen.getByRole("button", { name: /Use this model/ }));
+    expect(step1).toHaveTextContent("LoRA");
 
     const step2 = await screen.findByRole("region", { name: "Step 2: the dataset" });
     expect(step2).toHaveTextContent(PAIRS);
-    const step3 = await screen.findByRole("region", { name: "Step 3: method and settings" });
-    expect(within(step3).getByRole("radio", { name: /^LoRA/ })).toBeChecked();
-    expect(within(step3).getByRole("radio", { name: /QLoRA/ })).toBeDisabled();
-    expect(step3).toHaveTextContent("4-bit saves almost nothing");
+    const step3 = await screen.findByRole("region", { name: "Step 3: settings" });
+    expect(within(step3).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(step3).queryByText("layers")).not.toBeInTheDocument(); // the scratch model's only
     const rank = await within(step3).findByRole("textbox", { name: /rank/ });
     expect(rank).toHaveValue("16");
@@ -191,7 +194,7 @@ describe("SCR-09, a fine-tune", () => {
     renderAt(`/runs/new?kind=finetune&model=opus-mt-en-hi&from=${ADAPTER}&version=${PAIRS}`);
     const step1 = await screen.findByRole("region", { name: "Step 1: the model" });
     await waitFor(() => { expect(step1).toHaveTextContent(`continues ${ADAPTER}`); });
-    const step3 = await screen.findByRole("region", { name: "Step 3: method and settings" });
+    const step3 = await screen.findByRole("region", { name: "Step 3: settings" });
     const rank = await within(step3).findByRole("textbox", { name: /rank/ });
     await waitFor(() => { expect(rank).toHaveValue("32"); });
     expect(rank).toBeDisabled();
@@ -208,11 +211,12 @@ describe("SCR-09, a fine-tune", () => {
     renderAt(`/runs/new?version=${DOLLY}&kind=finetune`);
     const models = await screen.findByRole("listbox", { name: "Models" });
     await waitFor(() => { expect(within(models).getByRole("option", { name: /Qwen3/ })).toHaveAttribute("aria-selected", "true"); });
+    const step1 = screen.getByRole("region", { name: "Step 1: the model" });
+    expect(within(step1).getByRole("radio", { name: /^LoRA/ })).toBeDisabled();
+    expect(step1).toHaveTextContent("Over the 5.1 GB cap.");
+    expect(within(step1).getByRole("radio", { name: /QLoRA/ })).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: /Use this model/ }));
-    const step3 = await screen.findByRole("region", { name: "Step 3: method and settings" });
-    expect(within(step3).getByRole("radio", { name: /^LoRA/ })).toBeDisabled();
-    expect(step3).toHaveTextContent("Over the 5.1 GB cap.");
-    expect(within(step3).getByRole("radio", { name: /QLoRA/ })).toBeChecked();
+    const step3 = await screen.findByRole("region", { name: "Step 3: settings" });
     expect(await within(step3).findByRole("combobox", { name: /quant_type/ })).toHaveValue("nf4");
     expect(within(step3).getByText("Quantisation")).toBeInTheDocument();
     const estimate = screen.getByRole("complementary", { name: "Estimate" });
@@ -237,7 +241,7 @@ describe("SCR-09, a fine-tune", () => {
     expect(kannada).toHaveTextContent("Translates en → hi; this split is en → kn.");
     expect(within(step2).queryByText(DOLLY)).not.toBeInTheDocument();
     fireEvent.click(rows.find((r) => r.textContent.includes(PAIRS)) as HTMLElement);
-    expect(await screen.findByRole("region", { name: "Step 3: method and settings" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Step 3: settings" })).toBeInTheDocument();
   });
 
   test("test_LLM_5_1_C8_over_the_cap_blocks_the_start", async () => {
@@ -264,17 +268,20 @@ describe("SCR-09, a fine-tune", () => {
     const models = await screen.findByRole("listbox", { name: "Models" });
     fireEvent.click(within(models).getByRole("option", { name: /NLLB/ }));
     expect(await screen.findByText(/23.46 to 22.55/)).toBeInTheDocument(); // D6
+    const step1 = screen.getByRole("region", { name: "Step 1: the model" });
+    expect(within(step1).getByRole("radio", { name: /^LoRA/ })).toBeChecked();
+    expect(within(step1).getByRole("radio", { name: /QLoRA/ })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: /Use this model/ }));
     const step2 = await screen.findByRole("region", { name: "Step 2: the dataset" });
     const rows = await within(step2).findAllByRole("row");
     const kannada = rows.find((r) => r.textContent.includes(KANNADA)) as HTMLElement;
     expect(kannada).not.toHaveAttribute("aria-disabled"); // D2: any pair of NLLB's languages
     fireEvent.click(kannada);
-    const step3 = await screen.findByRole("region", { name: "Step 3: method and settings" });
-    expect(within(step3).getByRole("radio", { name: /^LoRA/ })).toBeChecked();
-    expect(within(step3).getByRole("radio", { name: /QLoRA/ })).toBeDisabled();
+    const step3 = await screen.findByRole("region", { name: "Step 3: settings" });
     expect(step3).toHaveTextContent("frozen base in bf16");
     expect(await within(step3).findByRole("textbox", { name: /batch_size/ })).toHaveValue("4");
+    expect(step3).toHaveTextContent("at most 4 for NLLB"); // the family's limit, not MarianMT's 16
+    expect(within(step3).queryByRole("button", { name: "reset to 16" })).not.toBeInTheDocument();
     const estimate = screen.getByRole("complementary", { name: "Estimate" });
     await waitFor(() => { expect(within(estimate).getByRole("button", { name: /Start run/ })).toBeEnabled(); });
     fireEvent.click(within(estimate).getByRole("button", { name: /Start run/ }));
@@ -292,9 +299,9 @@ describe("SCR-09, a fine-tune", () => {
     fireEvent.click(within(models).getByRole("option", { name: /Seq2seq from scratch/ }));
     expect(screen.queryByText("The downloaded base")).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: new RegExp(SCRATCH) })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /Continue training/ })).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: /Use this model/ }));
-    const step3 = await screen.findByRole("region", { name: "Step 3: method and settings" });
-    expect(within(step3).getByRole("radio", { name: /Continue training/ })).toBeChecked();
+    const step3 = await screen.findByRole("region", { name: "Step 3: settings" });
     const layers = await within(step3).findByRole("textbox", { name: /layers/ });
     await waitFor(() => { expect(layers).toHaveValue("3"); });
     expect(layers).toBeDisabled();
