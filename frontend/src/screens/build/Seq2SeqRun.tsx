@@ -50,22 +50,30 @@ function pick(schema: RJSFSchema, names: string[]): RJSFSchema {
   return { type: "object", properties };
 }
 
-/** The LoRA's epochs stop at its own maximum; the schema's is a scratch run's. */
+/** The schema as one method's form: from scratch its own defaults, for the LoRA its own most
+ * epochs, and no "(from scratch)" where nothing else is shown. */
 function forMethod(schema: RJSFSchema, scratch: boolean): RJSFSchema {
-  const most = (schema as { lora_max_epochs?: number }).lora_max_epochs;
-  const epochs = schema.properties?.epochs;
-  if (scratch || most === undefined || typeof epochs !== "object") return schema;
-  return { ...schema, properties: { ...schema.properties, epochs: { ...epochs, maximum: most } } };
+  const extra = schema as { lora_max_epochs?: number; scratch_defaults?: Values };
+  const properties: NonNullable<RJSFSchema["properties"]> = {};
+  for (const [name, prop] of Object.entries(schema.properties ?? {})) {
+    if (typeof prop !== "object") continue;
+    const next: RJSFSchema = { ...prop };
+    const own = extra.scratch_defaults?.[name];
+    if (scratch && own !== undefined) next.default = own as string | number;
+    if (scratch && name === "dropout") next.description = "The model’s dropout.";
+    else if (next.description) next.description = next.description.replace(" (from scratch)", "");
+    if (!scratch && name === "epochs" && extra.lora_max_epochs !== undefined) next.maximum = extra.lora_max_epochs;
+    properties[name] = next;
+  }
+  return { ...schema, properties };
 }
 
-function defaults(schema: RJSFSchema, names: string[], scratch: boolean): Values {
+function defaults(schema: RJSFSchema, names: string[]): Values {
   const out: Values = {};
-  const own = scratch ? (schema as { scratch_defaults?: Values }).scratch_defaults ?? {} : {};
   for (const name of names) {
     const prop = schema.properties?.[name];
-    const value = typeof prop === "object" ? prop.default : undefined;
+    const value: unknown = typeof prop === "object" ? prop.default : undefined;
     if (value !== undefined && value !== null) out[name] = value;
-    if (own[name] !== undefined) out[name] = own[name];
   }
   return out;
 }
@@ -124,7 +132,7 @@ export function Seq2SeqRunScreen() {
     if (!schema.data || (fromJob && !job.data)) return null;
     const names = scratch ? [...SCRATCH_MODEL, ...SCRATCH_MAIN, ...SCRATCH_ADVANCED] : [...SEQ_MAIN, ...SEQ_ADVANCED];
     const kept = Object.fromEntries(Object.entries(jobConfig ?? {}).filter(([k]) => names.includes(k)));
-    const out: Values = { ...defaults(schema.data, names, scratch), ...kept, method: scratch ? "scratch" : "lora" };
+    const out: Values = { ...defaults(forMethod(schema.data, scratch), names), ...kept, method: scratch ? "scratch" : "lora" };
     // An out-of-memory run's restart: the setting its error suggested (as SCR-04's for a LoRA).
     for (const field of ["batch_size", "max_tokens"]) {
       const over = search.get(field);

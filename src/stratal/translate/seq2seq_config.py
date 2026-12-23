@@ -94,25 +94,23 @@ class Seq2SeqConfig(BaseModel):
     alpha: int = Field(
         default=16, ge=1, le=128, description="LoRA's scale is alpha / rank. Not used from scratch."
     )
-    layers: int = Field(
-        default=4, ge=1, le=8, description="From scratch: layers each side · default 4."
-    )
-    width: Literal[128, 256, 512] = Field(default=256, description="From scratch: 128, 256 or 512.")
-    heads: int = Field(default=4, ge=1, le=16, description="From scratch: must divide the width.")
+    layers: int = Field(default=4, ge=1, le=8, description="Layers each side (from scratch).")
+    width: Literal[128, 256, 512] = Field(default=256, description="Model width (from scratch).")
+    heads: int = Field(default=4, ge=1, le=16, description="Must divide the width (from scratch).")
     label_smoothing: float = Field(
-        default=0.1, ge=0.0, le=0.3, description="From scratch: the training loss's smoothing."
+        default=0.1, ge=0.0, le=0.3, description="The training loss's smoothing (from scratch)."
     )
     dropout: float = Field(
         default=0.0,
         ge=0.0,
         le=0.5,
-        description="LoRA dropout; the model's own from scratch (default 0.1).",
+        description="LoRA dropout, or the model's own from scratch.",
     )
     learning_rate: float = Field(
         default=5e-4,
         ge=1e-6,
         le=1e-2,
-        description="AdamW's rate after the warm-up (from scratch: 7e-4, then cosine).",
+        description="AdamW's rate after the warm-up.",
     )
     warmup_steps: int = Field(
         default=100, ge=0, le=10_000, description="Steps of linear warm-up from zero."
@@ -129,9 +127,7 @@ class Seq2SeqConfig(BaseModel):
         le=256,
         description="Tokens per side; longer pairs are cut, and the run counts them.",
     )
-    epochs: int = Field(
-        default=1, ge=1, le=50, description="Passes over the train pairs (LoRA: at most 10)."
-    )
+    epochs: int = Field(default=1, ge=1, le=50, description="Passes over the train pairs.")
     validate_every_steps: int = Field(
         default=500, ge=50, le=10_000, description="Validation loss on up to 500 pairs."
     )
