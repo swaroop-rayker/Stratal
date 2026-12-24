@@ -2,7 +2,7 @@
 
 A local, end-to-end ML lifecycle platform that runs on consumer hardware. It turns raw data into versioned datasets, trains and fine-tunes models, evaluates them, and serves them through a chat UI and an engineer dashboard.
 
-**Status:** phases 1 to 4 are finished, and phase 5 (translation and the full chat, milestone M15) passed its acceptance run on 2026-12-23. Next is M16, a free-form model builder. Progress is tracked in [docs/MILESTONES.md](docs/MILESTONES.md).
+**Status:** phases 1 to 5 are finished; phase 5 (translation and the full chat, milestone M15) was merged on 2026-12-24. Next is M16, a free-form model builder. Progress is tracked in [docs/MILESTONES.md](docs/MILESTONES.md).
 
 ## Target machine
 

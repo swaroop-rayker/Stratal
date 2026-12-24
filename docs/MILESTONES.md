@@ -37,7 +37,7 @@
 | M13b | QLoRA | 3 | M | Done (merged into `main` 2026-12-03; held-out loss 3.587 → 1.945 on dolly15k) |
 | M14 | Text→image and LoRA | 4 | L | Merged 2026-12-09: phase 4 accepted, tagged `phase-4`; ADR-0027 Addendum A (a Colab notebook and a drop folder) accepted the same day for M14b |
 | M14b | Colab notebook and drop folder | 4 | S | Merged 2026-12-11: the Colab notebook and the drop folder (IMG-1.4.AC2); S-16b on a T4 picked up and imported |
-| M15 | Translation, chat UI, polish | 5 | L | Plan approved 2026-12-11 ("Approved as recommended"); S-17 and the ADRs first |
+| M15 | Translation, chat UI, polish | 5 | L | Merged 2026-12-24: phase 5 accepted, tagged `phase-5` |
 
 ## Design gates (run alongside the backend milestones)
 
@@ -1187,7 +1187,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [x] Phase-5 acceptance (K11) passed on the live stack (*2026-12-23, README's *Phase-5 acceptance*; every check passed, three of them on a second run after the test itself was corrected*)
 - [x] Docs: ARCHITECTURE, DATA_MODEL, API.md, README, CLAUDE.md's table; learning notes (not in git) (*2026-12-23, `e5c24bd` and the acceptance record*)
 - [x] The full gate in one run (*2026-12-24, the same steps as `check.ps1 -Gpu` on `cc1cbc1`, the steps without a database side by side: format, lint, types, unit 977, ml 97, frontend 339, integration 352, integration (ml) 15, PyTorch 201, GPU 29; all passed in 2 h 39 min, no sleep; the tests skipped for a missing library in one image run in another*)
-- [ ] Owner's OK to merge; tag `phase-5`
+- [x] Owner's OK to merge; tag `phase-5` (*2026-12-24, the owner: "Yes, merge and push"; merged into `main` with `--no-ff`, tagged and pushed*)
 
 ---
 
