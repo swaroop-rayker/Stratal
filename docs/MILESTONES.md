@@ -1186,7 +1186,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [x] K12's polish items done (*2026-12-23: `7d62b82`, G3 approved the same day; charts load lazily, since pre-bundling does not fit in 400 MB; contrast not scanned on the bundle job screens, M12c's toasts and error banners*)
 - [x] Phase-5 acceptance (K11) passed on the live stack (*2026-12-23, README's *Phase-5 acceptance*; every check passed, three of them on a second run after the test itself was corrected*)
 - [x] Docs: ARCHITECTURE, DATA_MODEL, API.md, README, CLAUDE.md's table; learning notes (not in git) (*2026-12-23, `e5c24bd` and the acceptance record*)
-- [ ] The full gate in one run
+- [x] The full gate in one run (*2026-12-24, the same steps as `check.ps1 -Gpu` on `cc1cbc1`, the steps without a database side by side: format, lint, types, unit 977, ml 97, frontend 339, integration 352, integration (ml) 15, PyTorch 201, GPU 29; all passed in 2 h 39 min, no sleep; the tests skipped for a missing library in one image run in another*)
 - [ ] Owner's OK to merge; tag `phase-5`
 
 ---
