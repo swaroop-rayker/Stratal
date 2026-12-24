@@ -18,9 +18,9 @@ M16's requirements, scope and mockups are approved. Its **kickoff plan is not wr
 | Latest work | `1a5cca6` merges M15 (tag `phase-5`); `1d44c9b` adds the full `AGENTS.md`; this file's commit follows |
 | Uncommitted changes to tracked files | None |
 | Stashes, extra worktrees | None |
-| Untracked, left so on purpose | `.claude/`; in `docs/drafts/`: `M15-finetuning-proposal-v1.md`, `M15-gate-2026-12-23/`, `M15-kickoff-plan-v1.md`, `M15-more-languages-proposal-v1.md`, `M15-part4-handoff.md`, `M16-scratch-transformers-proposal-v1.md`, `architecture-templates-and-inspector-proposal-v1.md` |
+| Untracked, left so on purpose | `.claude/`; in `docs/drafts/`: `M15-finetuning-proposal-v1.md`, `M15-gate-2026-12-23/`, `M15-kickoff-plan-v1.md`, `M15-more-languages-proposal-v1.md`, `M15-part4-handoff.md`, `M16-scratch-transformers-proposal-v1.md` |
 
-The last draft in that list is M16's approved proposal. Tracked docs refer to it, but **it exists only on this laptop**, not in a clone.
+M16's approved proposal is tracked: `docs/drafts/architecture-templates-and-inspector-proposal-v1.md`. The untracked drafts exist only on this laptop, not in a clone.
 
 ### Completed and verified
 
@@ -86,12 +86,10 @@ Approved 2026-12-23 as T-A to T-I; see `docs/SCREENS.md` v12 and `docs/design/AP
 
 ## 5. Ordered next steps
 
-### Before M16 (small; ask first)
+### Before M16
 
 - [ ] **Confirm CI is green** after the E-041 fix.
       *Verify:* `gh run list --workflow ci --limit 1` shows success.
-- [ ] **Ask whether to commit** `docs/drafts/architecture-templates-and-inspector-proposal-v1.md`, since tracked docs depend on it.
-      *Verify:* `git ls-files docs/drafts` lists it.
 
 ### M16 kickoff (no code)
 
