@@ -58,11 +58,11 @@ Approved 2026-12-23 as T-A to T-I; see `docs/SCREENS.md` v12 and `docs/design/AP
 
 **Blocker for M16:** the owner's approval of a kickoff plan, including who writes the owner units.
 
-### GitHub CI is red on `main`
+### GitHub CI was red on `main`
 
-- Every CI run on `main` since M7 (2026-11-17) has failed. The last two logs (M14b, M15) were read, and each has one failing test: `tests/integration/test_M7_monitoring_overhead.py::test_NFR_11_monitoring_costs_under_2_percent_cpu_and_1_percent_runtime` (3.14 % CPU against a limit of 2 %). The M15 run passed the other 352.
-- **Cause:** it is a timing benchmark for a quiet machine. `scripts/check.ps1` leaves it out with `-m "integration and not benchmark"`, but `.github/workflows/ci.yml:46` runs `-m integration`.
-- **Status:** not fixed. Older failures were not examined.
+- Every CI run on `main` from M7 (2026-11-17) to 2026-12-24 failed. The last two logs (M14b, M15) were read, and each has one failing test: `tests/integration/test_M7_monitoring_overhead.py::test_NFR_11_monitoring_costs_under_2_percent_cpu_and_1_percent_runtime` (3.14 % CPU against a limit of 2 %). The M15 run passed the other 352.
+- **Cause:** it is a timing benchmark for a quiet machine. `scripts/check.ps1` leaves it out with `-m "integration and not benchmark"`, but `.github/workflows/ci.yml` ran `-m integration`.
+- **Status:** fixed on 2026-12-24 (E-041 in `docs/ERRORS.md`); check that the latest run passed. Older failures were not examined.
 
 ### Failing or fragile
 
@@ -88,8 +88,8 @@ Approved 2026-12-23 as T-A to T-I; see `docs/SCREENS.md` v12 and `docs/design/AP
 
 ### Before M16 (small; ask first)
 
-- [ ] **Fix CI.** In `.github/workflows/ci.yml:46`, change `-m integration` to `-m "integration and not benchmark"`.
-      *Verify:* after the push, `gh run list --workflow ci --limit 1` shows success.
+- [ ] **Confirm CI is green** after the E-041 fix.
+      *Verify:* `gh run list --workflow ci --limit 1` shows success.
 - [ ] **Ask whether to commit** `docs/drafts/architecture-templates-and-inspector-proposal-v1.md`, since tracked docs depend on it.
       *Verify:* `git ls-files docs/drafts` lists it.
 

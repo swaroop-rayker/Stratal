@@ -35,6 +35,16 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-041 — CI failed on every push to `main` since M7
+
+- **Date:** 2026-12-24
+- **Seen:** every `ci` run on `main` from 2026-11-17 on ended in failure, unnoticed until now. The logs of the last two (M14b, M15) show one failing test each: `test_NFR_11_monitoring_costs_under_2_percent_cpu_and_1_percent_runtime`, "monitoring used 3.14% of the CPU" (4.20 % for M14b). The older logs were not read.
+- **Where:** `.github/workflows/ci.yml`; NFR-11, NFR-9
+- **Cause:** the workflow ran `pytest -m integration`, which includes the tests also marked `benchmark`. That one measures time and needs a quiet machine; GitHub's shared runners are not. `check.ps1` leaves benchmarks out.
+- **Fix:** the workflow selects `integration and not benchmark`, as `check.ps1` does. The benchmark still runs with `check.ps1 -Bench`.
+- **Guard:** the `ci` run itself; look at it after each push.
+- **Status:** fixed; verified when the run passes
+
 ### E-040 — An NLLB LoRA ran out of memory on its first validation
 
 - **Date:** 2026-12-23

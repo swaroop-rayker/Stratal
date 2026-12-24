@@ -43,4 +43,5 @@ jobs:
       - run: uv run ruff check .
       - run: uv run pyright
       - run: uv run pytest -q
-      - run: mkdir -p "$STRATAL_DATA_DIR" && uv run pytest -q -m integration
+      # As in check.ps1: the timing benchmarks (NFR-11) need a quiet machine, not a shared runner.
+      - run: mkdir -p "$STRATAL_DATA_DIR" && uv run pytest -q -m "integration and not benchmark"
