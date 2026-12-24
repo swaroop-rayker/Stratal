@@ -24,7 +24,7 @@ M16's approved proposal is tracked: `docs/drafts/architecture-templates-and-insp
 
 ### Completed and verified
 
-- **Full local gate** on `cc1cbc1` (2026-12-24, 2 h 39 min): unit 977, ml 97, frontend 339, integration 352, integration (ml) 15, PyTorch 201, GPU 29, all passed. Only docs have changed since.
+- **Full local gate** on `cc1cbc1` (2026-12-24, 2 h 39 min): unit 977, ml 97, frontend 339, integration 352, integration (ml) 15, PyTorch 201, GPU 29, all passed. Since then only docs, the CI workflow and the test helper `src/stratal/testing/harness.py` (E-042) have changed; the PyTorch suite has not been run with that change.
 - **Phase-5 acceptance** (2026-12-23): numbers in `README.md`, *Phase-5 acceptance*.
 - **Running stack:** all ten services were up on 2026-12-24, on images built from the current source.
 
@@ -62,7 +62,7 @@ Approved 2026-12-23 as T-A to T-I; see `docs/SCREENS.md` v12 and `docs/design/AP
 
 - Every CI run on `main` from M7 (2026-11-17) to 2026-12-24 failed. The last two logs (M14b, M15) were read, and each has one failing test: `tests/integration/test_M7_monitoring_overhead.py::test_NFR_11_monitoring_costs_under_2_percent_cpu_and_1_percent_runtime` (3.14 % CPU against a limit of 2 %). The M15 run passed the other 352.
 - **Cause:** it is a timing benchmark for a quiet machine. `scripts/check.ps1` leaves it out with `-m "integration and not benchmark"`, but `.github/workflows/ci.yml` ran `-m integration`.
-- **Status:** fixed on 2026-12-24 (E-041 in `docs/ERRORS.md`); check that the latest run passed. Older failures were not examined.
+- **Status:** fixed on 2026-12-24 (E-041 in `docs/ERRORS.md`), and that run passed. The next one failed on two intermittent watchdog tests, a fault in the test harness's `Runner.collect`, fixed on 2026-12-25 (E-042). Check that the latest run passed.
 
 ### Failing or fragile
 
@@ -88,7 +88,7 @@ Approved 2026-12-23 as T-A to T-I; see `docs/SCREENS.md` v12 and `docs/design/AP
 
 ### Before M16
 
-- [ ] **Confirm CI is green** after the E-041 fix.
+- [ ] **Confirm CI is green** after the E-041 and E-042 fixes.
       *Verify:* `gh run list --workflow ci --limit 1` shows success.
 
 ### M16 kickoff (no code)

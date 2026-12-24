@@ -16,6 +16,8 @@ from stratal.runtime.jobs import Enqueue
 from stratal.runtime.supervisor import run_stage
 
 Plan = list[tuple[str, dict[str, Any]]]
+COLLECT_S = 0.5
+COLLECT_BATCH = 200
 
 
 class Runner:
@@ -49,10 +51,18 @@ class Runner:
         return thread
 
     def collect(self) -> int:
-        """Store everything waiting in the event stream."""
+        """Store everything waiting in the event stream.
+
+        A running job sends a memory sample every 0.2 s in tests, so waiting for a quiet
+        stream could last as long as the job, and a test's own checks never ran (E-042).
+        After ``COLLECT_S`` a batch that is not full means the backlog is stored: stop there.
+        """
         total = 0
-        while (handled := self.collector.run_once(block_ms=200)) > 0:
+        deadline = time.monotonic() + COLLECT_S
+        while (handled := self.collector.run_once(block_ms=200, count=COLLECT_BATCH)) > 0:
             total += handled
+            if handled < COLLECT_BATCH and time.monotonic() >= deadline:
+                break
         return total
 
     def job(self, job_id: str) -> dict[str, Any]:

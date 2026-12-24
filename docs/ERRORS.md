@@ -35,6 +35,16 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-042 — Two watchdog tests failed now and then on CI
+
+- **Date:** 2026-12-25
+- **Seen:** on GitHub, `test_MON_2_7_no_progress_is_an_alert_and_stalled_records_it` ("timed out after 20s waiting for no progress, then progress") and `test_RUN_1_7_a_silent_stage_becomes_stalled_and_running_again_when_it_speaks`. The run on `dcbfd21` failed, while the one before it, with the same code, passed. One or both had also failed on 2026-11-24, 2026-12-02 and 2026-12-09, beside E-041.
+- **Where:** `src/stratal/testing/harness.py`, `Runner.collect`; tests only (MON-2.7, RUN-1.7)
+- **Cause:** `collect` read the event stream until 200 ms passed with nothing new, but in tests a running job sends a memory sample every 200 ms. The call then lasted as long as the job (7.8 s measured on the laptop), and the test's watchdog, called after it, first ran when the job was ending. Whether the test passed depended on that last moment. The watchdog itself was right.
+- **Fix:** after 0.5 s `collect` stops at the first batch that is not full, which means the backlog is stored. The longest call fell to 0.6 s.
+- **Guard:** `test_E042_collect_returns_while_samples_keep_arriving` (fails on the old code) and `test_E042_collect_stores_a_whole_backlog_however_long_it_takes`.
+- **Status:** verified locally; the PyTorch suite, which uses the same helper, has not been run since
+
 ### E-041 — CI failed on every push to `main` since M7
 
 - **Date:** 2026-12-24
@@ -43,7 +53,7 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 - **Cause:** the workflow ran `pytest -m integration`, which includes the tests also marked `benchmark`. That one measures time and needs a quiet machine; GitHub's shared runners are not. `check.ps1` leaves benchmarks out.
 - **Fix:** the workflow selects `integration and not benchmark`, as `check.ps1` does. The benchmark still runs with `check.ps1 -Bench`.
 - **Guard:** the `ci` run itself; look at it after each push.
-- **Status:** fixed; verified when the run passes
+- **Status:** verified: the run on `d9b59b0` passed, 352 integration tests
 
 ### E-040 — An NLLB LoRA ran out of memory on its first validation
 
