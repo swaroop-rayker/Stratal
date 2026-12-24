@@ -262,3 +262,28 @@ class BundleInvalid(StratalError):
             extensions={"reason": reason},
         )
         self.reason = reason
+
+
+class PairUnsupported(StratalError):
+    """A translation direction no engine serves, e.g. Hindi to Kannada with MarianMT
+    (ADR-0028 rule 1); the detail says what to do instead."""
+
+    code = "pair_unsupported"
+    title = "Translation direction not supported"
+    http_status = 422
+
+
+class TextTooLong(StratalError):
+    """A translation request over ADR-0028 rule 4's limit (2,000 characters)."""
+
+    code = "text_too_long"
+    title = "Text too long"
+    http_status = 422
+
+
+class NoText(StratalError):
+    """A translation request with no letters to translate (ADR-0028 rule 5)."""
+
+    code = "no_text"
+    title = "Nothing to translate"
+    http_status = 422

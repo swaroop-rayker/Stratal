@@ -7,6 +7,7 @@ them through unchanged.
 """
 
 import json
+import time
 from collections.abc import AsyncGenerator, Callable, Generator, Iterator, Sequence
 from typing import Any, Literal, Protocol
 
@@ -19,7 +20,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from stratal.api.problem import install_error_handlers
 from stratal.core.errors import LlmUnavailable, RouteUnavailable, StratalError
 from stratal.inference.auto import AutoRequest
+from stratal.inference.translation import translation_events
 from stratal.pretrained.catalog import get_model
+from stratal.translate.config import Language  # Addendum B1: checked per engine
 
 
 class Predictor(Protocol):
@@ -29,6 +32,14 @@ class Predictor(Protocol):
     def check_input(self, version_id: str, given: str) -> None: ...
     def predict_values(
         self, version_id: str, *, record: dict[str, Any] | None = None, text: str | None = None
+    ) -> dict[str, Any]: ...
+    def translate(
+        self,
+        text: str,
+        *,
+        target: str,
+        source: str | None = None,
+        adapter_version_id: str | None = None,
     ) -> dict[str, Any]: ...
     def status(self) -> dict[str, Any]: ...
 
@@ -61,7 +72,7 @@ class ChatBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    mode: Literal["auto", "llm", "rag", "images"] = "llm"
+    mode: Literal["auto", "llm", "rag", "images", "translate", "caption"] = "llm"
     messages: list[ChatMessage] = Field(default_factory=lambda: list[ChatMessage](), max_length=64)
     question: str | None = Field(default=None, max_length=8_000)
     index_version_id: str | None = Field(default=None, pattern=r"^ds_[0-9a-f]{12}$")
@@ -70,7 +81,12 @@ class ChatBody(BaseModel):
     model: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9.\-]{1,63}$")
     """The LLM that answers, by catalog name (UI-1.1); the current one when left out."""
     image_b64: str | None = Field(default=None, max_length=12_000_000)
-    """An attached image, in *auto* mode (ADR-0025 rule 9)."""
+    """An attached image, in *auto* and *caption* modes (ADR-0025 rule 9, ADR-0028 rule 34)."""
+    target: Language | None = None
+    """*Translate*: the language to translate into (ADR-0028 rule 33)."""
+    source: Language | None = None
+    """*Translate*: the source language; found from the script when left out (rule 5)."""
+    adapter_version_id: str | None = Field(default=None, pattern=r"^mv_[0-9a-z]{12}$")
     request_id: str = Field(default="r_unknown", pattern=r"^r_[0-9a-z]{1,32}$")
 
     @model_validator(mode="after")
@@ -83,6 +99,10 @@ class ChatBody(BaseModel):
             raise ValueError("rag mode needs a question and an index_version_id")
         if self.mode == "images" and (not self.question or not self.labelled_version_id):
             raise ValueError("images mode needs a question and a labelled_version_id")
+        if self.mode == "translate" and (not self.question or not self.target):
+            raise ValueError("translate mode needs a question and a target")
+        if self.mode == "caption" and not self.image_b64:
+            raise ValueError("caption mode needs an image_b64")
         return self
 
 
@@ -186,6 +206,19 @@ ImageDecoder = Any
 """``(image_b64=, blob=) -> PIL image``; :func:`stratal.inference.holder.decode_image`."""
 
 
+class TranslateBody(BaseModel):
+    """``POST /translate`` (TRANS-1.1, ADR-0028 rule 7): MarianMT, the *Fast* engine."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, description="At most 2,000 characters (rule 4).")
+    target: Language
+    source: Language | None = Field(
+        default=None, description="Null: found from the text's script (rule 5)."
+    )
+    adapter_version_id: str | None = Field(default=None, pattern=r"^mv_[0-9a-z]{12}$")
+
+
 class PredictBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -225,6 +258,7 @@ def create_inference_app(
     retriever: Cache | None = None,
     auto: Auto | None = None,
     release_captioner: Callable[[], None] | None = None,
+    describe: Callable[[Image.Image], Iterator[dict[str, Any]]] | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Stratal inference", docs_url=None, redoc_url=None)
     install_error_handlers(app)
@@ -236,6 +270,16 @@ def create_inference_app(
         holder.check_input(body.version_id, "image")  # before reading an image it would refuse
         image = decode(image_b64=body.image_b64, blob=body.blob)
         return holder.predict(body.version_id, image)
+
+    @app.post("/translate")
+    def translate(body: TranslateBody) -> dict[str, Any]:
+        """One translation with MarianMT on the card (TRANS-1.1, ADR-0028 rules 2 to 7)."""
+        return holder.translate(
+            body.text,
+            target=body.target,
+            source=body.source,
+            adapter_version_id=body.adapter_version_id,
+        )
 
     @app.get("/status")
     def status() -> dict[str, Any]:
@@ -264,6 +308,21 @@ def create_inference_app(
                 request_id=body.request_id,
             )
             return _ndjson_response(auto.start(request))
+        if body.mode == "caption":  # ADR-0028 rule 34: Florence-2 alone, no LLM rewrite
+            if describe is None:
+                raise RouteUnavailable("This inference service runs without the captioner.")
+            assert body.image_b64 is not None
+            return _ndjson_response(describe(decode(image_b64=body.image_b64, blob=None)))
+        if body.mode == "translate":  # *Fast* (ADR-0028 rule 33): refusals come first
+            assert body.question is not None and body.target is not None
+            started = time.monotonic()
+            result = holder.translate(
+                body.question,
+                target=body.target,
+                source=body.source,
+                adapter_version_id=body.adapter_version_id,
+            )
+            return _ndjson_response(translation_events(result, started=started))
         if body.mode == "images":
             if images is None:
                 raise LlmUnavailable("This inference service runs without image search.")

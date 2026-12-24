@@ -28,6 +28,8 @@ import { layerTypes } from "./layers";
 import { AddParameter, type LayerField, StudyCard, type StudyLimits, type SpaceRow, TuneButton, TuneEditor, tuneHelper } from "./StudyParts";
 import { FreezeCard, StartFromCard, useCandidates, useTrainValidate } from "./FineTune";
 import { isLoraJob, LoraRunScreen } from "./LoraRun";
+import { FineTuneRunScreen } from "./FineTuneRun";
+import { isSeq2SeqJob, Seq2SeqRunScreen } from "./Seq2SeqRun";
 import { TrainDrawer, trainable } from "./TrainDrawer";
 import { isTunable, largest, NETWORK_TUNABLE, paths, spaceErrors, specProblem, startSpec, toMarker, TRIAL_START_S, type TuneSpec } from "./study";
 import { vramCheck } from "./vram";
@@ -189,6 +191,10 @@ export function RunScreen() {
     queryFn: () => call(() => api.GET("/api/v1/jobs/{job_id}", { params: { path: { job_id: fromJob ?? "" } } })),
     enabled: fromJob !== null,
   });
+  const kind = params.get("kind");
+  // Keyed by kind: changing between the fine-tune and the model from scratch starts a fresh form.
+  if (kind === "finetune") return <FineTuneRunScreen />;
+  if (kind === "seq2seq" || kind === "scratch" || (job.data && isSeq2SeqJob(job.data))) return <Seq2SeqRunScreen key={kind ?? "from"} />;
   if (params.get("kind") === "lora" || (job.data && isLoraJob(job.data))) return <LoraRunScreen />;
   if (fromJob && job.isPending) return <div className="scr09" aria-busy="true"><Skeleton width={320} height={22} /></div>;
   return <ModelRunScreen />;
@@ -266,7 +272,7 @@ function ModelRunScreen() {
   const mode: Mode = kind ?? "network";
   const [choosing, setChoosing] = useState(kind === null && fromJob === null && fromStudy === null && initParam === null);
   const chooseButton = useRef<HTMLButtonElement>(null);
-  function setMode(next: Mode | "lora") {
+  function setMode(next: Mode | "lora" | "seq2seq" | "scratch") {
     const nextParams = new URLSearchParams(params);
     nextParams.set("kind", next);
     setSearchParams(nextParams, { replace: true });
@@ -488,7 +494,7 @@ function ModelRunScreen() {
       open={choosing}
       onOpenChange={setChoosing}
       version={version}
-      change={{ current: kind, leftBehind, onPick: setMode }}
+      change={{ current: kind, leftBehind, onPick: (k) => { if (k !== "finetune") setMode(k); } }}
       returnFocus={() => chooseButton.current}
     />
   );

@@ -33,7 +33,7 @@ from stratal.mon.store import insert_events
 from stratal.runtime import jobs as job_service
 from stratal.runtime.jobs import Enqueue, PipelineRequest
 from stratal.runtime.states import ACTIVE, TRANSITIONS
-from stratal.train.config import TrainRequest
+from stratal.train.config import LoraConfig, TrainRequest
 
 router = APIRouter()
 
@@ -222,6 +222,59 @@ class LoraEstimateView(BaseModel):
     vram: LoraVramView
 
 
+class Seq2SeqEstimateView(BaseModel):
+    """A translation fine-tune, or a model from scratch, before it starts (TRANS-1.2,
+    EVAL-1.4; SCR-09's estimate card). The step time is S-17's (S-17b's from scratch) on this
+    laptop at batch 16 and 128 tokens, scaled by the batch and the tokens."""
+
+    method: Literal["lora", "scratch"] = "lora"
+    base: str
+    """The MarianMT base; from scratch, the model whose tokenizer it uses (rule 25)."""
+    base_revision: str
+    family: str
+    source_lang: str
+    target_lang: str
+    train_rows: int
+    validation_rows: int
+    """The pairs validation uses: at most 500 (rule 20)."""
+    test_rows: int
+    steps: int
+    trainable_parameters: int
+    adapter_bytes: int
+    step_seconds: float
+    seconds: float
+    vram_estimate_mb: float
+    report_seconds: float
+    """The translation report queued after the run: two systems over the test pairs (three
+    after a scratch run, with the newest adapter on the split)."""
+    vocab: int | None = None
+    """From scratch: the tokenizer's vocabulary, the embedding's rows."""
+    embedding_parameters: int | None = None
+    """From scratch: the tied embedding's share of ``trainable_parameters``."""
+    model_bytes: int | None = None
+    """From scratch: the registered model's size, fp32."""
+
+
+class QloraEstimateView(BaseModel):
+    """A QLoRA run before it starts (LLM-5.1, ADR-0014 Addendum C Q6; SCR-09's estimate).
+    The pairs' token lengths are measured when the run starts, so the steps and time here
+    assume dolly's mean of about 140 tokens a pair; the VRAM is S-12's fit."""
+
+    base: str
+    base_revision: str
+    train_rows: int
+    test_rows: int
+    trainable_parameters: int
+    adapter_bytes: int
+    vram_estimate_mb: float
+    cap_mb: float
+    fits: bool
+    steps: int
+    updates: int
+    step_seconds: float
+    seconds: float
+
+
 class TrainValidation(BaseModel):
     """What ``POST /jobs`` would make of a network's run, or an image LoRA's, without making
     it (RUN-1.10, ADR-0014 Addendum A rule 12; IMG-1.2)."""
@@ -238,6 +291,10 @@ class TrainValidation(BaseModel):
     trainable parameters only; ``None`` for a reference model."""
     lora: LoraEstimateView | None = None
     """Set for an image LoRA: its rows, steps, encode cache, VRAM and time (IMG-1.2)."""
+    seq2seq: Seq2SeqEstimateView | None = None
+    """Set for a translation fine-tune: its pairs, steps, VRAM and time (TRANS-1.2)."""
+    qlora: QloraEstimateView | None = None
+    """Set for a QLoRA run: its trainable parameters, VRAM and rough time (LLM-5.1)."""
 
 
 def _validate_lora(request: TrainRequest, session: Db) -> TrainValidation:
@@ -257,7 +314,8 @@ def _validate_lora(request: TrainRequest, session: Db) -> TrainValidation:
             errors=[{"loc": ["dataset_version"], "msg": "unknown version", "code": "not_found"}],
         ) from exc
     job_service.check_lora(request.lora, version)
-    found = estimate(session, get_settings().data_dir, request.lora, version.version_id)
+    config = LoraConfig.model_validate(job_service.lora_request(session, request.lora))
+    found = estimate(session, get_settings().data_dir, config, version.version_id)
     dataset = session.get(Dataset, version.dataset_id)
     slug = dataset.slug if dataset is not None else "?"
     from stratal.pretrained.catalog import get_model
@@ -271,7 +329,7 @@ def _validate_lora(request: TrainRequest, session: Db) -> TrainValidation:
     )
     existing = session.get(ModelLineage, lineage_id)
     return TrainValidation(
-        parent_version_id=None,
+        parent_version_id=config.init_from,
         checks=[],
         lineage=LineagePlace(
             id=lineage_id,
@@ -283,6 +341,203 @@ def _validate_lora(request: TrainRequest, session: Db) -> TrainValidation:
         frozen_parameters=0,
         memory=None,
         lora=LoraEstimateView.model_validate(asdict(found)),
+    )
+
+
+def _validate_seq2seq(request: TrainRequest, session: Db) -> TrainValidation:
+    """A translation fine-tune's checks and estimate (TRANS-1.2, rules 16, 18 and 22)."""
+    import json as jsonlib
+
+    from stratal.data import registry
+    from stratal.pretrained.catalog import get_model, local_path
+    from stratal.pretrained.status import models_dir
+    from stratal.registry import store
+    from stratal.translate.seq2seq_config import (
+        FAMILIES,
+        SCRATCH_NAME,
+        SCRATCH_STEP_SECONDS,
+        SCRATCH_VRAM_ESTIMATE_MB,
+        VALIDATION_PAIRS,
+        lineage_spec,
+        lora_parameters,
+        lora_vram_mb,
+        scratch_size,
+        steps_for,
+    )
+
+    config = request.seq2seq
+    assert config is not None
+    try:
+        version = registry.get_version(session, request.dataset_version)
+    except NotFound as exc:
+        raise ValidationFailed(
+            f"dataset_version {request.dataset_version!r} is not a known dataset version.",
+            suggested_action="List versions with GET /datasets/{slug}/versions and use one.",
+            errors=[{"loc": ["dataset_version"], "msg": "unknown version", "code": "not_found"}],
+        ) from exc
+    plan = job_service.check_seq2seq(session, version, config.family)
+    base = get_model(plan.base)
+    model_config = jsonlib.loads(
+        (local_path(models_dir(get_settings().data_dir), base.name) / "config.json").read_text()
+    )
+    width = int(model_config.get("d_model", 512))
+    family = FAMILIES[plan.family]
+    if config.init_from is not None:  # Addendum C3 and D7: the same checks as POST /jobs
+        locked = job_service.continue_adapter(
+            session,
+            "scratch" if config.method == "scratch" else "seq2seq",
+            config,
+            base_model=f"{base.name}@{base.revision}",
+            direction=(plan.source_lang, plan.target_lang),
+        )
+        config = type(config).model_validate(locked)
+    scratch = config.method == "scratch"
+    vocab = int(model_config.get("vocab_size", 0))
+    size = scratch_size(vocab, config.layers, config.width)
+    if scratch:
+        trainable = size.parameters
+        step_base, vram_mb = SCRATCH_STEP_SECONDS, SCRATCH_VRAM_ESTIMATE_MB
+    else:
+        trainable = lora_parameters(
+            config.target_modules,
+            rank=config.rank,
+            width=width,
+            feed_forward=int(model_config.get("encoder_ffn_dim", 4 * width)),
+            encoder_layers=int(model_config.get("encoder_layers", 6)),
+            decoder_layers=int(model_config.get("decoder_layers", 6)),
+        )
+        step_base, vram_mb = family.step_seconds, lora_vram_mb(trainable, family.name)
+    steps = steps_for(plan.train_rows, config.batch_size, config.epochs)
+    per = 16 if scratch else family.default_batch  # the batch the step time was measured at
+    step_seconds = round(step_base * config.batch_size / per * config.max_tokens / 128, 4)
+    validation = min(plan.validation_rows, VALIDATION_PAIRS)
+    validations = steps // config.validate_every_steps + 2
+    seconds = steps * step_seconds + validations * validation / 16 * 0.05 + 15
+    dataset = session.get(Dataset, version.dataset_id)
+    slug = dataset.slug if dataset is not None else "?"
+    direction = f"{plan.source_lang}→{plan.target_lang}"
+    lineage_id, _ = store.lineage_key(
+        model_spec=lineage_spec(
+            config.method,
+            family.name,
+            base.name,
+            base.revision,
+            plan.source_lang,
+            plan.target_lang,
+        ),
+        dataset_slug=slug,
+        input_shape=[],
+        classes=[],
+    )
+    existing = session.get(ModelLineage, lineage_id)
+    new_name = (
+        f"{SCRATCH_NAME} · {slug}" if scratch else f"{family.display} {direction} · LoRA · {slug}"
+    )
+    systems = 3 if scratch else 2
+    return TrainValidation(
+        parent_version_id=config.init_from,
+        checks=[],
+        lineage=LineagePlace(
+            id=lineage_id,
+            name=existing.name if existing is not None else new_name,
+            joins=existing is not None,
+        ),
+        freeze_problems=[],
+        trainable_parameters=trainable,
+        frozen_parameters=0,
+        memory=None,
+        seq2seq=Seq2SeqEstimateView(
+            method=config.method,
+            base=base.name,
+            base_revision=base.revision,
+            family=family.name,
+            source_lang=plan.source_lang,
+            target_lang=plan.target_lang,
+            train_rows=plan.train_rows,
+            validation_rows=validation,
+            test_rows=plan.test_rows,
+            steps=steps,
+            trainable_parameters=trainable,
+            adapter_bytes=0 if scratch else trainable * 4 + 4096,
+            step_seconds=step_seconds,
+            seconds=round(seconds, 1),
+            vram_estimate_mb=vram_mb,
+            report_seconds=round(15 + systems * min(plan.test_rows, 3000) / 48, 1),
+            vocab=vocab if scratch else None,
+            embedding_parameters=size.embedding if scratch else None,
+            model_bytes=trainable * 4 + 8192 if scratch else None,
+        ),
+    )
+
+
+QLORA_CAP_MB = 5.5 * 1024
+"""NFR-1: 5.5 GB, counted as S-12 counts (the reserved peak plus the CUDA context)."""
+QLORA_MEAN_PAIR_TOKENS = 140
+QLORA_STEP_SECONDS = 0.39
+"""S-12: a step of 512 tokens on this card."""
+
+
+def _validate_qlora(request: TrainRequest, session: Db) -> TrainValidation:
+    """A QLoRA run's checks and estimate (LLM-5.1, ADR-0014 Addendum C Q6): the same refusals
+    as ``POST /jobs``, a continued adapter's locked settings filled in."""
+    import math
+
+    from stratal.data import registry
+    from stratal.pretrained.catalog import get_model
+    from stratal.train.config import QloraConfig, qlora_estimate_mb, qlora_trainable
+
+    config = request.qlora
+    assert config is not None
+    try:
+        version = registry.get_version(session, request.dataset_version)
+    except NotFound as exc:
+        raise ValidationFailed(
+            f"dataset_version {request.dataset_version!r} is not a known dataset version.",
+            suggested_action="List versions with GET /datasets/{slug}/versions and use one.",
+            errors=[{"loc": ["dataset_version"], "msg": "unknown version", "code": "not_found"}],
+        ) from exc
+    job_service.check_qlora(config, version)
+    base = get_model(config.base)
+    if config.init_from is not None:
+        config = QloraConfig.model_validate(
+            job_service.continue_adapter(
+                session, "qlora", config, base_model=f"{base.name}@{base.revision}"
+            )
+        )
+
+    def rows(name: str) -> int:
+        split: dict[str, Any] = dict(version.counts.get("split") or {}) if version.counts else {}
+        found: dict[str, Any] = dict(dict(split.get("splits") or {}).get(name) or {})
+        return int(found.get("rows", 0))
+
+    train_rows, test_rows = rows("train"), rows("test")
+    trainable = qlora_trainable(config.rank, config.target_modules)
+    vram = qlora_estimate_mb(config)
+    steps = math.ceil(train_rows * QLORA_MEAN_PAIR_TOKENS / config.token_budget) * config.epochs
+    step_seconds = round(QLORA_STEP_SECONDS * config.token_budget / 512, 3)
+    return TrainValidation(
+        parent_version_id=config.init_from,
+        checks=[],
+        lineage=None,
+        freeze_problems=[],
+        trainable_parameters=trainable,
+        frozen_parameters=0,
+        memory=None,
+        qlora=QloraEstimateView(
+            base=base.name,
+            base_revision=base.revision,
+            train_rows=train_rows,
+            test_rows=test_rows,
+            trainable_parameters=trainable,
+            adapter_bytes=trainable * 4 + 4096,
+            vram_estimate_mb=vram,
+            cap_mb=QLORA_CAP_MB,
+            fits=vram <= QLORA_CAP_MB,
+            steps=steps,
+            updates=math.ceil(steps / config.accumulate),
+            step_seconds=step_seconds,
+            seconds=round(steps * step_seconds + 30, 1),
+        ),
     )
 
 
@@ -299,11 +554,14 @@ def validate_train(request: TrainRequest, session: Db) -> TrainValidation:
 
     if request.lora is not None:
         return _validate_lora(request, session)
+    if request.seq2seq is not None:
+        return _validate_seq2seq(request, session)
+    if request.qlora is not None:
+        return _validate_qlora(request, session)
     if request.config is None:
         raise ValidationFailed(
-            "Only a network's run or an image LoRA is validated here; a classical model or a "
-            "QLoRA run always starts fresh.",
-            suggested_action="Send 'config' or 'lora', not 'classical' or 'qlora'.",
+            "A classical model is not validated here: it always starts fresh.",
+            suggested_action="Send 'config', 'lora', 'qlora' or 'seq2seq', not 'classical'.",
             errors=[
                 {
                     "loc": ["classical" if request.classical is not None else "qlora"],

@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SCR-12 Translate and Caption (M15) — hi-fi mockup v1</title>
+<style>
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap; src: url("../../../assets/fonts/IBMPlexSans-Regular.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap; src: url("../../../assets/fonts/IBMPlexSans-Medium.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap; src: url("../../../assets/fonts/IBMPlexSans-SemiBold.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("../../../assets/fonts/JetBrainsMono-Regular.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 500; font-display: swap; src: url("../../../assets/fonts/JetBrainsMono-Medium.woff2") format("woff2"); }
+/* ============================================================================
+   TOKENS: copied unchanged from docs/design/system-preview.html (design system v1).
+   ========================================================================== */
+:root {
+  --bg: #0e1116; --surface: #161a22; --surface-raised: #1d222c; --surface-sunken: #0a0d11;
+  --border: #2a313d; --border-strong: #66728a;
+  --text-primary: #e6e9ef; --text-secondary: #a9b1bf; --text-muted: #8a93a3;
+  --accent: #a596ff; --accent-hover: #b9adff; --accent-soft: #a596ff24; --on-accent: #14102e;
+  --success: #3fb97f; --warning: #e0a23a; --danger: #f4737b; --info: #58a6f0; --on-danger: #2b0b0e;
+  --success-soft: #3fb97f22; --warning-soft: #e0a23a22; --danger-soft: #f4737b22; --info-soft: #58a6f022;
+  --state-queued: #98a2b3; --state-running: #58a6f0; --state-paused: #e0a23a;
+  --state-completed: #3fb97f; --state-failed: #f4737b; --state-cancelled: #8a93a3; --state-stalled: #e58ad6;
+  --res-cpu: #5aa9f5; --res-ram: #3cc4b4; --res-gpu: #a3d35c; --res-vram: #f29e4c; --res-temp: #f4737b;
+  --shadow-1: 0 1px 2px #00000066; --shadow-2: 0 4px 12px #00000080; --shadow-3: 0 12px 32px #000000a6;
+  --scrim: #05070ab3; --focus: #a596ff;
+  --font-ui: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px; --fs-24: 24px;
+  --lh-tight: 1.25; --lh-normal: 1.5; --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px; --sp-16: 64px;
+  --r-xs: 2px; --r-sm: 4px; --r-md: 6px; --r-lg: 10px; --r-pill: 999px; --bw: 1px; --focus-width: 2px;
+  --h-sm: 24px; --h-md: 32px; --h-lg: 40px;
+  --z-sticky: 100; --z-drawer: 200; --z-modal: 300; --z-toast: 400; --z-tooltip: 500;
+  --dur-fast: 80ms; --dur-base: 160ms; --dur-slow: 240ms; --ease: cubic-bezier(.2, 0, 0, 1);
+}
+[data-theme="light"] {
+  --bg: #f5f6f8; --surface: #ffffff; --surface-raised: #ffffff; --surface-sunken: #eceef2;
+  --border: #d9dde4; --border-strong: #79828f;
+  --text-primary: #171b22; --text-secondary: #4a5361; --text-muted: #5f6877;
+  --accent: #5a45d6; --accent-hover: #4a36c2; --accent-soft: #5a45d61a; --on-accent: #ffffff;
+  --success: #177a4b; --warning: #8a5800; --danger: #c22f3d; --info: #1c69bd; --on-danger: #ffffff;
+  --success-soft: #177a4b1a; --warning-soft: #8a58001a; --danger-soft: #c22f3d1a; --info-soft: #1c69bd1a;
+  --state-queued: #566070; --state-running: #1c69bd; --state-paused: #8a5800;
+  --state-completed: #177a4b; --state-failed: #c22f3d; --state-cancelled: #5f6877; --state-stalled: #a8348f;
+  --res-cpu: #1f6fc4; --res-ram: #0b7d70; --res-gpu: #4d7a12; --res-vram: #b0560a; --res-temp: #c2364a;
+  --shadow-1: 0 1px 2px #171b221f; --shadow-2: 0 4px 12px #171b2224; --shadow-3: 0 12px 32px #171b2233;
+  --scrim: #171b2266; --focus: #5a45d6;
+}
+@media (prefers-reduced-motion: reduce) { :root { --dur-fast: 0ms; --dur-base: 0ms; --dur-slow: 0ms; } .pulse, .skeleton { animation: none !important; } }
+
+/* ============================================================================ design-system components (from the preview, unchanged) */
+* { box-sizing: border-box; }
+html { background: var(--bg); color-scheme: dark; } [data-theme="light"] { color-scheme: light; }
+body { margin: 0; background: var(--bg); color: var(--text-primary); font: var(--fw-regular) var(--fs-13)/var(--lh-normal) var(--font-ui); }
+.mono, code, kbd, .num { font-family: var(--font-mono); } .num { font-variant-numeric: tabular-nums; }
+svg.i { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+:focus-visible, .is-focus { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); height: var(--h-md); padding: 0 var(--sp-3); border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text-primary); font: var(--fw-medium) var(--fs-13)/1 var(--font-ui); cursor: pointer; white-space: nowrap; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
+.btn.danger { background: transparent; border-color: var(--danger); color: var(--danger); }
+.btn.sm { height: var(--h-sm); padding: 0 var(--sp-2); font-size: var(--fs-12); }
+.btn:disabled, .btn.is-disabled { opacity: .45; cursor: not-allowed; }
+.btn[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--text-primary); position: relative; z-index: 1; }
+.group-btns { display: inline-flex; } .group-btns .btn { border-radius: 0; margin-left: -1px; } .group-btns .btn:first-child { border-radius: var(--r-sm) 0 0 var(--r-sm); margin-left: 0; } .group-btns .btn:last-child { border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.count { font: var(--fs-11) var(--font-mono); padding: 0 var(--sp-1); border-radius: var(--r-xs); background: var(--surface-raised); color: var(--text-secondary); border: var(--bw) solid var(--border); }
+.select { display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--h-sm); padding: 0 var(--sp-2); border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-sunken); font-size: var(--fs-12); color: var(--text-primary); }
+.select svg.i { width: 12px; height: 12px; color: var(--text-secondary); } .select.is-disabled { opacity: .45; }
+.table-wrap { border: var(--bw) solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+table.t { width: 100%; border-collapse: collapse; font-size: var(--fs-13); }
+.t th { text-align: left; font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); background: var(--surface-raised); padding: var(--sp-2) var(--sp-3); border-bottom: var(--bw) solid var(--border); white-space: nowrap; }
+.t th[aria-sort] { color: var(--text-primary); }
+.t td { padding: 0 var(--sp-3); border-bottom: var(--bw) solid var(--border); height: 40px; white-space: nowrap; }
+.t tr:last-child td { border-bottom: 0; }
+.t tbody tr:hover, .t tr.is-hover { background: var(--accent-soft); }
+.t tr[aria-selected=true] { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.t .r { text-align: right; } .t td.r { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.t td.id { font-family: var(--font-mono); font-size: var(--fs-12); }
+.pill { display: inline-flex; align-items: center; gap: var(--sp-1); height: 20px; padding: 0 var(--sp-2) 0 6px; border-radius: var(--r-pill); font: var(--fw-medium) var(--fs-11)/1 var(--font-ui); letter-spacing: .02em; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); border: var(--bw) solid color-mix(in srgb, var(--c) 40%, transparent); white-space: nowrap; }
+.pill svg.i { width: 12px; height: 12px; }
+.pill.queued { --c: var(--state-queued); } .pill.running { --c: var(--state-running); } .pill.completed { --c: var(--state-completed); } .pill.failed { --c: var(--state-failed); } .pill.cancelled { --c: var(--state-cancelled); }
+.pill.cancelled { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--c) 60%, transparent); }
+.pulse { width: 6px; height: 6px; border-radius: var(--r-pill); background: currentColor; animation: pulse 1.4s var(--ease) infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+.badge { display: inline-flex; align-items: center; gap: var(--sp-1); height: 18px; padding: 0 6px; border-radius: var(--r-xs); font: var(--fw-medium) var(--fs-11)/1 var(--font-mono); background: var(--surface-raised); color: var(--text-secondary); border: var(--bw) solid var(--border); }
+.badge.err { color: var(--danger); background: var(--danger-soft); border-color: transparent; }
+.progress { height: 6px; border-radius: var(--r-pill); background: var(--surface-sunken); border: var(--bw) solid var(--border); overflow: hidden; display: inline-block; vertical-align: middle; }
+.progress > i { display: block; height: 100%; width: var(--p, 0%); background: var(--c, var(--state-running)); }
+kbd { display: inline-block; min-width: 20px; padding: 0 5px; text-align: center; font-size: var(--fs-11); line-height: 18px; border: var(--bw) solid var(--border-strong); border-bottom-width: 2px; border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text-secondary); }
+.toast { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3) var(--sp-4); background: var(--surface-raised); border: var(--bw) solid var(--border); border-left: 3px solid var(--c, var(--info)); border-radius: var(--r-md); box-shadow: var(--shadow-2); max-width: 400px; }
+.toast > svg { color: var(--c, var(--info)); margin-top: 2px; } .toast b { display: block; } .toast span { color: var(--text-secondary); font-size: var(--fs-12); }
+.modal { width: 460px; max-width: 100%; background: var(--surface-raised); border: var(--bw) solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-3); }
+.modal > header { padding: var(--sp-4) var(--sp-4) 0; font: var(--fw-semibold) var(--fs-16) var(--font-ui); display: flex; gap: var(--sp-2); align-items: center; } .modal > header svg.i { color: var(--danger); }
+.modal > div { padding: var(--sp-3) var(--sp-4); color: var(--text-secondary); } .modal > div b { color: var(--text-primary); }
+.modal > footer { padding: var(--sp-3) var(--sp-4); display: flex; justify-content: flex-end; gap: var(--sp-2); border-top: var(--bw) solid var(--border); }
+.state { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: var(--sp-2); padding: var(--sp-6) var(--sp-4); border: var(--bw) dashed var(--border-strong); border-radius: var(--r-md); }
+.state > svg.i { width: 28px; height: 28px; color: var(--text-muted); } .state b { font-size: var(--fs-14); } .state p { margin: 0; font-size: var(--fs-12); color: var(--text-secondary); max-width: 40ch; }
+.state.err { border-style: solid; border-color: color-mix(in srgb, var(--danger) 50%, transparent); background: var(--danger-soft); } .state.err > svg.i { color: var(--danger); }
+.skeleton { display: inline-block; height: 12px; border-radius: var(--r-sm); background: linear-gradient(90deg, var(--surface-raised) 25%, var(--border) 50%, var(--surface-raised) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+
+/* ============================================================================ SCR-01 shell (approved v1, unchanged) */
+.frame { position: relative; width: 1280px; background: var(--bg); color: var(--text-primary); border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); overflow: hidden; }
+.frame.compact { width: 1024px; }
+.shell { display: grid; grid-template-columns: 216px 1fr; grid-template-rows: 48px 1fr 28px; height: 100%; }
+.shell.rail { grid-template-columns: 56px 1fr; }
+.side { grid-row: 1 / 3; display: flex; flex-direction: column; gap: 2px; padding: var(--sp-3) var(--sp-2); background: var(--surface); border-right: var(--bw) solid var(--border); }
+.brand { display: flex; align-items: center; gap: var(--sp-2); height: var(--h-sm); padding: 0 var(--sp-2); margin-bottom: var(--sp-4); font-weight: var(--fw-semibold); font-size: var(--fs-14); } .brand svg.i { width: 18px; height: 18px; color: var(--accent); }
+.grp { margin: var(--sp-3) var(--sp-2) var(--sp-1); font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
+.nav { display: flex; align-items: center; gap: var(--sp-2); height: var(--h-md); padding: 0 var(--sp-2); border-radius: var(--r-sm); color: var(--text-secondary); font-weight: var(--fw-medium); }
+.nav[aria-current=page] { background: var(--accent-soft); color: var(--text-primary); box-shadow: inset 2px 0 0 var(--accent); } .nav kbd { margin-left: auto; }
+.top { grid-column: 2; display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-4); background: var(--bg); border-bottom: var(--bw) solid var(--border); }
+.crumbs { display: flex; align-items: center; gap: var(--sp-1); color: var(--text-muted); } .crumbs b { color: var(--text-primary); font-weight: var(--fw-semibold); }
+.spacer { flex: 1; }
+.jobind { display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--h-md); padding: 0 var(--sp-2) 0 var(--sp-1); border: var(--bw) solid var(--border); border-radius: var(--r-pill); background: var(--surface); font: var(--fs-12) var(--font-ui); } .jobind .stage { color: var(--text-secondary); } .jobind svg.i { color: var(--text-muted); }
+.jobind.idle { background: transparent; color: var(--text-secondary); }
+.status { grid-column: 1 / 3; display: flex; align-items: stretch; background: var(--surface); border-top: var(--bw) solid var(--border); font: var(--fs-11) var(--font-mono); color: var(--text-secondary); }
+.m { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); border-right: var(--bw) solid var(--border); white-space: nowrap; } .m .sq { width: 8px; height: 8px; border-radius: var(--r-xs); background: var(--res); } .m b { color: var(--text-primary); font-weight: var(--fw-medium); } .m small { color: var(--text-muted); }
+.conn { margin-left: auto; border-right: 0; border-left: var(--bw) solid var(--border); color: var(--text-muted); } .conn .live { color: var(--success); display: inline-flex; gap: var(--sp-1); align-items: center; }
+
+/* ============================================================================ SCR-07 (tokens only) */
+.content { grid-column: 2; position: relative; overflow: hidden; padding: var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); background: var(--bg); }
+.phead { display: flex; align-items: center; gap: var(--sp-3); } .phead h1 { margin: 0; font-size: var(--fs-20); font-weight: var(--fw-semibold); }
+.toolbar { display: flex; align-items: center; gap: var(--sp-2); }
+.search { position: relative; width: 200px; } .search .input { height: var(--h-sm); padding: 0 var(--sp-2) 0 26px; border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--text-muted); font-size: var(--fs-12); display: flex; align-items: center; }
+.search svg.i { position: absolute; left: var(--sp-2); top: 5px; color: var(--text-muted); width: 13px; height: 13px; } .search kbd { position: absolute; right: var(--sp-1); top: 2px; }
+.t tr.sec td { height: 28px; background: var(--surface-raised); font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
+.t tr.sec td .count { margin-left: var(--sp-1); }
+.now { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); }
+.now .mono { color: var(--text-primary); font-size: var(--fs-12); }
+.now .stg { font: var(--fs-12) var(--font-mono); color: var(--text-secondary); }
+.now .progress { width: 72px; }
+.now.err .code { color: var(--danger); font-family: var(--font-mono); }
+.now.muted { color: var(--text-muted); }
+.now svg.i { width: 12px; height: 12px; color: var(--text-muted); }
+.acts { display: inline-flex; gap: var(--sp-1); justify-content: flex-end; width: 100%; }
+.t td.acts-cell { width: 120px; text-align: right; }
+.toasts { position: absolute; right: var(--sp-4); bottom: calc(28px + var(--sp-4)); z-index: var(--z-toast); }
+.scrim { position: absolute; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: var(--z-modal); }
+
+/* ============================================================================ document chrome */
+.doc { max-width: 1340px; margin: 0 auto; padding: var(--sp-6) var(--sp-8) var(--sp-16); }
+.doc > header { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) 0; margin-bottom: var(--sp-4); background: var(--bg); border-bottom: var(--bw) solid var(--border); }
+.doc > header h1 { font-size: var(--fs-20); line-height: var(--lh-tight); margin: 0; }
+.doc > h2 { font-size: var(--fs-16); margin: var(--sp-10) 0 var(--sp-2); }
+.doc > p, .doc li { color: var(--text-secondary); max-width: 92ch; }
+.cap { font-size: var(--fs-12); color: var(--text-muted); margin: var(--sp-2) 0 0; max-width: 1280px; }
+.n { position: absolute; z-index: var(--z-tooltip); width: 20px; height: 20px; border-radius: var(--r-pill); background: var(--text-primary); color: var(--bg); font: var(--fw-semibold) var(--fs-11)/20px var(--font-ui); text-align: center; box-shadow: 0 0 0 2px var(--accent); }
+body.no-notes .n { display: none; }
+table.legend { width: 1280px; border-collapse: collapse; margin-top: var(--sp-3); background: var(--surface); border: var(--bw) solid var(--border); }
+.legend th, .legend td { text-align: left; vertical-align: top; padding: var(--sp-2) var(--sp-3); border-bottom: var(--bw) solid var(--border); font-size: var(--fs-12); }
+.legend th { font-size: var(--fs-11); text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); background: var(--surface-raised); }
+.legend td .n { position: static; display: inline-block; }
+.changes { background: var(--surface); border: var(--bw) solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); max-width: 1280px; } .changes li { color: var(--text-primary); margin: var(--sp-1) 0; }
+
+
+/* ============================================================================ SCR-01 sidebar foot (approved v1, unchanged) */
+.side .foot { margin-top: auto; display: flex; flex-direction: column; gap: 2px; padding-top: var(--sp-2); border-top: var(--bw) solid var(--border); }
+.health { display: flex; align-items: center; gap: var(--sp-2); height: var(--h-md); padding: 0 var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); }
+.health svg.i { color: var(--success); }
+
+/* ============================================================================ form field (design-system preview, unchanged) */
+.field { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.field > label { font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-secondary); display: flex; align-items: center; gap: var(--sp-2); }
+.field > small { font-size: var(--fs-11); color: var(--text-muted); }
+.field.error > small { color: var(--danger); display: flex; gap: var(--sp-1); align-items: center; }
+.input { height: var(--h-md); padding: 0 var(--sp-2); border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--text-primary); font: var(--fs-13) var(--font-ui); width: 100%; display: flex; align-items: center; }
+.input.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.field.error .input { border-color: var(--danger); }
+.badge.info { color: var(--info); background: var(--info-soft); border-color: transparent; } .badge.warn { color: var(--warning); background: var(--warning-soft); border-color: transparent; } .badge.ok { color: var(--success); background: var(--success-soft); border-color: transparent; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* Contrast rules approved at G3 since the v1 mockups (in the built app). */
+[data-theme="light"] .pill { color: color-mix(in srgb, var(--c) 80%, var(--text-primary)); }
+[data-theme="light"] .badge.err { color: color-mix(in srgb, var(--danger) 80%, var(--text-primary)); }
+[data-theme="light"] .badge.info { color: color-mix(in srgb, var(--info) 80%, var(--text-primary)); }
+[data-theme="light"] .badge.warn { color: color-mix(in srgb, var(--warning) 80%, var(--text-primary)); }
+[data-theme="light"] .badge.ok { color: color-mix(in srgb, var(--success) 80%, var(--text-primary)); }
+[data-theme="dark"] .t tr[aria-selected=true] .pill, [data-theme="dark"] .t tr.is-hover .pill { color: color-mix(in srgb, var(--c) 70%, var(--text-primary)); }
+
+/* ============================================================================ SCR-12 chat (tokens only; classes prefixed ch-) */
+.ch-body { display: grid; grid-template-columns: 240px minmax(0, 1fr); height: 100%; min-height: 0; }
+.ch-sess { border-right: var(--bw) solid var(--border); background: var(--surface); padding: var(--sp-3) var(--sp-2); display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+.ch-sess .btn { justify-content: flex-start; margin-bottom: var(--sp-2); }
+.ch-sess .grp { margin: var(--sp-2) var(--sp-2) var(--sp-1); }
+.ch-it { display: flex; flex-direction: column; gap: 2px; padding: 6px var(--sp-2); border-radius: var(--r-sm); color: var(--text-secondary); position: relative; }
+.ch-it b { font-size: var(--fs-13); font-weight: var(--fw-medium); color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-it span { font-size: var(--fs-11); color: var(--text-muted); display: flex; gap: var(--sp-1); align-items: center; }
+.ch-it[aria-current=true] { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.ch-it[aria-current=true] span { color: var(--text-secondary); }
+.ch-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg); }
+.ch-conv { flex: 1; overflow: hidden; padding: var(--sp-5) 0 var(--sp-3); display: flex; flex-direction: column; align-items: center; }
+.ch-col { width: 760px; max-width: calc(100% - 2 * var(--sp-5)); display: flex; flex-direction: column; gap: var(--sp-4); }
+.ch-q { align-self: flex-end; max-width: 560px; background: var(--surface-raised); border: var(--bw) solid var(--border); border-radius: var(--r-lg) var(--r-lg) var(--r-xs) var(--r-lg); padding: var(--sp-2) var(--sp-3); }
+.ch-a { align-self: flex-start; width: 100%; background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-lg) var(--r-lg) var(--r-lg) var(--r-xs); padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.ch-a p { margin: 0; line-height: 1.6; }
+.ch-a.abst { border-style: dashed; border-color: var(--border-strong); background: transparent; }
+.ch-a.abst .lead { display: flex; gap: var(--sp-2); align-items: center; font-weight: var(--fw-semibold); }
+.ch-a.abst .lead svg.i { color: var(--info); }
+.ch-a.err { border-color: color-mix(in srgb, var(--danger) 50%, transparent); background: var(--danger-soft); }
+.ch-a.err .lead { display: flex; gap: var(--sp-2); align-items: center; }
+.ch-a.err .lead svg.i { color: var(--danger); }
+.ch-a .sub { font-size: var(--fs-12); color: var(--text-secondary); margin: 0; }
+.ch-cite { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 16px; padding: 0 3px; margin: 0 1px; vertical-align: 1px; border-radius: var(--r-xs); font: var(--fw-medium) var(--fs-11)/1 var(--font-mono); color: var(--accent); background: var(--accent-soft); border: var(--bw) solid color-mix(in srgb, var(--accent) 40%, transparent); }
+.ch-src { border-top: var(--bw) solid var(--border); padding-top: var(--sp-2); display: flex; flex-direction: column; gap: 2px; }
+.ch-src h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); display: flex; gap: var(--sp-2); }
+.ch-s { display: grid; grid-template-columns: 22px minmax(0, 1fr) 64px; gap: var(--sp-2); align-items: start; padding: 4px var(--sp-1); border-radius: var(--r-sm); }
+.ch-s.is-hover { background: var(--accent-soft); }
+.ch-s.is-hover .no { color: color-mix(in srgb, var(--accent) 60%, var(--text-primary)); }
+.ch-s .no { font: var(--fw-medium) var(--fs-11)/16px var(--font-mono); text-align: center; border-radius: var(--r-xs); color: var(--accent); background: var(--accent-soft); border: var(--bw) solid color-mix(in srgb, var(--accent) 40%, transparent); }
+.ch-s .where { font: var(--fs-12) var(--font-mono); color: var(--text-primary); display: block; }
+.ch-s .snip { font-size: var(--fs-12); color: var(--text-secondary); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-s .rel { font: var(--fs-12) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-secondary); text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.ch-s .rel i { display: block; width: 48px; height: 3px; border-radius: var(--r-pill); background: linear-gradient(90deg, var(--text-secondary) var(--p), var(--border) var(--p)); }
+.ch-more { display: flex; gap: var(--sp-2); align-items: center; padding: 4px var(--sp-1); font-size: var(--fs-12); color: var(--text-secondary); }
+.ch-more .no { font: var(--fs-11)/16px var(--font-mono); min-width: 22px; text-align: center; border: var(--bw) dashed var(--border-strong); border-radius: var(--r-xs); color: var(--text-muted); }
+.ch-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); font: var(--fs-11) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-muted); align-items: center; }
+.ch-foot b { font-weight: var(--fw-medium); color: var(--text-secondary); }
+.ch-foot .route { font-family: var(--font-ui); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--text-secondary); }
+.ch-foot .cold { color: var(--warning); }
+.ch-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--sp-2); }
+.ch-img { display: flex; flex-direction: column; gap: 3px; font: var(--fs-11) var(--font-mono); color: var(--text-muted); min-width: 0; }
+.ch-img .ph { aspect-ratio: 4 / 3; border-radius: var(--r-sm); border: var(--bw) solid var(--border); background: linear-gradient(160deg, var(--a), var(--b)); }
+.ch-img b { font-weight: var(--fw-medium); color: var(--text-primary); }
+.ch-comp { border-top: var(--bw) solid var(--border); background: var(--surface); padding: var(--sp-3) 0 var(--sp-4); display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
+.ch-comp .row { width: 760px; max-width: calc(100% - 2 * var(--sp-5)); display: flex; gap: var(--sp-2); align-items: center; }
+.ch-comp .hint { font-size: var(--fs-11); color: var(--text-muted); display: inline-flex; gap: var(--sp-1); align-items: center; }
+.ch-box { flex: 1; min-height: 56px; border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-sunken); padding: var(--sp-2) var(--sp-3); color: var(--text-muted); display: flex; align-items: flex-start; }
+.ch-box.is-focus { color: var(--text-primary); }
+.ch-send { align-self: flex-end; }
+.ch-mode .btn { height: 28px; font-size: var(--fs-12); gap: 6px; }
+.ch-gpu { width: 760px; max-width: calc(100% - 2 * var(--sp-5)); display: flex; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--warning-soft); border: var(--bw) solid color-mix(in srgb, var(--warning) 45%, transparent); font-size: var(--fs-12); }
+.ch-gpu svg.i { color: var(--warning); }
+.ch-gpu a { color: var(--accent); }
+.caret { display: inline-block; width: 7px; height: 15px; margin-left: 2px; background: var(--accent); vertical-align: -2px; animation: pulse 1s steps(2) infinite; }
+.ch-stopped { display: inline-flex; gap: var(--sp-1); align-items: center; font-size: var(--fs-12); color: var(--text-secondary); }
+.ch-link { color: var(--accent); text-decoration: none; }
+.ch-states { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-3); padding: var(--sp-4); height: 100%; }
+.ch-mini { border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface); display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
+.ch-mini > h3 { margin: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-12); font-weight: var(--fw-semibold); color: var(--text-secondary); border-bottom: var(--bw) solid var(--border); background: var(--surface-raised); display: flex; gap: var(--sp-2); align-items: center; }
+.ch-mini > .in { padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); flex: 1; min-height: 0; }
+.callout { display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); font-size: var(--fs-12); border: var(--bw) solid var(--border); background: var(--surface-raised); }
+.callout.info { background: var(--info-soft); border-color: color-mix(in srgb, var(--info) 40%, transparent); } .callout.info > svg.i { color: var(--info); margin-top: 2px; }
+.ch-rail { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: var(--sp-3) 0; border-right: var(--bw) solid var(--border); background: var(--surface); }
+.ch-rail .btn { width: 32px; padding: 0; }
+.ch-body.rail { grid-template-columns: 48px minmax(0, 1fr); }
+[data-theme="light"] .ch-foot .cold { color: color-mix(in srgb, var(--warning) 85%, var(--text-primary)); }
+[data-theme="light"] .ch-cite, [data-theme="light"] .ch-s .no { color: color-mix(in srgb, var(--accent) 90%, var(--text-primary)); }
+
+/* ============================================================================ SCR-12 Auto (M13; tokens only; classes prefixed au-) */
+.ch-conv.top { overflow: hidden; }
+.au-route { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); margin-bottom: calc(-1 * var(--sp-2)); }
+.au-route svg.i { width: 13px; height: 13px; color: var(--text-secondary); }
+.au-route b { font-weight: var(--fw-semibold); color: var(--text-primary); }
+.au-route .why { color: var(--text-muted); }
+.au-tip { position: absolute; z-index: var(--z-tooltip); background: var(--surface-raised); border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); box-shadow: var(--shadow-2); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-12); color: var(--text-secondary); }
+.au-tip .num { color: var(--text-primary); }
+.au-fall { display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); font-size: var(--fs-12); background: var(--warning-soft); border: var(--bw) solid color-mix(in srgb, var(--warning) 45%, transparent); color: var(--text-primary); }
+.au-fall > svg.i { color: var(--warning); margin-top: 2px; }
+.au-thumb { display: block; width: 168px; aspect-ratio: 4 / 3; border-radius: var(--r-sm); border: var(--bw) solid var(--border); background: linear-gradient(150deg, var(--a), var(--b)); margin-bottom: var(--sp-2); }
+.au-acts { display: flex; gap: var(--sp-1); margin-left: auto; align-items: center; font-family: var(--font-ui); position: relative; }
+.au-menu { position: absolute; right: 0; bottom: 28px; z-index: var(--z-drawer); min-width: 180px; padding: var(--sp-1); background: var(--surface-raised); border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow-2); display: flex; flex-direction: column; font: var(--fs-13) var(--font-ui); }
+.au-menu span { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 var(--sp-2); border-radius: var(--r-sm); color: var(--text-primary); }
+.au-menu span.is-hover { background: var(--accent-soft); }
+.au-menu span.is-hover em { color: var(--text-secondary); }
+.au-menu em { font-style: normal; font-size: var(--fs-11); color: var(--text-muted); margin-left: auto; }
+.au-tool { border: var(--bw) solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+.au-tool > .h { display: flex; align-items: center; gap: var(--sp-2); min-height: 30px; padding: 0 var(--sp-2); font: var(--fs-12) var(--font-mono); color: var(--text-secondary); background: var(--surface-raised); }
+.au-tool > .h b { font-weight: var(--fw-medium); color: var(--text-primary); } .au-tool > .h .rows { margin-left: auto; color: var(--text-secondary); font-family: var(--font-ui); }
+.au-tool .t td { height: 30px; } .au-tool .t th { background: transparent; }
+.au-tools { display: flex; flex-direction: column; gap: var(--sp-1); border-top: var(--bw) solid var(--border); padding-top: var(--sp-2); }
+.au-tools h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-11); font-weight: var(--fw-semibold); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); }
+.au-unv { display: inline-flex; align-items: center; gap: 3px; padding: 0 4px; border-radius: var(--r-xs); border: var(--bw) dashed var(--warning); font-size: var(--fs-12); color: var(--text-primary); } .au-unv svg.i { width: 11px; height: 11px; color: var(--warning); }
+.au-att { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-1); border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface-raised); font-size: var(--fs-12); color: var(--text-secondary); }
+.au-att .im { width: 44px; height: 33px; border-radius: var(--r-xs); border: var(--bw) solid var(--border); background: linear-gradient(150deg, var(--a), var(--b)); } .au-att b { font-weight: var(--fw-medium); color: var(--text-primary); }
+.au-att.err { border-color: color-mix(in srgb, var(--danger) 50%, transparent); background: var(--danger-soft); color: var(--text-primary); } .au-att.err > svg.i { color: var(--danger); margin-left: var(--sp-1); }
+.au-drop { border-style: dashed; border-color: var(--accent); background: var(--accent-soft); color: var(--text-primary); align-items: center; justify-content: center; gap: var(--sp-2); }
+.au-pop { width: 400px; background: var(--surface-raised); border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow-2); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); }
+.au-pop .select { width: 100%; justify-content: space-between; height: var(--h-md); }
+.au-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4) var(--sp-5); padding: var(--sp-5); align-content: start; height: 100%; }
+.au-cell { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; } .au-cell > h3 { margin: 0; font-size: var(--fs-12); font-weight: var(--fw-semibold); color: var(--text-muted); }
+.au-empty { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--sp-2); text-align: left; width: 560px; max-width: 100%; } .au-empty div { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface); font-size: var(--fs-12); color: var(--text-secondary); } .au-empty b { color: var(--text-primary); } .au-empty svg.i { margin-top: 2px; color: var(--text-secondary); }
+.ch-a { position: relative; }
+[data-theme="light"] .au-fall > svg.i { color: color-mix(in srgb, var(--warning) 85%, var(--text-primary)); }
+
+/* ============================================================================ SCR-12 Generate (M14; tokens only; classes prefixed gen-) */
+.gen-row { display: grid; grid-template-columns: repeat(var(--cols, 2), 256px); gap: var(--sp-3); }
+.gen-img { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.gen-img .ph { width: 256px; aspect-ratio: 1; border-radius: var(--r-md); border: var(--bw) solid var(--border); background: radial-gradient(circle at 70% 30%, var(--c1), transparent 55%), linear-gradient(160deg, var(--a), var(--b)); position: relative; }
+.gen-img .ph.wait { background: var(--surface-sunken); border-style: dashed; border-color: var(--border-strong); display: grid; place-items: center; color: var(--text-muted); font-size: var(--fs-12); }
+.gen-img .ph.wait svg.i { width: 22px; height: 22px; }
+.gen-img .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); font: var(--fs-11) var(--font-mono); color: var(--text-muted); }
+.gen-img .meta > span:first-child { white-space: nowrap; }
+.gen-img .meta b { font-weight: var(--fw-medium); color: var(--text-secondary); }
+.gen-img .meta .spacer { flex: 1; }
+.gen-img .btn.ghost { padding: 0 6px; }
+.gen-prog { display: flex; flex-direction: column; gap: var(--sp-2); }
+.gen-prog .line { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); }
+.gen-prog .line b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.gen-prog .progress { width: 320px; }
+.gen-prog .line .num { color: var(--text-primary); }
+.gen-under { display: flex; align-items: center; gap: var(--sp-2); }
+.gen-settings { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); }
+.gen-count .btn { height: var(--h-sm); min-width: 28px; padding: 0 var(--sp-2); font: var(--fs-12) var(--font-mono); }
+.gen-size { font: var(--fs-11) var(--font-mono); color: var(--text-muted); }
+.gen-pop { width: 380px; background: var(--surface-raised); border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow-2); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); }
+.gen-pop .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.gen-pop .select { width: 100%; justify-content: space-between; height: var(--h-md); white-space: nowrap; overflow: hidden; }
+.gen-pop .select > span { overflow: hidden; text-overflow: ellipsis; }
+.gen-pop .foot { display: flex; align-items: center; gap: var(--sp-2); border-top: var(--bw) solid var(--border); padding-top: var(--sp-2); }
+.gen-pop .fixed { font: var(--fs-11) var(--font-mono); color: var(--text-muted); }
+.gen-pop textarea.input { height: 52px; resize: none; padding: var(--sp-1) var(--sp-2); align-items: flex-start; }
+.gen-alt { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); border-top: var(--bw) solid var(--border); padding-top: var(--sp-2); }
+.gen-viewer { width: 560px; background: var(--surface-raised); border: var(--bw) solid var(--border-strong); border-radius: var(--r-lg); box-shadow: var(--shadow-3); overflow: hidden; }
+.gen-viewer .big { width: 560px; aspect-ratio: 1; background: radial-gradient(circle at 70% 30%, var(--c1), transparent 55%), linear-gradient(160deg, var(--a), var(--b)); }
+.gen-viewer footer { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); font: var(--fs-12) var(--font-mono); color: var(--text-secondary); }
+.gen-viewer footer .spacer { flex: 1; }
+.gen-stopped { display: inline-flex; gap: var(--sp-1); align-items: center; font-size: var(--fs-12); color: var(--text-secondary); }
+.gen-lora { display: inline-flex; align-items: center; gap: var(--sp-1); font: var(--fs-11) var(--font-mono); color: var(--text-secondary); }
+[data-theme="light"] .gen-img .ph { filter: saturate(.9); }
+
+/* ============================================================================ SCR-12 Translate and Caption (M15; tokens only; classes prefixed tr-) */
+/* Proposed token (decision 1): the Indic scripts have no glyphs in IBM Plex Sans, so text in
+   Devanagari or Kannada names a script stack; Nirmala UI ships with Windows 10 and 11. */
+:root { --font-script: "Nirmala UI", "Noto Sans Devanagari", "Noto Sans Kannada", var(--font-ui); }
+.tr-hi, .tr-kn { font-family: var(--font-script); font-size: var(--fs-14); line-height: 1.7; }
+.tr-q .tr-s, .tr-out .tr-s { border-radius: var(--r-xs); padding: 0 1px; }
+.tr-s.is-linked { background: var(--accent-soft); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 4px; }
+.tr-out { margin: 0; }
+.tr-acts { display: flex; gap: var(--sp-1); align-items: center; }
+.tr-acts .spacer { flex: 1; }
+.tr-ctl { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); flex-wrap: wrap; }
+.tr-ctl .lab { color: var(--text-muted); }
+.tr-sel { height: var(--h-sm); display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text-primary); font-size: var(--fs-12); white-space: nowrap; }
+.tr-sel em { font-style: normal; color: var(--text-muted); }
+.tr-sel svg.i { width: 12px; height: 12px; color: var(--text-secondary); }
+.tr-eng .btn { height: var(--h-sm); font-size: var(--fs-12); padding: 0 var(--sp-2); }
+.tr-count { margin-left: auto; font: var(--fs-11) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.tr-count.over { color: var(--warning); font-weight: var(--fw-medium); }
+.tr-line { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--info-soft); border: var(--bw) solid color-mix(in srgb, var(--info) 40%, transparent); }
+.tr-line > svg.i { color: var(--info); }
+.tr-chips { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.tr-prog { display: flex; flex-direction: column; gap: var(--sp-2); }
+.tr-prog .line { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); }
+.tr-prog .line b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.tr-prog .progress { width: 240px; }
+.tr-pend { color: var(--text-muted); }
+.tr-ref { font-size: var(--fs-12); color: var(--text-secondary); border-top: var(--bw) dashed var(--border); padding-top: var(--sp-2); }
+.tr-ref b { color: var(--text-muted); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; font-size: var(--fs-11); margin-right: var(--sp-2); }
+.tr-drop { flex: 1; min-height: 56px; border: var(--bw) dashed var(--border-strong); border-radius: var(--r-md); background: var(--surface-sunken); display: flex; align-items: center; justify-content: center; gap: var(--sp-2); color: var(--text-secondary); font-size: var(--fs-12); }
+.tr-drop.has { justify-content: flex-start; padding: var(--sp-1) var(--sp-2); border-style: solid; }
+.tr-cap { display: flex; gap: var(--sp-3); align-items: flex-start; }
+.tr-cap .im { width: 168px; aspect-ratio: 4 / 3; border-radius: var(--r-sm); border: var(--bw) solid var(--border); background: radial-gradient(circle at 30% 60%, var(--c1), transparent 50%), linear-gradient(150deg, var(--a), var(--b)); flex: none; }
+.tr-menu { min-width: 220px; padding: var(--sp-1); background: var(--surface-raised); border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow-2); display: flex; flex-direction: column; }
+.tr-menu span { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 var(--sp-2); border-radius: var(--r-sm); color: var(--text-primary); font-size: var(--fs-12); }
+.tr-menu span.is-hover { background: var(--accent-soft); }
+.tr-menu span em { font-style: normal; font-size: var(--fs-11); color: var(--text-muted); margin-left: auto; }
+.tr-menu .sep { height: 1px; background: var(--border); margin: var(--sp-1) 0; padding: 0; }
+.tr-menu .hd { height: 24px; font-size: var(--fs-11); color: var(--text-muted); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; }
+.tr-lic { font-family: var(--font-ui); color: var(--text-secondary); border: var(--bw) solid var(--border); border-radius: var(--r-xs); padding: 0 4px; }
+[data-theme="light"] .tr-count.over { color: color-mix(in srgb, var(--warning) 85%, var(--text-primary)); }
+.tr-eng .btn[aria-pressed=true] .tr-pend { color: var(--text-secondary); }
+</style></head><body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+  <symbol id="i-ban" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M3.8 3.8l8.4 8.4"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 2.5l6 10.5H2zM8 6.5v3M8 11.2v.3"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 16 16"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="M10 10l3.5 3.5"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 16 16"><path d="M8 2.5l6 3-6 3-6-3zM2 8.5l6 3 6-3M2 11.5l6 3 6-3"/></symbol>
+  <symbol id="i-db" viewBox="0 0 16 16"><ellipse cx="8" cy="4" rx="5" ry="1.8"/><path d="M3 4v8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V4M3 8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8"/></symbol>
+  <symbol id="i-list" viewBox="0 0 16 16"><path d="M6 4h7M6 8h7M6 12h7M3 4h.3M3 8h.3M3 12h.3"/></symbol>
+  <symbol id="i-down" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 3v2.5h-2.5"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="6.5" r="1.5"/><path d="M4.5 5v6M11.5 8c0 2-3 2.5-5.5 3.5"/></symbol>
+  <symbol id="i-report" viewBox="0 0 16 16"><path d="M3.5 2.5h6l3 3v8h-9zM9.5 2.5v3h3M5.5 11v-2M8 11V7.5M10.5 11V9"/></symbol>
+<symbol id="i-pause" viewBox="0 0 16 16"><path d="M5.5 3.5v9M10.5 3.5v9" stroke-width="2.2"/></symbol>
+<symbol id="i-grid" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx=".8"/><rect x="9" y="2.5" width="4.5" height="4.5" rx=".8"/><rect x="2.5" y="9" width="4.5" height="4.5" rx=".8"/><rect x="9" y="9" width="4.5" height="4.5" rx=".8"/></symbol>
+<symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+<symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></symbol>
+  <symbol id="i-play" viewBox="0 0 16 16"><path d="M5.5 3.5v9l7-4.5z" fill="currentColor"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 16 16"><path d="M6 2.5h4M6.8 2.5v3.8L5 9h6L9.2 6.3V2.5M8 9v4.5"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 16 16"><path d="M2 8h3l1.5-3 3 6L11 8h3"/></symbol>
+  <symbol id="i-keys" viewBox="0 0 16 16"><rect x="1.8" y="4" width="12.4" height="8" rx="1.5"/><path d="M4.5 6.7h.3M7 6.7h.3M9.5 6.7h.3M5 9.4h6"/></symbol>
+  <symbol id="i-theme" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11a5.5 5.5 0 0 0 0-11z" fill="currentColor"/></symbol>
+  <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v4M8 5v.3"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2.5 4h2M7.5 4h6M2.5 8h7M12.5 8h1M2.5 12h4M9.5 12h4"/><circle cx="6" cy="4" r="1.5"/><circle cx="11" cy="8" r="1.5"/><circle cx="8" cy="12" r="1.5"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 16 16"><path d="M6 4h.3M10 4h.3M6 8h.3M10 8h.3M6 12h.3M10 12h.3" stroke-width="2.2"/></symbol>
+  <symbol id="i-more" viewBox="0 0 16 16"><path d="M8 3.5h.3M8 8h.3M8 12.5h.3" stroke-width="2.4"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></symbol>
+  <symbol id="i-image" viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="1"/><circle cx="6" cy="6.5" r="1.2"/><path d="M2.5 11.5l3.5-3 2.5 2 2-1.5 3 2.5"/></symbol>
+  <symbol id="i-send" viewBox="0 0 16 16"><path d="M2.5 8l11-5-4 11-2-4.5z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor"/></symbol>
+  <symbol id="i-route" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="1.5"/><circle cx="12.5" cy="3.5" r="1.5"/><circle cx="12.5" cy="12.5" r="1.5"/><path d="M5 8h2c2.5 0 1.5-4.5 4-4.5M7 8c2.5 0 1.5 4.5 4 4.5"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 16 16"><path d="M11.5 6.5L7 11a2 2 0 0 1-3-3l5-5a3 3 0 0 1 4.2 4.2l-5 5"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 16 16"><path d="M3 13l7-7M9 4.5l2.5 2.5M11 2v2M13.5 4.5h-2M13.5 7.5l-1-1M6.5 2.5l1 1"/></symbol>
+  <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.5v8M4.5 7l3.5 3.5L11.5 7M3 13.5h10"/></symbol>
+  <symbol id="i-seed" viewBox="0 0 16 16"><path d="M8 13.5V8M8 8c0-3 2-4.5 5-4.5 0 3-2 4.5-5 4.5zM8 9.5C8 7.5 6.5 6 4 6c0 2.5 1.5 3.5 4 3.5"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9"/></symbol>
+</svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-translate" viewBox="0 0 16 16"><path d="M2 3.5h6M5 2v1.5M3.5 3.5c.5 2.5 2 4 4 5M6.5 3.5C6 6 4.5 8 2.5 9M9 14l2.5-6 2.5 6M9.8 12h3.4"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 16 16"><path d="M3 5.5h10l-2.5-2.5M13 10.5H3l2.5 2.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1"/><path d="M10.5 5.5v-3h-8v8h3"/></symbol>
+  <symbol id="i-caption" viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="8" rx="1"/><path d="M5 13.5h6M5.5 7.5h1.5M8.5 7.5h2"/></symbol>
+</svg>
+<div class="doc">
+<header><svg class="i" style="width:18px;height:18px;color:var(--accent)"><use href="#i-translate"/></svg><h1>SCR-12 — Translate, Caption, and Auto translating · hi-fi mockup v1</h1><span class="badge">Gate 2</span><span class="spacer"></span><button class="btn sm" id="notes" aria-pressed="true">Hide annotations</button><button class="btn sm" id="theme" aria-pressed="false">Switch to light</button></header>
+<p>M15. Serves TRANS-1.1, UI-1.1 (and LLM-3.1, LLM-3.2 for <i>Auto</i>'s hand-off) on the approved SCR-12 (<span class="mono">SCR-12_v1.html</span>, <span class="mono">SCR-12auto_v1.html</span>, <span class="mono">SCR-12generate_v1.html</span>). It follows SCREENS.md v9 §3f and open point 12 (approved 2026-12-11), ADR-0028 rules 1–7 and 33–36 with Addendum A, and ADR-0025 Addendum A. Only the additions are new; everything else on the screen is as approved. The sentences are real: IITB test pairs, with MarianMT's and NLLB's outputs from spikes S-17 and S-17b.</p>
+<div class="changes"><b>Decisions to review (beyond SCREENS.md v9)</b><ul>
+<li><b>A new font token, <span class="mono">--font-script</span>.</b> IBM Plex Sans has no Devanagari or Kannada glyphs, so Hindi and Kannada text would fall back to whatever the browser picks. This proposes "Nirmala UI" (shipped with Windows 10 and 11), then Noto Sans Devanagari and Kannada, then the UI font, at 14 px with a taller line height (1.7) for the scripts' marks. <i>It adds a token to the design system: please approve it.</i></li>
+<li><b>The source and its translation are linked sentence by sentence.</b> Hovering or focusing a sentence underlines it and its counterpart, with a soft accent behind both, so the link is not shown by colour alone.</li>
+<li><b><i>From</i>, <i>To</i> and the engine sit in one row under the box.</b> <i>From</i> reads "English (detected)" until it is changed by hand; then "(detected)" goes and a small <i>Detect</i> link brings it back. A <i>Swap</i> icon between them swaps the two.</li>
+<li><b>The engine is a two-button control, <i>Fast</i> · <i>Better</i>.</b> <i>Better</i> carries "~10 s" in muted text, so the wait is not a surprise. The <i>Adapter</i> menu shows only with <i>Fast</i>, and only when a fine-tuned adapter exists for the direction.</li>
+<li><b><i>Better</i>'s progress is per sentence,</b> as the job reports it: "Loading NLLB-200 (fp16)…", then "Sentence 1 of 2", with the finished sentences shown as they come and the rest greyed.</li>
+<li><b>The footer names the licence</b> for NLLB ("CC BY-NC 4.0"), in a small outlined tag, since it differs from every other model's.</li>
+<li><b><i>Caption</i> replaces the text box with an attach area.</b> The image's file name, size and a <i>Remove</i> button show once attached. <i>Send</i> is enabled only with an image.</li>
+<li><b>At 1,024 px the seven segments become one menu button</b> that shows the current mode ("Translate ▾") and lists all seven with their <kbd>Alt</kbd> shortcuts (open point 12a).</li>
+<li><b>Shortcuts:</b> <kbd>Alt</kbd><kbd>6</kbd> is <i>Translate</i>, <kbd>Alt</kbd><kbd>7</kbd> <i>Caption</i>; <kbd>Alt</kbd><kbd>S</kbd> swaps the languages.</li></ul></div>
+
+<h2>A · Translate: English → Hindi with Fast, then Hindi → Kannada with Better loading (dark)</h2><div class="frame" id="frameA" style="height:1010px"><div class="shell"><nav class="side"><div class="brand"><svg class="i"><use href="#i-layers"/></svg>Stratal</div><div class="grp">Data</div><div class="nav"><svg class="i"><use href="#i-db"/></svg>Datasets<kbd>g d</kbd></div><div class="grp">Work</div><div class="nav"><svg class="i"><use href="#i-list"/></svg>Jobs<kbd>g j</kbd></div><div class="nav"><svg class="i"><use href="#i-grid"/></svg>Models</div><div class="nav" aria-current="page"><svg class="i"><use href="#i-chat"/></svg>Chat<kbd>g c</kbd></div><div class="nav"><svg class="i"><use href="#i-heart"/></svg>System</div><div class="foot"><div class="nav"><svg class="i"><use href="#i-sliders"/></svg>Settings</div><div class="health"><svg class="i"><use href="#i-check"/></svg>All services up</div></div></nav>
+<header class="top"><div class="crumbs"><b>Chat</b><svg class="i"><use href="#i-chevron"/></svg><span>A black box in your car?</span></div><span class="spacer"></span><span class="jobind"><span class="pill running"><span class="pulse"></span>running</span><span class="mono">job_0301</span><span class="stage">translate · 1/2</span></span></header>
+<main class="content" style="padding:0;gap:0"><div class="ch-body"><aside class="ch-sess" aria-label="Conversations"><button class="btn sm"><svg class="i"><use href="#i-plus"/></svg>New chat</button><button class="btn sm"><svg class="i"><use href="#i-check"/></svg>Select</button><div class="grp">Today</div><div class="ch-it" aria-current="true"><b>A black box in your car?</b><span>Translate · just now</span></div><div class="ch-it"><b>translate 'where is the station?' into Hindi</b><span>Auto · 12 min ago</span></div><div class="ch-it"><b>a cosy cabin in a snowy pine forest at dusk</b><span>Generate · 1 h ago</span></div><div class="grp">Yesterday</div><div class="ch-it"><b>How are dataset version IDs computed?</b><span>RAG · yesterday</span></div></aside><div class="ch-main"><div class="ch-conv"><div class="ch-col">
+<div class="ch-q tr-q"><span class="tr-s">A black box in your car?</span> <span class="tr-s is-linked">And while Congress can't agree on whether to proceed, several states are not waiting.</span></div>
+<div class="ch-a"><span class="n" style="left:-28px;top:10px">4</span>
+<p class="tr-out tr-hi" lang="hi"><span class="tr-s">अपनी कार में एक ब्लैक बॉक्स?</span> <span class="tr-s is-linked">और जबकि कांग्रेस आगे बढ़ने पर सहमत नहीं हो सकता है, कई राज्य इंतजार नहीं कर रहे हैं.</span></p>
+<div class="tr-acts"><span class="n" style="position:static;display:inline-block">5</span><button class="btn ghost sm"><svg class="i"><use href="#i-copy"/></svg>Copy</button><button class="btn ghost sm"><svg class="i"><use href="#i-swap"/></svg>Swap</button><button class="btn ghost sm"><svg class="i"><use href="#i-translate"/></svg>Try Better</button></div>
+<div class="ch-foot"><span class="n" style="position:static;display:inline-block">6</span><span class="route">Translate</span><span>English → Hindi</span><span>MarianMT opus-mt-en-hi · 43211ff</span><span>found from the script</span><span>GPU</span><span>2 sentences</span><span>total <b>0.4 s</b></span></div></div>
+<div class="ch-q tr-q tr-hi" lang="hi"><span class="tr-s">जबकि कांग्रेस इस बात पर सहमत नहीं हो सकी कि आगे की कार्यवाही करनी है या नहीं, बहुत से राज्य प्रतीक्षा नहीं कर रहे।</span> <span class="tr-s">यह ऐसी चीज नहीं है, जिसे लोग चाहते थे।</span></div>
+<div class="ch-a" aria-live="polite"><span class="n" style="left:-28px;top:10px">7</span>
+<div class="tr-prog"><div class="line"><span class="pulse" style="color:var(--state-running)"></span><b>Sentence <span class="num">1</span> of 2</b><span class="progress"><i style="--p:50%"></i></span><span class="mono" style="color:var(--text-muted)">loaded NLLB-200 in 9.6 s</span></div>
+<p class="tr-out tr-kn" lang="kn"><span class="tr-s">ಮುಂದಿನ ಕ್ರಮ ಕೈಗೊಳ್ಳಬೇಕೇ ಅಥವಾ ಬೇಡವೇ ಎಂಬ ಬಗ್ಗೆ ಕಾಂಗ್ರೆಸ್ ಒಪ್ಪಿಕೊಳ್ಳಲು ಸಾಧ್ಯವಾಗದಿದ್ದರೂ, ಅನೇಕ ರಾಜ್ಯಗಳು ಕಾಯುತ್ತಿಲ್ಲ.</span> <span class="tr-pend">(sentence 2…)</span></p></div>
+<div class="ch-foot"><span class="route">Translate</span><span>Hindi → Kannada</span><span>NLLB-200 distilled 600M · a3e77be</span><span class="tr-lic">CC BY-NC 4.0</span><span class="cold">cold start 9.6 s</span><span>job_0301</span></div></div>
+</div></div>
+<div class="ch-comp"><span class="n" style="position:absolute;margin:2px 0 0 -800px">1</span>
+  <div class="row"><span class="group-btns ch-mode" role="group" aria-label="Mode"><button class="btn"><svg class="i"><use href="#i-route"/></svg>Auto</button><button class="btn"><svg class="i"><use href="#i-chat"/></svg>LLM</button><button class="btn"><svg class="i"><use href="#i-db"/></svg>RAG</button><button class="btn"><svg class="i"><use href="#i-search"/></svg>Search images</button><button class="btn"><svg class="i"><use href="#i-wand"/></svg>Generate</button><button class="btn" aria-pressed="true"><svg class="i"><use href="#i-translate"/></svg>Translate</button><button class="btn"><svg class="i"><use href="#i-caption"/></svg>Caption</button></span><span class="spacer"></span><span class="hint"><kbd>Alt</kbd><kbd>1</kbd>–<kbd>7</kbd></span></div>
+  <div class="row"><span class="n" style="position:absolute;margin:2px 0 0 -32px">2</span><span class="tr-ctl"><span class="lab">From</span><span class="tr-sel">Hindi <em>(detected)</em><svg class="i"><use href="#i-down"/></svg></span><button class="btn ghost sm" aria-label="Swap the languages (Alt+S)"><svg class="i"><use href="#i-swap"/></svg></button><span class="lab">To</span><span class="tr-sel">Kannada<svg class="i"><use href="#i-down"/></svg></span><span class="lab" style="margin-left:var(--sp-2)">Engine</span><span class="group-btns tr-eng" role="group" aria-label="Engine"><button class="btn">Fast</button><button class="btn" aria-pressed="true">Better <em class="tr-pend" style="font-style:normal">~10 s</em></button></span></span><span class="tr-count"><span class="n" style="position:static;display:inline-block;margin-right:6px">3</span>0 / 2,000</span></div>
+  <div class="row"><div class="ch-box">Type or paste text to translate…</div><button class="btn danger ch-send"><svg class="i"><use href="#i-stop"/></svg>Stop</button></div></div></div></div></main><footer class="status"><div class="m"><span class="sq" style="--res:var(--res-cpu)"></span>CPU <b>14%</b></div><div class="m"><span class="sq" style="--res:var(--res-ram)"></span>RAM <b>6.1</b><small>/ 9.7 GB</small></div><div class="m"><span class="sq" style="--res:var(--res-gpu)"></span>GPU <b>71%</b></div><div class="m"><span class="sq" style="--res:var(--res-vram)"></span>VRAM <b>2.4</b><small>/ 6.0 GB</small></div><div class="m conn"><span class="live"><span class="pulse"></span>live</span></div></footer></div></div>
+<table class="legend"><tr><th></th><th>Region</th><th>Shows</th><th>Fed by</th><th>Updates</th></tr>
+<tr><td><span class="n">1</span></td><td>Mode</td><td>Seven segments: <i>Translate</i> and <i>Caption</i> added</td><td><span class="mono">POST /chat</span> with <span class="mono">mode: translate</span> or <span class="mono">caption</span> <i>planned</i></td><td>–</td></tr>
+<tr><td><span class="n">2</span></td><td>Translate's controls</td><td><i>From</i> (detected, or chosen), <i>Swap</i>, <i>To</i> (never equal to <i>From</i>), the engine; the adapter menu with <i>Fast</i> when one exists (frame C)</td><td>the request's <span class="mono">translate</span> field; adapters from <span class="mono">GET /models?weights_kind=adapter&amp;base=opus-mt-…</span> <i>planned filter</i></td><td>detection as the person types</td></tr>
+<tr><td><span class="n">3</span></td><td>Counter</td><td>Characters of 2,000; warning colour and a bold figure over the limit, and <i>Send</i> disabled</td><td>the box</td><td>as typed</td></tr>
+<tr><td><span class="n">4</span></td><td>Translation</td><td>The text in the target's script stack; each sentence a span linked to its source sentence</td><td>the <span class="mono">answer</span> event (sentences in order)</td><td>at the end (<i>Fast</i>), per sentence (<i>Better</i>)</td></tr>
+<tr><td><span class="n">5</span></td><td>Actions</td><td><i>Copy</i>; <i>Swap</i> (the translation into the box, languages swapped); <i>Try Better</i> or <i>Try Fast</i> (resends with the other engine)</td><td><span class="mono">POST /chat</span></td><td>–</td></tr>
+<tr><td><span class="n">6</span></td><td>Footer</td><td>The direction, model and revision (and adapter), how <i>From</i> was found, the device, sentences, total; NLLB's licence tag and cold start</td><td>the <span class="mono">done</span> event; <span class="mono">inference_requests</span></td><td>at the end</td></tr>
+<tr><td><span class="n">7</span></td><td><i>Better</i>'s progress</td><td>"Loading NLLB-200 (fp16)…" with the cold start, then "Sentence 1 of 2", the sentences done shown, the rest waiting; <i>Send</i> becomes <i>Stop</i></td><td>the <span class="mono">translate</span> job's <span class="mono">progress</span> events</td><td>live, aria-live polite</td></tr></table>
+
+<h2>B · Auto translating: a hand-off, asking back, and the offer (dark)</h2><div class="frame" id="frameB" style="height:930px"><div class="shell"><nav class="side"><div class="brand"><svg class="i"><use href="#i-layers"/></svg>Stratal</div><div class="grp">Data</div><div class="nav"><svg class="i"><use href="#i-db"/></svg>Datasets<kbd>g d</kbd></div><div class="grp">Work</div><div class="nav"><svg class="i"><use href="#i-list"/></svg>Jobs<kbd>g j</kbd></div><div class="nav"><svg class="i"><use href="#i-grid"/></svg>Models</div><div class="nav" aria-current="page"><svg class="i"><use href="#i-chat"/></svg>Chat<kbd>g c</kbd></div><div class="nav"><svg class="i"><use href="#i-heart"/></svg>System</div><div class="foot"><div class="nav"><svg class="i"><use href="#i-sliders"/></svg>Settings</div><div class="health"><svg class="i"><use href="#i-check"/></svg>All services up</div></div></nav>
+<header class="top"><div class="crumbs"><b>Chat</b><svg class="i"><use href="#i-chevron"/></svg><span>translate 'where is the station?' into Hindi</span></div><span class="spacer"></span><span class="jobind idle"><svg class="i"><use href="#i-check"/></svg>Idle</span></header>
+<main class="content" style="padding:0;gap:0"><div class="ch-body"><aside class="ch-sess" aria-label="Conversations"><button class="btn sm"><svg class="i"><use href="#i-plus"/></svg>New chat</button><button class="btn sm"><svg class="i"><use href="#i-check"/></svg>Select</button><div class="grp">Today</div><div class="ch-it"><b>A black box in your car?</b><span>Translate · 12 min ago</span></div><div class="ch-it" aria-current="true"><b>translate 'where is the station?' into Hindi</b><span>Auto · just now</span></div><div class="ch-it"><b>a cosy cabin in a snowy pine forest at dusk</b><span>Generate · 1 h ago</span></div></aside><div class="ch-main"><div class="ch-conv"><div class="ch-col">
+<div class="ch-q">translate 'where is the station?' into Hindi</div>
+<div class="au-route"><span class="n" style="position:static;display:inline-block;margin-right:6px">8</span><svg class="i"><use href="#i-route"/></svg><span>Auto → <b>Translate</b> (English → Hindi, Fast)</span><span class="why">chose in 241 ms</span></div>
+<div class="ch-a"><p class="sub">Translated the quoted text, into Hindi as you asked.</p><p class="tr-out tr-hi" lang="hi"><span class="tr-s">स्टेशन कहाँ है?</span></p>
+<div class="tr-acts"><button class="btn ghost sm"><svg class="i"><use href="#i-copy"/></svg>Copy</button><button class="btn ghost sm"><svg class="i"><use href="#i-translate"/></svg>Try Better</button></div>
+<div class="ch-foot"><span class="route">Auto · Translate</span><span>English → Hindi</span><span>MarianMT opus-mt-en-hi · 43211ff</span><span>chose in <b>241 ms</b></span><span>total <b>0.5 s</b></span><span class="au-acts"><button class="btn ghost sm">Answer with…<svg class="i"><use href="#i-down"/></svg></button></span></div></div>
+<div class="ch-q">translate this</div>
+<div class="au-route"><svg class="i"><use href="#i-route"/></svg><span>Auto → <b>Translate</b></span><span class="why">chose in 230 ms</span></div>
+<div class="ch-a abst"><span class="n" style="left:-28px;top:10px">9</span><div class="lead"><svg class="i"><use href="#i-info"/></svg>What should I translate, and into which language?</div><p class="sub">Put the text in quotes or after a colon, and name the language, or pick one:</p><div class="tr-chips"><button class="btn sm">into Hindi</button><button class="btn sm">into Kannada</button><button class="btn sm">into English</button></div><div class="ch-foot"><span class="route">Auto · Translate</span><span>asked back</span></div></div>
+<div class="ch-q tr-hi" lang="hi">यह ऐसी चीज नहीं है, जिसे लोग चाहते थे। इसे कन्नड़ में बताओ</div>
+<div class="au-route"><span class="n" style="position:static;display:inline-block;margin-right:6px">10</span><svg class="i"><use href="#i-route"/></svg><span>Auto → <b>Translate</b> (Hindi → Kannada, Better)</span><span class="why">Fast has no Hindi → Kannada · chose in 255 ms</span></div>
+<div class="ch-a"><p class="tr-out tr-kn" lang="kn"><span class="tr-s">ಇದು ಜನರು ಬಯಸಿದ ವಿಷಯವಲ್ಲ.</span></p>
+<div class="ch-foot"><span class="route">Auto · Translate</span><span>Hindi → Kannada</span><span>NLLB-200 distilled 600M · a3e77be</span><span class="tr-lic">CC BY-NC 4.0</span><span class="cold">cold start 9.4 s</span><span>total <b>10.6 s</b></span></div>
+<div class="gen-alt"><span class="n" style="position:static;display:inline-block">11</span><svg class="i"><use href="#i-chat"/></svg><span>Meant a question about this sentence?</span><button class="btn sm">Ask the LLM instead</button></div></div>
+</div></div>
+<div class="ch-comp"><div class="row"><span class="group-btns ch-mode" role="group" aria-label="Mode"><button class="btn" aria-pressed="true"><svg class="i"><use href="#i-route"/></svg>Auto</button><button class="btn"><svg class="i"><use href="#i-chat"/></svg>LLM</button><button class="btn"><svg class="i"><use href="#i-db"/></svg>RAG</button><button class="btn"><svg class="i"><use href="#i-search"/></svg>Search images</button><button class="btn"><svg class="i"><use href="#i-wand"/></svg>Generate</button><button class="btn"><svg class="i"><use href="#i-translate"/></svg>Translate</button><button class="btn"><svg class="i"><use href="#i-caption"/></svg>Caption</button></span><span class="spacer"></span><span class="hint"><kbd>Alt</kbd><kbd>1</kbd>–<kbd>7</kbd></span></div>
+  <div class="row"><div class="ch-box">Ask anything, or attach an image…</div><button class="btn primary ch-send"><svg class="i"><use href="#i-send"/></svg>Send</button></div></div></div></div></main><footer class="status"><div class="m"><span class="sq" style="--res:var(--res-cpu)"></span>CPU <b>3%</b></div><div class="m"><span class="sq" style="--res:var(--res-ram)"></span>RAM <b>5.2</b><small>/ 9.7 GB</small></div><div class="m"><span class="sq" style="--res:var(--res-gpu)"></span>GPU <b>0%</b></div><div class="m"><span class="sq" style="--res:var(--res-vram)"></span>VRAM <b>0.6</b><small>/ 6.0 GB</small></div><div class="m conn"><span class="live"><span class="pulse"></span>live</span></div></footer></div></div>
+<table class="legend"><tr><th></th><th>Region</th><th>Shows</th><th>Fed by</th><th>Updates</th></tr>
+<tr><td><span class="n">8</span></td><td>Route line</td><td>"Auto → Translate" with the direction and engine; the answer says what was translated and why that target</td><td>the <span class="mono">route</span> event</td><td>live</td></tr>
+<tr><td><span class="n">9</span></td><td>Asked back</td><td>The question and three chips that resend with the target; stored as <span class="mono">details.asked</span>, not an error</td><td>ADR-0025 Addendum A rules 2–3</td><td>–</td></tr>
+<tr><td><span class="n">10</span></td><td>Hand-off</td><td>Hindi↔Kannada goes to <i>Better</i>; the line says why ("Fast has no Hindi → Kannada"); the job's progress then shows as in frame A</td><td>the <span class="mono">handoff</span> event; the <span class="mono">translate</span> job</td><td>live</td></tr>
+<tr><td><span class="n">11</span></td><td>Offer</td><td>When <span class="mono">translator</span> and <span class="mono">llm</span> were each other's runner-up: <i>Ask the LLM instead</i> (or <i>Translate instead</i>)</td><td><span class="mono">details.alternative</span></td><td>–</td></tr></table>
+
+<h2>C · Caption, the menus, and every state</h2><div class="frame" id="frameC" style="height:1660px"><div class="au-grid">
+<div class="au-cell"><h3>Caption: an image attached, then its caption (12)</h3><div class="ch-comp" style="border:var(--bw) solid var(--border);border-radius:var(--r-md);position:relative"><span class="n" style="left:-28px;top:12px">12</span><div class="row" style="width:100%;padding:0 var(--sp-3)"><div class="tr-drop has"><div class="au-att" style="border:0;background:transparent"><span class="im" style="--a:var(--res-gpu);--b:var(--surface-sunken)"></span><span><b>kitchen.jpg</b> · 412 KB</span><button class="btn ghost sm">Remove</button></div></div><button class="btn primary ch-send"><svg class="i"><use href="#i-send"/></svg>Send</button></div></div>
+<div class="ch-a"><div class="tr-cap"><span class="im" style="--a:var(--res-gpu);--b:var(--surface-sunken);--c1:var(--res-vram)" role="img" aria-label="kitchen.jpg"></span><p>A kitchen with a white refrigerator, a wooden table and two chairs.</p></div><div class="tr-acts"><button class="btn ghost sm"><svg class="i"><use href="#i-copy"/></svg>Copy</button><button class="btn ghost sm"><svg class="i"><use href="#i-route"/></svg>Ask about it in Auto</button></div><div class="ch-foot"><span class="route">Caption</span><span>Florence-2-base · 00921df</span><span>GPU</span><span>total <b>1.1 s</b></span></div></div></div>
+<div class="au-cell"><h3>Caption with no image yet</h3><div class="ch-comp" style="border:var(--bw) solid var(--border);border-radius:var(--r-md)"><div class="row" style="width:100%;padding:0 var(--sp-3)"><div class="tr-drop"><svg class="i"><use href="#i-image"/></svg>Drop, paste or <button class="btn sm">Browse…</button> an image (JPEG, PNG or WebP, up to 8 MB)</div><button class="btn primary ch-send is-disabled" disabled><svg class="i"><use href="#i-send"/></svg>Send</button></div></div>
+<h3>The image refused</h3><div class="au-att err"><span class="im" style="--a:var(--res-temp);--b:var(--surface-sunken)"></span><span><b>scan.tiff</b> · 21.4 MB: only JPEG, PNG or WebP up to 8 MB</span><svg class="i"><use href="#i-alert"/></svg></div></div>
+<div class="au-cell"><h3><i>From</i> open: overriding the detection (13)</h3><div style="position:relative"><span class="n" style="left:-28px;top:6px">13</span><div class="tr-menu" role="listbox" aria-label="From"><span class="hd">Detected</span><span class="is-hover">Hindi<em>found from the script · 98 % Devanagari</em></span><span class="sep"></span><span class="hd">Choose</span><span>English</span><span>Hindi</span><span>Kannada</span></div></div></div>
+<div class="au-cell"><h3><i>Fast</i>'s adapter menu (14)</h3><div style="position:relative"><span class="n" style="left:-28px;top:6px">14</span><div class="tr-ctl"><span class="lab">Engine</span><span class="group-btns tr-eng"><button class="btn" aria-pressed="true">Fast</button><button class="btn">Better <em class="tr-pend" style="font-style:normal">~10 s</em></button></span><span class="lab">Adapter</span><span class="tr-sel">none<svg class="i"><use href="#i-down"/></svg></span></div><div class="tr-menu" style="margin-top:var(--sp-2)"><span class="is-hover">none<em>the base model</em></span><span>MarianMT en→hi · LoRA · iitb50k<em class="mono">mv_7c21a0e94b33 · 4.5 MB</em></span><span>MarianMT en→hi · LoRA · iitb-en-hi<em class="mono">mv_0b9d44e1c2a7 · 4.5 MB</em></span></div></div></div>
+<div class="au-cell"><h3>Hindi → Kannada with Fast (15)</h3><div style="position:relative"><span class="n" style="left:-28px;top:6px">15</span><div class="tr-line"><svg class="i"><use href="#i-info"/></svg><span>Fast translates to and from English only.</span><button class="btn sm">Use Better (NLLB)</button></div></div></div>
+<div class="au-cell"><h3>Better, while a job holds the GPU (16)</h3><div class="ch-a"><span class="n" style="left:-28px;top:10px">16</span><div class="au-fall"><svg class="i"><use href="#i-alert"/></svg><span>The GPU is in use by <a class="ch-link mono" href="#">job_0298</a> (seq2seq, step 1,200 of 3,125). Better does not wait for it.</span></div><div class="tr-acts"><button class="btn sm"><svg class="i"><use href="#i-translate"/></svg>Try Fast</button></div><div class="ch-foot"><span class="route">Translate</span><span class="mono">gpu_busy</span></div></div></div>
+<div class="au-cell"><h3>Text too long</h3><div class="ch-comp" style="border:var(--bw) solid var(--border);border-radius:var(--r-md)"><div class="row" style="width:100%;padding:0 var(--sp-3)"><span class="tr-count over" style="margin-left:0">2,184 / 2,000 · shorten it to send</span></div><div class="row" style="width:100%;padding:0 var(--sp-3)"><div class="ch-box is-focus">The IIT Bombay English-Hindi corpus contains parallel corpus for English-Hindi as well as monolingual Hindi corpus collected from a variety of existing sources…</div><button class="btn primary ch-send is-disabled" disabled><svg class="i"><use href="#i-send"/></svg>Send</button></div></div></div>
+<div class="au-cell"><h3>Loading NLLB, the first <i>Better</i> of a session</h3><div class="ch-a" aria-live="polite"><div class="tr-prog"><div class="line"><span class="pulse" style="color:var(--state-running)"></span><b>Loading NLLB-200 (fp16)…</b><span class="skeleton" style="width:120px"></span></div><p class="sub" style="margin:0">Better runs as a short job and loads the model each time: about 10 s before the first sentence.</p></div></div></div>
+<div class="au-cell"><h3>Stopped</h3><div class="ch-a"><p class="tr-out tr-kn" lang="kn"><span class="tr-s">ಮುಂದಿನ ಕ್ರಮ ಕೈಗೊಳ್ಳಬೇಕೇ ಅಥವಾ ಬೇಡವೇ ಎಂಬ ಬಗ್ಗೆ ಕಾಂಗ್ರೆಸ್ ಒಪ್ಪಿಕೊಳ್ಳಲು ಸಾಧ್ಯವಾಗದಿದ್ದರೂ, ಅನೇಕ ರಾಜ್ಯಗಳು ಕಾಯುತ್ತಿಲ್ಲ.</span></p><span class="gen-stopped"><svg class="i"><use href="#i-stop"/></svg>Stopped after sentence 1 of 2. The first is kept.</span><div class="ch-foot"><span class="route">Translate</span><span>Hindi → Kannada · NLLB-200</span><span>total <b>10.9 s</b></span></div></div></div>
+<div class="au-cell"><h3>NLLB not downloaded</h3><div class="ch-a err"><div class="lead"><svg class="i"><use href="#i-alert"/></svg><b>NLLB-200 is not downloaded, so Better cannot translate.</b></div><p class="sub">Run: <span class="mono">python -m stratal.cli models pull nllb-200-distilled-600m</span> (about 2.5 GB). Fast still works for English ↔ Hindi and English ↔ Kannada.</p><div class="ch-foot"><span class="mono">model_not_pulled</span></div></div></div>
+<div class="au-cell"><h3>No text to translate</h3><div class="ch-a err"><div class="lead"><svg class="i"><use href="#i-alert"/></svg><b>There are no letters to translate in "2026-12-11 · 14:05".</b></div><p class="sub">Type a sentence in English, Hindi or Kannada.</p><div class="ch-foot"><span class="mono">no_text</span></div></div></div>
+<div class="au-cell"><h3>From <i>Translate a sample</i> on SCR-03: the reference shown (17)</h3><div class="ch-a"><span class="n" style="left:-28px;top:10px">17</span><p class="tr-out tr-hi" lang="hi"><span class="tr-s">ऐसा कुछ नहीं था जो लोग चाहते थे ।</span></p><p class="tr-ref tr-hi" lang="hi"><b>Reference</b>यह ऐसी चीज नहीं है, जिसे लोग चाहते थे।</p><div class="ch-foot"><span class="route">Translate</span><span>English → Hindi</span><span>MarianMT opus-mt-en-hi</span><span>iitb-en-hi · test · row 43</span></div></div></div>
+<div class="au-cell"><h3>Empty chat: seven lines</h3><div class="state" style="border-style:dashed"><svg class="i"><use href="#i-chat"/></svg><b>Start a conversation</b><div class="au-empty"><div><svg class="i"><use href="#i-route"/></svg><span><b>Auto</b> picks for you</span></div><div><svg class="i"><use href="#i-chat"/></svg><span><b>LLM</b> answers from the model</span></div><div><svg class="i"><use href="#i-db"/></svg><span><b>RAG</b> answers from your documents</span></div><div><svg class="i"><use href="#i-search"/></svg><span><b>Search images</b> finds pictures in your data</span></div><div><svg class="i"><use href="#i-wand"/></svg><span><b>Generate</b> makes images from a description</span></div><div><svg class="i"><use href="#i-translate"/></svg><span><b>Translate</b> between English, Hindi and Kannada</span></div><div><svg class="i"><use href="#i-caption"/></svg><span><b>Caption</b> describes an attached image</span></div></div></div></div>
+</div></div>
+<table class="legend"><tr><th></th><th>Region</th><th>Shows</th><th>Fed by</th><th>Updates</th></tr>
+<tr><td><span class="n">12</span></td><td><i>Caption</i></td><td>The attach area (file name, size, <i>Remove</i>), then the thumbnail and Florence-2's caption as it comes; <i>Ask about it in Auto</i></td><td><span class="mono">POST /chat</span> with <span class="mono">mode: caption</span> <i>planned</i></td><td>–</td></tr>
+<tr><td><span class="n">13</span></td><td><i>From</i> menu</td><td>The detected language and why, then the three to choose; choosing one drops "(detected)"</td><td>script shares of the box's text</td><td>as typed</td></tr>
+<tr><td><span class="n">14</span></td><td>Adapter menu</td><td>"none" and the completed adapters for the direction, latest first, with ID and size</td><td><span class="mono">GET /models?weights_kind=adapter&amp;base=opus-mt-en-hi</span> <i>planned filter</i></td><td>–</td></tr>
+<tr><td><span class="n">15</span></td><td>Hindi↔Kannada with <i>Fast</i></td><td>The line and <i>Use Better (NLLB)</i>; one click switches the engine and sends</td><td>ADR-0028 Addendum A1</td><td>–</td></tr>
+<tr><td><span class="n">16</span></td><td>GPU busy</td><td>The job in the way, linked; <i>Try Fast</i> when the direction allows it</td><td>the <span class="mono">error</span> event, <span class="mono">gpu_busy</span></td><td>–</td></tr>
+<tr><td><span class="n">17</span></td><td>Reference</td><td>When SCR-03's <i>Translate a sample</i> opened the chat: the dataset's own translation under the answer, and the row in the footer</td><td>the row's <span class="mono">target</span></td><td>–</td></tr></table>
+
+<h2>D · At 1024 px: the modes in one menu (open)</h2><div class="frame compact" id="frameD" style="height:640px"><div class="shell rail"><nav class="side"><div class="brand"><svg class="i"><use href="#i-layers"/></svg></div><div class="nav"><svg class="i"><use href="#i-db"/></svg></div><div class="nav"><svg class="i"><use href="#i-list"/></svg></div><div class="nav"><svg class="i"><use href="#i-grid"/></svg></div><div class="nav" aria-current="page"><svg class="i"><use href="#i-chat"/></svg></div><div class="nav"><svg class="i"><use href="#i-heart"/></svg></div><div class="foot"><div class="nav"><svg class="i"><use href="#i-sliders"/></svg></div><div class="health"><svg class="i"><use href="#i-check"/></svg></div></div></nav>
+<header class="top"><div class="crumbs"><b>Chat</b><svg class="i"><use href="#i-chevron"/></svg><span>where is the station?</span></div><span class="spacer"></span><span class="jobind idle"><svg class="i"><use href="#i-check"/></svg>Idle</span></header>
+<main class="content" style="padding:0;gap:0"><div class="ch-body rail"><aside class="ch-rail"><button class="btn sm" aria-label="New chat"><svg class="i"><use href="#i-plus"/></svg></button><button class="btn sm" aria-label="Conversations"><svg class="i"><use href="#i-list"/></svg></button></aside><div class="ch-main"><div class="ch-conv"><div class="ch-col">
+<div class="ch-q">where is the station?</div>
+<div class="ch-a"><p class="tr-out tr-hi" lang="hi"><span class="tr-s">स्टेशन कहाँ है?</span></p><div class="ch-foot"><span class="route">Translate</span><span>English → Hindi</span><span>MarianMT</span><span>total <b>0.2 s</b></span></div></div>
+</div></div>
+<div class="ch-comp" style="position:relative"><div class="tr-menu" style="position:absolute;bottom:118px;left:calc(50% - 370px);z-index:var(--z-drawer)" role="listbox" aria-label="Mode"><span>Auto<em>Alt 1</em></span><span>LLM<em>Alt 2</em></span><span>RAG<em>Alt 3</em></span><span>Search images<em>Alt 4</em></span><span>Generate<em>Alt 5</em></span><span class="is-hover">Translate<em>Alt 6</em></span><span>Caption<em>Alt 7</em></span></div>
+<div class="row"><button class="btn sm" aria-haspopup="listbox" aria-expanded="true"><svg class="i"><use href="#i-translate"/></svg>Translate<svg class="i"><use href="#i-down"/></svg></button><span class="tr-ctl"><span class="tr-sel">English <em>(detected)</em><svg class="i"><use href="#i-down"/></svg></span><button class="btn ghost sm" aria-label="Swap"><svg class="i"><use href="#i-swap"/></svg></button><span class="tr-sel">Hindi<svg class="i"><use href="#i-down"/></svg></span><span class="group-btns tr-eng"><button class="btn" aria-pressed="true">Fast</button><button class="btn">Better</button></span></span></div>
+<div class="row"><div class="ch-box">Type or paste text to translate…</div><button class="btn primary ch-send"><svg class="i"><use href="#i-send"/></svg>Send</button></div></div></div></div></main><footer class="status"><div class="m"><span class="sq" style="--res:var(--res-cpu)"></span>CPU <b>2%</b></div><div class="m"><span class="sq" style="--res:var(--res-vram)"></span>VRAM <b>0.6</b><small>/ 6.0 GB</small></div><div class="m conn"><span class="live"><span class="pulse"></span>live</span></div></footer></div></div>
+<p class="cap">At 1,024 px the seven segments collapse into one menu button showing the current mode; the menu lists all seven with their shortcuts. <i>Better</i> drops its "~10 s" hint, which stays in the button's tooltip; the counter moves into the box's corner.</p>
+
+<h2>A, B and C · light</h2><div data-light="frameA"></div><br><div data-light="frameB"></div><br><div data-light="frameC"></div>
+</div><script>
+(function () {
+  document.querySelectorAll('[data-light]').forEach(function (slot) {
+    var wrap = document.createElement('div'); wrap.setAttribute('data-theme', 'light'); wrap.style.width = 'max-content';
+    var c = document.getElementById(slot.dataset.light).cloneNode(true); c.id += '-light';
+    c.querySelectorAll('.n').forEach(function (n) { n.remove(); });
+    wrap.appendChild(c); slot.replaceWith(wrap);
+  });
+  var root = document.documentElement, btn = document.getElementById('theme');
+  function set(light) { root.setAttribute('data-theme', light ? 'light' : 'dark'); btn.textContent = light ? 'Switch to dark' : 'Switch to light'; btn.setAttribute('aria-pressed', String(light)); }
+  btn.addEventListener('click', function () { set(root.getAttribute('data-theme') !== 'light'); });
+  if (location.hash === '#light') set(true);
+  var notes = document.getElementById('notes');
+  notes.addEventListener('click', function () { var off = document.body.classList.toggle('no-notes'); notes.textContent = off ? 'Show annotations' : 'Hide annotations'; notes.setAttribute('aria-pressed', String(!off)); });
+})();
+</script>
+</body></html>

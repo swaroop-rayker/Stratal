@@ -35,7 +35,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, Protocol
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from PIL import Image, UnidentifiedImageError
@@ -44,6 +44,8 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from stratal.api.chat_generate import GenerateSettings, follow, generate_request
+from stratal.api.chat_translate import TranslateSettings, fast_covers, resolve, sample_details
+from stratal.api.chat_translate import follow as follow_translation
 from stratal.api.jobs import Queue, Redis
 from stratal.api.streams import sse
 from stratal.core.bus import Bus
@@ -59,6 +61,7 @@ from stratal.db.models import (
     InferenceRequest,
 )
 from stratal.pretrained.status import states as pretrained_states
+from stratal.translate.pairs import USE_BETTER, fast_lacks
 
 router = APIRouter(tags=["chat"])
 Json = dict[str, Any]
@@ -78,6 +81,9 @@ REFUSALS = frozenset(
         "no_image_embeddings",
         "route_unavailable",
         "image_required",
+        "pair_unsupported",
+        "text_too_long",
+        "no_text",
     }
 )
 MAX_IMAGE_BYTES = 8 * 2**20
@@ -154,10 +160,12 @@ class ChatRequest(BaseModel):
     session_id: str | None = Field(
         default=None, pattern=r"^cs_[0-9a-f]{12}$", description="Continue this conversation."
     )
-    mode: Literal["auto", "llm", "rag", "images", "generate"] = Field(
+    mode: Literal["auto", "llm", "rag", "images", "generate", "translate", "caption"] = Field(
         description="Auto lets the router pick (LLM-3.1); LLM answers from the model alone; "
         "RAG from an index version, with citations; Images searches a labelled version; "
-        "Generate makes images from the message with SD 1.5 (SCR-12, SCREENS.md v5, v7, v8)."
+        "Generate makes images from the message with SD 1.5; Translate translates the message "
+        "between English, Hindi and Kannada; Caption describes an attached image with "
+        "Florence-2 alone (SCR-12, SCREENS.md v5, v7, v8, v9)."
     )
     message: str = Field(min_length=1, max_length=8_000)
     index_version_id: str | None = Field(default=None, pattern=r"^ds_[0-9a-f]{12}$")
@@ -171,13 +179,20 @@ class ChatRequest(BaseModel):
     image_b64: str | None = Field(
         default=None,
         max_length=12_000_000,
-        description="In Auto: an image to describe, a JPEG, PNG or WebP file of at most 8 MB, "
-        "base64-encoded. It is not stored; the message keeps a thumbnail (ADR-0025 rule 9).",
+        description="In Auto, and required in Caption: an image to describe, a JPEG, PNG or "
+        "WebP file of at most 8 MB, base64-encoded. It is not stored; the message keeps a "
+        "thumbnail (ADR-0025 rule 9, ADR-0028 rule 34).",
     )
     generate: GenerateSettings | None = Field(
         default=None,
         description="Generate's settings (SCREENS.md v8, *Settings…*), also used when Auto "
         "hands a message to Generate; the defaults when left out (ADR-0026 rule 2).",
+    )
+    translate: TranslateSettings | None = Field(
+        default=None,
+        description="Translate's row under the box (SCREENS.md v9): the target, the source "
+        "(found from the script when null), the engine and an adapter. Required in translate "
+        "mode (ADR-0028 rule 33, Addendum A1).",
     )
 
 
@@ -220,7 +235,12 @@ class _Turn:
             )
         elif name == "generated":
             self.details["generation"] = data
-        elif name in ("alternative", "handoff"):
+        elif name == "asked":  # Auto could not tell what to translate (ADR-0025 A rule 2)
+            self.details["asked"] = data
+        elif name == "answer":  # Translate (ADR-0028 rule 33)
+            self.text = [str(data.get("text", ""))]
+            self.details["translation"] = {k: v for k, v in data.items() if k != "text"}
+        elif name in ("alternative", "handoff", "sample"):
             self.details[name] = data
         elif name == "done":
             self.done = data
@@ -472,6 +492,17 @@ def _payload(body: ChatRequest, messages: list[Json], request_id: uuid.UUID) -> 
             "index_version_id": body.index_version_id,
             **chosen,
         }
+    if body.mode == "caption":
+        return {"mode": "caption", "image_b64": body.image_b64}
+    if body.mode == "translate":
+        assert body.translate is not None
+        return {
+            "mode": "translate",
+            "question": body.message,
+            "target": body.translate.target,
+            "source": body.translate.source,
+            "adapter_version_id": body.translate.adapter_version_id,
+        }
     if body.mode == "images":
         return {
             "mode": "images",
@@ -482,11 +513,14 @@ def _payload(body: ChatRequest, messages: list[Json], request_id: uuid.UUID) -> 
 
 
 def _alternative(event: Json) -> Json | None:
-    """Rule 30: *Search images* and *Generate* each other's runner-up offers the other."""
+    """ADR-0026 rule 30: *Search images* and *Generate*, each other's runner-up, offer the
+    other; ADR-0025 Addendum A rule 5: so do *Translate* and the LLM."""
     pair = {event.get("route"), event.get("runner_up")}
-    if pair != {"images", "image_gen"}:
-        return None
-    return {"mode": "generate" if event.get("route") == "images" else "images"}
+    if pair == {"images", "image_gen"}:
+        return {"mode": "generate" if event.get("route") == "images" else "images"}
+    if pair == {"translator", "llm"}:
+        return {"mode": "llm" if event.get("route") == "translator" else "translate"}
+    return None
 
 
 async def _relay(
@@ -496,12 +530,16 @@ async def _relay(
     prepared: tuple[str, int, list[Json]],
     enqueue: Callable[[Any], None],
     bus: Bus,
+    sample: Json | None = None,
 ) -> AsyncIterator[str]:
     session_id, message_id, messages = prepared
     turn = _Turn(session_id=session_id, mode=body.mode)
     upstream: Upstream | None = None
     try:
         yield sse("session", {"session_id": session_id, "message_id": message_id})
+        if sample is not None:  # SCR-03's Translate a sample: the reference (SCREENS.md v9)
+            turn.see("sample", sample)
+            yield sse("sample", sample)
         try:
             upstream = await run_in_threadpool(forward, _payload(body, messages, turn.request_id))
         except DependencyUnavailable as exc:
@@ -532,6 +570,26 @@ async def _relay(
                 if offer is not None:
                     turn.see("alternative", offer)
                     yield sse("alternative", offer)
+            if name == "handoff" and event.get("to") == "translate":  # ADR-0028 A6: NLLB
+                upstream.close()
+                upstream = None
+                settings = TranslateSettings(
+                    target=event["target"], source=event["source"], engine="better"
+                )
+                async for chunk in follow_translation(
+                    request,
+                    turn.see,
+                    str(event.get("text") or body.message),
+                    settings,
+                    True,
+                    session_id,
+                    enqueue=enqueue,
+                    bus=bus,
+                    started=turn.started,
+                    how=event.get("how"),
+                ):
+                    yield chunk
+                break
             if name == "handoff":  # rule 29: the API makes the images
                 upstream.close()
                 upstream = None
@@ -570,6 +628,71 @@ async def _generate(
         _store(turn)
 
 
+async def _translate(
+    request: Request,
+    forward: ChatForward,
+    body: ChatRequest,
+    prepared: tuple[str, int, list[Json]],
+    enqueue: Callable[[Any], None],
+    bus: Bus,
+    detected: bool,
+    sample: Json | None = None,
+) -> AsyncIterator[str]:
+    """*Translate* (ADR-0028 rule 33, Addendum A1). *Fast* is ``inference``'s; a direction
+    *Fast* lacks (Hindi and Kannada) is refused with *Better* offered; *Better* is the NLLB
+    job, which the API makes and follows."""
+    settings = body.translate
+    assert settings is not None
+    if settings.engine == "fast" and fast_covers(settings):
+        # inference finds the source itself when it was detected, so its answer says so
+        sent = settings if not detected else settings.model_copy(update={"source": None})
+        async for chunk in _relay(
+            request,
+            forward,
+            body.model_copy(update={"translate": sent}),
+            prepared,
+            enqueue,
+            bus,
+            sample,
+        ):
+            yield chunk
+        return
+    session_id, message_id, _ = prepared
+    turn = _Turn(session_id=session_id, mode="translate")
+    try:
+        yield sse("session", {"session_id": session_id, "message_id": message_id})
+        if sample is not None:
+            turn.see("sample", sample)
+            yield sse("sample", sample)
+        if settings.engine == "fast":
+            assert settings.source is not None
+            problem = {
+                "code": "pair_unsupported",
+                "detail": fast_lacks(settings.source, settings.target),
+                "suggested_action": USE_BETTER,
+            }
+            turn.see("error", problem)
+            yield sse("error", problem)
+            offer = {"mode": "translate", "engine": "better"}
+            turn.see("alternative", offer)
+            yield sse("alternative", offer)
+            return
+        async for chunk in follow_translation(
+            request,
+            turn.see,
+            body.message,
+            settings,
+            detected,
+            session_id,
+            enqueue=enqueue,
+            bus=bus,
+            started=turn.started,
+        ):
+            yield chunk
+    finally:
+        _store(turn)
+
+
 @router.post(
     "/chat",
     responses={200: {"content": {"text/event-stream": {}}, "description": "The answer as SSE"}},
@@ -589,6 +712,20 @@ async def chat(
         prepared = await run_in_threadpool(_prepare, body, None)
         return StreamingResponse(
             _generate(request, body, prepared, enqueue, bus),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+    if body.mode == "translate":
+        settings, detected = resolve(body.message, body.translate)  # refused early
+        body = body.model_copy(update={"translate": settings})
+        sample = (
+            await run_in_threadpool(sample_details, settings.sample)
+            if settings.sample is not None
+            else None
+        )
+        prepared = await run_in_threadpool(_prepare, body, None)
+        return StreamingResponse(
+            _translate(request, forward, body, prepared, enqueue, bus, detected, sample),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
@@ -613,13 +750,23 @@ async def chat(
             ],
         )
     image: Json | None = None
+    if body.mode == "caption" and body.image_b64 is None:
+        raise ValidationFailed(
+            "Caption describes an attached image; none was attached.",
+            suggested_action="Attach a JPEG, PNG or WebP image of at most 8 MB.",
+            errors=[{"loc": ["body", "image_b64"], "msg": "required", "code": "missing"}],
+        )
     if body.image_b64 is not None:
-        if body.mode != "auto":
+        if body.mode not in ("auto", "caption"):
             raise ValidationFailed(
-                "Only Auto takes an image: the router gives it to the captioner.",
-                suggested_action="Send the message in Auto.",
+                "Only Auto and Caption take an image: they give it to the captioner.",
+                suggested_action="Send the message in Auto or Caption.",
                 errors=[
-                    {"loc": ["body", "image_b64"], "msg": "only in auto mode", "code": "invalid"}
+                    {
+                        "loc": ["body", "image_b64"],
+                        "msg": "only in auto and caption modes",
+                        "code": "invalid",
+                    }
                 ],
             )
         image = await run_in_threadpool(_read_image, body.image_b64)
@@ -666,6 +813,104 @@ class ChatSources(BaseModel):
     images: list[ImageChoice]
     llms: list[LlmChoice]
     """The LLMs the composer offers (UI-1.1): pulled allow-list models of role llm."""
+
+
+class TranslateLanguage(BaseModel):
+    code: str
+    """The code a request names: ISO 639-1 where there is one, else NLLB's."""
+    name: str
+    nllb: str
+    script: str
+    """NLLB's script tag (``Latn``, ``Deva``, ``Hans`` …)."""
+    rtl: bool
+    measured: bool
+    """OC-24: en, hi and kn have test sets here; the rest are offered, not measured."""
+
+
+class FastDirection(BaseModel):
+    source: str
+    target: str
+    model: str
+    score: str
+    """The model card's Tatoeba BLEU, or this app's measurement (the menu's tooltip)."""
+
+
+class TranslateLanguages(BaseModel):
+    """Every language *Translate* offers (ADR-0028 Addendum B; SCREENS.md v10)."""
+
+    languages: list[TranslateLanguage]
+    """*Better*'s: NLLB-200's 202, A to Z by name."""
+    fast: list[FastDirection]
+    """*Fast*'s ten directions, each language with English."""
+    script_defaults: dict[str, str]
+    """A shared script's language when detection cannot tell (rule B3)."""
+    script_names: dict[str, str]
+
+
+class TranslateAdapterView(BaseModel):
+    version_id: str
+    name: str | None
+    """The lineage's name, e.g. "MarianMT en→hi · LoRA · iitb50k"."""
+    val_loss: float | None
+    trained_at: str | None
+    weights_bytes: int | None = None
+
+
+class TranslateAdapters(BaseModel):
+    items: list[TranslateAdapterView]
+
+
+@router.get("/translate/adapters", response_model=TranslateAdapters)
+def translate_adapters(
+    source: Annotated[str, Query(min_length=2, max_length=8)],
+    target: Annotated[str, Query(min_length=2, max_length=8)],
+) -> Json:
+    """*Fast*'s adapters for ``source`` → ``target``, newest first: SCR-12's *Adapter* menu
+    (TRANS-1.2, ADR-0028 rule 6). Empty for a direction *Fast* lacks."""
+    from stratal.translate.adapters import adapters_for
+
+    with Session(get_engine()) as session:
+        found = adapters_for(session, get_settings().data_dir, source, target)
+    return {
+        "items": [
+            {
+                "version_id": a.version_id,
+                "name": a.lineage,
+                "val_loss": a.val_loss,
+                "trained_at": a.trained_at,
+                "weights_bytes": a.weights_bytes,
+            }
+            for a in found
+        ]
+    }
+
+
+@router.get("/translate/languages", response_model=TranslateLanguages)
+def translate_languages() -> Json:
+    """The languages of *Translate*'s two engines, for SCR-12's menus (TRANS-1.1, UI-1.1;
+    ADR-0028 Addendum B). Fixed by the code and the allow-list: no model is loaded."""
+    from stratal.translate import languages as table
+    from stratal.translate.pairs import DIRECTIONS
+
+    return {
+        "languages": [
+            {
+                "code": lang.code,
+                "name": lang.name,
+                "nllb": lang.nllb,
+                "script": lang.script,
+                "rtl": lang.script in table.RTL_SCRIPTS,
+                "measured": lang.code in table.MEASURED,
+            }
+            for lang in sorted(table.LANGUAGES, key=lambda lang: lang.name)
+        ],
+        "fast": [
+            {"source": d.source, "target": d.target, "model": d.model, "score": d.score}
+            for d in DIRECTIONS.values()
+        ],
+        "script_defaults": table.DEFAULTS,
+        "script_names": table.SCRIPT_NAMES,
+    }
 
 
 IMAGE_STAGES = ("label", "filter", "refine", "split")

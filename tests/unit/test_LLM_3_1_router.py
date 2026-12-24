@@ -214,9 +214,14 @@ def test_MON_3_1_a_routed_request_says_where_it_went() -> None:
 # ------------------------------------------------------------------ fallbacks (K7)
 
 
-@pytest.mark.parametrize(("route", "phase"), [("translator", "phase 5")])
+@pytest.mark.parametrize(
+    ("route", "phase"),
+    [("translator", "Translation is not available here")],
+)
 def test_LLM_3_2_a_route_not_built_names_its_phase(route: str, phase: str) -> None:
-    """Since M14 only ``translator`` is unavailable: ``image_gen`` hands off (ADR-0026 r29)."""
+    """A service started without a route's handler answers ``route_unavailable``: since M15
+    ``translator`` has one in the real service (ADR-0025 Addendum A rule 7); this ``Setup``
+    has none."""
     setup = Setup()
     with pytest.raises(StratalError, match=phase) as caught:
         setup.ask(route)
@@ -396,7 +401,7 @@ def test_IMG_1_1_auto_hands_image_requests_to_generate() -> None:
     pytest.importorskip("torch")
     from stratal.inference.__main__ import auto_handlers
 
-    handlers = auto_handlers(None, None, None, None, None)  # type: ignore[arg-type]
+    handlers = auto_handlers(None, None, None, None, None, None)  # type: ignore[arg-type]
     request = AutoRequest(question="a lighthouse at dusk", messages=[])
     events = list(handlers.routes["image_gen"](request))
     assert events == [{"event": "handoff", "to": "generate", "prompt": "a lighthouse at dusk"}]

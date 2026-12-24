@@ -155,7 +155,7 @@ function Downloaded({ removing, onRemove }: { removing: { name: string; job: str
                   {p.uses.replace(/\s*\([^)]*\)$/, "")}
                   {p.adapters.length ? <UsedBy adapters={p.adapters} /> : null}
                 </td>
-                <td className="id" title={p.revision}>{p.revision.slice(0, 7)} <span className="k-why">· {p.licence}</span></td>
+                <td className="id" title={p.revision}>{p.revision.slice(0, 7)} {p.licence.includes("-NC-") ? <span className="m15-lic" title="non-commercial use">{p.licence.replace(/^CC-BY-NC-/, "CC BY-NC ")} · non-commercial use</span> : <span className="k-why">· {p.licence}</span>}</td>
                 <td className="r2">{present ? bytes(p.disk_bytes) : DASH}</td>
                 <td>{p.pulled_at ? new Date(p.pulled_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : DASH}</td>
                 <td>

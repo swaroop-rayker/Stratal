@@ -193,3 +193,91 @@ a.gen-dl { text-decoration: none; }
   .scr12 .ch-mode .btn:not([aria-pressed="true"]) .lbl { display: none; }
   .scr12 .gen-img .meta .lbl { display: none; }
 }
+
+/* ============================================================================ v9 (M15): Translate,
+   Caption and Auto translating (mockup SCR-12translate_v1, G2 2026-12-11; tokens only) */
+.scr12 .tr-hi, .scr12 .tr-kn, .scr12 .tr-script, .tr-menu .tr-hi, .tr-menu .tr-kn { font-family: var(--font-script); font-size: var(--fs-14); line-height: 1.7; }
+.scr12 .ch-box.tr-hi, .scr12 .ch-box.tr-kn { line-height: 1.7; }
+.scr12 .tr-q .tr-s, .scr12 .tr-out .tr-s { border-radius: var(--r-xs); padding: 0 1px; }
+.scr12 .tr-s:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.scr12 .tr-s.is-linked { background: var(--accent-soft); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 4px; }
+.scr12 .tr-out { margin: 0; }
+.scr12 .tr-acts { display: flex; gap: var(--sp-1); align-items: center; }
+.scr12 .tr-ctl { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); flex-wrap: wrap; }
+.scr12 .tr-ctl .lab { color: var(--text-muted); }
+.scr12 .tr-ctl .tr-eng-lab { margin-left: var(--sp-2); }
+.scr12 .tr-sel { height: var(--h-sm); display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text-primary); font: var(--fs-12) var(--font-ui); white-space: nowrap; cursor: pointer; }
+.scr12 .tr-sel:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.scr12 .tr-sel em { font-style: normal; color: var(--text-muted); }
+.scr12 .tr-sel svg.i { width: 12px; height: 12px; color: var(--text-secondary); }
+.scr12 .tr-eng .btn { height: var(--h-sm); font-size: var(--fs-12); padding: 0 var(--sp-2); }
+.scr12 .tr-eng .btn em { font-style: normal; }
+.scr12 .tr-count { margin-left: auto; font: var(--fs-11) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.scr12 .tr-count.over { color: var(--warning); font-weight: var(--fw-medium); }
+[data-theme="light"] .scr12 .tr-count.over { color: color-mix(in srgb, var(--warning) 85%, var(--text-primary)); }
+.scr12 .tr-line { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--info-soft); border: var(--bw) solid color-mix(in srgb, var(--info) 40%, transparent); }
+.scr12 .tr-line > svg.i { color: var(--info); }
+.scr12 .tr-chips { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.scr12 .tr-prog { display: flex; flex-direction: column; gap: var(--sp-2); }
+.scr12 .tr-prog .line { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); }
+.scr12 .tr-prog .line .pulse { color: var(--state-running); }
+.scr12 .tr-prog .line b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.scr12 .tr-prog .line .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.scr12 .tr-prog .progress { width: 240px; }
+.scr12 .tr-prog .sub { margin: 0; }
+.scr12 .tr-pend { color: var(--text-muted); }
+.scr12 .tr-eng .btn[aria-pressed="true"] .tr-pend { color: var(--text-secondary); }
+.scr12 .tr-drop { flex: 1; min-height: 56px; border: var(--bw) dashed var(--border-strong); border-radius: var(--r-md); background: var(--surface-sunken); display: flex; align-items: center; justify-content: center; gap: var(--sp-2); color: var(--text-secondary); font-size: var(--fs-12); }
+.scr12 .tr-drop.is-over { border-color: var(--accent); background: var(--accent-soft); }
+.scr12 .tr-drop.has { justify-content: flex-start; padding: var(--sp-1) var(--sp-2); border-style: solid; }
+.scr12 .tr-drop .tr-att { width: 40px; height: 40px; object-fit: cover; border-radius: var(--r-xs); border: var(--bw) solid var(--border); }
+.scr12 .tr-drop .tr-bad { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--danger); }
+.scr12 .tr-drop .ch-link { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+.scr12 .tr-cap { display: flex; gap: var(--sp-3); align-items: flex-start; }
+.scr12 .tr-cap .au-thumb { width: 168px; height: auto; margin: 0; }
+.scr12 .tr-cap p { margin: 0; }
+.tr-menu { min-width: 220px; }
+.tr-menu .hd { display: flex; align-items: center; height: 24px; padding: 0 var(--sp-2); font-size: var(--fs-11); color: var(--text-muted); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; }
+.tr-menu .menu-item em { font-style: normal; font-size: var(--fs-11); color: var(--text-muted); margin-left: auto; padding-left: var(--sp-3); }
+.tr-menu .sep { height: 1px; background: var(--border); margin: var(--sp-1) 0; }
+.scr12 .tr-lic { font-family: var(--font-ui); color: var(--text-secondary); border: var(--bw) solid var(--border); border-radius: var(--r-xs); padding: 0 4px; }
+.scr12 .ch-mode-menu { display: none; }
+/* At 1,024 px (frame D): the seven modes are one menu, and Better drops its "~10 s" hint. */
+@media (max-width: 1180px) {
+  .scr12 .ch-mode { display: none; }
+  .scr12 .ch-mode-menu { display: inline-flex; }
+  .scr12 .tr-eng .tr-pend { display: none; }
+}
+
+/* Translate a sample (SCREENS.md v9 §3f; SCR-12translate_v1 region 17): the dataset's own
+   translation under the answer, and the line under the box while a sample is in it. */
+.scr12 .tr-ref { margin: var(--sp-2) 0 0; font-size: var(--fs-12); color: var(--text-secondary); border-top: var(--bw) dashed var(--border); padding-top: var(--sp-2); }
+.scr12 .tr-ref.tr-hi, .scr12 .tr-ref.tr-kn { font-size: var(--fs-13); line-height: 1.6; }
+.scr12 .tr-ref b { color: var(--text-muted); font: var(--fw-semibold) var(--fs-11) var(--font-ui); letter-spacing: .04em; text-transform: uppercase; margin-right: var(--sp-2); }
+.scr12 .tr-sample { display: flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-12); }
+.scr12 .tr-sample.err { color: var(--danger); }
+
+/* v10, every language (SCREENS.md v10; SCR-12translate_v2, G2 approved 2026-12-12): the From and
+   To comboboxes, the warning line for a direction Fast lacks, right-to-left text, the footer's
+   "not measured here". Tokens only. */
+.scr12 .tr-combo-root { position: relative; display: inline-flex; }
+.scr12 .tr-combo { position: absolute; bottom: calc(100% + var(--sp-1)); left: 0; z-index: var(--z-drawer); width: 300px; padding: var(--sp-1); background: var(--surface-raised); border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow-2); display: flex; flex-direction: column; }
+.scr12 .tr-combo .srch { height: var(--h-sm); display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-1); padding: 0 var(--sp-2); border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-sunken); }
+.scr12 .tr-combo .srch:focus-within { border-color: var(--focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 25%, transparent); }
+.scr12 .tr-combo .srch svg.i { width: 12px; height: 12px; color: var(--text-muted); }
+.scr12 .tr-combo .srch input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text-primary); font: var(--fs-12) var(--font-ui); }
+.scr12 .tr-combo .tr-list { max-height: calc(28px * 11); overflow-y: auto; outline: 0; }
+.scr12 .tr-combo .tr-list:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); border-radius: var(--r-sm); }
+.scr12 .tr-combo .opt { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 var(--sp-2); border-radius: var(--r-sm); color: var(--text-primary); font-size: var(--fs-12); cursor: pointer; }
+.scr12 .tr-combo .opt.is-active { background: var(--accent-soft); }
+.scr12 .tr-combo .opt .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scr12 .tr-combo .opt mark { background: none; color: var(--text-primary); text-decoration: underline; text-underline-offset: 2px; font-weight: var(--fw-semibold); }
+.scr12 .tr-combo .opt svg.i { width: 12px; height: 12px; color: var(--accent); flex: none; }
+.scr12 .tr-combo .opt code { margin-left: auto; font: var(--fs-11) var(--font-mono); color: var(--text-muted); white-space: nowrap; }
+.scr12 .tr-combo .hd { display: flex; align-items: center; height: 24px; padding: 0 var(--sp-2); font-size: var(--fs-11); color: var(--text-muted); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; }
+.scr12 .tr-combo .none { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--sp-3) var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); }
+.scr12 .tr-combo .none b { color: var(--text-primary); font-weight: var(--fw-semibold); }
+.scr12 .tr-line.warn { background: var(--warning-soft); border-color: color-mix(in srgb, var(--warning) 45%, transparent); }
+.scr12 .tr-line.warn > svg.i { color: var(--warning); }
+.scr12 [dir="rtl"].tr-out, .scr12 .ch-q[dir="rtl"] { text-align: right; }
+.scr12 .ch-foot .unm { color: var(--text-muted); font-style: italic; }

@@ -1,6 +1,6 @@
 # ADR-0014 — Training jobs: checkpoints, pause and resume, device choice
 
-**Status:** Accepted by the owner on 2026-11-17, as proposed (M8). Addendum A (fine-tuning, RUN-1.10) accepted by the owner on 2026-11-20 ("Approve both"). Addendum B (QLoRA, LLM-5.1, M13b) accepted by the owner on 2026-12-03 ("Approve as proposed").
+**Status:** Accepted by the owner on 2026-11-17, as proposed (M8). Addendum C (QLoRA set up by the user) accepted 2026-12-23. Addendum A (fine-tuning, RUN-1.10) accepted by the owner on 2026-11-20 ("Approve both"). Addendum B (QLoRA, LLM-5.1, M13b) accepted by the owner on 2026-12-03 ("Approve as proposed").
 
 ## Context
 
@@ -321,3 +321,46 @@
   - The adapter `mv_a7d8c997ffb6` is 34.9 MB, its base `mv_417c84e28f49` the pulled model.
   - Much of the fall is the model learning dolly's short, direct answers; it says little about new knowledge.
 
+### As built (Addendum C, 2026-12-23)
+
+- `QloraConfig` gains Q1's fields; `QloraState.open` reads them, and builds a `GradScaler` with fp16 compute, which the loop uses and the checkpoint keeps (Q3). The continuation checks are ADR-0028 Addendum C's, in `train/adapter_parent.py`.
+- `POST /jobs/validate` now validates QLoRA too: the same refusals as `POST /jobs` (`check_qlora`), and `qlora`: trainable parameters, VRAM, rough steps and time.
+- **The estimate is S-12's worst case:** sequences packed to the budget. It gives 4,614 MiB at the defaults against S-12's 4,610. `job_0204`'s real batches peaked at 2,662 MiB (with the context), since dolly's pairs are shorter. The time assumes a mean of 140 tokens a pair and S-12's 0.39 s a step; `job_0204` took about 0.49 s a step. Both are refined after C9's measurements.
+- **C9 on the real base (2026-12-23), dolly15k, 15 updates each, then cancelled.** `job_0331` with `fp4` and `job_0332` with fp16 compute both loaded and trained with finite losses (2.22 and 1.77). Each peaked at about 2,570 MiB reserved, as `job_0204`'s defaults did. The estimate stays S-12's worst case (4,614 MiB): it is above the peak, not below it.
+- **Seen in C9, not fixed:** a cancelled QLoRA run logs that about 1.3 GB stays allocated after the unload. The cancel is raised inside the training loop, whose locals still hold the model while it propagates. The child process exits right after, which frees the card (ADR-0006), so later jobs are unaffected. It is probably older than Addendum C (a completed run unloads cleanly), but that is not proven.
+- Tested with the fakes on a tiny Qwen3 (`test_RUN_1_10_AC4_a_qlora_adapter_continues_and_settings_run`): continuing keeps the quantisation (a request for `fp4` is `422` at `quant_type`), the continued run starts at its parent's held-out loss, and two targets train the parameters their shapes give. `fp4`, `fp16` compute and the real 4-bit load are measured on the real base in C9, since the fakes load the base unquantised.
+
+## Addendum C — QLoRA set up by the user (LLM-5.1, RUN-1.10.AC4), proposed 2026-12-23
+
+**Status:** Accepted by the owner on 2026-12-23 ("Approved, you write"): the agent writes every change, the QLoRA loading and its VRAM estimate (owner units, ADR-0014 rule 15) included. It applies the shared rules C1–C9 of [ADR-0028 Addendum C](ADR-0028-translation-and-seq2seq.md) to QLoRA of the LLM. QLoRA is reached from *Fine-tune (LoRA, QLoRA)* on SCR-09, by choosing Qwen3-1.7B or one of its adapters.
+
+### Decision
+
+Q1. **New fields in `QloraConfig`.** Defaults are today's fixed behaviour (rule 7), so a run with defaults is unchanged:
+
+   | Field | Default | Allowed | Today |
+   |---|---|---|---|
+   | `quant_type` | `nf4` | `nf4`, `fp4` | NF4, fixed |
+   | `double_quant` | true | true, false | on, fixed |
+   | `compute_dtype` | `bf16` | `bf16`, `fp16` | bf16, fixed |
+   | `target_modules` | all seven | any non-empty subset of `q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj` | all seven, fixed |
+   | `weight_decay` | 0 | 0–0.1 | 0, fixed |
+   | `init_from` | none | a QLoRA adapter of the same base (ADR-0028 C3) | |
+
+   - `rank`, `alpha`, `dropout`, `max_tokens`, `token_budget`, `accumulate`, `epochs`, `learning_rate`, `schedule`, `warmup_steps` and `seed` keep their ranges. `schedule` gains `linear`.
+   - `base` stays read-only while there is one `llm_base` model.
+
+Q2. **Rule 7's invariants stay fixed:** the embeddings and norms in bf16 and frozen, no `prepare_model_for_kbit_training`, gradient checkpointing on, `AdamW8bit`. They were measured (S-12), not chosen for taste.
+
+Q3. **`fp16` compute** needs a gradient scaler, as the image LoRA has (ADR-0026 rule 12). With `fp16`, the run adds one, and its state goes into the checkpoint.
+
+Q4. **Continuing a QLoRA adapter** (C3) loads the adapter onto the base quantised as the adapter was trained: its `quant_type`, `double_quant` and `compute_dtype` are locked to the parent's, so the weights it learnt against are the ones it sees.
+
+Q5. **LoRA on Qwen** (unquantised) is refused by the estimate (C4): the bf16 weights alone are 3.8 GB, about 7.0 GB at the defaults. Shown greyed on SCR-09 with that figure.
+
+Q6. **The estimate** (the owner's VRAM unit, rule 15) gains the quantisation (`fp4` and `nf4` the same size; no double quantisation adds about 0.08 GB on 1.7 B parameters) and the target modules. Measured in the build (C9) for `fp4` and for `fp16` compute.
+
+### Consequences
+
+- `QloraConfig` and the QLoRA state change; both are owner units by rule 15 (who writes them: ADR-0028 Addendum C, *Consequences*).
+- Existing runs and adapter `mv_a7d8c997ffb6` are unchanged; continuing it is the first test of C3 here.

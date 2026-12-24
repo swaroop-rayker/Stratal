@@ -113,7 +113,7 @@ describe("SCR-12 Generate", () => {
   test("test_IMG_1_1_generate_is_the_fifth_mode_with_its_controls", async () => {
     open(null);
     const modes = await screen.findByRole("group", { name: "Mode" });
-    expect(within(modes).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Auto", "LLM", "RAG", "Search images", "Generate"]);
+    expect(within(modes).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Auto", "LLM", "RAG", "Search images", "Generate", "Translate", "Caption"]);
     fireEvent.keyDown(window, { key: "5", altKey: true });
     expect(within(modes).getByRole("button", { name: "Generate" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("group", { name: "Images" })).toBeInTheDocument();

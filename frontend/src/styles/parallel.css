@@ -1,0 +1,92 @@
+/* Parallel text (M15, DATA-5.4; SCREENS.md v9 §3f): the Start pipeline drawer's ingest form
+   and preview, SCR-02's language pill, SCR-03's tiles, pairs and reasons, and SCR-12's
+   reference. From the approved hi-fi M15-sheets_v1 (the m15- classes), tokens only. */
+.m15-hi, .m15-kn { font-family: var(--font-script); font-size: var(--fs-14); line-height: 1.7; }
+.m15-lang { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--r-pill); border: var(--bw) solid var(--border-strong); font: var(--fw-medium) var(--fs-11) var(--font-mono); color: var(--text-primary); background: var(--surface-raised); white-space: nowrap; text-transform: none; letter-spacing: 0; vertical-align: middle; }
+.m15-lang.warn { border-color: var(--warning); color: var(--warning); }
+.m15-note { color: var(--text-muted); font-size: var(--fs-11); }
+
+/* SCR-03 tiles */
+.m15-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); }
+.m15-tile { background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: 2px; min-width: 0; text-align: left; color: inherit; font: inherit; }
+button.m15-tile { cursor: pointer; }
+button.m15-tile:hover { border-color: var(--border-strong); }
+button.m15-tile[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 2px 0 0 var(--accent); }
+.m15-tile .k { font-size: var(--fs-11); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); }
+.m15-tile .v { font: var(--fw-medium) var(--fs-16)/1.3 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.m15-tile .s { font: var(--fs-11) var(--font-mono); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m15-spark { display: flex; align-items: flex-end; gap: 2px; height: 28px; }
+.m15-spark i { flex: 1; background: var(--cat-1); border-radius: 1px 1px 0 0; min-height: 1px; }
+
+/* SCR-03 rows: pairs side by side (cells live in the rows table) */
+.scr03 td.m15-src, .scr03 td.m15-tgt { white-space: normal; overflow-wrap: anywhere; font-size: var(--fs-13); line-height: 1.5; vertical-align: top; }
+.scr03 td.m15-tgt.m15-hi, .scr03 td.m15-tgt.m15-kn, .scr03 td.m15-src.m15-hi, .scr03 td.m15-src.m15-kn { font-size: var(--fs-13); line-height: 1.6; }
+.scr03 td.m15-row { font: var(--fs-11) var(--font-mono); color: var(--text-muted); white-space: nowrap; vertical-align: top; }
+.scr03 .m15-clip { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* SCR-03 Reasons: one line per reason with examples */
+.m15-wrap { border: var(--bw) solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+.m15-rej { display: grid; grid-template-columns: 220px 90px 1fr auto; align-items: start; border-top: var(--bw) solid var(--border); }
+.m15-rej:first-child { border-top: 0; }
+.m15-rej > * { padding: var(--sp-2) var(--sp-3); }
+.m15-rej .why { font: var(--fw-medium) var(--fs-12) var(--font-mono); color: var(--text-primary); }
+.m15-rej .why small { display: block; font: var(--fs-11) var(--font-ui); color: var(--text-secondary); }
+.m15-rej .cnt { font: var(--fs-13) var(--font-mono); text-align: right; font-variant-numeric: tabular-nums; }
+.m15-rej .ex { font-size: var(--fs-12); color: var(--text-secondary); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.m15-rej .ex b { color: var(--text-primary); font-weight: var(--fw-regular); }
+.m15-rej .ex .m15-hi, .m15-rej .ex .m15-kn { font-size: var(--fs-12); line-height: 1.5; }
+.m15-bar { height: 6px; border-radius: var(--r-pill); background: var(--surface-sunken); overflow: hidden; margin-top: var(--sp-1); }
+.m15-bar i { display: block; height: 100%; background: var(--warning); }
+
+/* The Start pipeline drawer: the ingest form and the preview */
+.drawer .m15-frm { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3); border-top: var(--bw) solid var(--border); background: var(--surface-sunken); }
+.drawer .m15-frm .full { grid-column: 1 / -1; }
+.m15-sw { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-primary); }
+.m15-sw input { accent-color: var(--accent); }
+.m15-files { display: flex; flex-direction: column; gap: 2px; font: var(--fs-11) var(--font-mono); color: var(--text-secondary); }
+.m15-files b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.m15-fold { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.m15-fold .sum { font: var(--fs-11) var(--font-mono); color: var(--text-muted); }
+.m15-prevhead { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-1); }
+.m15-prevhead b { font-size: var(--fs-12); }
+.m15-prevhead .spacer { flex: 1; }
+.m15-prev { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--fs-12); }
+.m15-prev th { text-align: left; font-size: var(--fs-11); color: var(--text-secondary); font-weight: var(--fw-semibold); padding: 4px var(--sp-2); border-bottom: var(--bw) solid var(--border); }
+.m15-prev td { padding: 4px var(--sp-2); border-bottom: var(--bw) solid var(--border); vertical-align: top; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m15-prev tr:last-child td { border-bottom: 0; }
+.m15-prev .m15-hi, .m15-prev .m15-kn { font-size: var(--fs-12); line-height: 1.5; }
+.m15-warn { display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--warning-soft); border: var(--bw) solid color-mix(in srgb, var(--warning) 50%, transparent); font-size: var(--fs-12); }
+.m15-warn svg.i { color: var(--warning); margin-top: 2px; flex: none; }
+
+/* The row drawer: both sides in full */
+.m15-sides { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-2) var(--sp-3); align-items: start; }
+.m15-sides .lbl { font-size: var(--fs-11); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); padding-top: 3px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.m15-sides .val { font-size: var(--fs-14); line-height: 1.6; overflow-wrap: anywhere; }
+.m15-sides .len { grid-column: 2; font: var(--fs-11) var(--font-mono); color: var(--text-muted); margin-top: calc(-1 * var(--sp-1)); }
+
+/* SCR-11's translation report (M15-sheets_v1 frame G): the systems, the verdict, examples. */
+.m15-sys { width: 100%; border-collapse: collapse; font-size: var(--fs-12); }
+.m15-sys th { text-align: left; font-size: var(--fs-11); letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); padding: 4px var(--sp-2); border-bottom: var(--bw) solid var(--border); }
+.m15-sys td { padding: 6px var(--sp-2); border-bottom: var(--bw) solid var(--border); }
+.m15-sys td.r { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.m15-sys td.r b { color: var(--text-primary); font-weight: var(--fw-medium); }
+.m15-sys .vbase { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: var(--r-pill); font: var(--fw-medium) var(--fs-11)/1 var(--font-ui); color: var(--text-secondary); border: var(--bw) solid var(--border-strong); }
+.m15-say { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-11); padding: 0 6px; border-radius: var(--r-pill); border: var(--bw) solid var(--border); color: var(--text-primary); white-space: nowrap; }
+.m15-say svg.i { width: 11px; height: 11px; }
+.m15-say.ok { border-color: var(--success); } .m15-say.ok svg.i { color: var(--success); }
+.m15-say.no { border-color: var(--warning); } .m15-say.no svg.i { color: var(--warning); }
+[data-theme="light"] .m15-say.no svg.i { color: color-mix(in srgb, var(--warning) 85%, var(--text-primary)); }
+.m15-ex { display: flex; flex-direction: column; border: var(--bw) solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.m15-ex > div { display: grid; grid-template-columns: 74px 1fr; gap: var(--sp-2); padding: 4px var(--sp-3); border-top: var(--bw) solid var(--border); align-items: baseline; font-size: var(--fs-12); }
+.m15-ex > div:first-child { border-top: 0; background: var(--surface-raised); }
+.m15-ex .who { font-size: var(--fs-11); color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; }
+.m15-ex .m15-hi, .m15-ex .m15-kn { font-size: var(--fs-13); line-height: 1.6; }
+.m15-ex u { text-decoration-thickness: 2px; text-decoration-color: var(--accent); text-underline-offset: 4px; }
+.m15-more { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.m15-lic { font-family: var(--font-ui); color: var(--text-secondary); border: var(--bw) solid var(--border-strong); border-radius: var(--r-xs); padding: 0 4px; font-size: var(--fs-11); white-space: nowrap; }
+.m15-h4 { margin: 0; font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-primary); }
+.m15-add { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-12); }
+.m15-add legend { padding: 0; margin-bottom: var(--sp-2); color: var(--text-secondary); }
+.m15-add label { display: flex; align-items: center; gap: var(--sp-2); }
+/* M15 K12: text-muted on the selected row is 4.45:1 in dark, as on SCR-02 (its G3). */
+.scr03 tr[aria-selected=true] td.m15-row { color: var(--text-secondary); }

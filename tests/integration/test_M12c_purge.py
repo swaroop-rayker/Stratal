@@ -850,6 +850,28 @@ def test_IMG_1_1_generated_images_go_all_or_before_a_date_and_a_running_one_stay
     assert world.count(Generation) == 1, "only the running one is kept"
 
 
+def test_REG_1_3_a_marian_base_is_not_removed_while_a_translation_adapter_holds_weights(
+    world: World, tmp_path: Path
+) -> None:
+    """TRANS-1.2, ADR-0028 rule 21: opus-mt-en-hi as SD 1.5 (REG-2.8)."""
+    folder = _pulled(world, "opus-mt-en-hi")
+    split = _split(world, tmp_path, "marian-base")
+    lineage = world.lineage("ml_marian00000", "marian-base")
+    version = world.model("mv_adapter0002", lineage, on=split)
+    base = get_model("opus-mt-en-hi")
+    with Session(world.engine) as session, session.begin():
+        row = session.get(ModelVersion, version)
+        assert row is not None
+        row.weights_kind = "adapter"
+        row.base_model = f"{base.name}@{base.revision}"
+    view = world.plan(pretrained=["opus-mt-en-hi"]).view()
+    assert view["pretrained"] == [] and view["blocked"][0]["by"] == [version]
+    world.purge(model_versions=[version])
+    names = [p["name"] for p in world.plan(pretrained=["opus-mt-en-hi"]).view()["pretrained"]]
+    assert names == ["opus-mt-en-hi"]
+    assert folder.exists()
+
+
 def test_REG_1_3_sd_1_5_is_not_removed_while_an_adapter_holds_weights(
     world: World, tmp_path: Path
 ) -> None:

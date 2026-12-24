@@ -87,7 +87,7 @@ function TableCells({ row, split, dups, details }: { row: Row; split: boolean; d
   );
 }
 
-export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labelled, refined = false, view, selected, onSelect, onOpen, corpus = null, tabular = false, documents = [], drawerOpen = false }: {
+export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labelled, refined = false, view, selected, onSelect, onOpen, corpus = null, tabular = false, documents = [], drawerOpen = false, languages = null }: {
   versionId: string;
   filters: RowFilters;
   setFilter: (patch: Partial<Record<"status" | "reason" | "split" | "q" | "view" | "document" | "text", string | null>>) => void;
@@ -108,6 +108,8 @@ export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labe
   documents?: string[];
   /** The chunk drawer is open: the Document column is dropped to make room. */
   drawerOpen?: boolean;
+  /** Parallel text's language pair (M15): pills on the Source and Target headers. */
+  languages?: { source: string; target: string } | null;
 }) {
   const rows = useRows(versionId, filters);
   const items = useMemo(() => rows.data?.pages.flatMap((p) => p.items) ?? [], [rows.data]);
@@ -163,8 +165,10 @@ export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labe
   const withDocument = !drawerOpen;
   // A table's Duplicate-of column only when this page holds a duplicate row.
   const dups = tabular && items.some((r) => r.dup_of);
-  const columns = corpus
-    ? corpusColumns(corpus, withDocument).map((c) => c.name)
+  const parallel = corpus === "parallel";
+  const heads = corpus ? corpusColumns(corpus, withDocument, languages) : null;
+  const columns = heads
+    ? heads.map((c) => c.name)
     : tabular
       ? ["Row key", "Status", "Reason", "Size", ...(split ? ["Split"] : []), ...(dups ? ["Duplicate of"] : [])]
       : labelled
@@ -245,7 +249,15 @@ export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labe
             </Menu.Content>
           </Menu.Portal>
         </Menu.Root>
-        {split ? (
+        {split && parallel ? (
+          <span className="group-btns" role="group" aria-label="Split">
+            {[null, ...splits].map((s) => (
+              <button key={s ?? "all"} type="button" className="btn sm" aria-pressed={(filters.split ?? null) === s} onClick={() => { setFilter({ split: s }); }}>
+                {s === null ? "All" : s === "val" ? "validation" : s}
+              </button>
+            ))}
+          </span>
+        ) : split ? (
           <Menu.Root>
             <Menu.Trigger asChild>
               <Button size="sm" aria-pressed={filters.split !== undefined}>
@@ -271,15 +283,15 @@ export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labe
           <input
             ref={search}
             className="input"
-            placeholder="Row key"
-            aria-label="Filter by row key"
-            defaultValue={filters.q ?? ""}
+            placeholder={parallel ? "Find in either language…" : "Row key"}
+            aria-label={parallel ? "Find text in either language" : "Filter by row key"}
+            defaultValue={(parallel ? filters.text : filters.q) ?? ""}
             onKeyDown={(e) => {
-              if (e.key === "Enter") setFilter({ q: e.currentTarget.value.trim() || null });
+              if (e.key === "Enter") setFilter({ [parallel ? "text" : "q"]: e.currentTarget.value.trim() || null });
               if (e.key === "Escape") e.currentTarget.blur();
             }}
             onBlur={(e) => {
-              setFilter({ q: e.currentTarget.value.trim() || null });
+              setFilter({ [parallel ? "text" : "q"]: e.currentTarget.value.trim() || null });
             }}
           />
           <Kbd>/</Kbd>
@@ -352,8 +364,9 @@ export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labe
             <thead>
               <tr>
                 {columns.map((c, i) => (
-                  <th key={`${c}-${String(i)}`} className={right.has(c) ? "r" : undefined}>
+                  <th key={`${c}-${String(i)}`} className={right.has(c) ? "r" : undefined} style={heads?.[i]?.width ? { width: heads[i].width } : undefined}>
                     {c || <span className="sr-only">Image</span>}
+                    {heads?.[i]?.lang ? <> <span className="m15-lang">{heads[i].lang}</span></> : null}
                   </th>
                 ))}
               </tr>
@@ -372,7 +385,7 @@ export function RowsPanel({ versionId, filters, setFilter, reasons, splits, labe
                     onClick={() => { onSelect(v.index); onOpen(v.index, items); }}
                   >
                     {corpus ? (
-                      <CorpusCells kind={corpus} row={row} withDocument={withDocument} />
+                      <CorpusCells kind={corpus} row={row} withDocument={withDocument} languages={languages} />
                     ) : tabular ? (
                       <>
                         <td className="id">{row.row_key}</td>

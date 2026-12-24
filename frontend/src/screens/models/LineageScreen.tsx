@@ -117,6 +117,8 @@ export function LineageScreen() {
   const all = data.versions;
   const imageLora = all.some((v) => v.weights_kind === "adapter" && (v.base_model ?? "").startsWith("sd-1.5@"));
   const baseModel = all.find((v) => v.weights_kind === "pulled")?.base_model ?? all.find((v) => v.base_model)?.base_model ?? null;
+  const translation = data.task === "translation";
+  const translationLora = translation && all.some((v) => v.weights_kind === "adapter");
   const rank = imageLora ? latestRank : null;
   const shown = filterVersions(all, state, weights);
   const count = (s: VersionState | null) => (s === null ? all.length : all.filter((v) => v.state === s).length);
@@ -148,6 +150,12 @@ export function LineageScreen() {
         {imageLora ? (
           <span className="sub">
             LoRA{rank ? ` rank ${String(rank)}` : ""} on <span className="mono">{(baseModel ?? "sd-1.5").replace(/@(.{7}).*/, "@$1")}</span>
+          </span>
+        ) : translation ? (
+          <span className="sub">
+            translation · {translationLora
+              ? <>LoRA on <span className="mono">{(baseModel ?? "").replace(/@(.{7}).*/, "@$1")}</span></>
+              : <>from scratch · <span className="mono">{(data.parameters / 1e6).toFixed(1)} M</span> parameters</>}
           </span>
         ) : <span className="sub">
           {data.task} · input <span className="mono">{data.input_shape.join("×")}</span> → {data.task === "regression" ? "1 value" : `${String(data.classes.length)} classes`} ·{" "}
@@ -240,8 +248,8 @@ export function LineageScreen() {
                   <th className="k-c"><span className="sr-only">Select</span></th>
                   <th>Version</th>
                   <th>State</th>
-                  <th>{imageLora ? "Delta weights" : "Weights"}</th>
-                  <th className="r">{imageLora ? "val loss" : "val acc"}</th>
+                  <th>{imageLora || translationLora ? "Delta weights" : "Weights"}</th>
+                  <th className="r">{imageLora || translation ? "val loss" : "val acc"}</th>
                   <th className="c-created">Created</th>
                   <th><span className="sr-only">Pinned</span></th>
                 </tr>
@@ -313,6 +321,15 @@ export function LineageScreen() {
               <div style={{ fontSize: "var(--fs-12)", color: "var(--text-secondary)" }}>Opens Chat in <i>Generate</i> with this LoRA chosen.</div>
               {tryVersion ? (
                 <Link className="btn primary sm" to={`/chat?lora=${tryVersion}`} style={{ alignSelf: "flex-start" }}><Icon name="wand" />Generate with this LoRA</Link>
+              ) : <span className="note2">No version with weights yet.</span>}
+            </section>
+          ) : translation ? (
+            <section className="card" aria-label="Translate">
+              <h2>Translate</h2>
+              {!translationLora ? (
+                <span className="note2">A model from scratch is for comparing with MarianMT: open a version for its report. It is not offered in chat.</span>
+              ) : tryVersion ? (
+                <Link className="btn primary sm" to={`/chat?adapter=${tryVersion}`} style={{ alignSelf: "flex-start" }}><Icon name="translate" />Translate with this adapter</Link>
               ) : <span className="note2">No version with weights yet.</span>}
             </section>
           ) : <TryIt key={tryVersion ?? "none"} versionId={tryVersion} datasetVersion={tryDataset} />}

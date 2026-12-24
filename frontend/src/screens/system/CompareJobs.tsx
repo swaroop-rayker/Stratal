@@ -1,12 +1,16 @@
 // SCR-13 Compare two jobs (approved hi-fi, frame C; MON-4.4, K7): two pickers, aligned by
 // time spent running or by epoch, small multiples A solid and B dashed in each lane's
 // resource colour, and a table of means and peaks with no "better" mark.
-import type { CSSProperties } from "react";
+import { lazy, type CSSProperties } from "react";
 
 import { useJobOverlay, useRecentJobs, type OverlaySide } from "../../api/monitor";
+import { ChartSlot } from "../../components/ChartSlot";
 import { EmptyState, ErrorState } from "../../components/states";
 import { Button, Icon, Skeleton } from "../../components/ui";
-import { LanesChart, type Lane } from "./Lanes";
+import { lanesHeight } from "./laneLayout";
+import type { Lane } from "./Lanes";
+
+const LanesChart = lazy(() => import("./Lanes").then((m) => ({ default: m.LanesChart })));
 
 const MB = 1024;
 const TRAINING = new Set(["train", "hpo_trial"]);
@@ -121,14 +125,16 @@ export function CompareJobs({ a, b, align, onChange }: {
                     ))}
                   </div>
                   <div role="img" aria-label={`${data.a.job_id} solid and ${data.b.job_id} dashed, ${data.align === "epoch" ? "by epoch" : "by seconds running"}`}>
-                    <LanesChart
-                      lanes={lanes}
-                      x="value"
-                      min={0}
-                      max={data.align === "epoch" ? (data.common_epochs ?? xMax) : xMax}
-                      xLabel={(v) => (data.align === "epoch" ? (v === 0 ? "epoch 0" : v.toFixed(0)) : `${v.toFixed(0)} s`)}
-                      tipTitle={(v) => (data.align === "epoch" ? `epoch ${v.toFixed(2)}` : `${v.toFixed(0)} s running`)}
-                    />
+                    <ChartSlot height={lanesHeight(lanes.length)}>
+                      <LanesChart
+                        lanes={lanes}
+                        x="value"
+                        min={0}
+                        max={data.align === "epoch" ? (data.common_epochs ?? xMax) : xMax}
+                        xLabel={(v) => (data.align === "epoch" ? (v === 0 ? "epoch 0" : v.toFixed(0)) : `${v.toFixed(0)} s`)}
+                        tipTitle={(v) => (data.align === "epoch" ? `epoch ${v.toFixed(2)}` : `${v.toFixed(0)} s running`)}
+                      />
+                    </ChartSlot>
                   </div>
                 </div>
               );

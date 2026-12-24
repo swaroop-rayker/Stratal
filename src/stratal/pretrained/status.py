@@ -21,8 +21,15 @@ USES: dict[Role, str] = {
     "embedding": "Builds RAG indexes and embeds chat questions (LLM-2.1)",
     "llm_base": "The base QLoRA fine-tunes in 4-bit; adapters are stored on it (LLM-5.1)",
     "image_gen": "Generates images, and the base image LoRAs train on (IMG-1.1, IMG-1.2)",
+    "translator": "Fast in chat, and the base translation fine-tunes start from (TRANS-1.1, "
+    "TRANS-1.2)",
 }
 """What each role is used for, in Stratal's words."""
+USES_BY_NAME: dict[str, str] = {
+    "nllb-200-distilled-600m": "Better in chat, a GPU job; not fine-tuned (TRANS-1.1, ADR-0028 "
+    "Addendum A7)",
+}
+"""A model whose use differs from its role's (NLLB: a translator that is not a fine-tune base)."""
 
 STOPS: dict[Role, str] = {
     "captioner": "label stages that caption with it",
@@ -31,6 +38,7 @@ STOPS: dict[Role, str] = {
     "embedding": "building RAG indexes, and RAG questions in chat",
     "llm_base": "QLoRA fine-tuning of the LLM (LLM-5.1)",
     "image_gen": "image generation, and training image LoRAs (IMG-1.1, IMG-1.2)",
+    "translator": "translation in chat (TRANS-1.1)",
 }
 """What stops working while a model's files are gone."""
 
@@ -41,6 +49,7 @@ ROLE_STAGES: dict[Role, tuple[str, ...]] = {
     "embedding": ("chunk", "index"),
     "llm_base": ("qlora",),  # ADR-0014 Addendum B rule 5
     "image_gen": ("generate", "encode", "lora", "img_compare"),  # ADR-0026; ADR-0015 B rule 4
+    "translator": ("translate",),  # NLLB's job (ADR-0028 Addendum A); M15 adds training
 }
 """Pipeline stages that load a model of each role: an active job with one of them uses it."""
 
@@ -73,7 +82,7 @@ class PulledState:
             "name": model.name,
             "display": model.display,
             "role": model.role,
-            "uses": USES[model.role],
+            "uses": USES_BY_NAME.get(model.name, USES[model.role]),
             "stops": STOPS[model.role],
             "repo_id": model.repo_id,
             "revision": model.revision,

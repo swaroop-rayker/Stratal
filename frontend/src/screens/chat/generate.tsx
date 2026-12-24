@@ -3,9 +3,9 @@
 // is made, the images with their seeds and actions, the viewer, and the Search/Generate offer.
 import { useEffect, useRef, useState } from "react";
 
-import type { AnswerDetails, ChatMode, GenerateSettings, GeneratedImage, SdLora } from "../../api/chat";
+import type { AnswerDetails, ChatMode, Engine, GenerateSettings, GeneratedImage, SdLora } from "../../api/chat";
 import { Modal } from "../../components/Modal";
-import { Button, Icon } from "../../components/ui";
+import { Button, Icon, type IconName } from "../../components/ui";
 
 export const MAX_IMAGES = 4;
 export const SIZE = 512;
@@ -341,15 +341,31 @@ function Viewer({ images, at, prompt, onMove }: {
 }
 
 /** Rule 30's offer under the footer: the same message in the other mode. */
-export function AlternativeOffer({ alternative, onPick }: { alternative: AnswerDetails["alternative"]; onPick: (mode: ChatMode) => void }) {
+const OFFERS: Partial<Record<ChatMode, { icon: IconName; line: string; button: string }>> = {
+  images: { icon: "search", line: "Meant photos from your data?", button: "Search instead" },
+  generate: { icon: "wand", line: "Meant a new picture?", button: "Generate instead" },
+  llm: { icon: "chat", line: "Meant a question about this sentence?", button: "Ask the LLM instead" },
+  translate: { icon: "translate", line: "Meant to translate it?", button: "Translate instead" },
+};
+
+/** The runner-up's offer (ADR-0026 rule 30, ADR-0025 Addendum A rule 5), or Better offered for
+ * Hindi↔Kannada asked of Fast (ADR-0028 Addendum A1). */
+export function AlternativeOffer({ alternative, onPick }: {
+  alternative: AnswerDetails["alternative"];
+  onPick: (mode: ChatMode, engine?: Engine) => void;
+}) {
   if (!alternative) return null;
-  const search = alternative.mode === "images";
+  const offer =
+    alternative.engine === "better"
+      ? { icon: "translate" as IconName, line: "Fast translates to and from English only.", button: "Use Better (NLLB)" }
+      : OFFERS[alternative.mode];
+  if (!offer) return null;
   return (
     <div className="gen-alt">
-      <Icon name={search ? "search" : "wand"} />
-      <span>{search ? "Meant photos from your data?" : "Meant a new picture?"}</span>
-      <Button size="sm" onClick={() => { onPick(alternative.mode); }}>
-        {search ? "Search instead" : "Generate instead"}
+      <Icon name={offer.icon} />
+      <span>{offer.line}</span>
+      <Button size="sm" onClick={() => { onPick(alternative.mode, alternative.engine); }}>
+        {offer.button}
       </Button>
     </div>
   );

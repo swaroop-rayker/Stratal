@@ -23,6 +23,13 @@ from stratal.train.config import LoraConfig
 PARAMS_PER_RANK = 199_296
 """Trainable parameters per unit of rank: LoRA A and B on the UNet's attention projections
 (to_q, to_k, to_v, to_out.0). Measured on job_0235: 1,594,368 at rank 8."""
+PARAMS_PER_RANK_BY_GROUP: dict[str, int] = {
+    "attention": PARAMS_PER_RANK,
+    "feed_forward": 174_720,
+    "resnet_convs": 489_600,
+}
+"""ADR-0026 Addendum A1: per unit of rank, counted by PEFT on SD 1.5's own UNet config
+(2026-12-23): 128 attention projections, 32 feed-forward layers, 44 ResNet convolutions."""
 STEP_S = 0.55
 """Seconds a micro-step takes per image of batch on this laptop: job_0235, 788 steps in
 430 s at batch 1 (S-15 guessed 0.3)."""
@@ -103,7 +110,7 @@ def estimate(session: Session, data_dir: Path, config: LoraConfig, version_id: s
     per_epoch = train // config.batch_size
     steps = (per_epoch * config.epochs // config.accumulate) * config.accumulate
     updates = steps // config.accumulate
-    trainable = PARAMS_PER_RANK * config.rank
+    trainable = config.rank * sum(PARAMS_PER_RANK_BY_GROUP[g] for g in config.target_modules)
     cache = cache_path(data_dir, cache_key(version_id, base.name, base.revision, config.size))
     hit = cache.is_file()
     samples = (steps // config.sample_every_steps if config.sample_every_steps else 0) + 2

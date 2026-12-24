@@ -3,6 +3,7 @@ fails one holding weights, a host path, a setting or image metadata."""
 
 import io
 import zipfile
+from collections.abc import Mapping
 from pathlib import Path
 
 from PIL import Image
@@ -82,3 +83,56 @@ def test_IMG_1_4_the_scan_fails_weights_leaks_and_metadata(tmp_path: Path) -> No
     assert ("run.py", "contains") in found
     assert ("stratal_lora/w.safetensors", "a") in found
     assert ("stratal_lora/w.safetensors", "not") in found
+
+
+def _bundle_with(tmp_path: Path, files: dict[str, bytes]) -> Path:
+    path = tmp_path / "b.zip"
+    with zipfile.ZipFile(path, "w") as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return path
+
+
+def _safetensors(header: Mapping[str, object]) -> bytes:
+    import json
+    import struct
+
+    body = json.dumps(header).encode()
+    return struct.pack("<Q", len(body)) + body + b"\0" * 64
+
+
+LORA = {
+    "unet.down.0.to_q.lora_A.weight": {"dtype": "F32", "shape": [4, 8], "data_offsets": [0, 128]}
+}
+NAMED = b'{"parent": {"version_id": "mv_aaaaaaaaaaaa", "file": "parent/adapter_model.safetensors"}}'
+
+
+def test_IMG_1_4_B_a_bundle_may_hold_the_adapter_it_continues(tmp_path: Path) -> None:
+    """ADR-0027 Addendum B: that one file, named by the manifest, LoRA tensors only."""
+    ok = _bundle_with(
+        tmp_path, {"manifest.json": NAMED, "parent/adapter_model.safetensors": _safetensors(LORA)}
+    )
+    assert scan_zip(ok) == []
+
+
+def test_IMG_1_4_B_any_other_weights_stay_refused(tmp_path: Path) -> None:
+    def problems(files: dict[str, bytes]) -> list[str]:
+        return [p.why for p in scan_zip(_bundle_with(tmp_path, files))]
+
+    adapter = _safetensors(LORA)
+    assert "a weights file the manifest does not name" in problems(
+        {"manifest.json": b"{}", "parent/adapter_model.safetensors": adapter}
+    )
+    assert "a weights file" in problems(
+        {"manifest.json": NAMED, "parent/other.safetensors": adapter}
+    )
+    unet = {"conv_in.weight": {"dtype": "F16", "shape": [4], "data_offsets": [0, 8]}}
+    assert any(
+        "not a LoRA weight" in why
+        for why in problems(
+            {"manifest.json": NAMED, "parent/adapter_model.safetensors": _safetensors(unet)}
+        )
+    )
+    assert "not a safetensors file" in problems(
+        {"manifest.json": NAMED, "parent/adapter_model.safetensors": b"\x80\x04pickle"}
+    )

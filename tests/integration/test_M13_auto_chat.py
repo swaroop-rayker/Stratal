@@ -219,7 +219,8 @@ def test_LLM_3_2_rag_while_a_job_holds_the_gpu_gives_the_sources(auto: Auto) -> 
 )
 def test_LLM_3_2_a_refusal_keeps_the_route_it_took(auto: Auto, message: str, code: str) -> None:
     events = auto.ask(message)
-    assert [n for n, _ in events] == ["session", "route", "error"]
+    # since M15 a translator answer whose runner-up is the LLM also offers it (ADR-0025 A r5)
+    assert [n for n, _ in events if n != "alternative"] == ["session", "route", "error"]
     assert events[-1][1]["code"] == code and events[-1][1]["suggested_action"]
     answer = auto.last(events)
     assert answer["details"]["error"]["code"] == code

@@ -35,6 +35,8 @@
   /* typography */
   --font-ui: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  /* Hindi and Kannada, which IBM Plex Sans cannot draw (DESIGN-SYSTEM.md v1, M15) */
+  --font-script: "Nirmala UI", "Noto Sans Devanagari", "Noto Sans Kannada", "Segoe UI", "Leelawadee UI", "Ebrima", "Microsoft YaHei UI", "Yu Gothic UI", "Malgun Gothic", "Noto Sans", var(--font-ui);
   --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px; --fs-24: 24px; --fs-32: 32px;
   --lh-tight: 1.25; --lh-normal: 1.5;
   --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;

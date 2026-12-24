@@ -207,6 +207,13 @@ class System(_Model):
     """A silent stage is marked stalled after this long (RUN-1.7)."""
 
 
+class LanguagePair(_Model):
+    """A parallel-text version's languages (DATA-5.4), each ``en``, ``hi`` or ``kn``."""
+
+    source: str
+    target: str
+
+
 class Version(_Model):
     """A dataset version (API.md §3.2). ``counts`` holds rows by status and by reason, and
     the stage's own reports (``validation``, ``split``)."""
@@ -229,6 +236,9 @@ class Version(_Model):
     created_by_job_id: str | None
     created_by_job_state: JobState | None
     created_at: str
+    languages: LanguagePair | None = None
+    """M15 (DATA-5.4): a parallel-text version's language pair, from its manifest; null for
+    every other type (SCR-02's language pill)."""
 
 
 class VersionList(_Model):
@@ -239,7 +249,9 @@ class VersionList(_Model):
 class Dataset(_Model):
     slug: str
     display_name: str | None
-    modality: Literal["image", "tabular", "text", "text corpus", "instruction pairs"]
+    modality: Literal[
+        "image", "tabular", "text", "text corpus", "instruction pairs", "parallel text"
+    ]
     """M12 (SCREENS.md v5): a corpus's dataset reads *text corpus* or *instruction pairs*."""
     source_uri: str | None
     created_at: str
@@ -381,6 +393,94 @@ class IndexFacts(_Model):
     size_bytes: int | None = Field(description="The index file on disk; null if it is gone.")
     documents: int
     characters: int = Field(description="The documents' length: each one's last chunk end.")
+
+
+class RatioHistogram(_Model):
+    edges: list[float]
+    """The bins' edges, from 1.0 to 3.0; a ratio over 3 counts in the last bin."""
+    counts: list[int]
+    median: float | None
+
+
+class SideMeans(_Model):
+    source: float | None
+    target: float | None
+
+
+class PairFacts(_Model):
+    """SCR-03's tiles for a parallel-text version (DATA-5.4; SCREENS.md v9 §3f), over its
+    accepted pairs: pairs per split, mean characters per side, the length-ratio histogram."""
+
+    version_id: str
+    languages: LanguagePair | None
+    pairs: int
+    by_split: dict[str, int] | None
+    mean_chars: SideMeans
+    ratio: RatioHistogram
+
+
+class PairSample(_Model):
+    """One pair of a parallel-text version (*Translate a sample*, SCREENS.md v9 §3f)."""
+
+    version_id: str
+    dataset: str
+    languages: LanguagePair | None
+    row_key: str
+    row: int | None
+    """The record's number in its source file."""
+    split: str | None
+    source: str
+    target: str
+
+
+class PreviewFile(_Model):
+    path: str
+    format: str
+    bytes: int
+    rows: int | None
+    split: str | None
+    """The split the file's name gives (train, val, test), if any (ADR-0028 rule 12)."""
+
+
+class PreviewPair(_Model):
+    source: str | None
+    target: str | None
+
+
+class SideScript(_Model):
+    share: float | None
+    """The share of the side's letters in its language's script, over the probe pairs."""
+    looks_like: str | None
+    """The language most of the side's letters are in, if over half are."""
+
+
+class ScriptShares(_Model):
+    source: SideScript
+    target: SideScript
+
+
+class PreviewProblem(_Model):
+    title: str
+    detail: str
+
+
+class PipelinePreview(_Model):
+    """The *Start pipeline* drawer's preview of a parallel-text folder (SCREENS.md v9 §3f,
+    frame A of M15-sheets_v1): its files, columns, defaults, first 5 pairs and scripts."""
+
+    path: str
+    files: list[PreviewFile]
+    columns: list[str]
+    source_column: str | None
+    target_column: str | None
+    source_lang: str | None
+    target_lang: str | None
+    own_split: bool
+    """Every file's name gives a split, so *Use the file's own split* can be on."""
+    pairs: list[PreviewPair]
+    script: ScriptShares
+    problem: PreviewProblem | None
+    """A column not in its language's script: the ingest would refuse with this."""
 
 
 class Source(_Model):

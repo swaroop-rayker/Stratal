@@ -1,7 +1,7 @@
 // Test helper: answer the API's fetches by path from fixtures, without a server.
 import { vi } from "vitest";
 
-// JSON to answer with, a Response, or a function of the request URL giving either.
+// JSON to answer with, a Response, or a function of the request URL (and JSON body) giving either.
 type Answer = unknown;
 
 /** Stub fetch: the first route whose path matches (exactly, or as a prefix ending in "*")
@@ -19,8 +19,8 @@ export function stubApi(routes: Record<string, Answer>) {
       return Response.json({ code: "not_found", detail: `no fixture for ${url.pathname}` }, { status: 404 });
     }
     const answer = routes[key];
-    const value = typeof answer === "function" ? (answer as (u: URL) => unknown)(url) : answer;
-    return value instanceof Response ? value : Response.json(value);
+    const value = typeof answer === "function" ? (answer as (u: URL, b: unknown) => unknown)(url, body) : answer;
+    return value instanceof Response ? value.clone() : Response.json(value); // a body is read once
   });
   vi.stubGlobal("fetch", fetch);
   return calls;

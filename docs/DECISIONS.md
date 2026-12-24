@@ -1023,3 +1023,13 @@ Newest entries go at the bottom of their section. All entries below date from th
 - **What:** Train an image LoRA on a free remote GPU (Kaggle or Colab) and bring the result back, with Stratal's own training code and its checks.
 - **How:** An export job writes one zip: the split's images and captions, the pinned requirements, `run.py` and the training modules copied unchanged, a manifest of hashes; it is scanned before it is offered. `run.py` downloads SD 1.5 at the pinned revision, trains, and writes `output.zip`. The upload is checked in a fixed order (zip safety, files, safetensors, bundle, config, shapes, values, a test image), then registered as an adapter with its remote run.
 - **Why:** The laptop takes an hour of its only GPU per LoRA; a free T4 takes it instead. Copying the code, not rewriting it, keeps the two sides the same; checking everything the upload claims, in an order where the cheap checks come first, keeps an untrusted file from reaching the model.
+
+**Charts load when a screen draws one** — [ADR-0028](decisions/ADR-0028-translation-and-seq2seq.md) rule 37 (UI-2.1; M15, K12)
+- **What:** ECharts is no longer part of the first page; the live chart and the lane chart load on the screens that show them.
+- **How:** `React.lazy` inside `frontend/src/components/ChartSlot.tsx`, which keeps the chart's height while it loads and says so if it cannot load; tests `test_UI_2_1_*` in `ChartSlot.test.tsx`.
+- **Why:** The dev server sends ECharts as about 590 files, which broke Chrome's cache on 2026-12-11. Rule 37 asked for pre-bundling to be measured first: at the container's 400 MB the kernel killed the pre-bundling step 2 times out of 2, so the rule's fallback applies.
+
+**Frontend tests wait for what they check** (NFR-9; M15, K12; agent)
+- **What:** Tests no longer assume that independent API answers arrive in a fixed order.
+- **How:** Checks that depend on a second answer use `findBy` or `waitFor`. Found by running the suite with a random delay of up to 150 ms on every stubbed answer; the whole suite then passed five rounds of it.
+- **Why:** The occasional failures were not reproduced by a busy or slow CPU, but were by changing the order of the answers.

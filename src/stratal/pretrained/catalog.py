@@ -22,7 +22,7 @@ from typing import Literal
 
 from stratal.core.errors import ModelNotAllowed, ModelNotPulled
 
-Role = Literal["captioner", "clip", "llm", "embedding", "llm_base", "image_gen"]
+Role = Literal["captioner", "clip", "llm", "embedding", "llm_base", "image_gen", "translator"]
 WEIGHT_SUFFIXES = (".safetensors", ".gguf")
 """The weight formats allowed: neither can carry code (NFR-8)."""
 STAMP = "stratal-model.json"
@@ -63,6 +63,22 @@ class PretrainedModel:
 
 def _catalog(*models: PretrainedModel) -> dict[str, PretrainedModel]:
     return {model.name: model for model in models}
+
+
+def _marian(
+    name: str, revision: str, display: str, purpose: str, files: tuple[ModelFile, ...]
+) -> PretrainedModel:
+    """A Helsinki-NLP MarianMT translation model (TRANS-1.1, M15 K3)."""
+    return PretrainedModel(
+        name=name,
+        repo_id=f"Helsinki-NLP/{name}",
+        revision=revision,
+        role="translator",
+        display=display,
+        licence="Apache-2.0",
+        purpose=purpose,
+        files=files,
+    )
 
 
 CATALOG = _catalog(
@@ -335,6 +351,152 @@ CATALOG = _catalog(
                 "tokenizer_config.json", 366, git_oid="37fca74771bc76a8e01178ce3a6055a0995f8093"
             ),
             ModelFile("vocab.txt", 231508, git_oid="fb140275c155a9c7c5a3b3e0e77a9e839594a938"),
+        ),
+    ),
+    # TRANS-1.1 (M15 K2, K3, approved 2026-12-11). Helsinki-NLP's main branches hold only
+    # pickle; each is pinned at the commit of Hugging Face's conversion bot (SFconvertbot)
+    # pull request that adds model.safetensors, the only file that differs from main.
+    _marian(
+        "opus-mt-en-hi",
+        "43211ff5af2aad1a5da49a7017bf790346dc0eef",
+        "MarianMT English→Hindi",
+        "English to Hindi (TRANS-1.1), and the base TRANS-1.2 fine-tunes; refs/pr/3",
+        (
+            ModelFile("README.md", 2137, git_oid="fac661f56f4afb69636be7518a73ecb88ee66bd7"),
+            ModelFile("config.json", 1394, git_oid="a6bedf048cef857e3e57ad9c736f5f3127aaa88a"),
+            ModelFile(
+                "generation_config.json", 293, git_oid="43292f5f3a8c550c2960483399b40be4d42a02c6"
+            ),
+            ModelFile(
+                "model.safetensors",
+                305801816,
+                sha256="46ae1116913bce01c9d848a78f62da2bd986d728bced4dc1acd5fedf4338ac5e",
+            ),
+            ModelFile("source.spm", 812240, git_oid="0a43eed0013baaa1da214d0b130fe64857f13f58"),
+            ModelFile("target.spm", 1067935, git_oid="97399639c880c3d992cd843e140b73395846d42f"),
+            ModelFile(
+                "tokenizer_config.json", 44, git_oid="88dc7c70b2f8c2167f28f4015aef40af8fe421c8"
+            ),
+            ModelFile("vocab.json", 2097836, git_oid="ef7f8d96f9404a50ab6cdc9d301f4fad01cf6d1e"),
+        ),
+    ),
+    _marian(
+        "opus-mt-hi-en",
+        "338f1e1226738d9095c1e8b6f8931c46c0de85a4",
+        "MarianMT Hindi→English",
+        "Hindi to English (TRANS-1.1); refs/pr/2",
+        (
+            ModelFile("README.md", 901, git_oid="c43f7ac5e6b69cbd5255cd20feeb915405992693"),
+            ModelFile("config.json", 1381, git_oid="e0e61a0ac17cb3e7ccc3c97871e2b41c3e40a2cf"),
+            ModelFile(
+                "generation_config.json", 293, git_oid="7f32d71baee96a68a6b321b66df1caac43971033"
+            ),
+            ModelFile(
+                "model.safetensors",
+                304113020,
+                sha256="f09b34ffd2a8d8046b1733f0796b390c2be907effe7c6a70ed162fae9aae68c1",
+            ),
+            ModelFile("source.spm", 1057690, git_oid="c4a0f22f48fd0353a09b180499a7398ae4cf572a"),
+            ModelFile("target.spm", 813128, git_oid="7f927d0fcabca81eefd1f08fb80e72d5db411ffd"),
+            ModelFile(
+                "tokenizer_config.json", 42, git_oid="ce5d84c190245f987a3bff7d24e333b592cf6484"
+            ),
+            ModelFile("vocab.json", 2057453, git_oid="95fd25c8b4dbe7964e24dd1057fe552face8d12b"),
+        ),
+    ),
+    _marian(
+        "opus-mt-en-dra",
+        "fc575dca2dfb5de54fa693cca4e6b20f2bfc2ba1",
+        "MarianMT English→Dravidian",
+        "English to Kannada with the target tag >>kan<< (TRANS-1.1; also Malayalam, Tamil and"
+        " Telugu, not offered); refs/pr/3",
+        (
+            ModelFile("README.md", 2463, git_oid="c2a3e251572f4b94eef6b79603718b1774ca0431"),
+            ModelFile("config.json", 1395, git_oid="04cd2fd43f1885329d92d46c400001a6e110bf44"),
+            ModelFile(
+                "generation_config.json", 293, git_oid="7ea015278bcde80622d8e316569dfa4c2ef89220"
+            ),
+            ModelFile(
+                "model.safetensors",
+                307857920,
+                sha256="cbe39f50866a1448a1463925c007dd737c923a21f3d7f3b4a5403bbf9859e432",
+            ),
+            ModelFile("source.spm", 818141, git_oid="3bf60e12c279026531c7dbf548dec6954a405099"),
+            ModelFile("target.spm", 1173945, git_oid="ed8358b4ac41eb84d4899906bc330454bd2be7ff"),
+            ModelFile(
+                "tokenizer_config.json", 44, git_oid="a02dfb71653b4996cda5bd6f5611d6f14ca49131"
+            ),
+            ModelFile("vocab.json", 2344110, git_oid="b3f4f09ba8333367fe59f037694c5589be1489ab"),
+        ),
+    ),
+    _marian(
+        "opus-mt-dra-en",
+        "46e64747fe130f01159c9396e86e843a5cd3a7ed",
+        "MarianMT Dravidian→English",
+        "Kannada to English (TRANS-1.1; the model also reads Malayalam, Tamil and Telugu);"
+        " refs/pr/3",
+        (
+            ModelFile("README.md", 2364, git_oid="828325e8652078a5b186784252eab1b10c69356f"),
+            ModelFile("config.json", 1395, git_oid="2af7a8ac7c3897063be92dda1e363ffc768a407a"),
+            ModelFile(
+                "generation_config.json", 293, git_oid="325a15ec6bd3494e255b70e4c88a522df594d507"
+            ),
+            ModelFile(
+                "model.safetensors",
+                307839452,
+                sha256="9b692f5c6ac784497553485a7a572ad9618cc2256408e78cd60037fa6d949955",
+            ),
+            ModelFile("source.spm", 1174230, git_oid="4d56749e95f5791b696d5b6eab1d0a6a09785b70"),
+            ModelFile("target.spm", 818197, git_oid="94027e7950a6a14a593abe8b2f398862ab706bda"),
+            ModelFile(
+                "tokenizer_config.json", 44, git_oid="4adb75fe4546255a9eaf7803bf882359826a492f"
+            ),
+            ModelFile("vocab.json", 2344546, git_oid="42869da793c3d8e5d340d44ccc6c25a897934e25"),
+        ),
+    ),
+    # Evaluated in spike S-17b at the owner's request (2026-12-11): direct translation
+    # between any two of its 200 languages, LoRA and QLoRA. Not served until the owner
+    # decides after S-17b; ADR-0028's directions use MarianMT. Pinned under ADR-0009
+    # Addendum A: main holds only pickle.
+    PretrainedModel(
+        name="nllb-200-distilled-600m",
+        repo_id="facebook/nllb-200-distilled-600M",
+        revision="a3e77be725cf30383f1faeb8d2f0b0ea98ac554e",
+        role="translator",
+        display="NLLB-200 distilled 600M",
+        licence="CC-BY-NC-4.0",
+        purpose=(
+            "Translate's *Better* engine, a short GPU job: all six directions among English,"
+            " Hindi and Kannada (TRANS-1.1, ADR-0028 Addendum A); non-commercial licence;"
+            " refs/pr/45"
+        ),
+        files=(
+            ModelFile("README.md", 7667, git_oid="489890f6973db2448e698120b132fc8e2fcfb304"),
+            ModelFile("config.json", 846, git_oid="91ba54326eccfdb17a06a7d110df3d71f39b84b8"),
+            ModelFile(
+                "generation_config.json", 189, git_oid="4c6d168201607a22255bee55a6ed092b0e3ed7a1"
+            ),
+            ModelFile(
+                "model.safetensors",
+                2460355912,
+                sha256="5e1b5a7011b5663bc5144ea66807a07cc56cc818cb7ac57ff1dd44fb4e2e2667",
+            ),
+            ModelFile(
+                "sentencepiece.bpe.model",
+                4852054,
+                sha256="14bb8dfb35c0ffdea7bc01e56cea38b9e3d5efcdcb9c251d6b40538e1aab555a",
+            ),
+            ModelFile(
+                "special_tokens_map.json", 3548, git_oid="02fba84e401dd2017999a39cac2c1278591c3a03"
+            ),
+            ModelFile(
+                "tokenizer.json",
+                17331176,
+                sha256="e316b82de11d0f951f370943b3c438311629547285129b0b81dadabd01bca665",
+            ),
+            ModelFile(
+                "tokenizer_config.json", 564, git_oid="742aa330eae62f661fe28ff3fdd1d216d1481294"
+            ),
         ),
     ),
 )

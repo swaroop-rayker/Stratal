@@ -176,7 +176,7 @@ describe("SCR-02", () => {
     // Both came from job_0142: its run's header is checked too.
     expect(screen.getByRole("checkbox", { name: "Select every one of the versions job_0142 made" })).toBeChecked();
     // One selection at a time: checking a dataset clears the versions.
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select coco10k" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select coco10k" }));
     expect(screen.getByText("1 dataset selected")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Select ds_0b1f9e77a3c4" })).not.toBeChecked();
   });

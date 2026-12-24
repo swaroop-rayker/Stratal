@@ -29,10 +29,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from stratal.core.errors import SourceNotFound, ValidationFailed
 from stratal.data.commit import VersionRecord, commit_version
 from stratal.data.corpus import CorpusIngest, PairsIngest, corpus_rows, pairs_rows
+from stratal.data.parallel import ParallelIngest, parallel_rows
 from stratal.data.records import (
     INSTRUCTION_PAIRS,
     LABELLED_TEXT,
+    META_LANGUAGES,
     META_TABLE_SCHEMA,
+    PARALLEL_TEXT,
     TABULAR,
     TEXT_CORPUS,
     schema_to_json,
@@ -108,10 +111,15 @@ class IngestConfig(BaseModel):
         description="The source is JSONL instruction pairs: instruction, optional input, "
         "output (DATA-5.3).",
     )
+    pairs_text: ParallelIngest | None = Field(
+        default=None,
+        description="The source is sentence pairs in two languages (TSV, CSV, JSONL or "
+        "Parquet): a parallel-text dataset (DATA-5.4, ADR-0028).",
+    )
 
     @model_validator(mode="after")
     def _one_kind(self) -> "IngestConfig":
-        names = ("label_from", "table", "text", "corpus", "pairs")
+        names = ("label_from", "table", "text", "corpus", "pairs", "pairs_text")
         kinds = [n for n in names if getattr(self, n) is not None]
         if len(kinds) > 1:
             raise ValueError(f"give at most one of {', '.join(names)}, not {kinds}")
@@ -139,6 +147,8 @@ def config_dtype(config: IngestConfig) -> str | None:
         return TEXT_CORPUS
     if config.pairs is not None:
         return INSTRUCTION_PAIRS
+    if config.pairs_text is not None:
+        return PARALLEL_TEXT
     return LABELLED_IMAGES if config.label_from is not None else None
 
 
@@ -380,7 +390,10 @@ def run_ingest(
         message=f"Scanning folder… {len(relpaths):,} files found",
         metrics={"files": len(relpaths)},
     )
-    if any(k is not None for k in (config.table, config.text, config.corpus, config.pairs)):
+    if any(
+        k is not None
+        for k in (config.table, config.text, config.corpus, config.pairs, config.pairs_text)
+    ):
         record = _ingest_records(source, relpaths, data_dir, config, derive, sink)
         return IngestResult(record, 0, round(time.monotonic() - started, 3))
 
@@ -475,6 +488,12 @@ def _ingest_records(
     elif config.pairs is not None:
         rows = pairs_rows(source, relpaths, config.pairs, stage=STAGE)
         dtype = INSTRUCTION_PAIRS
+    elif config.pairs_text is not None:
+        rows = parallel_rows(source, relpaths, config.pairs_text, stage=STAGE)
+        dtype = PARALLEL_TEXT
+        metadata[META_LANGUAGES] = (
+            f"{config.pairs_text.source_lang}>{config.pairs_text.target_lang}"
+        )
     else:
         assert config.text is not None
         rows = text_rows(source, relpaths, config.text, stage=STAGE)

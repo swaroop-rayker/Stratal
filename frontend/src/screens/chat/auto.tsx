@@ -13,6 +13,8 @@ export const MODES: { mode: ChatMode; label: string; icon: IconName }[] = [
   { mode: "rag", label: "RAG", icon: "db" },
   { mode: "images", label: "Search images", icon: "search" },
   { mode: "generate", label: "Generate", icon: "wand" },
+  { mode: "translate", label: "Translate", icon: "translate" },
+  { mode: "caption", label: "Caption", icon: "caption" },
 ];
 
 const ROUTE_LABEL: Record<string, string> = {
@@ -21,7 +23,7 @@ const ROUTE_LABEL: Record<string, string> = {
   images: "Search images",
   captioner: "Captioner",
   image_gen: "Generate",
-  translator: "Translation",
+  translator: "Translate",
   assistant: "Assistant",
 };
 
@@ -38,8 +40,15 @@ function why(choice: RouteChoice, fallback: AnswerDetails["fallback"]): string {
   return `chose in ${String(Math.round(choice.choose_ms))} ms`;
 }
 
-/** "Auto → RAG · chose in 20 ms" above an Auto answer; "Choosing…" until the route is known. */
-export function RouteLine({ details, streaming }: { details: AnswerDetails; streaming: boolean }) {
+/** "Auto → RAG · chose in 20 ms" above an Auto answer; "Choosing…" until the route is known.
+ * ``detail`` follows the route ("English → Hindi, Fast"), ``reason`` comes before the timing
+ * ("Fast has no Hindi → Kannada"). */
+export function RouteLine({ details, streaming, detail, reason }: {
+  details: AnswerDetails;
+  streaming: boolean;
+  detail?: string;
+  reason?: string;
+}) {
   const choice = details.route;
   if (!choice) {
     return streaming ? (
@@ -60,8 +69,12 @@ export function RouteLine({ details, streaming }: { details: AnswerDetails; stre
       <Icon name="route" />
       <span>
         Auto → <b>{routeLabel(went)}</b>
+        {detail ? ` (${detail})` : null}
       </span>
-      <span className="why">{why(choice, details.fallback)}</span>
+      <span className="why">
+        {reason ? `${reason} · ` : null}
+        {why(choice, details.fallback)}
+      </span>
     </div>
   );
 }
@@ -354,6 +367,18 @@ export function EmptyChat() {
           <Icon name="wand" />
           <span>
             <b>Generate</b> makes images from a description.
+          </span>
+        </div>
+        <div>
+          <Icon name="translate" />
+          <span>
+            <b>Translate</b> between English, Hindi, Kannada and about 200 more.
+          </span>
+        </div>
+        <div>
+          <Icon name="caption" />
+          <span>
+            <b>Caption</b> describes an attached image.
           </span>
         </div>
       </div>

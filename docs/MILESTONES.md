@@ -37,7 +37,7 @@
 | M13b | QLoRA | 3 | M | Done (merged into `main` 2026-12-03; held-out loss 3.587 → 1.945 on dolly15k) |
 | M14 | Text→image and LoRA | 4 | L | Merged 2026-12-09: phase 4 accepted, tagged `phase-4`; ADR-0027 Addendum A (a Colab notebook and a drop folder) accepted the same day for M14b |
 | M14b | Colab notebook and drop folder | 4 | S | Merged 2026-12-11: the Colab notebook and the drop folder (IMG-1.4.AC2); S-16b on a T4 picked up and imported |
-| M15 | Translation, chat UI, polish | 5 | L | Outline |
+| M15 | Translation, chat UI, polish | 5 | L | Merged 2026-12-24: phase 5 accepted, tagged `phase-5` |
 
 ## Design gates (run alongside the backend milestones)
 
@@ -1119,6 +1119,78 @@ ADR-0014 Addendum B stays M13b's (QLoRA).
 
 ---
 
+## Phase 5 in detail (M15)
+
+| | |
+|---|---|
+| Status | **Approved by the owner on 2026-12-11** ("Approved as recommended"): K1 to K14 as below, the four downloads (each asked again right before it happens). The draft was `docs/drafts/M15-kickoff-plan-v1.md` (not in git). M15 runs on `m15-translation-chat`, from `main` b55fb5a |
+| Done when (SPEC §2) | All 4 model types reachable from chat (manual + auto mode) |
+| Requirements | TRANS-1.1, UI-1.1 (P0; UI-1.1's test owed since phase 3, CL-20); TRANS-1.2, DATA-5.4, EVAL-1.4 (P1); REG-1.3 for the MarianMT adapter. NFR-1, NFR-2 and NFR-4 measured in the acceptance run |
+| Owner units 👤 | `translate_batches` (TRANS-1.1), `train_seq2seq_lora_steps` (TRANS-1.2), `CrossAttention` and `TinySeq2Seq.forward` (EVAL-1.4), `compare_translations` (TRANS-1.2, EVAL-1.4). Not answered at the kickoff; handed to the agent on 2026-12-11 ("You write them"), as in M14. Stubs, contracts, strict expected-failure tests and fakes still come first (ADR-0012) |
+
+### Decisions (approved 2026-12-11)
+
+Facts checked 2026-12-11 from hub and PyPI metadata only.
+
+| # | Decision |
+|---|---|
+| K1 | M15 keeps SPEC's phase-5 scope; `phase-5` is tagged at its merge. The side chat's proposal (`docs/drafts/M15-finetuning-proposal-v1.md`: adapters for every model type, external models, remote compute) becomes **M16 and M17**, each with its own kickoff and requirement changes. M15 builds the MarianMT LoRA as a generic seq2seq adapter stage so M16 can extend it |
+| K2 | Language pairs (SPEC §6's open question): **EN↔HI and EN↔KN.** EN↔HI is the main pair (TRANS-1.2 and EVAL-1.4 run on it); EN↔KN is served, not fine-tuned, through a multi-language model, so its quality is visibly lower. NLLB-200-distilled-600M not used (2.35 GB fp32, CC BY-NC 4.0). *Amended 2026-12-11 at the owner's request: NLLB was tested in S-17b ([docs/spikes/S-17b-nllb.md](spikes/S-17b-nllb.md): en→hi BLEU 23.55 against MarianMT's 10.84; 1.9 GB host memory, so not in `inference`; LoRA and QLoRA fit but did not improve it) and added as the* Better *engine, a short GPU job, all six directions among en, hi and kn (ADR-0028 Addendum A, "Approved as proposed")* |
+| K3 | Helsinki-NLP `opus-mt-en-hi`, `opus-mt-hi-en`, `opus-mt-en-dra` (`>>kan<<`), `opus-mt-dra-en`: Apache-2.0, not gated, about 290 MB each, about 1.17 GB in all. Their main branches hold only pickle; each is pinned at Hugging Face's conversion bot's (`SFconvertbot`) safetensors pull-request commit, its PR number recorded and every file hash checked. NFR-8 unchanged; an ADR-0009 note allows a conversion bot's PR commit. The pickle is never loaded |
+| K4 | New dependency `sentencepiece` 0.2.3 (1.6 MB, released 2026-11-05) for MarianMT's tokenizer (TRANS-1.1) |
+| K5 | Translation is served by `inference`, one MarianMT at a time, fp16 on the GPU, loaded straight to the card, unloaded after idle. S-17 measures it first; if it does not fit `inference`'s 1,550 MiB, a short GPU job or a memory move between containers comes back to the owner (ADR-0007). *S-17 estimated about 1,390 MiB (90 %), inside the 10 % margin; the owner chose on 2026-12-11 "Build, measure, then decide": serve from `inference` as planned, measure the real service with MarianMT in part 1, and bring an ADR-0007 table before going further if its peak passes 1,450 MiB* |
+| K6 | DATA-5.4: dataset type `parallel_text` from TSV, CSV, JSONL or Parquet with `src` and `tgt`; language codes set at ingest. Rejected: an empty side (AC1), a length ratio over 3×, a script not matching the language (Devanagari, Kannada, Latin); duplicates by the existing dedupe; HTML and control characters stripped. The existing split stage; SCR-03 shows pairs side by side |
+| K7 | Data: IIT Bombay English–Hindi (`cfilt/iitb-english-hindi`, not gated, CC BY-NC 4.0 per IIT Bombay): 1.66 M train pairs (181 MB Parquet), dev 520, test 2,507; ingested as `iitb-en-hi`, with a 50 k-pair sample `iitb50k` for fine-tuning and its official test set as the test split. OPUS-100 `en-kn` test (918 pairs) checks EN↔KN for TRANS-1.1.AC1. FLORES+ and IN22 not used (gated) |
+| K8 | TRANS-1.2: LoRA r16 on the attention projections in fp32, only the adapter stored (REG-1.3); checkpoints, pause, resume and OOM as M14's LoRA. Pass bar: test BLEU above the base's on the IITB test set, chrF reported, a paired bootstrap interval. If S-17 shows LoRA not beating the base, a full fine-tune comes back to the owner (it changes REG-1.3's note) |
+| K9 | EVAL-1.4: a fixed Transformer encoder–decoder trained from scratch (about 4+4 layers, width 256, about 15 M parameters) on `iitb50k` with MarianMT's tokenizer; a kind *Seq2seq from scratch*, settings only; Stratal's from-scratch attention plus a new cross-attention. The report shows BLEU and chrF for scratch, base and fine-tuned MarianMT on one split, with examples. A decoder on the builder canvas is left to M16 |
+| K10 | UI-1.1: SCR-12 gains **Translate** (pair picker, source script detected and overridable, model in the footer, a fine-tuned adapter selectable) and **Caption** (an attached image, the captioner's caption). *Auto* hands `translator` requests to translation; the target from the request, else English for non-English text, else asked back. The router's classifier unchanged (LLM-3.1's 47 of 50 stands) |
+| K11 | Phase-5 acceptance on the live stack: (a) each of the 4 model types answers in manual mode and through *Auto* (UI-1.1.AC1); (b) one TRANS-1.2 run on `iitb50k` beats the base's BLEU; (c) the EVAL-1.4 report exists; (d) NFR-1, NFR-2 and NFR-4 (the same input gives the same translation) measured. `phase-5` tagged after it passes and the owner approves |
+| K12 | Polish (SPEC §2's "dashboard polish"): (1) the chart library loaded as about 1,000 files, pre-bundled within the dev container's memory or loaded lazily (UI-2.1; the 2026-12-11 white page); (2) wide tables at 1,280 px on SCR-02 and SCR-07 (UI-2.1); (3) contrast measured on the screens not yet checked (Gate 3's accessibility check); (4) the two load-flaky Vitest tests, FineTune and VersionScreen (NFR-9) |
+| K13 | SCREENS.md v9 (G1), then hi-fi G2 sheets, then G3: SCR-12 *Translate*, *Caption* and Auto's translation answer; SCR-02 and SCR-03 the parallel-text type (pairs, language badges, rejection reasons); SCR-09 and the *Train a model* drawer, *Translation fine-tune (MarianMT LoRA)* and *Seq2seq from scratch*; SCR-11 translation versions and the EVAL-1.4 comparison. No new screen |
+| K14 | Size L, in four parts: (1) parallel text and serving; (2) MarianMT LoRA and its report; (3) scratch seq2seq and EVAL-1.4; (4) *Caption*, Auto's translator, polish and the phase-5 acceptance |
+
+### Spike
+
+- **S-17 — Translation (one day, first).** In `worker-gpu` and in a copy limited like `inference`. Serving: `opus-mt-en-hi` from its PR safetensors in fp16 on the GPU and on the CPU (VRAM, host memory, cold load, sentences a second at batch 1 and 16, BLEU on 500 IITB test pairs). Fine-tuning: LoRA r16 against a full fine-tune for one epoch of `iitb50k` (VRAM, step time, BLEU change). Scratch: step time and VRAM. **Stop rules:** MarianMT not inside `inference`'s limit → K5's fallback, asked first; LoRA not beating the base on 500 pairs after one epoch → K8's fallback, asked first.
+
+### Architecture to settle first
+
+| ADR | Covers |
+|---|---|
+| ADR-0028 Translation and seq2seq | K5 to K10. *Accepted 2026-12-11 ("Approve as proposed", [ADR-0028](decisions/ADR-0028-translation-and-seq2seq.md)), with OC-24 to OC-27 entered in SPEC* |
+| ADR-0009 note | K3: a conversion bot's safetensors PR commit may be pinned. *Accepted 2026-12-11 as ADR-0009 Addendum A* |
+| ADR-0025 note | K10: the `translator` route goes live; target-language rules. *Accepted 2026-12-11 as ADR-0025 Addendum A* |
+
+---
+
+## M15 — Translation, chat UI, polish
+
+**Size** L · **Branch** `m15-translation-chat` (from `main` b55fb5a) · **Serves** TRANS-1.1, TRANS-1.2, DATA-5.4, EVAL-1.4, UI-1.1, REG-1.3
+
+**Done when**
+
+- [x] S-17 reported, stop rules checked (*2026-12-11, [`docs/spikes/S-17-translation.md`](spikes/S-17-translation.md), `d33b0a8`: LoRA r16 BLEU 10.85 → 11.95 in 5.4 min and 2.5 GB, so K8 stands; scratch 1.12; serving borderline (about 90 % of `inference`), K5 decided by the owner: build, measure, then decide*)
+- [x] K5's measurement: the real `inference` with MarianMT in it, its peak under 1,450 MiB, else an ADR-0007 table to the owner (*measured 2026-12-11 on the live service after a restart: a Florence-2 caption, an image search, a RAG question (its answer timed out after the LLM's 51.5 s cold start) and all four directions. `memory.peak` reached the 1,550 MiB limit, 16,141 limit hits, no kill; anonymous memory ended at 1,337 MiB, page cache 115 MiB. Over 1,450: stopped, the ADR-0007 table went to the owner, who chose "Move 250 from worker-gpu" (`inference` 1,800, `worker-gpu` 2,400). The rerun showed translation adds 35 MiB and the Florence-2 caption step 927 MiB, with 343 MiB swapped: kept at 1,800 while the caption step is investigated ("Keep, investigate first"). S-17c: the first caption adds 860 MiB no setting reduces; the owner chose "Keep 1,800, accept swap"*)
+- [x] ADR-0028, the ADR-0009 note and the ADR-0025 note accepted; SPEC's language-pair question closed (*2026-12-11: the language pairs with the plan (K2); the ADR and both addenda "Approve as proposed", OC-24 to OC-27 entered*)
+- [x] Downloads, each asked first: the four MarianMT models, `sentencepiece`, IITB English–Hindi, OPUS-100 `en-kn` test (*2026-12-11: the models (`644abf1`), NLLB-600M (`3c36c32`) and both corpora done; `sentencepiece` in the images after the owner's "Yes, rebuild" (`73767e5`)*)
+- [x] Owner units: stubs, contracts, strict expected-failure tests and fakes; then written (handed to the agent on 2026-12-11, "You write them") and explained on request (*stubs and 18 strict expected-failure tests `ace4c0d`; the units `54e37f6`, 26 tests passing in dev, worker-gpu and worker-cpu; the explanation goes in the learning notes at the end*) (*2026-12-23: explained in the learning notes, sys-design.md §5v*)
+- [x] G1 (SCREENS.md v9), G2 (hi-fi sheets) and G3 approved (*G1 approved 2026-12-11, `760daa6` and the record, "Approved", the recommended option in each of open point 12's choices; G2 approved 2026-12-11: `SCR-12translate_v1.html` and `M15-sheets_v1.html`; G3 for SCR-12's *Translate* and *Caption* approved 2026-12-11 ("Approved"); G3 for the M15 sheet's parallel-text screens (frames A and B) approved 2026-12-12 ("approved"); frames C–G (TRANS-1.2) approved 2026-12-12 ("Approved"); the scratch model's parts come with EVAL-1.4*) (*2026-12-23: every M15 screen has its G3, the last K12's polish; `docs/design/APPROVALS.md`*)
+- [x] `test_DATA_5_4_*`: empty and mismatched pairs rejected (AC1), ratio and script checks (*2026-12-23: AC1, the length ratio and the script checks in `tests/unit/test_DATA_5_4_parallel_text.py`, the pipeline in `tests/integration/test_DATA_5_4_parallel_pipeline.py`*)
+- [x] `test_TRANS_1_1_*`: every supported pair translates (AC1), served within NFR-1 (*2026-12-23, the acceptance run: *Fast* 10 of 10 directions, *Better* 6 of 6; the card at 2.2 GB at most while translating*)
+- [x] `test_TRANS_1_2_*`: a LoRA run stores only the adapter; pause, resume and OOM; BLEU on test beats the base's (AC1, in the acceptance run) (*2026-12-12: built `4f6d785`, `cf7269d`; `test_TRANS_1_2_*` pass: 3 settings, 4 API, 3 on the card (resume, register, report and serve; a pause matching a run never paused; out of memory), 5 Vitest and 3 chat; the first real iitb50k run `job_0322` gives BLEU 9.87 → 11.29, 95 % +1.09 to +1.79 (report 38). G3 approved 2026-12-12; the acceptance run still to do*) (*2026-12-23, the acceptance run: `job_0348`, report 40, BLEU 9.87 → 11.27, +1.40, 95 % +1.08 to +1.76*)
+- [x] `test_EVAL_1_4_*`: scratch and MarianMT scored on the same split, both BLEU shown (AC1) (*2026-12-23: built `add5fba`, `c7ccfa3`, `494d1c6`; `test_EVAL_1_4_scratch_run` on the card; the real run `job_0325` (5 epochs, val loss 5.485) and report 39 (2,506 pairs): BLEU base 9.87, scratch 1.17, worse; G3 approved the same day. E-039 found and fixed on the way, `561cb95`, `a7e7593`*)
+- [x] Part 2b (and ADR-0028 Addendum D, approved 2026-12-23: NLLB LoRA, the from-scratch model continued, a *Trained here* group), *Fine-tune (LoRA, QLoRA)* (SCREENS v11, approved 2026-12-23): ADR-0014, ADR-0026 and ADR-0028 addenda for the new fields first; then the drawer's one kind, SCR-09's model, lineage, dataset and every setting; continuing an adapter (RUN-1.10.AC4). The seq2seq structure frames go to M16's encoder–decoder template (*2026-12-23: addenda accepted (ADR-0014 C, ADR-0026 A, ADR-0027 B, ADR-0028 C and D); built `5f0378d`, `be960d5`, `78f5e2d`; NLLB's C9 run `job_0336` measured 4,490 MiB (E-040 found and fixed on the way); G3 approved the same day ("approved"), after the method moved to step 1 at the owner's request*)
+- [x] `test_UI_1_1_*`: each model type answers in manual and *Auto* mode (AC1) (*2026-12-23: `tests/integration/test_UI_1_1_every_model_type.py`, 8 cells, the two text-to-image ones on the card; with the real models in the acceptance run*)
+- [x] NLLB's `translate` job (Addendum A): six directions, Hindi↔Kannada through *Better* and through *Auto*, `gpu_busy` while a job holds the card (*2026-12-11: the job and chat's *Translate* (Fast and Better) built; Hindi→Kannada through *Better* passes on the card; *Auto*'s hand-off, manual *Caption* and SCR-12's screens built (`b1a8e2a` and after) and approved at G3; *Auto*'s Hindi→Kannada cell checked in the acceptance run*) (*2026-12-23, the acceptance run: six directions, Hindi→Kannada through *Auto*, `gpu_busy` naming the job*)
+- [x] Part 1b, more languages (ADR-0028 Addendum B, OC-28; asked by the owner 2026-12-12): *Fast* adds Malayalam, Tamil and Telugu with English; *Better* offers NLLB's 202 codes in a searchable menu; detection by script with defaults for shared scripts; SCREENS.md v10 (G1), `SCR-12translate_v2.html` (G2), G3; `test_TRANS_1_1_*` for the new directions and refusals (*Addendum B and OC-28 accepted 2026-12-12, "Approved as proposed"; G1 SCREENS.md v10 and G2 `SCR-12translate_v2.html` approved the same day; built `a495124` and the frontend commit, checked live (Tamil, Telugu, Marathi, Arabic); G3 approved 2026-12-12 ("Approved")*)
+- [x] K12's polish items done (*2026-12-23: `7d62b82`, G3 approved the same day; charts load lazily, since pre-bundling does not fit in 400 MB; contrast not scanned on the bundle job screens, M12c's toasts and error banners*)
+- [x] Phase-5 acceptance (K11) passed on the live stack (*2026-12-23, README's *Phase-5 acceptance*; every check passed, three of them on a second run after the test itself was corrected*)
+- [x] Docs: ARCHITECTURE, DATA_MODEL, API.md, README, CLAUDE.md's table; learning notes (not in git) (*2026-12-23, `e5c24bd` and the acceptance record*)
+- [x] The full gate in one run (*2026-12-24, the same steps as `check.ps1 -Gpu` on `cc1cbc1`, the steps without a database side by side: format, lint, types, unit 977, ml 97, frontend 339, integration 352, integration (ml) 15, PyTorch 201, GPU 29; all passed in 2 h 39 min, no sleep; the tests skipped for a missing library in one image run in another*)
+- [x] Owner's OK to merge; tag `phase-5` (*2026-12-24, the owner: "Yes, merge and push"; merged into `main` with `--no-ff`, tagged and pushed*)
+
+---
+
 ## Later phases (outline)
 
 Every numbered requirement is assigned to exactly one milestone. Scope and checklists are written at each phase kickoff. M8–M11 were detailed and approved on 2026-11-17 (above), with the requirements their outline rows gave them; those rows are replaced by the detail.
@@ -1131,3 +1203,9 @@ Every numbered requirement is assigned to exactly one milestone. Scope and check
 | M14 | Image generation, LoRA fine-tuning, before/after evaluation, remote offload round trip, adapters as deltas | IMG-1.1–1.4; REG-1.3 |
 | M14b | A Colab notebook per bundle and a drop-folder import | IMG-1.4.AC2 |
 | M15 | Translation serving and fine-tuning, parallel-text type, scratch vs pretrained, chat UI in manual and auto mode | TRANS-1.1, 1.2; DATA-5.4; EVAL-1.4; UI-1.1 |
+| M16 | *Scope approved 2026-12-23 (T-E); kickoff to come:* the free-form model builder (BUILD-2.5–2.10), the architecture templates on it (BUILD-2.1–2.4) and the model inspector (REG-1.9, 1.10). Training only where Stratal has the objective already: classification, regression, ViT and encoder-only classification, the encoder–decoder (EVAL-1.4's loop). Replaces the earlier M16 draft's part (b), whose tokenizer and language-model work moves to M17 (`docs/drafts/architecture-templates-and-inspector-proposal-v1.md`; mockups `SCR-08freeform_v1.html`, `SCR-08templates_v1.html`) | BUILD-2.1–2.10; REG-1.9, 1.10 |
+| M17 | *Planned (T-E), kickoff to come:* language: a trained tokenizer, decoder-only and MoE training, generation | to be specified (drafts: DATA-4.9; RUN-1.16, 1.21; LLM-6.1; EVAL-1.7) |
+| M18 | *Planned (T-E), kickoff to come:* generative: GAN, DiT and UNet training and sampling; FID if its download is approved | to be specified (draft: RUN-1.17, 1.18; IMG-1.5; EVAL-1.8) |
+| M19 | *Planned (T-E), kickoff to come:* dense prediction and multimodal: a boxes and masks dataset type (a download to ask for), detection and segmentation, CLIP-style and captioner models | to be specified (draft: DATA-5.7; RUN-1.19, 1.20; EVAL-1.8) |
+| M20 | *Proposed, not approved:* adapters for every pretrained model type and adding external models (the earlier M16 draft's part (a), `docs/drafts/M15-finetuning-proposal-v1.md` §2–§5) | to be proposed (draft: RUN-1.12, 1.13; ML-1.6; REG-1.6, 1.7; EVAL-1.5) |
+| M21 | *Proposed, not approved:* remote compute for training, evaluation and batch inference (the same draft's §6) | to be proposed (draft: RUN-1.14, 1.15; EVAL-1.6; REG-1.8; DATA-1.6) |

@@ -34,3 +34,43 @@
 
 - [Transformers documentation: Florence-2](https://huggingface.co/docs/transformers/main/en/model_doc/florence2)
 - [florence-community checkpoints](https://huggingface.co/florence-community)
+
+## Addendum A: a conversion bot's safetensors commit (2026-12-11, accepted)
+
+**Accepted by the owner on 2026-12-11, as proposed ("Approve as proposed").** **For** TRANS-1.1 and M15's K3 (approved 2026-12-11, "Approved as recommended"); NFR-8. The Florence-2 decision above is unchanged.
+
+**Context.**
+- **The problem:** Helsinki-NLP's MarianMT repositories hold only `pytorch_model.bin` (pickle), plus `tf_model.h5` and `rust_model.ot`, on their main branch. NFR-8 refuses pickle, so nothing on main can be used.
+- **What the hub offers:** Hugging Face's own conversion bot, `SFconvertbot`, has opened a pull request on each repository adding a `model.safetensors` made from those weights. None has been merged.
+- **What was checked on 2026-12-11:** at each pinned commit the only file that differs from main is `model.safetensors` (and `.gitattributes`). Every other file has the same git hash as main.
+
+**Decision.**
+
+1. **A model may be pinned at a pull-request commit** when all of these hold:
+   - the pull request was opened by Hugging Face's conversion bot (`SFconvertbot`);
+   - at that commit, every file Stratal lists other than the weights is identical to the repository's main branch;
+   - the weights are safetensors.
+
+   The catalog entry names the pull request (`refs/pr/<n>`) in its `purpose`, and pins the commit hash as `revision`, as any other entry. The hashes of every listed file are checked after download, as always.
+2. **The pickle files are never listed,** so they can never be fetched. Stratal never converts pickle itself, because converting means loading it.
+3. **The latest such pull request is chosen** when there are several, because they contain the same conversion.
+4. **Pinned under this rule (2026-12-11):**
+
+   | Model | Pull request | Commit |
+   |---|---|---|
+   | `opus-mt-en-hi` | `refs/pr/3` | `43211ff5` |
+   | `opus-mt-hi-en` | `refs/pr/2` | `338f1e12` |
+   | `opus-mt-en-dra` | `refs/pr/3` | `fc575dca` |
+   | `opus-mt-dra-en` | `refs/pr/3` | `46e64747` |
+
+**Why this is safe enough.**
+- Safetensors holds tensors and a JSON header; it cannot carry code.
+- What changes is who vouches for the numbers: the hub's conversion service, not the model's authors. A wrong conversion would translate badly, not run code. S-17 checked the outcome: en→hi scored BLEU 10.84 on 500 IITB test pairs, a normal figure for this model.
+
+**Alternatives.**
+
+| Option | Why not |
+|---|---|
+| Convert the pickle here, in an isolated container | It runs the pickle, which NFR-8 exists to prevent |
+| A third party's re-upload in safetensors | Nothing ties it to the original weights, and the uploader is unknown |
+| NLLB-200 (also pickle on main, with the same bot's pull requests) | K2: 2.35 GB and CC BY-NC; it would need this same rule anyway |

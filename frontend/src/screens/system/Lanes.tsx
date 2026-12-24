@@ -9,12 +9,9 @@ import { CanvasRenderer } from "echarts/renderers";
 import ReactEChartsCore from "echarts-for-react/esm/core";
 
 import { useTheme } from "../../components/LiveChart";
+import { LANE_GAP, LANE_H, lanesHeight } from "./laneLayout";
 
 echarts.use([LineChart, GridComponent, TooltipComponent, MarkLineComponent, AxisPointerComponent, CanvasRenderer]);
-
-export const LANE_H = 56;
-const GAP = 8;
-const AXIS_H = 20;
 
 export interface Threshold {
   value: number;
@@ -61,7 +58,7 @@ export function LanesChart({ lanes, x, min, max, xLabel, tipTitle }: {
   useTheme();
   const t = tokens(["--border", "--text-muted", "--text-secondary", "--surface", "--surface-raised", "--text-primary", "--font-mono", "--border-strong", ...lanes.map((l) => l.token)]);
   const mono = { color: t["--text-secondary"], fontFamily: t["--font-mono"], fontSize: 11 };
-  const height = lanes.length * (LANE_H + GAP) + AXIS_H;
+  const height = lanesHeight(lanes.length);
   const option = {
     animation: false,
     axisPointer: { link: [{ xAxisIndex: "all" }], lineStyle: { color: t["--text-secondary"], width: 1 }, label: { show: false } },
@@ -87,7 +84,7 @@ export function LanesChart({ lanes, x, min, max, xLabel, tipTitle }: {
         return `<b style="font-weight:500">${tipTitle(at)}</b><br/>${rows.join("<br/>")}`;
       },
     },
-    grid: lanes.map((_, i) => ({ left: 0, right: 0, top: i * (LANE_H + GAP) + 2, height: LANE_H })),
+    grid: lanes.map((_, i) => ({ left: 0, right: 0, top: i * (LANE_H + LANE_GAP) + 2, height: LANE_H })),
     xAxis: lanes.map((_, i) => ({
       gridIndex: i,
       type: x,

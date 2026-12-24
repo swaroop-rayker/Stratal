@@ -21,7 +21,7 @@ def test_IMG_1_2_defaults_are_k5s() -> None:
 
 @pytest.mark.parametrize(
     "fields",
-    [{"rank": 32}, {"size": 384}, {"batch_size": 8}, {"validate_every_steps": 10}, {"base": "x"}],
+    [{"rank": 65}, {"size": 384}, {"batch_size": 8}, {"validate_every_steps": 10}, {"base": "x"}],
     ids=["rank", "size", "batch", "validate", "base"],
 )
 def test_IMG_1_2_settings_outside_the_limits_are_refused(fields: dict[str, object]) -> None:

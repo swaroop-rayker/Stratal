@@ -5,7 +5,7 @@
 // transform is reachable through SCR-15 (7c). POST /jobs always names dataset_type.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Tabs from "@radix-ui/react-tabs";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { ApiError, api, call, type Problem } from "../../api/client";
@@ -15,6 +15,7 @@ import { Drawer, DrawerClose } from "../../components/Drawer";
 import { SchemaForm, show } from "../../components/SchemaForm";
 import { Badge, Button, Icon } from "../../components/ui";
 import { count } from "../../lib/format";
+import { type PairsText, ParallelFields, pairsWhy, usePairsPreview } from "./ParallelIngest";
 
 type Values = Record<string, unknown>;
 /** Where the drawer starts: a folder, or a version; `dataset` is the dataset in view, whose
@@ -50,6 +51,11 @@ const INGEST_WHAT: Record<string, string> = {
   labelled_text: "reads the texts and their labels",
   text_corpus: "one row per document",
   instruction_pairs: "one row per pair",
+  parallel_text: "reads the sentence pairs",
+};
+/** A stage's line for one type, where it differs from WHAT (M15-sheets_v1 frame A). */
+const TYPE_WHAT: Record<string, Record<string, string>> = {
+  parallel_text: { clean_text: "empty sides, length ratio, script, duplicates" },
 };
 /** The one setting a stage row shows (the mockup's "min_size 256"). */
 const KEY_FIELD: Record<string, [string, string]> = {
@@ -74,6 +80,7 @@ const INGEST_FIELDS: Record<string, string[]> = {
   labelled_text: ["text"],
   text_corpus: [],
   instruction_pairs: [],
+  parallel_text: [],
 };
 
 function changed(values: Values, defaults: Values): Values {
@@ -275,13 +282,23 @@ export function StartPipelineDrawer({ open, onOpenChange, from }: {
   const slugOk = SLUG.test(slug);
   const tableTarget = ((values["ingest"]?.["table"] ?? {}) as { target?: string }).target;
   const needsTarget = mode === "folder" && dtype === "tabular" && !tableTarget;
+  // Parallel text (DATA-5.4): the columns and languages, checked by the preview before Start.
+  const parallel = mode === "folder" && dtype === "parallel_text";
+  const pairs = (values["ingest"]?.["pairs_text"] ?? {}) as PairsText;
+  const pairsPreview = usePairsPreview(parallel ? source : "", pairs);
+  const setPairs = useCallback((next: PairsText) => {
+    setValues((all) => ({ ...all, ingest: { ...(all["ingest"] ?? {}), pairs_text: next } }));
+  }, []);
+  const pairsProblem = pairsPreview.data?.problem ? "A column's script does not fit its language" : null;
+  const needsPairs = parallel && source !== "" ? pairsWhy(pairs, pairsProblem) : null;
   const ready =
     dtype !== null &&
     chain.length > 0 &&
     !needsTarget &&
+    needsPairs === null &&
     (mode === "folder" ? source !== "" && slugOk : versionId !== "") &&
     invalid.size === 0;
-  const why = dtype === null ? "Choose what the folder holds" : chain.length === 0 ? "Nothing left to run" : needsTarget ? "Choose the table's target" : null;
+  const why = dtype === null ? "Choose what the folder holds" : chain.length === 0 ? "Nothing left to run" : needsTarget ? "Choose the table's target" : needsPairs;
 
   const pickType = (next: string) => {
     if (chosenType && chosenType !== next) {
@@ -325,7 +342,7 @@ export function StartPipelineDrawer({ open, onOpenChange, from }: {
       open={open}
       onOpenChange={onOpenChange}
       title="Start pipeline"
-      width={480}
+      width={parallel ? 620 : 480}
       footer={
         <>
           <DrawerClose asChild>
@@ -576,11 +593,16 @@ export function StartPipelineDrawer({ open, onOpenChange, from }: {
               const [field, label] = KEY_FIELD[name] ?? ["", ""];
               const value = field ? current[field] : undefined;
               const hasError = Boolean(errors.stages[name]) || invalid.has(name);
-              const what = name === "ingest" ? INGEST_WHAT[dtype] ?? "reads the source" : WHAT[name] ?? "";
+              const what =
+        name === "ingest"
+          ? INGEST_WHAT[dtype] ?? "reads the source"
+          : parallel && name === "split" && pairs.own_split
+            ? "the files' own split, kept"
+            : TYPE_WHAT[dtype]?.[name] ?? WHAT[name] ?? "";
               // Ingest of a type with no ingest fields, clean_table and index have nothing to set;
               // index's embedding model is one model (M12 decision 4), shown fixed, not editable.
               const hasFields =
-                name === "ingest" ? dtype === "tabular" || (INGEST_FIELDS[dtype]?.length ?? 1) > 0 : name !== "clean_table" && name !== "index";
+                name === "ingest" ? dtype === "tabular" || parallel || (INGEST_FIELDS[dtype]?.length ?? 1) > 0 : name !== "clean_table" && name !== "index";
               const isOpen = expanded.has(name) && !notRun && hasFields;
               const model = name === "index" ? stageDefaults.embedding_model : undefined;
               const revision = name === "index" ? stageDefaults.embedding_revision : undefined;
@@ -630,6 +652,14 @@ export function StartPipelineDrawer({ open, onOpenChange, from }: {
                   {isOpen ? (
                     name === "ingest" && dtype === "tabular" ? (
                       ingestRow(name)
+                    ) : name === "ingest" && parallel ? (
+                      <ParallelFields
+                        path={source}
+                        pairs={pairs}
+                        onChange={setPairs}
+                        preview={pairsPreview}
+                        error={errors.stages["ingest"]?.["pairs_text"] ?? errors.stages["ingest"]?.["source_lang"] ?? errors.stages["ingest"]?.["target_lang"]}
+                      />
                     ) : (
                       <StageFields
                         name={name}

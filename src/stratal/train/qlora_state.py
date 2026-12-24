@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from stratal.core.errors import GpuOom
-from stratal.train.config import QLORA_TARGETS, QloraConfig
+from stratal.train.config import QloraConfig
 
 MIN_BUDGET = 64
 """The smallest ``token_budget`` a config allows (``QloraConfig``)."""
@@ -50,6 +50,9 @@ class QloraOpened:
     total_parameters: int
     footprint_mb: float
     """The model's memory on the card after loading, in MiB (``get_memory_footprint``)."""
+    scaler: Any = None
+    """``torch.amp.GradScaler("cuda")`` when ``compute_dtype`` is fp16 (Addendum C Q3);
+    ``None`` with bf16, which needs none."""
 
 
 class QloraState:
@@ -61,7 +64,8 @@ class QloraState:
 
     1. Loads the base from ``model_dir`` (a pulled, verified folder) with
        ``AutoModelForCausalLM.from_pretrained`` and a ``BitsAndBytesConfig`` of
-       ``load_in_4bit``, ``nf4``, double quantisation and bf16 compute, with
+       ``load_in_4bit`` and ``config``'s ``quant_type``, ``double_quant`` and
+       ``compute_dtype`` (Addendum C Q1; by default ``nf4``, on and bf16), with
        ``device_map={"": 0}`` and ``dtype=torch.bfloat16``, so the weights go straight
        to the card and never wait whole in host memory.
     2. Does **not** call PEFT's ``prepare_model_for_kbit_training``. Every base parameter
@@ -71,11 +75,12 @@ class QloraState:
     4. Calls ``torch.manual_seed(config.seed)`` just before attaching the LoRA, so two
        opens with the same seed start from identical LoRA weights.
     5. Attaches a ``LoraConfig(r=config.rank, lora_alpha=config.alpha,
-       lora_dropout=config.dropout, target_modules=list(QLORA_TARGETS), bias="none",
+       lora_dropout=config.dropout, target_modules=list(config.target_modules), bias="none",
        task_type="CAUSAL_LM")`` with ``get_peft_model``. Only LoRA parameters are trainable,
        and each is fp32.
     6. Builds ``bitsandbytes.optim.AdamW8bit`` over exactly the trainable parameters, with
-       ``lr=config.learning_rate`` and ``weight_decay=0``.
+       ``lr=config.learning_rate`` and ``weight_decay=config.weight_decay`` (0 by default);
+       with fp16 compute, also a ``torch.amp.GradScaler("cuda")`` (Addendum C Q3).
     7. Records the baseline (``torch.cuda.memory_allocated()``) before loading anything,
        for ``close()``.
     8. Returns a :class:`QloraOpened`; also keeps it as ``self.opened``.
@@ -96,7 +101,7 @@ class QloraState:
     def __init__(self, *, model_dir: Path, config: QloraConfig) -> None:
         self.model_dir = model_dir
         self.config = config
-        self.targets = QLORA_TARGETS
+        self.targets = tuple(config.target_modules)
         self.opened: QloraOpened | None = None
         self.baseline_bytes: int | None = None
 
@@ -110,11 +115,12 @@ class QloraState:
 
         # Rule 7: what close() must come back to, measured before anything is loaded.
         self.baseline_bytes = torch.cuda.memory_allocated()
+        compute = torch.float16 if self.config.compute_dtype == "fp16" else torch.bfloat16
         quantization = BitsAndBytesConfig(
             load_in_4bit=True,
-            bnb_4bit_quant_type="nf4",
-            bnb_4bit_use_double_quant=True,
-            bnb_4bit_compute_dtype=torch.bfloat16,
+            bnb_4bit_quant_type=self.config.quant_type,
+            bnb_4bit_use_double_quant=self.config.double_quant,
+            bnb_4bit_compute_dtype=compute,
         )
         # Rule 1: each tensor goes to the card as it is read and is quantised there.
         model = AutoModelForCausalLM.from_pretrained(
@@ -154,13 +160,16 @@ class QloraState:
             if parameter.dtype != torch.float32:
                 parameter.data = parameter.data.float()
         # Rule 6: 8-bit moments for exactly those parameters.
-        optimizer = bnb.optim.AdamW8bit(trainable, lr=self.config.learning_rate, weight_decay=0.0)
+        optimizer = bnb.optim.AdamW8bit(
+            trainable, lr=self.config.learning_rate, weight_decay=self.config.weight_decay
+        )
         self.opened = QloraOpened(
             model=model,
             optimizer=optimizer,
             trainable_parameters=sum(p.numel() for p in trainable),
             total_parameters=sum(p.numel() for p in model.parameters()),
             footprint_mb=model.get_memory_footprint() / 2**20,
+            scaler=torch.amp.GradScaler("cuda") if self.config.compute_dtype == "fp16" else None,
         )
         return self.opened
 

@@ -25,10 +25,11 @@ from stratal.core.errors import (
     InvalidStateTransition,
     NotFound,
     SourceNotFound,
+    StratalError,
     ValidationFailed,
 )
 from stratal.data import registry, transform, transform_stage
-from stratal.db.models import Checkpoint, Dataset, DatasetVersion, Job, JobStage
+from stratal.db.models import Checkpoint, Dataset, DatasetVersion, Job, JobStage, ModelVersion
 from stratal.hpo.config import StudyRequest
 from stratal.ml.params import ClassicalConfig
 from stratal.mon.events import utc_now
@@ -91,6 +92,7 @@ class PipelineRequest(BaseModel):
             "labelled_text",
             "text_corpus",
             "instruction_pairs",
+            "parallel_text",
         ]
         | None
     ) = Field(
@@ -101,7 +103,9 @@ class PipelineRequest(BaseModel):
         "stages.ingest.table.target required), transform (only with "
         "stages.transform.operations, on the raw version), clean_table, split. "
         "'labelled_text': ingest "
-        "(JSONL or TXT), clean_text, split, tokenize. Null: the type of 'from_version' if it "
+        "(JSONL or TXT), clean_text, split, tokenize. 'parallel_text': ingest (sentence pairs, "
+        "stages.ingest.pairs_text.source_lang and target_lang required), clean_text, split "
+        "(DATA-5.4). Null: the type of 'from_version' if it "
         "has one, else image_caption.",
     )
 
@@ -252,6 +256,7 @@ _INGEST_KIND: dict[str, str | None] = {
     "labelled_text": "text",
     "text_corpus": "corpus",
     "instruction_pairs": "pairs",
+    "parallel_text": "pairs_text",
 }
 """The ingest field each dataset type needs set (and every other type leaves unset)."""
 
@@ -413,6 +418,8 @@ def create_train_job(session: Session, request: TrainRequest) -> tuple[Job, Enqu
         return _create_qlora_job(session, request.qlora, version)
     if request.lora is not None:
         return _create_lora_job(session, request.lora, version)
+    if request.seq2seq is not None:
+        return _create_seq2seq_job(session, request.seq2seq, version)
     assert request.config is not None
     resolved = check_network(session, version, request.config)
     return _create_network_job(session, version, resolved, kind="train", spec={"kind": "train"})
@@ -634,11 +641,9 @@ def _create_classical_job(
     )
 
 
-def _create_qlora_job(
-    session: Session, config: QloraConfig, version: DatasetVersion
-) -> tuple[Job, Enqueue]:
-    """QLoRA of the LLM on a split of instruction pairs, on the GPU queue (LLM-5.1, ADR-0014
-    Addendum B rule 5). The base must be pulled: a run never downloads (NFR-7)."""
+def check_qlora(config: QloraConfig, version: DatasetVersion) -> None:
+    """Refuse QLoRA on anything but a split of instruction pairs, or on a base that is not
+    pulled: a run never downloads (NFR-7). Shared by ``POST /jobs`` and ``/jobs/validate``."""
     from stratal.core.errors import ModelNotPulled
     from stratal.core.settings import get_settings
     from stratal.pretrained.catalog import local_path
@@ -665,7 +670,23 @@ def _create_qlora_job(
             suggested_action=exc.suggested_action,
             errors=[FieldProblem(loc=["qlora", "base"], msg="not pulled", code="not_pulled")],
         ) from exc
+
+
+def _create_qlora_job(
+    session: Session, config: QloraConfig, version: DatasetVersion
+) -> tuple[Job, Enqueue]:
+    """QLoRA of the LLM on a split of instruction pairs, on the GPU queue (LLM-5.1, ADR-0014
+    Addendum B rule 5). The base must be pulled: a run never downloads (NFR-7)."""
+    check_qlora(config, version)
+    version_id = version.version_id
     resolved = config.model_dump(mode="json")
+    if config.init_from is not None:  # Addendum C3, ADR-0014 Q4, RUN-1.10.AC4
+        from stratal.pretrained.catalog import get_model
+
+        base = get_model(config.base)
+        resolved = QloraConfig.model_validate(
+            continue_adapter(session, "qlora", config, base_model=f"{base.name}@{base.revision}")
+        ).model_dump(mode="json")
     dataset = session.get(Dataset, version.dataset_id)
     spec_json: dict[str, Any] = {
         "kind": "train",
@@ -682,6 +703,16 @@ def _create_qlora_job(
         input_version_id=version_id,
         queues={"qlora": "gpu"},
     )
+
+
+def lora_request(session: Session, config: LoraConfig) -> dict[str, Any]:
+    """An image LoRA's request, a continued adapter's locked settings filled in (A4)."""
+    if config.init_from is None:
+        return config.model_dump(mode="json")
+    from stratal.pretrained.catalog import get_model
+
+    base = get_model(config.base)
+    return continue_adapter(session, "lora", config, base_model=f"{base.name}@{base.revision}")
 
 
 def check_lora(config: LoraConfig, version: DatasetVersion) -> None:
@@ -719,6 +750,210 @@ def check_lora(config: LoraConfig, version: DatasetVersion) -> None:
         ) from exc
 
 
+@dataclass(frozen=True)
+class Seq2SeqPlan:
+    """What a seq2seq request resolves to on its split version (rules 16 and 17)."""
+
+    base: str
+    source_lang: str
+    target_lang: str
+    prefix: str
+    family: str
+    train_rows: int
+    validation_rows: int
+    test_rows: int
+
+
+def check_seq2seq(session: Session, version: DatasetVersion, family: str = "marian") -> Seq2SeqPlan:
+    """Rule 16: a split of parallel text whose language pair has a MarianMT base that is
+    pulled, or, for ``family`` ``nllb`` (Addendum D2), whose two languages NLLB knows.
+    Shared by ``POST /jobs`` and ``POST /jobs/validate``; raises
+    :class:`ValidationFailed` at ``["seq2seq", "dataset_version"]`` naming the reason."""
+    from stratal.core.errors import ModelNotPulled
+    from stratal.core.settings import get_settings
+    from stratal.data import parallel_view
+    from stratal.pretrained.catalog import get_model, local_path
+    from stratal.pretrained.status import models_dir
+    from stratal.translate.languages import name as language_name
+    from stratal.translate.pairs import DIRECTIONS, NLLB_CODES
+    from stratal.translate.seq2seq_config import FAMILIES, family_of
+
+    def refuse(detail: str, msg: str, action: str, code: str = "invalid") -> ValidationFailed:
+        return ValidationFailed(
+            detail,
+            suggested_action=action,
+            errors=[FieldProblem(loc=["seq2seq", "dataset_version"], msg=msg, code=code)],
+        )
+
+    version_id = version.version_id
+    if version.dtype != stage_registry.PARALLEL_TEXT or version.stage != "split":
+        made = f"a {version.stage} version of type {version.dtype or 'none'}"
+        raise refuse(
+            f"Version {version_id} is {made}; a translation fine-tune needs a split of "
+            "parallel text (DATA-5.4).",
+            "not a parallel-text split",
+            "Run a parallel-text pipeline through split, and train on its split version.",
+        )
+    data_dir = get_settings().data_dir
+    _, manifest = registry.manifest_for(session, data_dir, version_id)
+    languages = parallel_view.languages(manifest)
+    if languages is None:
+        raise refuse(
+            f"Version {version_id} has no language pair in its manifest.",
+            "no language pair",
+            "Ingest the source again as parallel text, naming its languages.",
+        )
+    source, target = languages["source"], languages["target"]
+    way = DIRECTIONS.get((source, target)) if family == "marian" else None
+    if family == "nllb":
+        unknown = [c for c in (source, target) if c not in NLLB_CODES]
+        if unknown:
+            raise refuse(
+                f"NLLB-200 does not know {', '.join(language_name(c) for c in unknown)}.",
+                "a language NLLB does not know",
+                "Fine-tune NLLB on a pair of its 202 languages.",
+            )
+    elif way is None:
+        raise refuse(
+            f"There is no MarianMT base for {language_name(source)} → "
+            f"{language_name(target)}: Fast translates to and from English only (ADR-0028 "
+            "Addendum A7).",
+            "no MarianMT base for this direction",
+            "Fine-tune on a dataset with English on one side.",
+        )
+    row = FAMILIES[family] if family == "nllb" else None
+    base = get_model(row.base if row is not None else way.model if way is not None else "")
+    found = row if row is not None else family_of(base.role)
+    if found is None:
+        raise refuse(
+            f"{base.name} is not in a family the seq2seq stage adapts.",
+            "no family",
+            "Choose a dataset whose base is MarianMT.",
+        )
+    try:
+        local_path(models_dir(data_dir), base.name)
+    except ModelNotPulled as exc:
+        raise refuse(
+            f"Download {base.name} first: {exc.detail}",
+            "base not pulled",
+            exc.suggested_action or "Pull the allow-list's models.",
+            code="not_pulled",
+        ) from exc
+    facts = parallel_view.pair_facts(manifest, version_id)
+    by_split: dict[str, int] = dict(facts["by_split"] or {})
+    train_rows = int(by_split.get("train", 0))
+    if train_rows < 16:
+        raise refuse(
+            f"Version {version_id} has {train_rows} training pairs; a run needs at least 16.",
+            "too few training pairs",
+            "Train on a larger split.",
+        )
+    return Seq2SeqPlan(
+        base=base.name,
+        source_lang=source,
+        target_lang=target,
+        prefix=way.prefix if way is not None else "",
+        family=found.name,
+        train_rows=train_rows,
+        validation_rows=int(by_split.get("val", 0)),
+        test_rows=int(by_split.get("test", 0)),
+    )
+
+
+def _create_seq2seq_job(
+    session: Session, config: Any, version: DatasetVersion
+) -> tuple[Job, Enqueue]:
+    """A translation fine-tune: one ``seq2seq`` stage on the GPU queue (TRANS-1.2, rule 15).
+    The seed is drawn here when left out, and stored with the base and direction."""
+    import secrets
+
+    from stratal.pretrained.catalog import get_model
+    from stratal.translate.seq2seq_config import Seq2SeqStageConfig
+
+    plan = check_seq2seq(session, version, config.family)
+    if config.batch_size > plan.train_rows:
+        raise ValidationFailed(
+            f"Batches of {config.batch_size} need at least as many training pairs; there are "
+            f"{plan.train_rows}.",
+            errors=[FieldProblem(loc=["seq2seq", "batch_size"], msg="too large", code="invalid")],
+        )
+    request = config.model_dump(mode="json")
+    if config.init_from is not None:  # Addendum C3 and D7, RUN-1.10.AC4
+        request = continue_adapter(
+            session,
+            "scratch" if config.method == "scratch" else "seq2seq",
+            config,
+            base_model=f"{plan.base}@{get_model(plan.base).revision}",
+            direction=(plan.source_lang, plan.target_lang),
+        )
+    seed = config.seed if config.seed is not None else secrets.randbelow(2**31)
+    resolved = Seq2SeqStageConfig.model_validate(
+        {
+            **request,
+            "seed": seed,
+            "split_version_id": version.version_id,
+            "family": plan.family,
+            "base": plan.base,
+            "source_lang": plan.source_lang,
+            "target_lang": plan.target_lang,
+            "prefix": plan.prefix,
+        }
+    ).model_dump(mode="json")
+    dataset = session.get(Dataset, version.dataset_id)
+    spec_json: dict[str, Any] = {
+        "kind": "train",
+        "dataset": dataset.slug if dataset is not None else None,
+        "dataset_version": version.version_id,
+        "stages": {"seq2seq": resolved},
+    }
+    return create_job_from_plan(
+        session,
+        kind="train",
+        spec=spec_json,
+        plan=[("seq2seq", resolved)],
+        dataset_id=version.dataset_id,
+        input_version_id=version.version_id,
+        queues={"seq2seq": "gpu"},
+    )
+
+
+def continue_adapter(
+    session: Session,
+    shape: str,
+    config: Any,
+    *,
+    base_model: str,
+    direction: tuple[str, str] | None = None,
+) -> dict[str, Any]:
+    """A request continuing an adapter (Addendum C3): the adapter checked, and the settings
+    locked to it filled in. ``422`` at ``[shape, field]`` naming why it cannot continue."""
+    from stratal.train import adapter_parent
+
+    defaults = type(config)().model_dump(mode="json")
+    try:
+        parent = adapter_parent.find_parent(
+            session, config.init_from, shape=shape, base_model=base_model, direction=direction
+        )
+        return adapter_parent.lock(
+            shape, config.model_dump(mode="json"), config.model_fields_set, parent, defaults
+        )
+    except adapter_parent.ParentRefused as exc:
+        problem = exc.problem
+        raise ValidationFailed(
+            problem.message,
+            suggested_action="Start from the base, or choose an adapter of this model."
+            if problem.field == "init_from"
+            else f"Leave {problem.field} as the adapter has it.",
+            errors=[
+                FieldProblem(
+                    loc=["seq2seq" if shape == "scratch" else shape, problem.field],
+                    msg=problem.message,
+                    code=problem.code,
+                )
+            ],
+        ) from exc
+
+
 def create_export_job(session: Session, request: Any) -> tuple[Job, Enqueue, str]:
     """An ``export`` job: one ``bundle`` stage on the CPU queue (IMG-1.4, ADR-0027 rule 1).
     The split is checked as for a local LoRA run; SD 1.5 need not be pulled here, since the
@@ -749,10 +984,12 @@ def create_export_job(session: Session, request: Any) -> tuple[Job, Enqueue, str
     config = request.lora
     seed = config.seed if config.seed is not None else secrets.randbelow(2**31)
     remote_run_id = f"rr_{secrets.token_hex(6)}"
+    # ADR-0026 Addendum A4, ADR-0027 Addendum B: a bundle may carry the adapter it continues
+    lora = lora_request(session, config)
     stage = BundleStageConfig(
         remote_run_id=remote_run_id,
         split_version_id=version.version_id,
-        lora={**config.model_dump(mode="json"), "seed": seed},
+        lora={**lora, "seed": seed},
     ).model_dump(mode="json")
     dataset = session.get(Dataset, version.dataset_id)
     job, enqueue = create_job_from_plan(
@@ -826,10 +1063,11 @@ def _create_lora_job(
     import secrets
 
     check_lora(config, version)
+    lora = lora_request(session, config)
     version_id = version.version_id
     seed = config.seed if config.seed is not None else secrets.randbelow(2**31)
     resolved = LoraStageConfig.model_validate(
-        {**config.model_dump(mode="json"), "seed": seed, "split_version_id": version_id}
+        {**lora, "seed": seed, "split_version_id": version_id}
     ).model_dump(mode="json")
     dataset = session.get(Dataset, version.dataset_id)
     spec_json: dict[str, Any] = {
@@ -1579,6 +1817,80 @@ def create_generate_job(
     return job, first, generation
 
 
+def create_translate_job(
+    session: Session,
+    text: str,
+    *,
+    target: str,
+    source: str | None = None,
+    session_id: str | None = None,
+    engine: Any = None,
+    detected: bool | None = None,
+) -> tuple[Job, Enqueue, Any]:
+    """A ``translate`` job: one text translated by NLLB-200 (ADR-0028 Addendum A2, A4).
+    ``detected`` says the source was found from the script by the caller, which then names
+    it; by default it is True exactly when no source is given.
+    Refused before anything is written when the text is empty or too long, the direction
+    is not one of the six, NLLB is not pulled, or another GPU job is in the way (A3)."""
+    from stratal.core.errors import GpuBusy, ModelNotPulled
+    from stratal.core.settings import get_settings
+    from stratal.pretrained.catalog import local_path
+    from stratal.pretrained.status import models_dir
+    from stratal.translate.config import TranslateStageConfig
+    from stratal.translate.pairs import NLLB, NLLB_CODES, check_text, detect_language
+
+    text = check_text(text)
+    detected = source is None if detected is None else detected
+    source = detect_language(text) if source is None else source
+    unknown = next((c for c in (source, target) if c not in NLLB_CODES), None)
+    if unknown is not None or source == target:
+        raise ValidationFailed(
+            f"NLLB-200 does not know the language {unknown!r}."
+            if unknown is not None
+            else "The target is the source's language.",
+            suggested_action="Choose a language from GET /translate/languages, different "
+            "from the source.",
+            errors=[
+                FieldProblem(
+                    loc=["source" if unknown == source and unknown is not None else "target"],
+                    msg="unknown language" if unknown is not None else "same as the source",
+                    code="invalid",
+                )
+            ],
+        )
+    try:
+        local_path(models_dir(get_settings().data_dir), NLLB)
+    except ModelNotPulled as exc:
+        raise ModelNotPulled(
+            "NLLB-200 is not downloaded, so Better cannot translate.",
+            suggested_action=exc.suggested_action,
+        ) from exc
+    busy = gpu_job_in_the_way(session, engine)
+    if busy is not None:
+        raise GpuBusy(
+            f"The GPU is in use by {busy}. Better (NLLB) does not wait for it.",
+            suggested_action="Try Fast, or again when it ends.",
+        )
+    config = TranslateStageConfig.model_validate(
+        {
+            "text": text,
+            "source": source,
+            "target": target,
+            "detected": detected,
+            "session_id": session_id,
+        }
+    )
+    resolved = config.model_dump(mode="json")
+    job, first = create_job_from_plan(
+        session,
+        kind="translate",
+        spec={"kind": "translate", "stages": {"translate": resolved}},
+        plan=[("translate", resolved)],
+        queues={"translate": "gpu"},
+    )
+    return job, first, config
+
+
 # -- the before/after report (M14, IMG-1.3, ADR-0026 rules 22 to 25) -----------------------
 
 
@@ -1628,15 +1940,144 @@ def create_img_compare_job(
     )
 
 
+def create_translate_compare_job(
+    session: Session, adapter_version_id: str, others: list[str] | None = None
+) -> tuple[Job, Enqueue]:
+    """The translation report of a trained MarianMT adapter (TRANS-1.2, ADR-0028 rule 30), or
+    of a model from scratch with a MarianMT tokenizer (EVAL-1.4): a one-stage job on the GPU
+    queue comparing the base with ``others`` and the version, on the version's split's test
+    pairs. ``422`` for anything else, and for an ``others`` entry that is not such a model."""
+    from stratal.db.models import ModelVersion
+    from stratal.pretrained.catalog import get_model
+    from stratal.translate.compare_config import TranslateCompareConfig
+    from stratal.translate.compare_stage import system_kind
+
+    def refuse(detail: str, at: str = "version_id") -> ValidationFailed:
+        return ValidationFailed(
+            detail,
+            suggested_action="Build the report from a trained translation model's page.",
+            errors=[FieldProblem(loc=[at], msg="not a translation model", code="invalid")],
+        )
+
+    version = session.get(ModelVersion, adapter_version_id)
+    if version is None or version.weights_kind not in ("adapter", "full"):
+        raise refuse(f"{adapter_version_id} is not a translation model version.")
+    if version.state != "trained" or version.weights_status != "present":
+        raise refuse(f"{adapter_version_id} has no trained weights.")
+    run = version.config or {}
+    base_name = str(run.get("base") or (version.base_model or "").split("@")[0])
+    try:
+        base = get_model(base_name)
+    except StratalError as exc:
+        raise refuse(f"{adapter_version_id}'s base {base_name} is not on the allow-list.") from exc
+    wanted = f"{base.name}@{base.revision}"
+    if (
+        base.role != "translator"
+        or version.dataset_version_id is None
+        or system_kind(session, version, wanted) is None
+    ):
+        raise refuse(f"{adapter_version_id} is not a translation adapter or model from scratch.")
+    for other in others or []:
+        found = session.get(ModelVersion, other)
+        if (
+            found is None
+            or other == adapter_version_id
+            or (others or []).count(other) > 1
+            or found.dataset_version_id != version.dataset_version_id
+            or system_kind(session, found, wanted) is None
+        ):
+            raise refuse(
+                f"{other} cannot join this report: it must be another trained adapter on "
+                f"{wanted}, or a model from scratch with its tokenizer, from the same split "
+                "(a model from another split may have trained on these test pairs).",
+                at="others",
+            )
+    systems = [*(others or []), adapter_version_id]
+    try:
+        resolved = TranslateCompareConfig.model_validate(
+            {
+                "split_version_id": version.dataset_version_id,
+                "base": base.name,
+                "source_lang": run.get("source_lang", ""),
+                "target_lang": run.get("target_lang", ""),
+                "prefix": run.get("prefix", ""),
+                "systems": systems,
+            }
+        ).model_dump(mode="json")
+    except ValidationError as exc:
+        raise ValidationFailed(
+            "The report request did not pass validation.",
+            suggested_action="Fix the fields listed in 'errors'.",
+            errors=field_problems("translate_compare", exc),
+        ) from None
+    split = version.dataset_version_id
+    plan = [("translate_compare", resolved)]
+    spec: dict[str, Any] = {
+        "kind": "report",
+        "version_id": split,
+        "model_version_id": adapter_version_id,
+        "stages": dict(plan),
+    }
+    return create_job_from_plan(
+        session,
+        kind="report",
+        spec=spec,
+        plan=plan,
+        dataset_id=registry.get_version(session, split).dataset_id,
+        input_version_id=split,
+        queues={"translate_compare": "gpu"},
+    )
+
+
+def newest_translation_adapter(session: Session, scratch: ModelVersion) -> str | None:
+    """The newest trained adapter on a scratch model's tokenizer base and split (EVAL-1.4,
+    ADR-0028 rule 31): the "fine-tuned" row of "Scratch against pretrained"."""
+    from stratal.db.models import ModelVersion
+    from stratal.pretrained.catalog import get_model
+
+    config: dict[str, Any] = scratch.config or {}
+    try:
+        base = get_model(str(config.get("base", "")))
+    except StratalError:
+        return None
+    return session.scalars(
+        select(ModelVersion.id)
+        .where(
+            ModelVersion.weights_kind == "adapter",
+            ModelVersion.base_model == f"{base.name}@{base.revision}",
+            ModelVersion.dataset_version_id == scratch.dataset_version_id,
+            ModelVersion.state == "trained",
+            ModelVersion.weights_status == "present",
+        )
+        .order_by(ModelVersion.created_at.desc())
+        .limit(1)
+    ).first()
+
+
 def report_after_lora(session: Session, job: Job) -> Enqueue | None:
     """Rule 22: a completed image LoRA run queues its before/after report. ``None`` for any
     other job, or a run that registered nothing."""
     if job.kind not in ("train", "import") or job.state != "completed":
         return None
-    if not any(s.name in ("lora", "lora_import") for s in stages_of(session, job.id)):
+    names = {s.name for s in stages_of(session, job.id)}
+    if not names & {"lora", "lora_import", "seq2seq"}:
         return None
     version = model_registry.run_version(session, job.id)
     if version is None or version.state != "trained":
         return None
+    if "seq2seq" in names:  # ADR-0028 rule 24: the base against the new adapter
+        others: list[str] = []
+        if version.weights_kind == "full":  # EVAL-1.4: also the newest adapter on the split
+            adapter = newest_translation_adapter(session, version)
+            others = [adapter] if adapter is not None else []
+        parent = session.get(ModelVersion, version.parent_version_id or "")
+        if (  # Addendum C3: the adapter it continued, when it was trained on the same split
+            parent is not None
+            and parent.weights_kind == "adapter"
+            and parent.dataset_version_id == version.dataset_version_id
+        ):
+            others = [parent.id]
+        _, enqueue = create_translate_compare_job(session, version.id, others)
+        return enqueue
     _, enqueue = create_img_compare_job(session, version.id)
     return enqueue

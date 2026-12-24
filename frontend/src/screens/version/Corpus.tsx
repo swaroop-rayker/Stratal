@@ -11,15 +11,19 @@ import { Drawer } from "../../components/Drawer";
 import { Button, Icon, Kbd } from "../../components/ui";
 import { bytes, count } from "../../lib/format";
 import { count as versionCount, type Row, type Version } from "./rows";
+import { ParallelBody, ParallelCells, parallelColumns } from "./Parallel";
 import { RowStatus } from "./RowsPanel";
 
 type Lineage = Schemas["Lineage"];
+type Languages = Version["languages"];
 
-/** What a corpus version's rows are: chunks (chunk, index), documents, or instruction pairs. */
-export type CorpusKind = "chunks" | "documents" | "pairs";
+/** What a corpus version's rows are: chunks (chunk, index), documents, instruction pairs, or
+ * (M15, DATA-5.4) parallel text's sentence pairs. */
+export type CorpusKind = "chunks" | "documents" | "pairs" | "parallel";
 
 export function corpusKind(v: Pick<Version, "dtype" | "stage">): CorpusKind | null {
   if (v.dtype === "instruction_pairs") return "pairs";
+  if (v.dtype === "parallel_text") return "parallel";
   if (v.dtype !== "text_corpus") return null;
   return v.stage === "chunk" || v.stage === "index" ? "chunks" : "documents";
 }
@@ -210,8 +214,10 @@ function pair(row: Row): { instruction: string; input: string; output: string } 
   }
 }
 
-export function corpusColumns(kind: CorpusKind, withDocument: boolean): { name: string; right?: boolean }[] {
+export function corpusColumns(kind: CorpusKind, withDocument: boolean, languages?: Languages): { name: string; right?: boolean; lang?: string; width?: number }[] {
   switch (kind) {
+    case "parallel":
+      return parallelColumns(languages);
     case "chunks":
       return [{ name: "Chunk" }, ...(withDocument ? [{ name: "Document" }] : []), { name: "Section" }, { name: "Tokens", right: true }, { name: "Text" }];
     case "documents":
@@ -232,8 +238,10 @@ function Status({ row }: { row: Row }) {
   );
 }
 
-export function CorpusCells({ kind, row, withDocument }: { kind: CorpusKind; row: Row; withDocument: boolean }) {
+export function CorpusCells({ kind, row, withDocument, languages }: { kind: CorpusKind; row: Row; withDocument: boolean; languages?: Languages }) {
   switch (kind) {
+    case "parallel":
+      return <ParallelCells row={row} languages={languages} />;
     case "chunks":
       return (
         <>
@@ -462,7 +470,7 @@ export function CorpusDrawer({ kind, version, lineage, row, onClose, onMove, onO
   const [params] = useSearchParams();
   const cited = kind === "chunks" ? params.get("cited") : null;
   const chat = params.get("chat");
-  const what = kind === "chunks" ? "Chunk" : kind === "pairs" ? "Pair" : "Document";
+  const what = kind === "chunks" ? "Chunk" : kind === "pairs" || kind === "parallel" ? "Pair" : "Document";
   const move = (delta: number) => {
     if (kind === "chunks") {
       const key = neighbour(row.row_key, delta);
@@ -487,7 +495,7 @@ export function CorpusDrawer({ kind, version, lineage, row, onClose, onMove, onO
       }
       heading={
         <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}>
-          <Icon name={kind === "pairs" ? "chat" : "note"} />
+          <Icon name={kind === "pairs" ? "chat" : kind === "parallel" ? "translate" : "note"} />
           {/* The heading names the dialog: opened from a citation, it says so (a11y notes). */}
           <span className="sr-only">{what} </span>
           <b>{row.row_key}</b>
@@ -526,6 +534,8 @@ export function CorpusDrawer({ kind, version, lineage, row, onClose, onMove, onO
         <ChunkBody versionId={version.version_id} row={row} lineage={lineage} version={version} onOpenRow={onOpenRow} />
       ) : kind === "pairs" ? (
         <PairBody row={row} />
+      ) : kind === "parallel" ? (
+        <ParallelBody row={row} languages={version.languages} />
       ) : (
         <DocumentBody row={row} />
       )}

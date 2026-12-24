@@ -137,7 +137,7 @@ describe("SCR-03 v2", () => {
     expect(within(table).getByText("test 0.831")).toBeInTheDocument();
     expect(within(table).getByText("val 0.839")).toBeInTheDocument();
     expect(within(table).getByText("deleted")).toHaveClass("gone");
-    expect(screen.getByRole("button", { name: /2 models trained on this version/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /2 models trained on this version/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Compare on this test split/ })).toHaveAttribute("href", `/models/compare?split=${SPLIT.version_id}`);
   });
 

@@ -15,7 +15,7 @@ import shutil
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy.orm import Session
 
@@ -31,7 +31,7 @@ from stratal.bundles.config import (
     BundleStageConfig,
 )
 from stratal.core.errors import StratalError
-from stratal.db.models import Dataset, RemoteRun
+from stratal.db.models import Dataset, ModelVersion, RemoteRun
 from stratal.image import lora_state
 from stratal.image.encode_stage import split_rows
 from stratal.mon.events import MetricValue
@@ -198,6 +198,26 @@ def run_bundle(run: StageRun) -> StageResult:
     )
     for module in MODULES:
         shutil.copyfile(IMAGE_DIR / f"{module}.py", staging / "stratal_lora" / f"{module}.py")
+    chosen = lora.get("target_modules")
+    groups = (
+        [str(g) for g in cast(list[Any], chosen)] if isinstance(chosen, list) else ["attention"]
+    )
+    parent: dict[str, str] | None = None
+    if lora.get("init_from"):  # ADR-0026 Addendum A4: the adapter the remote run continues
+        with Session(run.engine) as session:
+            row = session.get(ModelVersion, str(lora["init_from"]))
+            weights = row.weights_path if row is not None else None
+        if not weights:
+            raise StratalError(
+                f"{lora['init_from']}, the adapter to continue, has no weights now.",
+                suggested_action="Export again from the base, or from another adapter.",
+            )
+        (staging / "parent").mkdir()
+        shutil.copyfile(
+            run.data_dir / weights / "adapter_model.safetensors",
+            staging / "parent" / "adapter_model.safetensors",
+        )
+        parent = {"version_id": str(lora["init_from"]), "file": "parent/adapter_model.safetensors"}
     steps = (len(train) // int(lora["batch_size"])) * int(lora["epochs"])  # pyright: ignore[reportArgumentType]
     (staging / "README.md").write_text(
         readme(config.remote_run_id, len(train), max(1, round(steps * 0.6 / 60))),
@@ -227,9 +247,10 @@ def run_bundle(run: StageRun) -> StageResult:
         "adapter": {
             "rank": lora["rank"],
             "alpha": lora["alpha"],
-            "target_modules": list(lora_state.TARGETS),
+            "target_modules": list(lora_state.modules_for(groups)),
             "tensor_names": "base_model.model.<module>.lora_{A,B}.weight",
         },
+        "parent": parent,
         "stratal_commit": os.environ.get("GIT_COMMIT", "unknown"),
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "files": [

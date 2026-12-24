@@ -1,6 +1,6 @@
 # ADR-0027 — Remote offload bundles for LoRA training
 
-**Status:** Accepted by the owner on 2026-12-04, as proposed, with OC-20 ("Approve as proposed"). Addendum A (a Colab notebook and a drop folder) accepted on 2026-12-09. It applies the M14 kickoff decisions K8, K9 and K16 (approved 2026-12-02). Builds on [ADR-0026](ADR-0026-image-generation-and-lora.md) (the LoRA training it ships) and [ADR-0015](ADR-0015-model-registry-and-retention.md) Addendum B (adapters on a pulled base); keeps NFR-7 and NFR-8 as ARCHITECTURE.md §9 states them.
+**Status:** Accepted by the owner on 2026-12-04, as proposed, with OC-20 ("Approve as proposed"). Addendum A (a Colab notebook and a drop folder) accepted on 2026-12-09. Addendum B (the one adapter a bundle may carry) accepted on 2026-12-23. It applies the M14 kickoff decisions K8, K9 and K16 (approved 2026-12-02). Builds on [ADR-0026](ADR-0026-image-generation-and-lora.md) (the LoRA training it ships) and [ADR-0015](ADR-0015-model-registry-and-retention.md) Addendum B (adapters on a pulled base); keeps NFR-7 and NFR-8 as ARCHITECTURE.md §9 states them.
 
 ## Context
 
@@ -175,6 +175,30 @@ A7. **What S-16 measured that this relies on:** Colab's free T4 runs 8-bit AdamW
 - One endpoint (`GET /bundles/{id}/colab.ipynb`), one mount (`/imports` on `beat`), one setting (`STRATAL_IMPORTS_DIR`), one field on import jobs (`source`). No new table, job kind, error code or dependency.
 - `beat` gains a second small duty beside its schedules; if it is down, nothing is picked up and *Import LoRA…* still works.
 - The owner's steps for Colab become: download the notebook, open it in Colab, *Run all*, choose the zip, save the result into the drop folder.
+
+## Addendum B — the adapter a bundle continues (accepted 2026-12-23)
+
+**Status:** Accepted by the owner on 2026-12-23 ("Yes, allow that file"). It amends rule 7 for [ADR-0026 Addendum A4](ADR-0026-image-generation-and-lora.md): continuing an image adapter in a bundle.
+
+**Context.** Rule 7 keeps weights of any kind out of a bundle. A4 has a bundle continue an adapter trained here, so the bundle must carry that adapter. The agent missed the conflict when drafting A4; the export scan caught it.
+
+**Decision.**
+
+B1. **One weights file is allowed:** `parent/adapter_model.safetensors`. Every other weights file stays refused, as before.
+
+B2. **The scan accepts it only when all of these hold:**
+   - the manifest's `parent.file` names it;
+   - it is at most 256 MB (a rank-64 LoRA on every target group of SD 1.5's UNet is about 220 MB in fp32);
+   - its safetensors header parses;
+   - every tensor's name contains `lora_` and its type is F32, F16 or BF16.
+
+   Only the header is read.
+
+B3. **It is hash-checked like every bundle file** (the manifest's `files`), by `run.py` before it trains (rule 5.2).
+
+B4. **What it exposes:** an adapter of a few MB to a few hundred MB, which the owner's remote account then holds. It is the owner's own model, made from data that bundle already carries. A pickle or a base model's weights cannot pass B2.
+
+**Consequences.** The allow-list (`bundles/allow.py`) has one more pattern and its own checks, tested by `test_IMG_1_4_B_*`. The A4 round trip test is no longer an expected failure.
 
 ## SPEC change (entered 2026-12-04)
 

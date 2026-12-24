@@ -14,6 +14,7 @@ import { BulkBar, Check, GroupRow, PurgeDialog, type Selection, usePurgeJob, use
 import { copy, EmptyState, ErrorState } from "../../components/states";
 import { Button, Icon, type IconName, Kbd, Progress, Skeleton, StatePill } from "../../components/ui";
 import { bytes, count, stagePercent } from "../../lib/format";
+import { langName, pairText } from "../../lib/languages";
 import { currentStage, useActiveJobs } from "../../shell/JobIndicator";
 import { useCrumbs, useShortcuts } from "../../shell/hooks";
 import { groupByRun, laterVersions, type Run } from "./runs";
@@ -54,6 +55,15 @@ const JOB_ICON: Partial<Record<JobState, [IconName, string]>> = {
   stalled: ["hourglass", "bad"],
 };
 
+/** A parallel-text version's language pair, "en → hi" (SCREENS.md v9 §3f, DATA-5.4). */
+function LangPill({ languages }: { languages: { source: string; target: string } }) {
+  return (
+    <span className="m15-lang" title={`${langName(languages.source)} → ${langName(languages.target)}`}>
+      {pairText(languages)}
+    </span>
+  );
+}
+
 function MadeBy({ version }: { version: Version }) {
   const state = version.created_by_job_state;
   const [icon, tone]: [IconName, string] = state ? (JOB_ICON[state] ?? ["clock", ""]) : ["clock", ""];
@@ -61,12 +71,12 @@ function MadeBy({ version }: { version: Version }) {
     <span className="made">
       {when(version.created_at, new Date(), false)}
       {version.created_by_job_id ? (
-        <span className="when-job">
+        <span className="when-job" title={version.created_by_job_id}>
           {" · "}
           <span className="mono">{version.created_by_job_id}</span>
         </span>
       ) : (
-        " · no run recorded"
+        <span className="no-run" title="No run recorded">{" · no run recorded"}</span>
       )}
       {state ? <Icon name={icon} className={tone} style={{ color: tone ? undefined : `var(--state-${state})` }} /> : null}
       {state ? <span className="sr-only">{state}</span> : null}
@@ -335,15 +345,16 @@ function VersionsTable({ dataset, onContinue, selection, grouped, onDeleteRun }:
                 </td>
                 <td>
                   <span className="stage-tag">{v.stage}</span>
+                  {v.languages ? <> <LangPill languages={v.languages} /></> : null}
                 </td>
-                <td className={v.parent_version_id ? "parent col-parent" : "parent raw col-parent"}>
+                <td className={v.parent_version_id ? "parent col-parent" : "parent raw col-parent"} title={v.parent_version_id ?? undefined}>
                   {v.parent_version_id ?? "raw"}
                 </td>
                 <td>
                   <Counts version={v} />
                 </td>
                 <td className="r">{v.new_blob_bytes ? `+${bytes(v.new_blob_bytes)}` : "0 B"}</td>
-                <td>
+                <td className={runs ? "made-cell in-run" : v.created_by_job_id ? "made-cell has-job" : "made-cell"}>
                   <MadeBy version={v} />
                 </td>
                 <td className="menu">
@@ -389,6 +400,7 @@ function DatasetDetail({ slug, onContinue, toolbar, table }: {
         <h1>{d.slug}</h1>
         <span className="sub">
           {d.modality}
+          {latest?.languages ? <> <LangPill languages={latest.languages} /></> : null}
           {d.source_uri ? (
             <>
               {" · from "}

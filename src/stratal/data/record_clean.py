@@ -21,12 +21,19 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
+from stratal.core.errors import StratalError
 from stratal.data import dedupe
 from stratal.data.clean import ContractBroken, ExactGrouper, check_groups, group_id
 from stratal.data.commit import VersionRecord, commit_version
 from stratal.data.dataset_types import MAX_TEXT_CHARS
 from stratal.data.dedupe import ExactItem
-from stratal.data.records import content_hash, inherited_metadata, normalise_text
+from stratal.data.parallel import PairChecks, check_record
+from stratal.data.records import (
+    META_LANGUAGES,
+    content_hash,
+    inherited_metadata,
+    normalise_text,
+)
 from stratal.data.versioning import VersionDeriver
 from stratal.mon.events import MetricValue
 from stratal.mon.sink import EventSink
@@ -36,6 +43,7 @@ from stratal.storage.manifest import (
     STATUS_REJECTED,
     Row,
     iter_rows,
+    read_metadata,
 )
 
 _EXAMPLES = 5
@@ -83,6 +91,12 @@ class CleanTextConfig(BaseModel):
         description="Keep line breaks (collapse spaces within lines only), so a document's "
         "headings and paragraphs reach the chunk stage. On for text corpora (ADR-0022).",
     )
+    pairs: PairChecks | None = Field(
+        default=None,
+        description="Sentence pairs (DATA-5.4, ADR-0028 rule 10): each side is cleaned, then "
+        "a pair is dropped as empty_side, too_long, length_ratio or script_mismatch. Set by "
+        "the parallel-text type.",
+    )
     algorithm_version: int = Field(
         default=dedupe.ALGORITHM_VERSION,
         ge=1,
@@ -92,11 +106,13 @@ class CleanTextConfig(BaseModel):
 
     @model_serializer(mode="wrap")
     def _without_default_lines(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """``keep_line_breaks`` is written only when on, so every version made before it
-        existed keeps its config, and so its ID (DATA-3.2)."""
+        """``keep_line_breaks`` and ``pairs`` are written only when set, so every version
+        made before they existed keeps its config, and so its ID (DATA-3.2)."""
         data: dict[str, Any] = handler(self)
         if not self.keep_line_breaks:
             data.pop("keep_line_breaks", None)
+        if self.pairs is None:
+            data.pop("pairs", None)
         return data
 
 
@@ -148,12 +164,24 @@ def _plan(
     columns = (
         ["row_key", "status", "sha256", "text"] if is_text else ["row_key", "status", "sha256"]
     )
+    languages = _languages(parent_manifest, config)
+    if languages is not None:
+        columns.append("record")
     for row in iter_rows(parent_manifest, columns=columns):
         total += 1
         if row["status"] != STATUS_ACCEPTED:
             continue
         key = str(row["row_key"])
-        if isinstance(config, CleanTextConfig):
+        if isinstance(config, CleanTextConfig) and languages is not None:
+            assert config.pairs is not None
+            _, text, problem = check_record(str(row["record"]), *languages, config.pairs)
+            if problem is not None:
+                plan.rejected[key] = problem
+                continue
+            if text != row["text"]:
+                plan.changed += 1
+            plan.hashes[key] = content_hash(text)
+        elif isinstance(config, CleanTextConfig):
             text, problem = _text_decision(row["text"], config)
             if problem is not None:
                 plan.rejected[key] = problem
@@ -180,8 +208,28 @@ def _plan(
     return total, plan
 
 
+def _languages(
+    manifest: Path, config: CleanTableConfig | CleanTextConfig
+) -> tuple[str, str] | None:
+    """A parallel-text version's (source, target) languages when ``config`` checks pairs."""
+    if not isinstance(config, CleanTextConfig) or config.pairs is None:
+        return None
+    found = read_metadata(manifest).get(META_LANGUAGES, "")
+    source, _, target = found.partition(">")
+    if not source or not target:
+        raise StratalError(
+            "clean_text was asked to check sentence pairs, but the version has no languages.",
+            suggested_action="Ingest the source as parallel text (pairs_text) first.",
+        )
+    return source, target
+
+
 def _apply(
-    rows: Iterator[Row], plan: _Plan, config: CleanTableConfig | CleanTextConfig, stage: str
+    rows: Iterator[Row],
+    plan: _Plan,
+    config: CleanTableConfig | CleanTextConfig,
+    stage: str,
+    languages: tuple[str, str] | None = None,
 ) -> Iterator[Row]:
     for row in rows:
         key = str(row["row_key"])
@@ -189,7 +237,13 @@ def _apply(
             yield row
             continue
         if isinstance(config, CleanTextConfig):
-            row["text"], _ = _text_decision(row["text"], config)
+            if languages is not None:
+                assert config.pairs is not None
+                row["record"], row["text"], _ = check_record(
+                    str(row["record"]), *languages, config.pairs
+                )
+            else:
+                row["text"], _ = _text_decision(row["text"], config)
             if key in plan.rejected:
                 code, detail = plan.rejected[key]
                 row.update(
@@ -256,7 +310,9 @@ def run_clean_records(
         data_dir=data_dir,
         stage=stage,
         parent_version_id=parent_version_id,
-        rows=_apply(iter_rows(parent_manifest), plan, config, stage),
+        rows=_apply(
+            iter_rows(parent_manifest), plan, config, stage, _languages(parent_manifest, config)
+        ),
         config=config.model_dump(mode="json"),
         derive=derive,
         sink=sink,

@@ -6,14 +6,18 @@ import math
 
 
 def lr_factor(update: int, *, total: int, warmup: int, schedule: str) -> float:
-    """Linear warm-up over ``warmup`` updates, then constant or a cosine to zero."""
+    """Linear warm-up over ``warmup`` updates, then constant, or linearly or along a cosine
+    to zero."""
     warm = min(warmup, max(total - 1, 0))
     if warm and update < warm:
         return (update + 1) / warm
     if schedule == "constant":
         return 1.0
     span = max(total - warm, 1)
-    return 0.5 * (1 + math.cos(math.pi * min(update - warm, span) / span))
+    done = min(update - warm, span) / span
+    if schedule == "linear":  # ADR-0026 Addendum A1
+        return 1.0 - done
+    return 0.5 * (1 + math.cos(math.pi * done))
 
 
 def next_boundary(step: int, total: int, accumulate: int, every: list[int]) -> int:

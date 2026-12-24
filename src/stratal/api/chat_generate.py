@@ -73,7 +73,7 @@ def generate_request(prompt: str, settings: GenerateSettings | None, session_id:
         ) from None
 
 
-def _problem(error: StratalError) -> Json:
+def problem_of(error: StratalError) -> Json:
     return {
         "code": error.code,
         "status": error.http_status,
@@ -118,7 +118,7 @@ def _poll(job_id: str, generation_id: str) -> Json:
         }
 
 
-def _cancel(job_id: str, bus: Bus) -> None:
+def cancel_job(job_id: str, bus: Bus) -> None:
     """*Stop*: as ``POST /jobs/{id}/cancel`` does."""
     with Session(get_engine()) as session, session.begin():
         job = session.get(Job, job_id)
@@ -131,7 +131,7 @@ def _cancel(job_id: str, bus: Bus) -> None:
     job_service.after_commit(bus, job_id)
 
 
-def _ended_code(state: str) -> str:
+def ended_code(state: str) -> str:
     return {"cancelled": "cancelled", "paused": "paused"}.get(state, "internal_error")
 
 
@@ -149,7 +149,7 @@ async def follow(
     try:
         generation_id, job_id = await run_in_threadpool(_create, generate, enqueue, bus)
     except StratalError as exc:
-        problem = _problem(exc)
+        problem = problem_of(exc)
         see("error", problem)
         yield sse("error", problem)
         return
@@ -169,7 +169,7 @@ async def follow(
     shown: tuple[Any, Any] = (None, None)
     while True:
         if await request.is_disconnected():
-            await run_in_threadpool(_cancel, job_id, bus)
+            await run_in_threadpool(cancel_job, job_id, bus)
             return
         now = await run_in_threadpool(_poll, job_id, generation_id)
         if (now["step"], now["total"]) != shown and now["step"] is not None:
@@ -215,7 +215,7 @@ async def follow(
         if now["state"] in ENDED:
             error: Json = dict(now["error"] or {})
             problem = {
-                "code": error.get("code") or _ended_code(now["state"]),
+                "code": error.get("code") or ended_code(now["state"]),
                 "detail": error.get("reason") or f"The generation job {job_id} {now['state']}.",
                 "suggested_action": error.get("suggested_action"),
                 "job_id": job_id,

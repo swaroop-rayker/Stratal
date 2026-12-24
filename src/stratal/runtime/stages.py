@@ -32,6 +32,7 @@ from stratal.data.record_clean import CleanTableConfig, CleanTextConfig, run_cle
 from stratal.data.records import (
     INSTRUCTION_PAIRS,
     LABELLED_TEXT,
+    PARALLEL_TEXT,
     TABULAR,
     TEXT_CORPUS,
     schema_hash,
@@ -71,6 +72,9 @@ from stratal.runtime.context import JobContext
 from stratal.runtime.gpu_lease import gpu_lease
 from stratal.storage.derivations import KIND_CLIP_IMAGE, PgDerivationCache
 from stratal.train.config import LoraStageConfig, QloraConfig, TrainConfig
+from stratal.translate.compare_config import TranslateCompareConfig
+from stratal.translate.config import TranslateStageConfig
+from stratal.translate.seq2seq_config import Seq2SeqStageConfig
 
 Queue = Literal["cpu", "gpu"]
 
@@ -99,6 +103,7 @@ PIPELINE_ORDERS: dict[str, tuple[str, ...]] = {
     # DATA-5.3, ADR-0022: a corpus is chunked and indexed for retrieval, not split.
     TEXT_CORPUS: ("ingest", "clean_text", "chunk", "index"),
     INSTRUCTION_PAIRS: ("ingest", "clean_text", "split"),
+    PARALLEL_TEXT: ("ingest", "clean_text", "split"),
 }
 """Each dataset type's stages, in order (DATA-5.2)."""
 TYPE_DEFAULTS: dict[str, dict[str, dict[str, Any]]] = {
@@ -127,6 +132,12 @@ TYPE_DEFAULTS: dict[str, dict[str, dict[str, Any]]] = {
     INSTRUCTION_PAIRS: {
         "ingest": {"pairs": {}},
         "clean_text": {"max_chars": 20_000},
+        "split": {"stratum_keys": [], "leakage_distance": 0},
+    },
+    # DATA-5.4, ADR-0028 rules 9 and 10: the languages come with the request's ingest.
+    PARALLEL_TEXT: {
+        "ingest": {"pairs_text": {}},
+        "clean_text": {"max_chars": 2_100, "pairs": {}},
         "split": {"stratum_keys": [], "leakage_distance": 0},
     },
 }
@@ -193,6 +204,7 @@ MODALITIES: dict[str | None, str] = {
     LABELLED_TEXT: "text",
     TEXT_CORPUS: "text corpus",
     INSTRUCTION_PAIRS: "instruction pairs",
+    PARALLEL_TEXT: "parallel text",
 }
 """A dataset's modality by type; anything else is images."""
 
@@ -1016,6 +1028,17 @@ def _run_generate(run: StageRun) -> StageResult:
 register(StageDef("generate", "gpu", GenerateStageConfig, _run_generate))
 
 
+def _run_translate(run: StageRun) -> StageResult:
+    """One chat translation by NLLB-200 (TRANS-1.1, ADR-0028 Addendum A). transformers loads
+    only here."""
+    from stratal.translate import translate_stage
+
+    return translate_stage.run_translate(run)
+
+
+register(StageDef("translate", "gpu", TranslateStageConfig, _run_translate))
+
+
 def _run_encode(run: StageRun) -> StageResult:
     """An image LoRA's cache of latents and caption states (IMG-1.2, ADR-0026 rule 11)."""
     from stratal.image import encode_stage
@@ -1032,6 +1055,28 @@ def _run_lora(run: StageRun) -> StageResult:
 
 register(StageDef("encode", "gpu", LoraStageConfig, _run_encode))
 register(StageDef("lora", "gpu", LoraStageConfig, _run_lora))
+
+
+def _run_seq2seq(run: StageRun) -> StageResult:
+    """A translation fine-tune: a LoRA of MarianMT on parallel text (TRANS-1.2, ADR-0028
+    rules 15 to 24)."""
+    from stratal.translate import seq2seq_stage
+
+    return seq2seq_stage.run_seq2seq(run)
+
+
+register(StageDef("seq2seq", "gpu", Seq2SeqStageConfig, _run_seq2seq))
+
+
+def _run_translate_compare(run: StageRun) -> StageResult:
+    """The translation report: base against adapters, BLEU and chrF (TRANS-1.2, rule 30)."""
+    from stratal.eval.translate_compare import compare_translations
+    from stratal.translate.compare_stage import run_translate_compare
+
+    return run_translate_compare(run, compare=compare_translations)
+
+
+register(StageDef("translate_compare", "gpu", TranslateCompareConfig, _run_translate_compare))
 
 
 def _run_bundle(run: StageRun) -> StageResult:

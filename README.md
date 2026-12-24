@@ -2,7 +2,7 @@
 
 A local, end-to-end ML lifecycle platform that runs on consumer hardware. It turns raw data into versioned datasets, trains and fine-tunes models, evaluates them, and serves them through a chat UI and an engineer dashboard.
 
-**Status:** milestone M0 (environment and skeleton). The stack starts, the API answers a health check, and the GPU is usable from containers. No pipeline features exist yet; ingestion is milestone M1. Progress is tracked in [docs/MILESTONES.md](docs/MILESTONES.md).
+**Status:** phases 1 to 5 are finished; phase 5 (translation and the full chat, milestone M15) was merged on 2026-12-24. Next is M16, a free-form model builder. Progress is tracked in [docs/MILESTONES.md](docs/MILESTONES.md).
 
 ## Target machine
 
@@ -49,6 +49,7 @@ You need Docker Desktop (WSL2 backend) and git. Python runs only inside containe
 | Quality gates plus GPU tests | `.\scripts\check.ps1 -Gpu` |
 | Quality gates plus the timing benchmarks (NFR-11) | `.\scripts\check.ps1 -Bench` |
 | Phase-1 acceptance run on the live stack | `docker compose run --rm dev pytest -q -s -m acceptance tests/acceptance` |
+| Phase-5 acceptance: chat's four model types, translation and a fine-tune (about 30 minutes, longer if the card gets hot; quiet machine) | `docker compose --profile gpu up -d`, then `docker compose run --rm dev pytest -q -s -m acceptance tests/acceptance/test_M15_phase5_acceptance.py` |
 | Store a job's events the database missed | `docker compose run --rm dev python -m stratal.cli events backfill --job job_0042` (or `--all`) |
 | Logs | `docker compose logs -f api` (or `worker-cpu`, `monitor`, `beat`) |
 | Apply database migrations | `docker compose run --rm dev alembic upgrade head` |
@@ -66,6 +67,12 @@ You need Docker Desktop (WSL2 backend) and git. Python runs only inside containe
 2. On the export job's page: **Download bundle** and **Colab notebook**. Put the zip in Google Drive (any folder) or keep it on the laptop.
 3. In Colab: **File → Upload notebook**, then **Runtime → Run all**. Allow Drive when Colab asks, or pick the zip when the notebook asks. About 10–15 minutes on the free T4.
 4. Save the `rr_…-output.zip` it downloads into **`.\imports`**. Within a minute Stratal imports it (the same eight checks as an upload) and moves the file to `.\imports\done\`, or to `.\imports\refused\` with a `.txt` giving the reason. Or upload it on **Models → Import LoRA…**
+
+### Translating, and fine-tuning a translator (TRANS-1.1, TRANS-1.2)
+
+1. Pull the models once: `docker compose run --rm dev python -m stratal.cli models pull --all`.
+2. **Chat → Translate**: *Fast* (MarianMT) translates between English and Hindi, Kannada, Malayalam, Tamil or Telugu. *Better* (NLLB-200) translates between any of 202 languages, as a GPU job of about 20 to 40 seconds. NLLB's licence is CC BY-NC: no commercial use.
+3. **To fine-tune:** put a folder of sentence pairs in `.\sources`, ingest it as *Parallel text*, then choose *Train a model…* on its split. The report compares the result with the model it started from.
 
 ## Benchmarks (NFR-3)
 
@@ -173,6 +180,24 @@ On SCR-08 a CNN was built layer by layer from the palette on the CIFAR-10 split 
 
 - **The LoRA moves SD 1.5 very little.** One epoch at rank 8 and learning rate 1e-4 lowers the validation loss by 0.1 %. Its pictures look more like COCO's photos (+0.033) and match their captions slightly less (−0.008). The requirements ask for the report, not for an improvement; stronger settings are a question for later.
 - **The first attempt, on 2026-12-08, hung** at step 3,866 after an NVIDIA driver error (ERRORS E-036). This run is the second, the next day.
+
+### Phase-5 acceptance (M15, 2026-12-23)
+
+`tests/acceptance/test_M15_phase5_acceptance.py` ran on the live stack, through the API as the screens do. Every check passed, in about 16 minutes over two runs (see the last note).
+
+| Requirement | Measured |
+|---|---|
+| **UI-1.1** (every model type, by hand and through *Auto*) | 8 of 8. By hand, model loads included: LLM 8.5 s, caption 19.4 s, one image 34.5 s, translation 2.6 s. *Auto* chose the right route each time |
+| **TRANS-1.1** (every supported pair) | *Fast*: 10 of 10 directions, 0.5–2.9 s. *Better*: 6 of 6 among English, Hindi and Kannada, 18–25 s with NLLB's load. Hindi→Kannada through *Auto*: 20 s |
+| **`gpu_busy`** | While the LoRA trained, the LLM, both translation engines and image generation refused and named the job |
+| **TRANS-1.2** (a LoRA beats its base) | iitb50k, 3,073 steps in 8 min (`job_0348`, `mv_fa3dbe00f08d`). Report 40, 2,506 test pairs: **BLEU 9.87 → 11.27**, +1.40 (95 % +1.08 to +1.76); chrF 32.3 → 34.6; 1,321 sentences better, 383 the same, 802 worse |
+| **EVAL-1.4** (scratch against pretrained, one split) | Report 39: BLEU **1.17** from scratch, **9.87** for MarianMT |
+| **NFR-4** (one seed, final validation losses within 2 %) | **3.991115 and 3.991115**, against the first run of 2026-12-12. BLEU 11.29 and 11.27. *Fast* from English and *Better*'s Hindi→Kannada gave the same text twice |
+| **NFR-1** (VRAM under 5.5 GB) | The card peaked at **3.7 GB** (drawing an image) and 3.6 GB (training) |
+| **NFR-2** (RAM under 9 GB) | The WSL VM peaked at **5.2 GB** |
+
+- **The checks test the script, not the meaning.** "Every pair translates" means an answer in the right script. Quality is measured for English→Hindi only.
+- **Two runs.** In the first, two very short answers fell between the monitor's 10 s samples, and the training check looked for the new version in the wrong field. Both were mistakes in the test. It was corrected, and those three checks then passed, the last on the same trained LoRA.
 
 ## Documentation
 

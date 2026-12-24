@@ -14,7 +14,6 @@ import { FakeSource } from "../../test/eventsource";
 import { SystemScreen } from "./SystemScreen";
 
 vi.mock("./Lanes", () => ({
-  LANE_H: 56,
   LanesChart: ({ lanes }: { lanes: { label: string; series: { name: string; dashed?: boolean }[] }[] }) => (
     <ul data-testid="lanes">
       {lanes.map((l) => (
@@ -179,7 +178,7 @@ describe("SCR-13 system monitor", () => {
     });
     renderAt("/system?tab=compare&a=job_0030&b=job_0051&align=epoch");
     expect(await screen.findByText("Epochs 1–10, the epochs both ran")).toBeInTheDocument();
-    expect(screen.getByTestId("lanes")).toHaveTextContent("GPU: A, B dashed");
+    expect(await screen.findByTestId("lanes")).toHaveTextContent("GPU: A, B dashed");
     const summary = screen.getByRole("table", { name: "Means and peaks over the aligned part" });
     const perEpoch = within(within(summary).getByText("Seconds per epoch").closest("tr") as HTMLElement);
     expect(perEpoch.getByText("4.9 s")).toBeInTheDocument();

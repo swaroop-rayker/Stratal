@@ -1,6 +1,6 @@
 // RUN-1.1, RUN-1.2 slice (SCR-07): the jobs list with its filters, cancel and retry.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -180,8 +180,11 @@ describe("SCR-07", () => {
     });
     expect(await screen.findByText("ds_new000000001")).toBeInTheDocument();
     expect(screen.getByText("job_0142 completed")).toHaveAttribute("aria-live", "polite");
-    const rows = within(screen.getByRole("table", { name: "Jobs" })).getAllByRole("row").map((r) => r.textContent);
-    expect(rows.findIndex((r) => r.startsWith("job_0142"))).toBeGreaterThan(rows.findIndex((r) => r.startsWith("Finished")));
+    // The two lists reload apart, so the row can be in both for a moment.
+    await waitFor(() => {
+      const rows = within(screen.getByRole("table", { name: "Jobs" })).getAllByRole("row").map((r) => r.textContent);
+      expect(rows.findIndex((r) => r.startsWith("job_0142"))).toBeGreaterThan(rows.findIndex((r) => r.startsWith("Finished")));
+    });
   });
 
   test("test_RUN_1_1_j_and_k_move_between_rows_and_enter_opens_the_job", async () => {

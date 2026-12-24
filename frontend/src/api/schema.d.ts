@@ -532,6 +532,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/versions/{version_id}/pairs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Version Pairs
+         * @description A parallel-text version's pairs in figures (DATA-5.4; SCR-03's tiles, SCREENS.md v9
+         *     §3f): accepted pairs per split, mean characters per side, the length-ratio histogram.
+         */
+        get: operations["version_pairs_api_v1_versions__version_id__pairs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/versions/{version_id}/pairs/sample": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Version Pair Sample
+         * @description One accepted pair, drawn at random (from ``split`` when given), or the one at
+         *     ``row_key``: *Translate a sample* on SCR-03 (SCREENS.md v9 §3f).
+         */
+        get: operations["version_pair_sample_api_v1_versions__version_id__pairs_sample_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/versions/{version_id}/index": {
         parameters: {
             query?: never;
@@ -589,6 +631,29 @@ export interface paths {
         get: operations["list_sources_api_v1_sources_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pipelines/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pipeline Preview
+         * @description What a parallel-text ingest would read from a source folder, before *Start*: its
+         *     files with their rows and the split each name gives, its columns, the first 5 pairs, and
+         *     whether each column's script fits its language (DATA-5.4; M15-sheets_v1 frame A).
+         *     Nothing is written.
+         */
+        post: operations["pipeline_preview_api_v1_pipelines_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1109,10 +1174,34 @@ export interface paths {
         /**
          * Build Img Compare
          * @description Queue the before/after report of a trained SD 1.5 adapter (IMG-1.3): base against
-         *     LoRA on its split's test captions, scored by CLIP. ``422`` for anything but such an
-         *     adapter with its weights.
+         *     LoRA on its split's test captions, scored by CLIP. For a translation adapter or a model
+         *     from scratch, the translation report (TRANS-1.2, EVAL-1.4), with ``others`` when the body
+         *     gives them. ``422`` for anything else.
          */
         post: operations["build_img_compare_api_v1_model_versions__version_id__reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-versions/{version_id}/report-systems": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Report Systems
+         * @description The models *Add a system…* offers for a translation report on this version: trained
+         *     adapters on its base and models from scratch with that tokenizer, newest first, from the
+         *     same split only: a model from another split may have trained on these test pairs. Empty
+         *     for any other version.
+         */
+        get: operations["list_report_systems_api_v1_model_versions__version_id__report_systems_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1436,6 +1525,48 @@ export interface paths {
          *     ``progress``…, ``generated``, ``done``; or ``error`` with a problem document.
          */
         post: operations["chat_api_v1_chat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/translate/adapters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Translate Adapters
+         * @description *Fast*'s adapters for ``source`` → ``target``, newest first: SCR-12's *Adapter* menu
+         *     (TRANS-1.2, ADR-0028 rule 6). Empty for a direction *Fast* lacks.
+         */
+        get: operations["translate_adapters_api_v1_translate_adapters_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/translate/languages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Translate Languages
+         * @description The languages of *Translate*'s two engines, for SCR-12's menus (TRANS-1.1, UI-1.1;
+         *     ADR-0028 Addendum B). Fixed by the code and the allow-list: no model is loaded.
+         */
+        get: operations["translate_languages_api_v1_translate_languages_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1970,6 +2101,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/fine-tune/bases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fine Tune Bases
+         * @description Every base a fine-tune adapts, pulled or not, with its methods and its adapters
+         *     (ADR-0028 Addendum C2). NLLB is listed, refused with its reason (C4).
+         */
+        get: operations["fine_tune_bases_api_v1_fine_tune_bases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2002,6 +2154,25 @@ export interface components {
             lineage_id: string;
             /** Lineage Name */
             lineage_name: string;
+        };
+        /** AdapterView */
+        AdapterView: {
+            /** Version Id */
+            version_id: string;
+            /** Created At */
+            created_at: string;
+            /** Dataset Version Id */
+            dataset_version_id: string | null;
+            /** Rank */
+            rank: number | null;
+            /** Epochs */
+            epochs: number | null;
+            /** Metric */
+            metric: string | null;
+            /** Value */
+            value: number | null;
+            /** Parent Version Id */
+            parent_version_id: string | null;
         };
         /**
          * Add
@@ -2081,6 +2252,51 @@ export interface components {
              */
             type: "avg_pool2d";
         };
+        /** BaseView */
+        BaseView: {
+            /** Name */
+            name: string;
+            /** Display */
+            display: string;
+            /**
+             * Family
+             * @enum {string}
+             */
+            family: "marian" | "qwen" | "sd" | "nllb" | "network" | "scratch";
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "translation" | "language" | "images" | "trained";
+            /** Pulled */
+            pulled: boolean;
+            /** Pull Command */
+            pull_command: string;
+            /** Weights Bytes */
+            weights_bytes: number;
+            /** Data */
+            data: string;
+            /** Directions */
+            directions: string[][];
+            /**
+             * Languages
+             * @default []
+             */
+            languages: string[];
+            /** Note */
+            note?: string | null;
+            /** Task */
+            task?: string | null;
+            /** Methods */
+            methods: components["schemas"]["MethodView"][];
+            /** Lineages */
+            lineages: components["schemas"]["LineageView"][];
+        };
+        /** BasesView */
+        BasesView: {
+            /** Items */
+            items: components["schemas"]["BaseView"][];
+        };
         /**
          * BatchNorm
          * @description Batch normalisation: over channels for an image, over features for a vector.
@@ -2125,10 +2341,10 @@ export interface components {
             session_id?: string | null;
             /**
              * Mode
-             * @description Auto lets the router pick (LLM-3.1); LLM answers from the model alone; RAG from an index version, with citations; Images searches a labelled version; Generate makes images from the message with SD 1.5 (SCR-12, SCREENS.md v5, v7, v8).
+             * @description Auto lets the router pick (LLM-3.1); LLM answers from the model alone; RAG from an index version, with citations; Images searches a labelled version; Generate makes images from the message with SD 1.5; Translate translates the message between English, Hindi and Kannada; Caption describes an attached image with Florence-2 alone (SCR-12, SCREENS.md v5, v7, v8, v9).
              * @enum {string}
              */
-            mode: "auto" | "llm" | "rag" | "images" | "generate";
+            mode: "auto" | "llm" | "rag" | "images" | "generate" | "translate" | "caption";
             /** Message */
             message: string;
             /** Index Version Id */
@@ -2142,11 +2358,13 @@ export interface components {
             model?: string | null;
             /**
              * Image B64
-             * @description In Auto: an image to describe, a JPEG, PNG or WebP file of at most 8 MB, base64-encoded. It is not stored; the message keeps a thumbnail (ADR-0025 rule 9).
+             * @description In Auto, and required in Caption: an image to describe, a JPEG, PNG or WebP file of at most 8 MB, base64-encoded. It is not stored; the message keeps a thumbnail (ADR-0025 rule 9, ADR-0028 rule 34).
              */
             image_b64?: string | null;
             /** @description Generate's settings (SCREENS.md v8, *Settings…*), also used when Auto hands a message to Generate; the defaults when left out (ADR-0026 rule 2). */
             generate?: components["schemas"]["GenerateSettings"] | null;
+            /** @description Translate's row under the box (SCREENS.md v9): the target, the source (found from the script when null), the engine and an adapter. Required in translate mode (ADR-0028 rule 33, Addendum A1). */
+            translate?: components["schemas"]["TranslateSettings"] | null;
         };
         /** ChatSources */
         ChatSources: {
@@ -2492,7 +2710,7 @@ export interface components {
              * Modality
              * @enum {string}
              */
-            modality: "image" | "tabular" | "text" | "text corpus" | "instruction pairs";
+            modality: "image" | "tabular" | "text" | "text corpus" | "instruction pairs" | "parallel text";
             /** Source Uri */
             source_uri: string | null;
             /** Created At */
@@ -2851,6 +3069,17 @@ export interface components {
             step: number | null;
             /** Total */
             total: number | null;
+        };
+        /** FastDirection */
+        FastDirection: {
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /** Model */
+            model: string;
+            /** Score */
+            score: string;
         };
         /**
          * FineTuneCheck
@@ -3625,6 +3854,16 @@ export interface components {
             implementation: "torch" | "scratch";
         };
         /**
+         * LanguagePair
+         * @description A parallel-text version's languages (DATA-5.4), each ``en``, ``hi`` or ``kn``.
+         */
+        LanguagePair: {
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+        };
+        /**
          * LayerNorm
          * @description Layer normalisation over the last axis (features).
          */
@@ -3712,6 +3951,20 @@ export interface components {
             source: "global" | "lineage";
             last_run: components["schemas"]["RetentionLastRun"] | null;
         };
+        /** LineageView */
+        LineageView: {
+            /** Lineage Id */
+            lineage_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "lora" | "qlora" | "full" | "continue";
+            /** Versions */
+            versions: components["schemas"]["AdapterView"][];
+        };
         /** Linear */
         Linear: {
             /**
@@ -3752,9 +4005,10 @@ export interface components {
         };
         /**
          * LoraConfig
-         * @description Settings for an image LoRA of SD 1.5 (IMG-1.2, ADR-0026 rule 12). Every field is
-         *     recorded with the run (NFR-4). Fixed, not fields: LoRA on the UNet's attention
-         *     projections, the UNet in fp16 with gradient checkpointing, fp16 autocast, 8-bit AdamW.
+         * @description Settings for an image LoRA of SD 1.5 (IMG-1.2, ADR-0026 rule 12; Addendum A1). Every
+         *     field is recorded with the run (NFR-4). Fixed, not fields: the UNet in fp16 with gradient
+         *     checkpointing, fp16 autocast, 8-bit AdamW, nothing on the text encoder (A2). Each field
+         *     Addendum A added defaults to what the run did before it.
          */
         LoraConfig: {
             /**
@@ -3768,15 +4022,22 @@ export interface components {
              * Rank
              * @description LoRA rank (S-15: barely changes time or memory).
              * @default 8
-             * @enum {integer}
              */
-            rank: 4 | 8 | 16;
+            rank: number;
             /**
              * Alpha
              * @description LoRA's scale is alpha / rank.
              * @default 8
              */
             alpha: number;
+            /**
+             * Target Modules
+             * @description Where LoRA goes in the UNet: attention, feed-forward, ResNet convolutions.
+             * @default [
+             *       "attention"
+             *     ]
+             */
+            target_modules: ("attention" | "feed_forward" | "resnet_convs")[];
             /**
              * Size
              * @description 512 only in M14.
@@ -3810,11 +4071,11 @@ export interface components {
             learning_rate: number;
             /**
              * Schedule
-             * @description 'cosine' anneals to zero after the warm-up.
+             * @description After the warm-up: constant, or down to zero.
              * @default constant
              * @enum {string}
              */
-            schedule: "constant" | "cosine";
+            schedule: "constant" | "linear" | "cosine";
             /**
              * Warmup Steps
              * @description Optimizer updates of linear warm-up.
@@ -3860,6 +4121,11 @@ export interface components {
              * @default 1
              */
             readonly algorithm_version: number;
+            /**
+             * Init From
+             * @description An image LoRA of this base to continue (RUN-1.10.AC4); none starts from the downloaded base.
+             */
+            init_from?: string | null;
         };
         /**
          * LoraEstimateView
@@ -4002,6 +4268,20 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** MethodView */
+        MethodView: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "lora" | "qlora" | "full" | "continue";
+            /** Allowed */
+            allowed: boolean;
+            /** Shape */
+            shape: ("seq2seq" | "lora" | "qlora" | "scratch" | "network") | null;
+            /** Reason */
+            reason: string | null;
         };
         /** ModelLineage */
         ModelLineage: {
@@ -4361,6 +4641,83 @@ export interface components {
             gpu_temp_max_c: number | null;
         };
         /**
+         * PairFacts
+         * @description SCR-03's tiles for a parallel-text version (DATA-5.4; SCREENS.md v9 §3f), over its
+         *     accepted pairs: pairs per split, mean characters per side, the length-ratio histogram.
+         */
+        PairFacts: {
+            /** Version Id */
+            version_id: string;
+            languages: components["schemas"]["LanguagePair"] | null;
+            /** Pairs */
+            pairs: number;
+            /** By Split */
+            by_split: {
+                [key: string]: number;
+            } | null;
+            mean_chars: components["schemas"]["SideMeans"];
+            ratio: components["schemas"]["RatioHistogram"];
+        };
+        /**
+         * PairSample
+         * @description One pair of a parallel-text version (*Translate a sample*, SCREENS.md v9 §3f).
+         */
+        PairSample: {
+            /** Version Id */
+            version_id: string;
+            /** Dataset */
+            dataset: string;
+            languages: components["schemas"]["LanguagePair"] | null;
+            /** Row Key */
+            row_key: string;
+            /** Row */
+            row: number | null;
+            /** Split */
+            split: string | null;
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+        };
+        /**
+         * PipelinePreview
+         * @description The *Start pipeline* drawer's preview of a parallel-text folder (SCREENS.md v9 §3f,
+         *     frame A of M15-sheets_v1): its files, columns, defaults, first 5 pairs and scripts.
+         */
+        PipelinePreview: {
+            /** Path */
+            path: string;
+            /** Files */
+            files: components["schemas"]["PreviewFile"][];
+            /** Columns */
+            columns: string[];
+            /** Source Column */
+            source_column: string | null;
+            /** Target Column */
+            target_column: string | null;
+            /** Source Lang */
+            source_lang: string | null;
+            /** Target Lang */
+            target_lang: string | null;
+            /** Own Split */
+            own_split: boolean;
+            /** Pairs */
+            pairs: components["schemas"]["PreviewPair"][];
+            script: components["schemas"]["ScriptShares"];
+            problem: components["schemas"]["PreviewProblem"] | null;
+        };
+        /** PipelinePreviewRequest */
+        PipelinePreviewRequest: {
+            /**
+             * Dataset Type
+             * @description Only parallel text has a preview (SCREENS.md v9 §3f).
+             * @constant
+             */
+            dataset_type: "parallel_text";
+            source: components["schemas"]["FolderSource"];
+            pairs_text?: components["schemas"]["PreviewColumns"];
+        };
+        /**
          * PipelineRequest
          * @description ``POST /jobs`` with ``kind: pipeline``.
          */
@@ -4398,9 +4755,9 @@ export interface components {
             until_stage?: string | null;
             /**
              * Dataset Type
-             * @description Decides the stages and their defaults (DATA-5.2). 'image_caption': ingest to evaluate. 'labelled_images': ingest, clean, preprocess, split, with labels from class folders or a CSV. 'tabular': ingest (one CSV or Parquet table, stages.ingest.table.target required), transform (only with stages.transform.operations, on the raw version), clean_table, split. 'labelled_text': ingest (JSONL or TXT), clean_text, split, tokenize. Null: the type of 'from_version' if it has one, else image_caption.
+             * @description Decides the stages and their defaults (DATA-5.2). 'image_caption': ingest to evaluate. 'labelled_images': ingest, clean, preprocess, split, with labels from class folders or a CSV. 'tabular': ingest (one CSV or Parquet table, stages.ingest.table.target required), transform (only with stages.transform.operations, on the raw version), clean_table, split. 'labelled_text': ingest (JSONL or TXT), clean_text, split, tokenize. 'parallel_text': ingest (sentence pairs, stages.ingest.pairs_text.source_lang and target_lang required), clean_text, split (DATA-5.4). Null: the type of 'from_version' if it has one, else image_caption.
              */
-            dataset_type?: ("image_caption" | "labelled_images" | "tabular" | "labelled_text" | "text_corpus" | "instruction_pairs") | null;
+            dataset_type?: ("image_caption" | "labelled_images" | "tabular" | "labelled_text" | "text_corpus" | "instruction_pairs" | "parallel_text") | null;
         };
         /** PlanBlocked */
         PlanBlocked: {
@@ -4766,6 +5123,47 @@ export interface components {
              */
             adapters: components["schemas"]["AdapterOn"][];
         };
+        /**
+         * PreviewColumns
+         * @description The drawer's parallel-text fields so far; unset ones get the folder's defaults.
+         */
+        PreviewColumns: {
+            /** Source Column */
+            source_column?: string | null;
+            /** Target Column */
+            target_column?: string | null;
+            /** Source Lang */
+            source_lang?: ("en" | "hi" | "kn") | null;
+            /** Target Lang */
+            target_lang?: ("en" | "hi" | "kn") | null;
+        };
+        /** PreviewFile */
+        PreviewFile: {
+            /** Path */
+            path: string;
+            /** Format */
+            format: string;
+            /** Bytes */
+            bytes: number;
+            /** Rows */
+            rows: number | null;
+            /** Split */
+            split: string | null;
+        };
+        /** PreviewPair */
+        PreviewPair: {
+            /** Source */
+            source: string | null;
+            /** Target */
+            target: string | null;
+        };
+        /** PreviewProblem */
+        PreviewProblem: {
+            /** Title */
+            title: string;
+            /** Detail */
+            detail: string;
+        };
         /** PreviewRequest */
         PreviewRequest: {
             /**
@@ -4943,8 +5341,9 @@ export interface components {
         };
         /**
          * QloraConfig
-         * @description Settings for the ``qlora`` stage (LLM-5.1, ADR-0014 Addendum B rule 6). Every field is
-         *     recorded with the run (NFR-4).
+         * @description Settings for the ``qlora`` stage (LLM-5.1, ADR-0014 Addendum B rule 6; Addendum C Q1).
+         *     Every field is recorded with the run (NFR-4). Each field Addendum C added defaults to what
+         *     the run did before it, so a run with defaults trains as it did.
          */
         QloraConfig: {
             /**
@@ -4956,10 +5355,50 @@ export interface components {
             readonly base: "qwen3-1.7b";
             /**
              * Rank
-             * @description LoRA rank on every linear layer.
+             * @description LoRA rank.
              * @default 8
              */
             rank: number;
+            /**
+             * Target Modules
+             * @description The linear layers in every block that get a LoRA.
+             * @default [
+             *       "q_proj",
+             *       "k_proj",
+             *       "v_proj",
+             *       "o_proj",
+             *       "gate_proj",
+             *       "up_proj",
+             *       "down_proj"
+             *     ]
+             */
+            target_modules: ("q_proj" | "k_proj" | "v_proj" | "o_proj" | "gate_proj" | "up_proj" | "down_proj")[];
+            /**
+             * Quant Type
+             * @description The base's 4-bit format.
+             * @default nf4
+             * @enum {string}
+             */
+            quant_type: "nf4" | "fp4";
+            /**
+             * Double Quant
+             * @description Quantise the quantisation constants too: about 76 MB less.
+             * @default true
+             */
+            double_quant: boolean;
+            /**
+             * Compute Dtype
+             * @description The 4-bit layers' compute; fp16 adds a gradient scaler.
+             * @default bf16
+             * @enum {string}
+             */
+            compute_dtype: "bf16" | "fp16";
+            /**
+             * Weight Decay
+             * @description AdamW's weight decay.
+             * @default 0
+             */
+            weight_decay: number;
             /**
              * Alpha
              * @description LoRA scaling numerator.
@@ -5004,11 +5443,11 @@ export interface components {
             learning_rate: number;
             /**
              * Schedule
-             * @description 'cosine' anneals to zero after the warm-up.
+             * @description After the warm-up: constant, or down to zero.
              * @default cosine
              * @enum {string}
              */
-            schedule: "constant" | "cosine";
+            schedule: "constant" | "linear" | "cosine";
             /**
              * Warmup Steps
              * @description Optimizer updates of linear warm-up.
@@ -5032,6 +5471,45 @@ export interface components {
              * @default 1
              */
             readonly algorithm_version: number;
+            /**
+             * Init From
+             * @description A QLoRA adapter of this base to continue (RUN-1.10.AC4); none starts from the downloaded base.
+             */
+            init_from?: string | null;
+        };
+        /**
+         * QloraEstimateView
+         * @description A QLoRA run before it starts (LLM-5.1, ADR-0014 Addendum C Q6; SCR-09's estimate).
+         *     The pairs' token lengths are measured when the run starts, so the steps and time here
+         *     assume dolly's mean of about 140 tokens a pair; the VRAM is S-12's fit.
+         */
+        QloraEstimateView: {
+            /** Base */
+            base: string;
+            /** Base Revision */
+            base_revision: string;
+            /** Train Rows */
+            train_rows: number;
+            /** Test Rows */
+            test_rows: number;
+            /** Trainable Parameters */
+            trainable_parameters: number;
+            /** Adapter Bytes */
+            adapter_bytes: number;
+            /** Vram Estimate Mb */
+            vram_estimate_mb: number;
+            /** Cap Mb */
+            cap_mb: number;
+            /** Fits */
+            fits: boolean;
+            /** Steps */
+            steps: number;
+            /** Updates */
+            updates: number;
+            /** Step Seconds */
+            step_seconds: number;
+            /** Seconds */
+            seconds: number;
         };
         /** RNN */
         RNN: {
@@ -5130,6 +5608,15 @@ export interface components {
             started_at: string | null;
             /** Finished At */
             finished_at: string | null;
+        };
+        /** RatioHistogram */
+        RatioHistogram: {
+            /** Edges */
+            edges: number[];
+            /** Counts */
+            counts: number[];
+            /** Median */
+            median: number | null;
         };
         /** ReLU */
         ReLU: {
@@ -5299,6 +5786,21 @@ export interface components {
             by_split: {
                 [key: string]: number;
             } | null;
+        };
+        /**
+         * ReportSystem
+         * @description A model that can join a translation report (TRANS-1.2, EVAL-1.4).
+         */
+        ReportSystem: {
+            /** Version Id */
+            version_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "adapter" | "scratch";
+            /** Label */
+            label: string;
         };
         /** RequestTimings */
         RequestTimings: {
@@ -5761,6 +6263,11 @@ export interface components {
              */
             confirm?: string | null;
         };
+        /** ScriptShares */
+        ScriptShares: {
+            source: components["schemas"]["SideScript"];
+            target: components["schemas"]["SideScript"];
+        };
         /** SemanticClusterView */
         SemanticClusterView: {
             /** Cluster Id */
@@ -5771,6 +6278,214 @@ export interface components {
             pairs: components["schemas"]["ClusterPair"][];
             /** Split Groups */
             split_groups: string[];
+        };
+        /**
+         * Seq2SeqConfig
+         * @description Settings for a seq2seq run (rule 18; Addendum C10). Every field is stored with the run
+         *     (NFR-4). Fixed, not fields: fp32 weights, AdamW (betas 0.9 and 0.98 from scratch).
+         *     Each field added by Addendum C defaults to what the run did before, so a run with
+         *     defaults trains as it did.
+         */
+        Seq2SeqConfig: {
+            /**
+             * Method
+             * @description lora: an adapter on the pulled MarianMT base. scratch: a small Transformer from random weights with the base's tokenizer (EVAL-1.4).
+             * @default lora
+             * @enum {string}
+             */
+            method: "lora" | "scratch";
+            /**
+             * Family
+             * @description The base a LoRA adapts: MarianMT for the split's direction, or NLLB-200 for any pair of its languages (Addendum D).
+             * @default marian
+             * @enum {string}
+             */
+            family: "marian" | "nllb";
+            /**
+             * Rank
+             * @description LoRA rank (S-17: 16).
+             * @default 16
+             */
+            rank: number;
+            /**
+             * Alpha
+             * @description LoRA's scale is alpha / rank.
+             * @default 16
+             */
+            alpha: number;
+            /**
+             * Target Modules
+             * @description Where LoRA goes: self-attention, cross-attention, the feed-forward layers.
+             * @default [
+             *       "self_attn",
+             *       "cross_attn"
+             *     ]
+             */
+            target_modules: ("self_attn" | "cross_attn" | "feed_forward")[];
+            /**
+             * Layers
+             * @description Layers each side (from scratch).
+             * @default 4
+             */
+            layers: number;
+            /**
+             * Width
+             * @description Model width (from scratch).
+             * @default 256
+             * @enum {integer}
+             */
+            width: 128 | 256 | 512;
+            /**
+             * Heads
+             * @description Must divide the width (from scratch).
+             * @default 4
+             */
+            heads: number;
+            /**
+             * Label Smoothing
+             * @description The training loss's smoothing; 0 is none.
+             * @default 0
+             */
+            label_smoothing: number;
+            /**
+             * Dropout
+             * @description LoRA dropout, or the model's own from scratch.
+             * @default 0
+             */
+            dropout: number;
+            /**
+             * Learning Rate
+             * @description AdamW's rate after the warm-up.
+             * @default 0.0005
+             */
+            learning_rate: number;
+            /**
+             * Warmup Steps
+             * @description Steps of linear warm-up from zero.
+             * @default 100
+             */
+            warmup_steps: number;
+            /**
+             * Schedule
+             * @description After the warm-up: constant, or down to zero.
+             * @default constant
+             * @enum {string}
+             */
+            schedule: "constant" | "linear" | "cosine";
+            /**
+             * Weight Decay
+             * @description AdamW's weight decay.
+             * @default 0
+             */
+            weight_decay: number;
+            /**
+             * Accumulate
+             * @description Batches per optimizer update.
+             * @default 1
+             */
+            accumulate: number;
+            /**
+             * Grad Clip
+             * @description Gradient norm clip; 0 turns it off.
+             * @default 1
+             */
+            grad_clip: number;
+            /**
+             * Batch Size
+             * @description Pairs per step; at most 16 (S-17: 32 at 128 tokens spilled past 6 GB).
+             * @default 16
+             */
+            batch_size: number;
+            /**
+             * Max Tokens
+             * @description Tokens per side; longer pairs are cut, and the run counts them.
+             * @default 128
+             */
+            max_tokens: number;
+            /**
+             * Epochs
+             * @description Passes over the train pairs.
+             * @default 1
+             */
+            epochs: number;
+            /**
+             * Validate Every Steps
+             * @description Validation loss on up to 500 pairs.
+             * @default 500
+             */
+            validate_every_steps: number;
+            /**
+             * Checkpoint Every Steps
+             * @description A checkpoint every this many steps.
+             * @default 1000
+             */
+            checkpoint_every_steps: number;
+            /**
+             * Checkpoint Every S
+             * @description And whenever this many seconds pass.
+             * @default 300
+             */
+            checkpoint_every_s: number;
+            /**
+             * Seed
+             * @description Drawn and stored when left out.
+             */
+            seed?: number | null;
+            /**
+             * Init From
+             * @description An adapter version trained here to continue (RUN-1.10.AC4); none starts from the downloaded base.
+             */
+            init_from?: string | null;
+        };
+        /**
+         * Seq2SeqEstimateView
+         * @description A translation fine-tune, or a model from scratch, before it starts (TRANS-1.2,
+         *     EVAL-1.4; SCR-09's estimate card). The step time is S-17's (S-17b's from scratch) on this
+         *     laptop at batch 16 and 128 tokens, scaled by the batch and the tokens.
+         */
+        Seq2SeqEstimateView: {
+            /**
+             * Method
+             * @default lora
+             * @enum {string}
+             */
+            method: "lora" | "scratch";
+            /** Base */
+            base: string;
+            /** Base Revision */
+            base_revision: string;
+            /** Family */
+            family: string;
+            /** Source Lang */
+            source_lang: string;
+            /** Target Lang */
+            target_lang: string;
+            /** Train Rows */
+            train_rows: number;
+            /** Validation Rows */
+            validation_rows: number;
+            /** Test Rows */
+            test_rows: number;
+            /** Steps */
+            steps: number;
+            /** Trainable Parameters */
+            trainable_parameters: number;
+            /** Adapter Bytes */
+            adapter_bytes: number;
+            /** Step Seconds */
+            step_seconds: number;
+            /** Seconds */
+            seconds: number;
+            /** Vram Estimate Mb */
+            vram_estimate_mb: number;
+            /** Report Seconds */
+            report_seconds: number;
+            /** Vocab */
+            vocab?: number | null;
+            /** Embedding Parameters */
+            embedding_parameters?: number | null;
+            /** Model Bytes */
+            model_bytes?: number | null;
         };
         /** SessionList */
         SessionList: {
@@ -5868,6 +6583,20 @@ export interface components {
             /** Lineages */
             lineages: components["schemas"]["SettingsLineage"][] | null;
             context: components["schemas"]["TrainingContext"] | null;
+        };
+        /** SideMeans */
+        SideMeans: {
+            /** Source */
+            source: number | null;
+            /** Target */
+            target: number | null;
+        };
+        /** SideScript */
+        SideScript: {
+            /** Share */
+            share: number | null;
+            /** Looks Like */
+            looks_like: string | null;
         };
         /** Sigmoid */
         Sigmoid: {
@@ -6578,6 +7307,8 @@ export interface components {
             qlora?: components["schemas"]["QloraConfig"] | null;
             /** @description An image LoRA of SD 1.5 on a split of image-caption pairs (IMG-1.2, ADR-0026 rules 9-21): stages encode and lora, on the GPU queue. */
             lora?: components["schemas"]["LoraConfig"] | null;
+            /** @description A translation fine-tune: a LoRA of the pulled MarianMT base on a split of parallel text (TRANS-1.2, ADR-0028 rules 15-24): one stage seq2seq, on the GPU queue. */
+            seq2seq?: components["schemas"]["Seq2SeqConfig"] | null;
         };
         /**
          * TrainValidation
@@ -6598,6 +7329,8 @@ export interface components {
             frozen_parameters: number;
             memory: components["schemas"]["Memory"] | null;
             lora?: components["schemas"]["LoraEstimateView"] | null;
+            seq2seq?: components["schemas"]["Seq2SeqEstimateView"] | null;
+            qlora?: components["schemas"]["QloraEstimateView"] | null;
         };
         /** TrainedModel */
         TrainedModel: {
@@ -6651,6 +7384,110 @@ export interface components {
             counts: {
                 [key: string]: unknown;
             };
+        };
+        /** TranslateAdapterView */
+        TranslateAdapterView: {
+            /** Version Id */
+            version_id: string;
+            /** Name */
+            name: string | null;
+            /** Val Loss */
+            val_loss: number | null;
+            /** Trained At */
+            trained_at: string | null;
+            /** Weights Bytes */
+            weights_bytes?: number | null;
+        };
+        /** TranslateAdapters */
+        TranslateAdapters: {
+            /** Items */
+            items: components["schemas"]["TranslateAdapterView"][];
+        };
+        /**
+         * TranslateCompareRequest
+         * @description ``POST /model-versions/{id}/reports`` for a translation model: the systems compared
+         *     besides the base and the version itself (*Add a system…*, ADR-0028 rule 30).
+         */
+        TranslateCompareRequest: {
+            /**
+             * Others
+             * @description Adapters on the same base, or models from scratch with its tokenizer, from GET /model-versions/{id}/report-systems.
+             */
+            others: string[];
+        };
+        /** TranslateLanguage */
+        TranslateLanguage: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Nllb */
+            nllb: string;
+            /** Script */
+            script: string;
+            /** Rtl */
+            rtl: boolean;
+            /** Measured */
+            measured: boolean;
+        };
+        /**
+         * TranslateLanguages
+         * @description Every language *Translate* offers (ADR-0028 Addendum B; SCREENS.md v10).
+         */
+        TranslateLanguages: {
+            /** Languages */
+            languages: components["schemas"]["TranslateLanguage"][];
+            /** Fast */
+            fast: components["schemas"]["FastDirection"][];
+            /** Script Defaults */
+            script_defaults: {
+                [key: string]: string;
+            };
+            /** Script Names */
+            script_names: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * TranslateSample
+         * @description The dataset pair *Translate a sample* put in the box (SCREENS.md v9 §3f, SCR-12's
+         *     region 17). The API reads the reference from the version itself.
+         */
+        TranslateSample: {
+            /** Version Id */
+            version_id: string;
+            /** Row Key */
+            row_key: string;
+        };
+        /**
+         * TranslateSettings
+         * @description The row under SCR-12's box in *Translate* (SCREENS.md v9 §3f); the message is the text.
+         */
+        TranslateSettings: {
+            /**
+             * Target
+             * @description The language to translate into.
+             */
+            target: string;
+            /**
+             * Source
+             * @description Null: found from the text's script (ADR-0028 rule 5).
+             */
+            source?: string | null;
+            /**
+             * Engine
+             * @description fast: MarianMT in inference (four directions); better: NLLB-200 as a short GPU job (all six, Hindi and Kannada included; Addendum A1).
+             * @default fast
+             * @enum {string}
+             */
+            engine: "fast" | "better";
+            /**
+             * Adapter Version Id
+             * @description Fast only: a fine-tuned MarianMT adapter for this direction (rule 6).
+             */
+            adapter_version_id?: string | null;
+            /** @description The text is this parallel-text pair's source: the answer is stored with the pair's own translation as its reference (SCR-03's Translate a sample). */
+            sample?: components["schemas"]["TranslateSample"] | null;
         };
         /** TypeStage */
         TypeStage: {
@@ -6739,6 +7576,7 @@ export interface components {
             created_by_job_state: ("queued" | "running" | "paused" | "completed" | "failed" | "cancelled" | "stalled") | null;
             /** Created At */
             created_at: string;
+            languages?: components["schemas"]["LanguagePair"] | null;
         };
         /** VersionChild */
         VersionChild: {
@@ -7761,6 +8599,74 @@ export interface operations {
             };
         };
     };
+    version_pairs_api_v1_versions__version_id__pairs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairFacts"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    version_pair_sample_api_v1_versions__version_id__pairs_sample_get: {
+        parameters: {
+            query?: {
+                split?: ("train" | "val" | "test") | null;
+                /** @description This pair, instead of a random one. */
+                row_key?: string | null;
+                /** @description Draw the same pair again. */
+                seed?: number | null;
+            };
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairSample"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     version_index_api_v1_versions__version_id__index_get: {
         parameters: {
             query?: never;
@@ -7840,6 +8746,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceList"];
+                };
+            };
+        };
+    };
+    pipeline_preview_api_v1_pipelines_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PipelinePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelinePreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -8684,7 +9623,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["ImgCompareRequest"] | null;
+                "application/json": components["schemas"]["ImgCompareRequest"] | components["schemas"]["TranslateCompareRequest"] | null;
             };
         };
         responses: {
@@ -8695,6 +9634,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_report_systems_api_v1_model_versions__version_id__report_systems_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportSystem"][];
                 };
             };
             /** @description Validation Error */
@@ -9250,6 +10220,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    translate_adapters_api_v1_translate_adapters_get: {
+        parameters: {
+            query: {
+                source: string;
+                target: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranslateAdapters"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    translate_languages_api_v1_translate_languages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranslateLanguages"];
                 };
             };
         };
@@ -10188,6 +11210,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fine_tune_bases_api_v1_fine_tune_bases_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BasesView"];
                 };
             };
         };

@@ -35,6 +35,27 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-040 — An NLLB LoRA ran out of memory on its first validation
+
+- **Date:** 2026-12-23
+- **Seen:** `job_0335`, the first real NLLB LoRA (ADR-0028 Addendum D, C9's measurement) on `iitb50k`'s split. It failed `gpu_oom` measuring the base's validation loss, before step 1: 4,744 MiB reserved with 300 MiB free on the card.
+- **Where:** M15, `translate/seq2seq_stage.py` (TRANS-1.2; written by the agent for Addendum D, not yet committed)
+- **Cause:** validation ran 16 pairs a batch, a size set for MarianMT. NLLB's output layer has 256,206 tokens, so 16 pairs at 128 tokens give about 1 GB of bf16 logits, and twice that once the loss upcasts them to fp32, on top of the 1.2 GB base. The integration test did not see it: its split has 8 validation pairs at 32 tokens.
+- **Fix:** `eval_batch()` validates at most at the family's largest training batch (NLLB 4; MarianMT and the scratch model still 16). `job_0336` then trained (1,049 steps, the base's validation loss 1.7150 → 1.5483 at step 500) and measured the peak: 4,401 MiB reserved, which with the CUDA context became NLLB's estimate (4,490, 23 % above the 3,640 from S-17b). Cancelled after the measurement, as C9's runs were.
+- **Guard:** `test_E040_nllb_validates_at_its_training_batch` (`tests/unit/test_E040_nllb_validation_batch.py`); the real run above.
+- **Status:** verified
+
+### E-039 — A translation report paused for heat ended cancelled
+
+- **Date:** 2026-12-23
+- **Seen:** `job_0327`, the report queued by the real EVAL-1.4 run `job_0325`. Translating the third system, the GPU reached 81 °C; the heat guard paused the job (RUN-1.6), and the stage then reported "stopped at a safe point on request" and the job ended `cancelled`, with no error and no report.
+- **Where:** M15, `translate/compare_stage.py` (TRANS-1.2, EVAL-1.4; written by the agent in part 2); RUN-1.2, RUN-1.6
+- **Cause:** both translation loops raised `JobCancelled` whenever `should_stop()` was true, and a pause request makes it true as well. The image report and the training stages call `raise_if_cancelled()`, which raises `JobPaused` for a pause.
+- **Fix, part 1:** both loops call `_stop()`, which raises `JobPaused` for a pause and `JobCancelled` otherwise.
+- **Fix, part 2:** a report that restarts from the beginning reheats the card at the same point, so it could pause forever (seen on `job_0328`: three heat pauses, each at the third system). The translators now return what they finished when stopped. The stage saves each system's texts under `data/jobs/<job>/report/` before it pauses, continues from the first missing sentence on resume, and deletes the folder once the report is stored. `job_0328` then completed (report 39).
+- **Guard:** `test_E039_a_report_asked_to_pause_pauses_and_resumed_completes` (now pausing before the second system and checking that the first is reused and the folder removed) (`tests/integration/test_E039_report_pause.py`, the hook `stratal.testing.compare_pause_at`). It failed before the fix (the report ended `cancelled`) and passes after it, on the card, with the TRANS-1.2 and EVAL-1.4 run tests.
+- **Status:** verified
+
 ### E-038 — A bundle stopped on Colab: its preinstalled torchao is too old for PEFT
 
 - **Date:** 2026-12-09
@@ -301,6 +322,7 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 - **Fix:** Restart WSL (`wsl --shutdown`, then start Docker Desktop again). Prevention is ADR-0008's: keep the laptop awake while jobs run (`host/stratal-host.ps1`).
 - **Again on 2026-11-19:** after Modern Standby periods from 16:02 to 16:32 (events 506 and 507), recreating the containers for M9's demo failed the same way. A GPU container that was already running (the torch test suite) kept its GPU to the end; only new containers lost it. Fixed with the owner's OK by the same restart; the demo run then trained on the GPU.
 - **Again on 2026-12-05:** between the LoRA screens and the bundles work (M14), `docker compose --profile gpu up -d` failed the same way. Fixed with the owner's OK by the same restart; the stack came back with the card's 6,141 MiB.
+- **Again on 2026-12-23:** the monitor logged a 5.3-hour suspend (12:03). The status bar then showed the GPU as unavailable, and the running `worker-gpu` reported `Failed to initialize NVML`. The agent restarted the monitor to bring its sampling back, which failed with the same error, so the monitor stays stopped until WSL is restarted. Jobs do not depend on it (NFR-13). The restart was a mistake: a monitor that was running without the GPU became one that cannot start. Fixed with the owner's OK by the same restart. Afterwards the forwarded ports (8000, 5173) gave empty replies for two minutes, though the containers were healthy inside; recreating `api` and `frontend` fixed it. The stack came back with the card's 6,141 MiB and the monitor sampling the GPU.
 - **Guard:** none automatic yet. A GPU job started in this state fails at once with `cuda_unavailable` and says what to do; the supervisor's sleep detection puts the suspend on the timeline (BUG4).
 - **Status:** open
 

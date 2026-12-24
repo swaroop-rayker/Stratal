@@ -213,6 +213,7 @@ This document is the source of truth for what Stratal must do. It restates every
   - `RUN-1.10.AC1` a run started from a version begins with that version's exact weights (its first validation loss equals the parent's on the same data) and registers with it as parent.
   - `RUN-1.10.AC2` frozen layers' weights are unchanged after the run; the other layers' are changed.
   - `RUN-1.10.AC3` a version whose output size or input shape differs from the new dataset's is refused before the run with the mismatch named, unless the head is reset (`reset_head: true`), which re-initialises only the locked head.
+  - `RUN-1.10.AC4` (approved 2026-12-23, SCREENS v11 open point 14 (b)) a LoRA or QLoRA fine-tune may start from an adapter version trained here, not only from the downloaded base; it keeps the adapter's rank and target layers and registers with it as parent. Widened on 2026-12-23 (ADR-0028 Addendum D): a from-scratch seq2seq model may continue from its own trained version too, keeping its layers, width and heads.
 - **RUN-1.11** `[P1][2]` `⚑ CL-19` The user shall be able to delete finished jobs' history (the job, its stages, transitions, events, process samples and folder): one job, a selection, or every job of a time period. Queued, running, paused and stalled jobs are refused. What a job made stays, its "made by" link shown as a deleted job ([ADR-0024](decisions/ADR-0024-deleting-data.md)).
   - `RUN-1.11.AC1` deleting a period's jobs removes exactly the finished jobs created in it, including ones not loaded on the page, and nulls every reference to them.
 
@@ -238,6 +239,32 @@ This document is the source of truth for what Stratal must do. It restates every
   - `BUILD-1.8.AC1` unit tests match PyTorch reference outputs within tolerance.
 - **BUILD-1.9** `[P2][2]` Graph (non-sequential) architectures with skip connections.
   - `BUILD-1.9.AC1` a residual block builds and trains.
+
+> **Added at the owner's request on 2026-12-23 and approved the same day** ("Approved"; the templates and the inspector approved later that day): the free-form model builder and the architecture templates (`docs/drafts/architecture-templates-and-inspector-proposal-v1.md` §2a; mockup `docs/design/screens/SCR-08freeform_v1.html`). Phase `[6]` is provisional; its milestone is set at that milestone's kickoff. The draft's training objectives per family (RUN-1.17–1.21, IMG-1.5, EVAL-1.8, DATA-5.7) are agreed in direction and specified at each family's kickoff. Which new layers are owner units 👤 is decided at the kickoff (ADR-0012).
+
+- **BUILD-2.1** `[P1][6]` Architecture templates: ViT; detection and dense heads; encoder-only, decoder-only and encoder–decoder LMs; mixture of experts; GAN; latent diffusion (UNet); DiT; multimodal (dual encoder or captioner). Each is a graph of repeated blocks with typed fields, built on the free-form builder (BUILD-2.5).
+  - `BUILD-2.1.AC1` for every template, at its defaults and at each preset, the shown parameter count equals `sum(p.numel())` of the compiled model, and the presets equal their published or file-header counts.
+- **BUILD-2.2** `[P1][6]` Every field and toggle of a template shall be editable, with ranges and cross-field checks (heads divide width, key/value heads divide heads, the patch divides the image, top-k ≤ experts, GroupNorm channels, U-Net levels fit the grid).
+  - `BUILD-2.2.AC1` each check has a test that names the field.
+  - `BUILD-2.2.AC2` each toggle changes the compiled model as its help says.
+- **BUILD-2.3** `[P1][6]` A template's structure shall be drawn as a diagram generated from its spec: a repeat drawn once with ×N; cross-attention, skips and conditioning between columns; each block's output shape and parameters.
+  - `BUILD-2.3.AC1` the diagram's per-block counts sum to the total.
+- **BUILD-2.4** `[P1][6]` A design over §5's 100 M trainable parameters, or whose weights, gradients and AdamW alone exceed the card's cap, can be built, saved and inspected, not trained. Frozen pretrained parts are counted apart and must be on the allow-list.
+  - `BUILD-2.4.AC1` the run is refused before it starts, with the field to change.
+- **BUILD-2.5** `[P1][6]` The free-form builder: any directed graph without cycles of library layers and blocks, with several inputs and outputs and named ports (such as cross-attention's `q` and `kv`).
+  - `BUILD-2.5.AC1` a design with two inputs and two losses (the mockup's frame A) compiles, its parameter count equals `sum(p.numel())`, and it trains on `coco10k`.
+  - `BUILD-2.5.AC2` a cycle is refused, naming the edge that closes it.
+- **BUILD-2.6** `[P1][6]` A layer library in groups: inputs and losses; dense and embedding; convolution and pooling; normalisation; activations; attention and positions; recurrent; transformations; routes and merges; regularisation; generative parts; template blocks; frozen pretrained parts from the allow-list. Each entry has a schema, shape inference and a parameter formula.
+  - `BUILD-2.6.AC1` each entry has a test against its PyTorch equivalent where one exists, and a test of its inferred shape.
+- **BUILD-2.7** `[P1][6]` Blocks: a group of nodes saved with exposed fields; repeated ×N with own or shared weights; nested; reused across models.
+  - `BUILD-2.7.AC1` a block saved and reloaded rebuilds identically.
+  - `BUILD-2.7.AC2` shared repeats hold one set of weights.
+- **BUILD-2.8** `[P1][6]` Routes and merges (branch, add, concat, multiply, gate, top-k router, switch, weighted sum, stop gradient), with shape checks per port; each problem offers one-click fixes.
+  - `BUILD-2.8.AC1` each fix leaves a graph with no problem at that place.
+- **BUILD-2.9** `[P1][6]` Each output carries a loss, a target, a weight and a metric; a run optimises the weighted sum and records each loss.
+  - `BUILD-2.9.AC1` a model with two outputs reports both losses and their total on SCR-04.
+- **BUILD-2.10** `[P2][6]` A code view: the generated PyTorch (read only) and the spec; export and import of specs. An import is validated, never executed. No user-written code runs (NFR-8).
+  - `BUILD-2.10.AC1` an exported spec imported elsewhere gives the same structure hash.
 
 ### Module ML — Classical ML
 
@@ -279,6 +306,11 @@ This document is the source of truth for what Stratal must do. It restates every
   - `REG-1.4.AC1` /predict returns results for a sample input.
 - **REG-1.5** `[P1][2]` `⚑ CL-19` The registry screen shall list the pretrained models on the allow-list: role and use, revision, licence, size, and whether each is pulled and verified; and remove a pulled model's files after a warning that names what stops working until it is pulled again. Refused while a running job uses it or inference is answering with it; pulling again is a download, shown as its command.
   - `REG-1.5.AC1` the list matches the catalog and the stamp files; a removal frees the folder and refuses a model in use.
+- **REG-1.9** `[P1][6]` A downloaded model, or one placed in `.\inspect\`, shall be inspected without loading its weights: metadata, config, tensors grouped by name, a parameter check (template against headers, tied tensors counted once), and a diagram from its template or from its tensor names. Approved 2026-12-23 (draft `architecture-templates-and-inspector-proposal-v1.md` §4).
+  - `REG-1.9.AC1` only headers and metadata are read (safetensors JSON header, capped at 100 MB; `config.json`; GGUF metadata with caps); pickle is refused; an oversize or malformed header is refused without reading further.
+  - `REG-1.9.AC2` every pulled model's inspected count matches its headers, with tied tensors counted once.
+- **REG-1.10** `[P2][6]` An inspected model whose architecture maps to a template shall open in the builder as a from-scratch design (BUILD-2.4's limits apply).
+  - `REG-1.10.AC1` the builder's count equals the inspector's.
 
 #### REG-2 Weight Retention Policy
 
@@ -381,6 +413,7 @@ retention:
 - **TRANS-1.1** `[P0][5]` Serve a pretrained translation model (MarianMT / NLLB-600M distilled).
   - `TRANS-1.1.AC1` translates the supported language pairs.
 - **TRANS-1.2** `[P1][5]` Fine-tune MarianMT on a parallel-text dataset version.
+  - Widened on 2026-12-23 at the owner's request (ADR-0028 Addendum D): NLLB-200-distilled-600M is fine-tuned with LoRA too, on any pair of its languages; its adapters are not served in chat.
   - `TRANS-1.2.AC1` BLEU on test improves over base.
 
 ### Module UI
@@ -567,7 +600,7 @@ The sampler runs as a separate process/thread from the jobs (this is what NFR-13
 |---|---|
 | Which image dataset for phase 1 (license, size, domain)? | **Resolved 2026-11-15:** a 10k subset of COCO 2017, accepted by the owner (DECISIONS.md, M4) |
 | Florence-2 vs BLIP: decide after a 50-image quality + speed test. | **Resolved 2026-11-15:** Florence-2-base with the `<CAPTION>` task, chosen by the owner after spike S-06 (RISKS.md) |
-| Translation language pairs (EN<->HI? EN<->KN?). | Open. Needed in phase 5 |
+| Translation language pairs (EN<->HI? EN<->KN?). | **Resolved 2026-12-11:** EN↔HI and EN↔KN, chosen by the owner with the M15 plan ("Approved as recommended", MILESTONES K2). EN↔HI is the main pair (fine-tuning and EVAL-1.4); EN↔KN is served through a multi-language MarianMT, not fine-tuned |
 | Environment: DECIDED — Docker Compose on WSL2 (required by Celery and Redis). Verify GPU passthrough works on day 1 before any pipeline code. | Decided. WSL-level passthrough verified 2026-11-13; the container-level check is spike S-01 in M0 |
 
 The input ends this section with: "Next: write DATA-4 yourself and send it to me for review. Then start building DATA-1." At the owner's request the agent drafted DATA-4; the owner approved draft v1 on 2026-11-15. DATA-1 is milestone M1.
@@ -890,6 +923,11 @@ These are the agent's interpretations. They do not change any requirement text, 
 | OC-21 | NFR-7.AC1 and phase 4 | **Resolved 2026-12-04, accepted by the owner (ADR-0026):** NFR-7.AC1 also covers phase 4's local features: generation, LoRA training and the before/after report run with the network disabled. A bundle's remote run (IMG-1.4) is outside it | M14 |
 | OC-22 | NFR-4 for phase 4 | **Resolved 2026-12-04, accepted by the owner (ADR-0026):** generation: the same request (prompt, seed, settings, model, adapter) gives the same image on this machine. LoRA: two runs with the same data, config and seed give final validation losses within 2 % and CLIP-score means within 0.005; the `encode` cache key is the same | M14 |
 | OC-23 | Automating the Colab round trip | **Resolved 2026-12-09, accepted by the owner (ADR-0027 Addendum A):** entered as CL-21, `IMG-1.4.AC2`. Met by Addendum A's tests (the notebook, the drop-folder watcher, the round trip through the folder) and one owner run on Colab (S-16b) | M14b |
+| OC-24 | TRANS-1.1.AC1's "the supported language pairs" | **Resolved 2026-12-11, accepted by the owner (ADR-0028); amended the same day (ADR-0028 Addendum A, after S-17b):** en↔hi and en↔kn with MarianMT (M15 K2), and all six directions among en, hi and kn with NLLB-200-distilled-600M, Hindi↔Kannada included, run as a short GPU job. Hindi↔Kannada with MarianMT offers NLLB instead. Each direction translates its test pairs: IITB's test set for Hindi, OPUS-100's `en-kn` test for Kannada. Kannada's BLEU on OPUS-100 is not a quality measure (S-17: its test strings very likely overlap MarianMT's training data) | M15 |
+| OC-25 | TRANS-1.2.AC1's "BLEU on test improves over base" | **Resolved 2026-12-11, accepted by the owner (ADR-0028 rule 31):** on IITB's official test set, sacreBLEU's corpus BLEU with its signature; the paired bootstrap's 95 % interval for the difference from the base excludes 0 | M15 |
+| OC-26 | EVAL-1.4.AC1's "tiny seq2seq" | **Resolved 2026-12-11, accepted by the owner (ADR-0028 rule 25):** a Transformer encoder–decoder of 4 + 4 layers, width 256, with MarianMT's tokenizer (about 23 M parameters), trained from random weights on the same split version as the MarianMT it is compared with; BLEU and chrF of both in one report | M15 |
+| OC-27 | NFR-4 for phase 5 | **Resolved 2026-12-11, accepted by the owner (ADR-0028):** the same text, direction, model and adapter give the same translation on this machine. Two seq2seq runs with the same data, config and seed give final validation losses within 2 % | M15 |
+| OC-28 | TRANS-1.1's languages beyond OC-24 | **Resolved 2026-12-12, accepted by the owner (ADR-0028 Addendum B), at the owner's request:** *Translate* offers every language the pulled translators know: *Fast* (MarianMT) English, Hindi, Kannada, Malayalam, Tamil and Telugu, each with English; *Better* (NLLB-200-distilled-600M) its 202 language codes, any to any. OC-24's measured directions are unchanged (en↔hi, en↔kn, each with its test set). The others are offered, not measured, and the screen says so. *Auto* and parallel-text datasets keep English, Hindi and Kannada | M15 |
 
 ## Appendix C — Requirement counts
 

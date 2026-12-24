@@ -340,4 +340,15 @@ TYPE_INFO: dict[str, TypeInfo] = {
         "Instruction, input and output, for fine-tuning the LLM in M13 (LLM-5.1).",
         ".jsonl: instruction, input, output",
     ),
+    "parallel_text": TypeInfo(
+        "parallel_text",
+        "Parallel text",
+        None,
+        (),
+        ("bleu", "chrf"),
+        False,
+        "Sentence pairs in two languages, for translation (DATA-5.4): a MarianMT fine-tune "
+        "or a seq2seq model from scratch (ADR-0028), not the builder.",
+        "a TSV, CSV, JSONL or Parquet file per split, with a source and a target column",
+    ),
 }

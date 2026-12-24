@@ -28,7 +28,7 @@ from typing import Any
 
 from stratal.eval.img_compare import GenerationComparison, MeasureComparison, PairScore
 from stratal.image.generate import GeneratedImage, GenerationSpec
-from stratal.image.lora_state import TARGETS, LoraOpened, LoraTrainingState
+from stratal.image.lora_state import LoraOpened, LoraTrainingState
 from stratal.image.lora_train import EncodedSet, StepsDone, UpdateReport
 
 
@@ -111,7 +111,7 @@ class FakeLoraTrainingState(LoraTrainingState):
                 r=self.settings.rank,
                 lora_alpha=self.settings.alpha,
                 init_lora_weights="gaussian",
-                target_modules=list(TARGETS),
+                target_modules=list(self.settings.targets),
             )
         )
         params = [p for p in unet.parameters() if p.requires_grad]

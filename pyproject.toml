@@ -39,6 +39,7 @@ gpu = [
     "accelerate>=1.16",         # LLM-5.1 required by PEFT (found 2026-12-01)
     "bitsandbytes>=0.50",       # LLM-5.1 the 4-bit base (M13b); IMG-1.2 8-bit Adam in M14
     "diffusers>=0.43",          # IMG-1.1 SD 1.5 generation, IMG-1.2 its LoRA (M14 K2; SPEC 7.2)
+    "sentencepiece>=0.2.3",     # TRANS-1.1 MarianMT's tokenizer (M15 K4; ADR-0028 rule 40)
 ]
 # Installed only in the CPU worker image (ADR-0014 rule 11): CPU training, RUN-1.9.
 # PyTorch's CPU-only build, from its own index; it conflicts with the CUDA build above.
@@ -141,6 +142,9 @@ constraint-dependencies = [
     "narwhals<2.29",
     "prettytable<3.19",
     "threadpoolctl<3.8",
+    # M15: sentencepiece at the release the owner approved on 2026-12-11 (K4), released
+    # 2026-11-05.
+    "sentencepiece==0.2.3",
 ]
 
 [tool.uv.sources]

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from stratal.core.errors import NotFound
 from stratal.data import registry
+from stratal.data.records import PARALLEL_TEXT
 from stratal.db.models import Dataset, DatasetVersion, Job, JobStage
 from stratal.eval.report import DEFAULT_EDGES
 from stratal.eval.report_stats import score_distribution
@@ -41,6 +42,26 @@ def get_dataset(session: Session, slug: str) -> Dataset:
             suggested_action="List datasets with GET /datasets, or ingest a folder to create it.",
         )
     return dataset
+
+
+_LANGUAGES: dict[str, Json | None] = {}
+"""Parallel-text versions' language pairs by version ID: versions never change (K10)."""
+
+
+def _languages(version: DatasetVersion) -> Json | None:
+    """A parallel-text version's language pair, from its manifest's metadata (DATA-5.4)."""
+    if version.dtype != PARALLEL_TEXT:
+        return None
+    if version.version_id not in _LANGUAGES:
+        from stratal.core.settings import get_settings
+        from stratal.data.parallel_view import languages
+
+        try:
+            found = languages(get_settings().data_dir / version.manifest_path)
+        except OSError:
+            return None  # a missing manifest is reported where it is read, not in a list
+        _LANGUAGES[version.version_id] = found
+    return _LANGUAGES[version.version_id]
 
 
 def version_view(session: Session, version: DatasetVersion, slug: str | None = None) -> Json:
@@ -71,6 +92,7 @@ def version_view(session: Session, version: DatasetVersion, slug: str | None = N
         "created_by_job_id": version.created_by_job_id,
         "created_by_job_state": job_state,
         "created_at": iso(version.created_at),
+        "languages": _languages(version),
     }
 
 

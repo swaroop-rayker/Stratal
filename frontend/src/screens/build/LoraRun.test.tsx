@@ -72,25 +72,25 @@ beforeEach(() => { FakeSource.install(); sessionStorage.clear(); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("Train a model drawer, Image LoRA", () => {
-  test("test_IMG_1_2_a_captioned_split_offers_image_lora_and_opens_its_setup", async () => {
+  test("test_IMG_1_2_a_captioned_split_offers_the_fine_tune_and_opens_its_setup", async () => {
     stubApi(routes());
     const router = renderAt("/models", SPLIT);
     const dialog = await screen.findByRole("dialog", { name: "Train a model" });
-    const lora = await within(dialog).findByRole("radio", { name: /Image LoRA/ });
+    const lora = await within(dialog).findByRole("radio", { name: /Fine-tune \(LoRA, QLoRA\)/ });
     await waitFor(() => { expect(lora).toBeEnabled(); });
     expect(within(dialog).getByRole("radio", { name: /Network/ })).toBeDisabled();
     expect(within(dialog).queryByText(/Nothing can be trained/)).toBeNull();
     fireEvent.click(lora);
-    fireEvent.click(within(dialog).getByRole("button", { name: /Set up the run/ }));
-    await waitFor(() => { expect(router.state.location.search).toBe(`?version=${SPLIT}&kind=lora`); });
+    fireEvent.click(within(dialog).getByRole("button", { name: /Choose the model/ }));
+    await waitFor(() => { expect(router.state.location.search).toBe(`?version=${SPLIT}&kind=finetune`); });
   });
 
   test("test_IMG_1_2_without_sd_1_5_the_kind_is_greyed_with_the_pull_command", async () => {
     stubApi(routes(false));
     renderAt("/models", SPLIT);
     const dialog = await screen.findByRole("dialog", { name: "Train a model" });
-    expect(await within(dialog).findByText("needs SD 1.5")).toBeInTheDocument();
-    expect(within(dialog).getByRole("radio", { name: /Image LoRA/ })).toBeDisabled();
+    expect(await within(dialog).findByText("base not downloaded")).toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: /Fine-tune/ })).toBeDisabled();
     expect(within(dialog).getByText(/models pull sd-1.5/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Nothing can be trained on this version yet/)).toBeInTheDocument();
   });

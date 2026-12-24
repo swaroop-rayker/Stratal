@@ -1,7 +1,7 @@
 // SCR-07 v2 (M8, mockup SCR-07v2_v1): pause and resume (RUN-1.2), training jobs (RUN-1.1),
 // and why a job is paused (RUN-1.6) or stalled (RUN-1.7).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -135,7 +135,7 @@ describe("SCR-07 v2", () => {
     renderJobs();
     await screen.findByText("job_0034");
 
-    expect(rowOf("job_0034")).toHaveTextContent("heat · resumes below 75 °C (79 °C now)");
+    await waitFor(() => { expect(rowOf("job_0034")).toHaveTextContent("heat · resumes below 75 °C (79 °C now)"); });
     expect(rowOf("job_0030")).toHaveTextContent("by you at epoch 4 · checkpoint kept");
     expect(within(rowOf("job_0034")).getByText("Paused")).toBeInTheDocument(); // icon and word, not colour alone
   });

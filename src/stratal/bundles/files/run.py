@@ -259,10 +259,25 @@ def train(base: Path, manifest: dict, sets: tuple, work: Path, resume: bool) -> 
         learning_rate=config["learning_rate"],
         weight_decay=config["weight_decay"],
         seed=config["seed"],
+        targets=tuple(manifest["adapter"]["target_modules"]),
         vram_fraction=0.85,
     )
     state = LoraTrainingState(base, settings, batch_size=config["batch_size"])
     opened = state.open()
+    parent = manifest.get("parent")
+    if parent:  # ADR-0026 Addendum A4: continue that adapter; its hash was checked above
+        import torch
+        from peft.utils import set_peft_model_state_dict
+        from safetensors.torch import load_file
+
+        weights = load_file(str(Path(__file__).parent / parent["file"]), device="cuda")
+        loaded = set_peft_model_state_dict(
+            opened.unet, {k: v.to(torch.float32) for k, v in weights.items()}
+        )
+        missing = [k for k in loaded.missing_keys if "lora_" in k]
+        if loaded.unexpected_keys or missing:
+            fail(f"The adapter {parent['version_id']} does not fit this LoRA's rank and targets.")
+        say(f"Continuing the adapter {parent['version_id']}.")
     folder = work / "checkpoints"
     step = update = 0
     history: list[dict] = []

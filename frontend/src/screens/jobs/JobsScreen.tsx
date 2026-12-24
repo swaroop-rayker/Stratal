@@ -594,13 +594,13 @@ export function JobsScreen() {
         <StatePill state={pausing(job) ? "paused" : job.state} label={pillLabel(job)} />
       </td>
       {trainingModel(job) ? (
-        <td className="m2 col-wide">
+        <td className="m2 col-wide ds-cell" title={`${trainingModel(job) ?? ""} on ${job.dataset ?? "—"}`}>
           <b>{trainingModel(job)}</b> on {job.dataset ?? "—"}
         </td>
       ) : (
-        <td className="id col-wide">{job.dataset ?? "—"}</td>
+        <td className="id col-wide ds-cell" title={job.dataset ?? undefined}>{job.dataset ?? "—"}</td>
       )}
-      <td>
+      <td className="now-cell">
         <Now job={job} context={context} />
       </td>
       <td className="r col-wide">{job.attempt}</td>

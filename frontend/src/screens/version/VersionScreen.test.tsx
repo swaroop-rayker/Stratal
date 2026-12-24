@@ -214,7 +214,7 @@ describe("SCR-03 for corpora", () => {
     expect(within(table).getAllByRole("columnheader", { hidden: true }).map((h) => h.textContent)).toEqual(["Row", "Instruction", "Output", "Status"]);
     for (const gone of [/Train a model/, /Start a review/]) expect(screen.queryByRole("button", { name: gone, hidden: true })).not.toBeInTheDocument();
     const tabs = screen.getByRole("tablist", { name: "Version detail", hidden: true });
-    expect(within(tabs).getAllByRole("tab", { hidden: true }).map((t) => t.textContent)).toEqual(["Rows 3", "Reasons 0", "Distributions", "Compare", "Config"]);
+    await waitFor(() => { expect(within(tabs).getAllByRole("tab", { hidden: true }).map((t) => t.textContent)).toEqual(["Rows 3", "Reasons 0", "Distributions", "Compare", "Config"]); });
 
     const drawer = await screen.findByRole("dialog", { name: /^Pair\s*pairs\.jsonl#0000001/ });
     const format = within(drawer).getByLabelText("Chat format");
@@ -233,14 +233,15 @@ describe("SCR-03 for corpora", () => {
     expect(within(drawer).getByText(/in a chat answer/)).toHaveTextContent("Cited as 1 in a chat answer · Back to the conversation");
     expect(within(drawer).getByRole("link", { name: "Back to the conversation" })).toHaveAttribute("href", "/chat/cs_4854c69731c4");
     expect(await within(drawer).findByText("2,318–3,402 of 39,730 characters")).toBeInTheDocument();
+    // The overlap needs the chunk before it, and the buttons their neighbours: other responses.
+    await waitFor(() => { expect(within(drawer).getByLabelText("Chunk text").querySelector(".ovtag")).toHaveTextContent("overlap"); });
     const text = within(drawer).getByLabelText("Chunk text");
-    expect(text.querySelector(".ovtag")).toHaveTextContent("overlap");
     expect(text.querySelector(".ov")).toHaveTextContent("They are stored with the version."); // 2,351 − 2,318 = 33 characters
     expect(within(drawer).getByText(/241 · 32 shared with the previous chunk/)).toBeInTheDocument();
-    expect(within(drawer).getByRole("button", { name: /Previous chunk/ })).toBeEnabled();
-    expect(within(drawer).getByRole("button", { name: /Next chunk/ })).toBeEnabled();
+    await waitFor(() => { expect(within(drawer).getByRole("button", { name: /Previous chunk/ })).toBeEnabled(); });
+    await waitFor(() => { expect(within(drawer).getByRole("button", { name: /Next chunk/ })).toBeEnabled(); });
     // The drawer takes the room of the Document column.
-    const table = screen.getByRole("table", { name: "Rows, 970", hidden: true });
+    const table = await screen.findByRole("table", { name: "Rows, 970", hidden: true });
     expect(within(table).getAllByRole("columnheader", { hidden: true }).map((h) => h.textContent)).toEqual(["Chunk", "Section", "Tokens", "Text"]);
   });
 
@@ -248,15 +249,15 @@ describe("SCR-03 for corpora", () => {
     const calls = indexRoutes();
     renderVersion(INDEX);
     await waitFor(() => { expect(screen.getByText("Vectors").parentElement).toHaveTextContent("Vectors970384 dimensions · 912 from cache"); });
-    expect(screen.getByText("Documents").parentElement).toHaveTextContent("Documents36752,552 characters");
-    expect(screen.getByText("Chunks").parentElement).toHaveTextContent("Chunks970256 tokens, 32 overlap");
-    expect(screen.getByText("Index on disk").parentElement).toHaveTextContent("1.5 MB");
-    expect(screen.getByText("Embedding model").parentElement).toHaveTextContent("revision 5c38ec7 · query prefix set");
+    await waitFor(() => { expect(screen.getByText("Documents").parentElement).toHaveTextContent("Documents36752,552 characters"); });
+    await waitFor(() => { expect(screen.getByText("Chunks").parentElement).toHaveTextContent("Chunks970256 tokens, 32 overlap"); });
+    await waitFor(() => { expect(screen.getByText("Index on disk").parentElement).toHaveTextContent("1.5 MB"); });
+    await waitFor(() => { expect(screen.getByText("Embedding model").parentElement).toHaveTextContent("revision 5c38ec7 · query prefix set"); });
     const table = await screen.findByRole("table", { name: "Rows, 970" });
     expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Chunk", "Document", "Section", "Tokens", "Text"]);
 
-    const build = await screen.findByRole("button", { name: /Build the retrieval report/ });
-    fireEvent.click(build);
+    await waitFor(() => { expect(screen.getByRole("button", { name: /Build the retrieval report/ })).toBeEnabled(); });
+    fireEvent.click(screen.getByRole("button", { name: /Build the retrieval report/ }));
     expect(await screen.findByText("report screen")).toBeInTheDocument();
     const posted = calls.find((c) => c.method === "POST");
     expect(posted?.url.pathname).toBe(`/api/v1/versions/${INDEX}/reports`);
@@ -293,5 +294,88 @@ describe("SCR-03 for corpora", () => {
     renderVersion(INDEX);
     fireEvent.click(await screen.findByRole("button", { name: /Ask this index/ }));
     expect(await screen.findByText("chat screen")).toBeInTheDocument();
+  });
+});
+
+describe("SCR-03 for parallel text", () => {
+  const HI = "आपकी कार में ब्लैक बॉक्स?";
+  const split = version("ds_4e8a1c09b2f7", "split", "ds_3e8a1c09b2f7", {
+    dataset: "iitb50k", dtype: "parallel_text", row_count: 6, languages: { source: "en", target: "hi" },
+    counts: { accepted: 4, rejected: 1, duplicate: 1, filtered: 0 },
+  });
+  const pair = (key: string, source: string, target: string, extra = {}) => ({
+    row_key: key, status: "accepted", split: "test", record: JSON.stringify({ source, target }), ...extra,
+  });
+  function routes() {
+    const id = split.version_id;
+    return stubApi({
+      [`/api/v1/versions/${id}`]: split,
+      [`/api/v1/versions/${id}/lineage`]: { version_id: id, ancestors: [], descendants: [], in_progress: [] },
+      [`/api/v1/versions/${id}/stats`]: {
+        ...stats(id, 4),
+        reasons: [
+          { reason_code: "script_mismatch", decided_at_stage: "clean_text", status: "rejected", rows: 1, share: 1 / 6 },
+          { reason_code: "exact_duplicate", decided_at_stage: "clean_text", status: "duplicate", rows: 1, share: 1 / 6 },
+        ],
+        by_split: { train: 2, val: 1, test: 1 },
+      },
+      [`/api/v1/versions/${id}/pairs`]: {
+        version_id: id, languages: { source: "en", target: "hi" }, pairs: 4, by_split: { train: 2, val: 1, test: 1 },
+        mean_chars: { source: 93.4, target: 88.2 }, ratio: { edges: [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3], counts: [3, 1, 0, 0, 0, 0, 0, 0], median: 1.12 },
+      },
+      [`/api/v1/versions/${id}/rows`]: (url: URL) =>
+        url.searchParams.get("reason_code") === "script_mismatch"
+          ? { items: [pair("train-00000-of-00001.parquet#000000009", "GNOME Panel applet", "GNOME Panel applet", { status: "rejected", reason_code: "script_mismatch", reason_detail: "the target is 0% Hindi script" })], matched: 1, next_cursor: null }
+          : url.searchParams.get("reason_code")
+            ? { items: [], matched: 0, next_cursor: null }
+            : { items: [pair("test-00000-of-00001.parquet#000000001", "A black box in your car?", HI), pair("train-00000-of-00001.parquet#000512966", "phonic", "ध्वनिमय", { split: "train" })], matched: 2, next_cursor: null },
+      "/api/v1/jobs": emptyList,
+    });
+  }
+
+  test("test_DATA_5_4_pairs_side_by_side_with_their_tiles", async () => {
+    routes();
+    renderVersion(split.version_id);
+    expect(await screen.findByText(/parallel text · made/)).toBeInTheDocument();
+    expect(screen.getAllByText("en → hi")[0]).toHaveClass("m15-lang");
+    expect(await screen.findByText("93 · 88")).toBeInTheDocument();
+    expect(screen.getByText("train 2 · validation 1 · test 1")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Length-ratio histogram .* median 1.12/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Rejected, 33.3 percent, 2 pairs/ })).toBeInTheDocument();
+
+    const table = await screen.findByRole("table", { name: "Rows, 2" });
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Row", "Source en", "Target hi", "Split"]);
+    expect(screen.getByRole("textbox", { name: "Find text in either language" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Split" })).toHaveTextContent("Alltrainvalidationtest");
+
+    expect(screen.getByRole("button", { name: /Train a model/ })).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(screen.getByRole("button", { name: /Translate a sample/ }));
+    expect(await screen.findByText("chat screen")).toBeInTheDocument();
+  });
+
+  test("test_DATA_5_4_pair_cells_carry_their_language_and_row", () => {
+    const languages = { source: "en", target: "hi" };
+    const rows: Row[] = [
+      pair("test-00000-of-00001.parquet#000000001", "A black box in your car?", HI) as Row,
+      pair("train-00000-of-00001.parquet#000051966", "GNOME", "GNOME", { split: "train", status: "rejected", reason_code: "script_mismatch" }) as Row,
+    ];
+    render(<table><tbody>{rows.map((r) => <tr key={r.row_key}><CorpusCells kind="parallel" row={r} withDocument={false} languages={languages} /></tr>)}</tbody></table>);
+    const target = screen.getByText(HI).closest("td");
+    expect(target).toHaveAttribute("lang", "hi");
+    expect(target).toHaveClass("m15-hi");
+    expect(screen.getByText("test #1")).toBeInTheDocument();
+    expect(screen.getByText("train #51,966").closest("td")).toHaveTextContent("rejected script_mismatch");
+    expect(screen.getAllByText("test")[0]).toHaveClass("badge");
+  });
+
+  test("test_DATA_5_4_AC1_rejected_pairs_by_reason_with_examples", async () => {
+    routes();
+    renderVersion(split.version_id, "?tab=reasons");
+    const list = await screen.findByRole("list", { name: "Reasons" });
+    const lines = within(list).getAllByRole("listitem");
+    expect(lines.map((l) => l.querySelector(".why")?.firstChild?.textContent)).toEqual(["script_mismatch", "exact_duplicate"]);
+    expect(lines[0]).toHaveTextContent("under half the letters in the language's script");
+    expect(await within(lines[0] as HTMLElement).findByText(/the target is 0% Hindi script/)).toBeInTheDocument();
+    expect(lines[1]).toHaveTextContent("the same normalised pair again");
   });
 });

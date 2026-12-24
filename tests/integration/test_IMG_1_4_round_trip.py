@@ -272,3 +272,75 @@ def test_IMG_1_4_AC2_the_round_trip_through_the_drop_folder(
     with Session(get_engine()) as session:
         row = session.get(RemoteRun, remote_run_id)
         assert row is not None and row.state == "imported" and row.version_id
+
+
+def test_RUN_1_10_AC4_a_bundle_continues_a_local_adapter(
+    runner: Runner, tmp_path: Path, tiny_sd: Path
+) -> None:
+    """ADR-0026 Addendum A4: a bundle may continue an adapter trained here. It carries the
+    adapter, hash-checked; run.py trains it further with its targets; the import registers
+    the result with that adapter as parent."""
+    from sqlalchemy.orm import Session
+
+    from stratal.db.engine import get_engine
+    from stratal.db.models import ModelVersion, RemoteRun
+    from stratal.image.lora_state import modules_for
+    from stratal.registry import store
+
+    del tiny_sd
+    api = PipelineApi(runner)
+    source = str(make_image_folder(tmp_path / "src", valid=24, corrupt=0).root)
+    job = api.run(
+        {
+            "dataset": "bundle-continue",
+            "source": {"path": source},
+            "stages": {"ingest": {"min_size": 32}, "preprocess": {"max_side": 128}},
+        }
+    )
+    split = next(s["output_version_id"] for s in job["stages"] if s["name"] == "split")
+    groups = ["attention", "feed_forward"]
+    local = {"rank": 4, "epochs": 1, "seed": 3, "validate_every_steps": 50,
+             "checkpoint_every_steps": 8, "sample_every_steps": 0,
+             "target_modules": groups}  # fmt: skip
+    started = api.client.post(
+        "/api/v1/jobs", json={"kind": "train", "dataset_version": split, "lora": local}
+    )
+    assert started.status_code == 202, started.text
+    runner.queue.extend(api.queued)
+    api.queued.clear()
+    runner.run_queued()
+    runner.collect()
+    with Session(get_engine()) as session:
+        parent = store.run_version(session, started.json()["id"])
+        assert parent is not None and parent.state == "trained"
+        parent_id = parent.id
+
+    lora = {"epochs": 1, "seed": 3, "validate_every_steps": 50, "checkpoint_every_steps": 8,
+            "init_from": parent_id}  # fmt: skip
+    response = api.client.post("/api/v1/bundles", json={"dataset_version": split, "lora": lora})
+    assert response.status_code == 202, response.text
+    runner.queue.extend(api.queued)
+    api.queued.clear()
+    runner.run_queued()
+    runner.collect()
+    export = runner.job(response.json()["id"])
+    assert export["state"] == "completed", export
+    remote_run_id = export["stages"][0]["config"]["remote_run_id"]
+    folder = tmp_path / "remote"
+    folder.mkdir()
+    with zipfile.ZipFile(get_settings().data_dir / "bundles" / f"{remote_run_id}.zip") as z:
+        z.extractall(folder)
+    manifest = json.loads((folder / "manifest.json").read_text())
+    assert manifest["parent"]["version_id"] == parent_id
+    assert manifest["adapter"]["target_modules"] == list(modules_for(groups))
+    assert any(f["path"] == "parent/adapter_model.safetensors" for f in manifest["files"])
+    said = _run(folder)
+    assert f"Continuing the adapter {parent_id}" in said
+
+    imported = _upload(runner, remote_run_id, (folder / "output.zip").read_bytes())
+    assert imported["state"] == "completed", imported
+    with Session(get_engine()) as session:
+        row = session.get(RemoteRun, remote_run_id)
+        assert row is not None and row.version_id is not None
+        version = session.get(ModelVersion, row.version_id)
+        assert version is not None and version.parent_version_id == parent_id

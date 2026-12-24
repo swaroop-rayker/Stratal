@@ -44,9 +44,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from stratal.core.errors import StratalError
 from stratal.data import splitting
 from stratal.data.commit import VersionRecord, commit_version
+from stratal.data.parallel import own_split_of
 from stratal.data.records import (
     INSTRUCTION_PAIRS,
     LABELLED_TEXT,
+    PARALLEL_TEXT,
     RECORD_TYPES,
     TABULAR,
     inherited_metadata,
@@ -85,6 +87,7 @@ PARENT_STAGES: dict[str, str] = {
     TABULAR: "clean_table",
     LABELLED_TEXT: "clean_text",
     INSTRUCTION_PAIRS: "clean_text",
+    PARALLEL_TEXT: "clean_text",
 }
 """The stage whose version the split takes, per dataset type (DATA-5.2: labelled images
 have no label or filter stage)."""
@@ -694,10 +697,12 @@ class _Record:
     sha256: str
     group: str | None
     target: str | float | None
+    own_split: str | None = None
+    """The split the source file gave a parallel-text pair at ingest (ADR-0028 rule 12)."""
 
 
 def _read_records(parent_manifest: Path) -> list[_Record]:
-    columns = ["row_key", "sha256", "status", "label", "target_value", "text_group"]
+    columns = ["row_key", "sha256", "status", "label", "target_value", "text_group", "record"]
     found: list[_Record] = []
     for row in iter_rows(parent_manifest, columns=columns):
         if row["status"] != STATUS_ACCEPTED:
@@ -709,7 +714,9 @@ def _read_records(parent_manifest: Path) -> list[_Record]:
                 suggested_action="Split a version made by the full pipeline.",
             )
         target = row["label"] if row["label"] is not None else row["target_value"]
-        found.append(_Record(key, str(row["sha256"]), row["text_group"], target))
+        found.append(
+            _Record(key, str(row["sha256"]), row["text_group"], target, own_split_of(row["record"]))
+        )
     return found
 
 
@@ -773,6 +780,37 @@ def record_leakage_check(records: Sequence[_Record], split: dict[str, str]) -> d
     }
 
 
+def _own_splits(
+    rows: Sequence[_Record], groups: Sequence[SplitGroup], dtype: str
+) -> dict[str, str] | None:
+    """Each group's split from its pairs' source files, when every pair has one (rule 12).
+
+    ``None`` for any other type, or when no pair has one; mixed is an error, as is a group
+    whose members came from files of different splits.
+    """
+    if dtype != PARALLEL_TEXT:
+        return None
+    own = {r.row_key: r.own_split for r in rows}
+    given = [key for key, split in own.items() if split is not None]
+    if not given:
+        return None
+    if len(given) != len(own):
+        raise StratalError(
+            f"{len(given):,} of {len(own):,} pairs carry their source's split; all or none must.",
+            suggested_action="Ingest again with own_split on, or off, for every file.",
+        )
+    by_group: dict[str, str] = {}
+    for group in groups:
+        found = {str(own[key]) for key in group.members}
+        if len(found) != 1 or not found <= set(SPLITS):
+            raise StratalError(
+                f"The pairs grouped under {group.anchor[:12]} come from splits {sorted(found)}.",
+                suggested_action="Check the source files: one pair in two splits leaks.",
+            )
+        by_group[group.anchor] = found.pop()  # pyright: ignore[reportArgumentType]
+    return by_group
+
+
 def _run_records(
     *,
     parent_manifest: Path,
@@ -818,9 +856,24 @@ def _run_records(
         )
         for group in groups
     ]
-    splits = _checked_assignment(
-        units.assign(to_assign, proportions=config.proportions, seed=config.seed), to_assign
-    )
+    own = _own_splits(rows, groups, dtype)
+    if own is not None:
+        # ADR-0028 rule 12 (as built): the source decided the splits (IITB's official test set,
+        # OC-25), so assign_splits is not asked; carry-over does not apply either.
+        splits = own
+        previous_lookup = {}
+        counts = Counter(own[g.anchor] for g in groups for _ in g.members)
+        sink.emit(
+            stage=STAGE,
+            substage="assign",
+            message="Kept the source's own split for every pair: "
+            + " / ".join(f"{s} {counts.get(s, 0):,}" for s in SPLITS),
+            metrics={f"own_{s}": counts.get(s, 0) for s in SPLITS},
+        )
+    else:
+        splits = _checked_assignment(
+            units.assign(to_assign, proportions=config.proportions, seed=config.seed), to_assign
+        )
     plan = _Plan(stratum=strata, previous=previous_lookup, groups=groups)
     for group in groups:
         for key in group.members:
