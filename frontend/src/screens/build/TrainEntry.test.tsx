@@ -123,7 +123,7 @@ describe("Train a model drawer", () => {
     expect(await within(dialog).findByText("Classical models train on tables. This split holds labelled images.")).toBeInTheDocument();
     const network = within(dialog).getByRole("radio", { name: /Network/ });
     expect(network).toBeChecked();
-    expect(within(dialog).getByRole("button", { name: /Open the builder/ })).toBeEnabled();
+    expect(within(dialog).getByRole("button", { name: /Choose architecture/ })).toBeEnabled();
   });
 
   test("test_UI_2_1_runs_new_without_a_kind_opens_the_drawer_at_step_2", async () => {

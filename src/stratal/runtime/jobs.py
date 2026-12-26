@@ -434,13 +434,13 @@ def check_network(session: Session, version: DatasetVersion, config: TrainConfig
 
     version_id = version.version_id
     loc: list[str | int] = ["dataset_version"]
-    is_v2_img_cap = (
+    is_v2_multi = (
         isinstance(config.model.graph, GraphSpecV2)
-        and version.dtype == stage_registry.IMAGE_CAPTION
+        and version.dtype in (stage_registry.IMAGE_CAPTION, "parallel_text")
         and version.stage == "split"
     )
     trains_on = TRAINS_ON.get(version.dtype or "")
-    if not is_v2_img_cap and (trains_on is None or version.stage != trains_on):
+    if not is_v2_multi and (trains_on is None or version.stage != trains_on):
         made = f"a {version.stage} version of type {version.dtype or 'none'}"
         raise ValidationFailed(
             f"Version {version_id} is {made}; a network trains on a split of labelled images "

@@ -16,9 +16,10 @@ import { ErrorState } from "../../components/states";
 import { Badge, Button, Icon, Skeleton } from "../../components/ui";
 import { bytes, count } from "../../lib/format";
 import { type GraphV2, saveDraftV2 } from "../../lib/graph_v2";
+import { langName } from "../../lib/languages";
 import { TemplateDiagramView, TemplateListView } from "./TemplateDiagramView";
 
-const GROUPS = ["Vision", "Language", "Generative", "Multimodal"] as const;
+const CLASSIC_V1_TYPES = new Set(["labelled_images", "tabular", "labelled_text"]);
 
 function compactCount(n: number): string {
   if (n >= 1e9) return `${(n / 1e9).toFixed(2)} B`;
@@ -101,6 +102,7 @@ export function TemplateBuilder({
   version,
   initialTemplate,
   initialPreset,
+  savedDraft,
   onSelectVersion,
   onOpenFreeform,
   onOpenClassic,
@@ -108,6 +110,7 @@ export function TemplateBuilder({
   version: string | null;
   initialTemplate: string | null;
   initialPreset: string | null;
+  savedDraft?: GraphV2 | null;
   onSelectVersion: (versionId: string) => void;
   onOpenFreeform: (spec?: GraphV2) => void;
   onOpenClassic: () => void;
@@ -219,74 +222,275 @@ export function TemplateBuilder({
     );
   }
 
-  // ---- Frame A: Gallery
+  // ---- Frame A: Architecture Eligibility Gate (SCREENS.md v13, SCR-08gate_v1.html)
   if (!templateId || !activeTemplate) {
+    const dtype = versionInfo.data?.dtype ?? null;
+    const langs = versionInfo.data?.languages ?? null;
+    const splitCounts = (
+      versionInfo.data?.counts as { split?: { splits?: Record<string, { rows?: number }> } } | undefined
+    )?.split?.splits;
+    const splitSummary = splitCounts
+      ? (["train", "val", "test"] as const)
+          .filter((k) => typeof splitCounts[k]?.rows === "number")
+          .map((k) => `${count(splitCounts[k]?.rows ?? 0)} ${k}`)
+          .join(" · ")
+      : null;
+
+    const eligibleTemplates = [...templates.data.filter((t) => t.compatible)].sort(
+      (a, b) => Number(Boolean(b.recommended)) - Number(Boolean(a.recommended)),
+    );
+    const ineligibleTemplates = templates.data.filter((t) => !t.compatible);
+    const classicEligible = dtype === null || CLASSIC_V1_TYPES.has(dtype);
+    const classicRecommended = dtype === "tabular";
+    const eligibleTotal = eligibleTemplates.length + (classicEligible ? 1 : 0) + 1; // + Free-form
+
     return (
       <div className="scr08">
         <div className="phead">
-          <h1>Start from a template</h1>
+          <h1>Choose an architecture</h1>
           <span className="spacer" />
           <Button size="sm" onClick={() => { onOpenFreeform(); }}>
-            Start empty
-          </Button>
-          <Button size="sm" variant="ghost" onClick={onOpenClassic}>
-            Classic v1
+            Open free-form canvas
           </Button>
         </div>
-        {datasetBar}
-        <div className="ft-gal" role="region" aria-label="Architecture templates gallery">
-          {GROUPS.map((grp) => (
-            <div key={grp} style={{ display: "contents" }}>
-              <div className="pal-grp" style={{ gridColumn: "1 / -1" }}>
-                {grp}
-              </div>
-              {templates.data
-                .filter((t) => t.group === grp)
-                .map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    className={`ft-card${t.compatible ? "" : " off"}`}
-                    onClick={() => { openTemplate(t.id); }}
-                  >
-                    <span className="g" aria-hidden="true">
-                      {t.glyph}
-                    </span>
-                    <b>{t.name}</b>
-                    <span className="d">{t.blurb}</span>
-                    <span className="m mono">
+
+        <div className="ds-strip" aria-label="Selected dataset split">
+          {version && versionInfo.data ? (
+            <>
+              <strong>{versionInfo.data.dataset}</strong>
+              <span className="mono">{version}</span>
+              {dtype ? <Badge>{dtype}</Badge> : null}
+              <span className="facts">
+                {langs ? (
+                  <>
+                    <span>{langName(langs.source)} → {langName(langs.target)}</span>
+                    {splitSummary ? <span className="sep" /> : null}
+                  </>
+                ) : null}
+                {splitSummary ? <span className="mono">{splitSummary}</span> : null}
+              </span>
+              <span className="spacer" />
+            </>
+          ) : null}
+          <select
+            className="select"
+            aria-label="Dataset"
+            value={activeDataset}
+            onChange={(e) => { setChosenDataset(e.target.value); }}
+          >
+            {datasetList.map((d) => (
+              <option key={d.slug} value={d.slug}>
+                {d.slug}
+              </option>
+            ))}
+          </select>
+          <select
+            className="select"
+            aria-label="Dataset split version"
+            value={version ?? ""}
+            onChange={(e) => { onSelectVersion(e.target.value); }}
+          >
+            <option value="">Choose a split…</option>
+            {splits.map((v) => (
+              <option key={v.version_id} value={v.version_id}>
+                {v.dataset} · {v.version_id}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="gate-scroll">
+          {!version ? (
+            <div className="callout info">
+              <Icon name="info" />
+              <span>
+                <strong>No dataset split chosen yet.</strong> Pick a split above to check which
+                architectures can train on it, or open any template below in design mode.
+              </span>
+            </div>
+          ) : null}
+
+          {version && savedDraft ? (
+            <div className="callout info" role="status">
+              <Icon name="info" />
+              <span>
+                <strong>Saved draft found for this split:</strong>{" "}
+                <span className="mono">{savedDraft.label || "untitled"}</span>.
+              </span>
+              <span className="spacer" />
+              <Button size="sm" variant="primary" onClick={() => { onOpenFreeform(savedDraft); }}>
+                Resume draft
+              </Button>
+            </div>
+          ) : null}
+
+          <div className="gate-sec-head">
+            <h2>{version ? "Eligible for this split" : "Architecture templates"}</h2>
+            <Badge>{`${String(eligibleTotal)} eligible`}</Badge>
+            <span className="sub">
+              {version
+                ? "Recommended architecture first; all eligible designs can be customized and edited in free-form."
+                : "Select a split to check training eligibility."}
+            </span>
+          </div>
+
+          <div className="gate-grid" role="region" aria-label="Eligible architecture templates">
+            {eligibleTemplates.map((t) => {
+              const isRec = Boolean(t.recommended);
+              return (
+                <div key={t.id} className={`acard${isRec ? " rec" : ""}`}>
+                  <div className="acard-top">
+                    <span className="glyph" aria-hidden="true">{t.glyph}</span>
+                    <h3>{t.name}</h3>
+                    <span className="spacer" />
+                    {isRec ? (
+                      <Badge>★ Recommended</Badge>
+                    ) : version ? (
+                      <Badge>✓ Eligible</Badge>
+                    ) : (
+                      <Badge>{t.group}</Badge>
+                    )}
+                  </div>
+                  <p className="blurb">{t.blurb}</p>
+                  {isRec && t.recommended_reason ? (
+                    <div className="fit-why">
+                      <Icon name="check" />
+                      <span>{t.recommended_reason}</span>
+                    </div>
+                  ) : null}
+                  <div className="meta-row">
+                    <span>{t.group}</span>
+                    <span>·</span>
+                    <span className="mono">
                       {compactCount(t.default_trainable)} trainable
                       {t.default_frozen > 0 ? ` · ${compactCount(t.default_frozen)} frozen` : ""}
                     </span>
-                    {t.compatible ? (
-                      <span className="ok">
-                        <Icon name="check" />
-                        Trains on this split
-                      </span>
-                    ) : (
-                      <span className="why">
-                        <Icon name="info" />
-                        <span>{t.incompatible_reason}</span>
-                      </span>
-                    )}
-                  </button>
-                ))}
+                  </div>
+                  <div className="acard-actions">
+                    <Button
+                      size="sm"
+                      variant={isRec ? "primary" : undefined}
+                      onClick={() => { openTemplate(t.id); }}
+                    >
+                      Customize &amp; build
+                      <Icon name="chevron" />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+
+            {classicEligible ? (
+              <div className={`acard${classicRecommended ? " rec" : ""}`}>
+                <div className="acard-top">
+                  <span className="glyph" aria-hidden="true">≡</span>
+                  <h3>Classic v1 (MLP · Small CNN)</h3>
+                  <span className="spacer" />
+                  {classicRecommended ? <Badge>★ Recommended</Badge> : <Badge>✓ Eligible</Badge>}
+                </div>
+                <p className="blurb">
+                  The builder&apos;s original v1 templates (BUILD-1.7) and every template you saved.
+                </p>
+                {classicRecommended ? (
+                  <div className="fit-why">
+                    <Icon name="check" />
+                    <span>
+                      Dense MLP fits tabular features directly. (Tip: for trees, SVMs or boosting,
+                      use Classical in the Train drawer.)
+                    </span>
+                  </div>
+                ) : null}
+                <div className="meta-row">
+                  <span>Saved &amp; v1</span>
+                </div>
+                <div className="acard-actions">
+                  <Button
+                    size="sm"
+                    variant={classicRecommended ? "primary" : undefined}
+                    onClick={onOpenClassic}
+                  >
+                    Open Classic v1
+                    <Icon name="chevron" />
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="acard">
+              <div className="acard-top">
+                <span className="glyph" aria-hidden="true">❖</span>
+                <h3>Free-form canvas</h3>
+                <span className="spacer" />
+                <Badge>✓ Eligible</Badge>
+              </div>
+              <p className="blurb">
+                Start from any acyclic multi-input / multi-output graph using all 112 layers &amp;
+                reusable blocks.
+              </p>
+              <div className="meta-row">
+                <span>Custom</span>
+                <span>·</span>
+                <span className="mono">112 layers</span>
+              </div>
+              <div className="acard-actions">
+                <Button size="sm" onClick={() => { onOpenFreeform(); }}>
+                  Open free-form canvas
+                  <Icon name="chevron" />
+                </Button>
+              </div>
             </div>
-          ))}
-          <div className="pal-grp" style={{ gridColumn: "1 / -1" }}>
-            Yours and the earlier ones
           </div>
-          <button
-            type="button"
-            className="ft-card"
-            style={{ gridColumn: "span 2" }}
-            onClick={onOpenClassic}
-          >
-            <b>MLP · small CNN · residual CNN</b>
-            <span className="d">
-              The builder&apos;s first templates (BUILD-1.7) and every template you saved.
-            </span>
-          </button>
+
+          {ineligibleTemplates.length > 0 ? (
+            <>
+              <div className="gate-sec-head">
+                <h2>Not eligible for this split</h2>
+                <Badge tone="warn">{`⊘ ${String(ineligibleTemplates.length)} not eligible`}</Badge>
+                <span className="sub">
+                  Cannot train on this split — each card explains why. You can still open any
+                  template in design-only mode.
+                </span>
+              </div>
+              <div
+                className="gate-grid"
+                role="region"
+                aria-label="Not eligible architecture templates"
+              >
+                {ineligibleTemplates.map((t) => (
+                  <div key={t.id} className="acard inelig">
+                    <div className="acard-top">
+                      <span className="glyph" aria-hidden="true">{t.glyph}</span>
+                      <h3>{t.name}</h3>
+                      <span className="spacer" />
+                      <Badge>⊘ Not eligible</Badge>
+                    </div>
+                    <p className="blurb">{t.blurb}</p>
+                    <div className="fit-why">
+                      <Icon name="info" />
+                      <span>{t.incompatible_reason ?? "Does not match this dataset split."}</span>
+                    </div>
+                    <div className="meta-row">
+                      <span>{t.group}</span>
+                      <span>·</span>
+                      <span className="mono">
+                        {compactCount(t.default_trainable)} trainable
+                        {t.default_frozen > 0 ? ` · ${compactCount(t.default_frozen)} frozen` : ""}
+                      </span>
+                    </div>
+                    <div className="acard-actions">
+                      <Button size="sm" disabled>
+                        Cannot train on this split
+                      </Button>
+                      <span className="spacer" />
+                      <Button size="sm" variant="ghost" onClick={() => { openTemplate(t.id); }}>
+                        Design only →
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : null}
         </div>
       </div>
     );
@@ -336,9 +540,10 @@ export function TemplateBuilder({
       <div className="phead">
         <Button size="sm" variant="ghost" onClick={() => { setTemplateId(null); }}>
           <Icon name="back" />
-          Templates
+          Architectures
         </Button>
         <h1>{activeTemplate.name}</h1>
+        {activeTemplate.recommended ? <Badge>★ Recommended</Badge> : null}
         <span className="spacer" />
         <label className="ft-l">
           Template

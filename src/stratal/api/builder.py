@@ -544,6 +544,35 @@ class ArchTemplateBuildResponse(BaseModel):
     fixed_parameters: int
 
 
+def _version_context(
+    dataset_version: str | None,
+) -> tuple[str | None, str | None, tuple[str, str] | None]:
+    """Return ``(dataset_type, dataset_slug, languages)`` for a version ID."""
+    if dataset_version is None:
+        return None, None, None
+    from sqlalchemy.orm import Session
+
+    from stratal.build.io import version_languages
+    from stratal.data import registry
+    from stratal.db.models import Dataset
+
+    engine = get_engine()
+    data_dir = get_settings().data_dir
+    io = version_io(engine, data_dir, dataset_version)
+    slug: str | None = None
+    with Session(engine) as session:
+        ver = registry.get_version(session, dataset_version)
+        ds = session.get(Dataset, ver.dataset_id)
+        if ds is not None:
+            slug = ds.slug
+    langs = (
+        version_languages(engine, data_dir, dataset_version)
+        if io.dataset_type == "parallel_text"
+        else None
+    )
+    return io.dataset_type, slug, langs
+
+
 @router.get("/model-specs/templates")
 def list_arch_templates(
     dataset_version: str | None = Query(default=None),
@@ -551,12 +580,12 @@ def list_arch_templates(
     """Return gallery metadata for all ten architecture templates (BUILD-2.1, ADR-0029 §6)."""
     from stratal.build import arch_templates
 
-    dtype: str | None = None
-    if dataset_version is not None:
-        io = version_io(get_engine(), get_settings().data_dir, dataset_version)
-        dtype = io.dataset_type
+    dtype, slug, langs = _version_context(dataset_version)
     return [
-        item.model_dump(mode="json") for item in arch_templates.list_templates(dataset_type=dtype)
+        item.model_dump(mode="json")
+        for item in arch_templates.list_templates(
+            dataset_type=dtype, dataset_name=slug, languages=langs
+        )
     ]
 
 
@@ -567,20 +596,39 @@ def build_arch_template(
 ) -> ArchTemplateBuildResponse:
     """Build a template config into a v2 GraphSpec, diagram and report (BUILD-2.1–2.3)."""
     from stratal.build import arch_templates
+    from stratal.build.io import marian_tokenizer_vocab
     from stratal.core.errors import NotFound, ValidationFailed
 
     if template_id not in arch_templates.TEMPLATES:
         raise NotFound(f"Unknown architecture template '{template_id}'.")
+
+    dtype, slug, langs = _version_context(body.dataset_version)
+    cfg = dict(body.config)
+    if (
+        template_id == "detect"
+        and dtype == "labelled_images"
+        and "task" not in cfg
+        and body.preset is None
+    ):
+        cfg["task"] = "classify"
+    if (
+        template_id == "encdec"
+        and dtype == "parallel_text"
+        and "vocab" not in cfg
+        and body.preset is None
+    ):
+        marian_vocab = marian_tokenizer_vocab(get_settings().data_dir, langs)
+        if marian_vocab is not None:
+            cfg["vocab"] = marian_vocab
+
     try:
-        built = arch_templates.build_template(template_id, body.config, preset=body.preset)
+        built = arch_templates.build_template(template_id, cfg, preset=body.preset)
     except KeyError as exc:
         raise ValidationFailed(str(exc)) from exc
 
-    dtype: str | None = None
-    if body.dataset_version is not None:
-        io = version_io(get_engine(), get_settings().data_dir, body.dataset_version)
-        dtype = io.dataset_type
-    compat, reason = arch_templates.template_fits_dataset(template_id, dtype, config=built.config)
+    compat, reason = arch_templates.template_fits_dataset(
+        template_id, dtype, config=built.config, dataset_name=slug, languages=langs
+    )
 
     report: SpecReportV2 | None = None
     if built.spec is not None:

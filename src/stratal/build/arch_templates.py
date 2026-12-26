@@ -200,6 +200,8 @@ class TemplateSummary(BaseModel):
     default_active: int
     compatible: bool
     incompatible_reason: str | None = None
+    recommended: bool = False
+    recommended_reason: str | None = None
 
 
 class TemplateBuildResult(BaseModel):
@@ -1405,33 +1407,81 @@ _DATASET_LABELS: dict[str, str] = {
 }
 
 
+def recommended_template_for(
+    dataset_type: str | None,
+    *,
+    dataset_name: str | None = None,
+    languages: tuple[str, str] | None = None,
+) -> tuple[str | None, str | None]:
+    """Return ``(template_id, reason)`` for the recommended template on a dataset type."""
+    if dataset_type is None:
+        return None, None
+    ds = dataset_name or "this split"
+    if dataset_type == "parallel_text":
+        pair = f" ({languages[0]} → {languages[1]})" if languages else ""
+        return (
+            "encdec",
+            f"Paired source → target sequences with cross-attention for {ds}{pair}; "
+            "matches EVAL-1.4's defaults with full parameter and free-form editing.",
+        )
+    if dataset_type == "labelled_images":
+        return (
+            "detect",
+            f"CNN / ResNet backbone in classify mode fits {ds}'s labelled images directly "
+            "with strong accuracy and low VRAM.",
+        )
+    if dataset_type == "image_caption":
+        return (
+            "multimodal",
+            f"Dual vision + text towers match {ds}'s paired images and captions.",
+        )
+    if dataset_type == "labelled_text":
+        return (
+            "encoder",
+            f"Bidirectional Transformer encoder pools {ds}'s token sequences for classification.",
+        )
+    if dataset_type == "text_corpus":
+        return (
+            "decoder",
+            f"Causal Transformer decoder with RoPE, GQA and SwiGLU for {ds}'s text stream.",
+        )
+    return None, None
+
+
 def template_fits_dataset(
     template_id: str,
     dataset_type: str | None,
     *,
     config: Mapping[str, Any] | None = None,
+    dataset_name: str | None = None,
+    languages: tuple[str, str] | None = None,
 ) -> tuple[bool, str | None]:
     """Return ``(compatible, reason)`` for a template on a dataset type (SCR-08 Frame A/B)."""
     if dataset_type is None:
         return True, None
     t = TEMPLATES[template_id]
+    label = _DATASET_LABELS.get(dataset_type, dataset_type)
+    pair = (
+        f" ({languages[0]} → {languages[1]})"
+        if languages and dataset_type == "parallel_text"
+        else ""
+    )
+    ds_desc = f"{dataset_name} is {label}{pair}" if dataset_name else f"this split is {label}{pair}"
     if template_id == "detect" and config and config.get("task") == "classify":
         if dataset_type == "labelled_images":
             return True, None
-        label = _DATASET_LABELS.get(dataset_type, dataset_type)
-        return False, f"Needs labelled images; this split is {label}."
+        return False, f"Needs labelled images; {ds_desc}."
     if t.data == dataset_type:
         return True, None
     if t.data == "images" and dataset_type in ("image_caption", "labelled_images"):
         return True, None
     if t.data == "labelled_text" and dataset_type == "text_corpus" and template_id == "encoder":
         return True, None
-    label = _DATASET_LABELS.get(dataset_type, dataset_type)
     if t.data == "boxes":
-        return False, "Needs images with boxes or masks, a dataset type Stratal does not have yet."
+        return False, f"Needs images with boxes or masks (not ingested yet); {ds_desc}."
     if t.data == "labelled_images":
-        return False, f"Needs labelled images; this split is {label}."
-    return False, f"Needs {t.data_label}; this split is {label}."
+        return False, f"Needs labelled images; {ds_desc}."
+    return False, f"Needs {t.data_label}; {ds_desc}."
 
 
 def _divisors(n: int) -> list[int]:
@@ -1748,13 +1798,33 @@ def spec_input_shapes(spec: GraphSpecV2) -> dict[str, Shape]:
     return out
 
 
-def list_templates(*, dataset_type: str | None = None) -> list[TemplateSummary]:
+def list_templates(
+    *,
+    dataset_type: str | None = None,
+    dataset_name: str | None = None,
+    languages: tuple[str, str] | None = None,
+) -> list[TemplateSummary]:
     """Return gallery metadata for all ten templates in canonical display order."""
+    rec_id, rec_reason = recommended_template_for(
+        dataset_type, dataset_name=dataset_name, languages=languages
+    )
     out: list[TemplateSummary] = []
     for tid in TEMPLATE_ORDER:
         t = TEMPLATES[tid]
-        built = build_template(tid)
-        fits, reason = template_fits_dataset(tid, dataset_type, config=t.defaults)
+        effective_defaults = (
+            {**t.defaults, "task": "classify"}
+            if tid == "detect" and dataset_type == "labelled_images"
+            else dict(t.defaults)
+        )
+        built = build_template(tid, effective_defaults)
+        fits, reason = template_fits_dataset(
+            tid,
+            dataset_type,
+            config=effective_defaults,
+            dataset_name=dataset_name,
+            languages=languages,
+        )
+        is_rec = tid == rec_id and fits
         out.append(
             TemplateSummary(
                 id=t.id,
@@ -1766,7 +1836,7 @@ def list_templates(*, dataset_type: str | None = None) -> list[TemplateSummary]:
                 data_label=t.data_label,
                 objective=t.objective,
                 fields=list(t.fields),
-                defaults=dict(t.defaults),
+                defaults=effective_defaults,
                 presets=list(t.presets.keys()),
                 sections=dict(t.sections),
                 default_trainable=built.trainable_parameters,
@@ -1774,6 +1844,8 @@ def list_templates(*, dataset_type: str | None = None) -> list[TemplateSummary]:
                 default_active=built.active_parameters,
                 compatible=fits,
                 incompatible_reason=reason,
+                recommended=is_rec,
+                recommended_reason=rec_reason if is_rec else None,
             )
         )
     return out

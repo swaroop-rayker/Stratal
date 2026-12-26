@@ -274,16 +274,31 @@ def test_REG_1_9_list_inspect_files_reports_ready_and_refused(tmp_path: Path) ->
     assert items["good.safetensors"].status == "ready"
 
 
+def test_E043_inspect_pretrained_uses_models_dir_and_revision(tmp_path: Path) -> None:
+    """E-043 guard: inspect_pretrained_model resolves ``data_dir/models/<name>/<revision>``."""
+    from stratal.pretrained.catalog import STAMP, get_model, model_dir
+    from stratal.pretrained.status import models_dir
+
+    target = model_dir(models_dir(tmp_path), get_model("opus-mt-hi-en"))
+    target.mkdir(parents=True)
+    (target / STAMP).write_text('{"name":"opus-mt-hi-en"}', encoding="utf-8")
+    _write_safetensors(target / "model.safetensors", {"encoder.weight": ("F32", [16, 16])})
+    rep = inspect_pretrained_model(tmp_path, "opus-mt-hi-en")
+    assert rep.unique_parameters == 256
+    assert rep.source_id == "opus-mt-hi-en"
+
+
 def test_REG_1_9_AC2_pulled_models_on_disk_match_headers() -> None:
-    """Check every pulled allow-list model mounted under /data/pretrained (if any exist)."""
+    """Check every pulled allow-list model mounted under /data/models (if any exist)."""
+    from stratal.pretrained.status import states
+
     data_dir = Path("/data")
-    pretrained_root = data_dir / "pretrained"
-    if not pretrained_root.is_dir():
+    if not (data_dir / "models").is_dir():
         return
-    for child in sorted(pretrained_root.iterdir()):
-        if not (child / "stratal-model.json").is_file():
+    for st in states(data_dir):
+        if not st.pulled:
             continue
-        rep = inspect_pretrained_model(data_dir, child.name)
+        rep = inspect_pretrained_model(data_dir, st.model.name)
         assert rep.unique_parameters == rep.headers_total + sum(a.delta for a in rep.adjustments)
         assert rep.tensor_count > 0
         assert rep.header_bytes_read <= MAX_HEADER_BYTES

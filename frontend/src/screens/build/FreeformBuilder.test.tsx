@@ -184,7 +184,7 @@ describe("SCR-08 Free-form builder (M16)", () => {
   test("test_BUILD_2_6_searchable_palette_shows_your_blocks_first_and_disables_later_items", async () => {
     saveDraftV2("ds_cap", V2_GRAPH);
     stubApi(baseRoutes());
-    renderAt("/models/build?version=ds_cap&view=list");
+    renderAt("/models/build?version=ds_cap&view=list&mode=freeform");
 
     const palette = await screen.findByRole("region", { name: "Layers" });
     expect(within(palette).getByText("Your blocks")).toBeInTheDocument();
@@ -199,7 +199,7 @@ describe("SCR-08 Free-form builder (M16)", () => {
   test("test_BUILD_2_5_list_view_wires_named_ports_and_inspector_edits_advanced_controls", async () => {
     saveDraftV2("ds_cap", V2_GRAPH);
     stubApi(baseRoutes());
-    renderAt("/models/build?version=ds_cap&view=list");
+    renderAt("/models/build?version=ds_cap&view=list&mode=freeform");
 
     // Named ports q and kv appear in the keyboard List view
     const qSelect = await screen.findByLabelText("fuse port q");
@@ -240,7 +240,7 @@ describe("SCR-08 Free-form builder (M16)", () => {
         "/api/v1/model-specs/apply-fix": fixedGraph,
       }),
     );
-    renderAt("/models/build?version=ds_cap&view=list");
+    renderAt("/models/build?version=ds_cap&view=list&mode=freeform");
 
     const fixBtn = await screen.findByRole("button", { name: "Insert Linear 192 → 256" });
     expect(screen.getByRole("button", { name: /Continue to training/ })).toBeDisabled();
@@ -255,7 +255,7 @@ describe("SCR-08 Free-form builder (M16)", () => {
   test("test_BUILD_2_7_detach_inlines_block_and_strips_block_id", async () => {
     saveDraftV2("ds_cap", V2_GRAPH);
     stubApi(baseRoutes());
-    renderAt("/models/build?version=ds_cap&view=list");
+    renderAt("/models/build?version=ds_cap&view=list&mode=freeform");
 
     fireEvent.click(await screen.findByText("img_enc", { selector: "td" }));
     const detachBtn = await screen.findByRole("button", { name: "Detach" });
@@ -284,7 +284,7 @@ describe("SCR-08 Free-form builder (M16)", () => {
         },
       }),
     );
-    renderAt("/models/build?version=ds_cap&view=code");
+    renderAt("/models/build?version=ds_cap&view=code&mode=freeform");
 
     expect(await screen.findByText(/class ImageTextMoe/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Import spec/ }));
@@ -301,7 +301,7 @@ describe("SCR-08 Free-form builder (M16)", () => {
 
   test("empty and error states render cleanly with retry", async () => {
     stubApi(baseRoutes());
-    renderAt("/models/build?version=ds_cap&view=list");
+    renderAt("/models/build?version=ds_cap&view=list&mode=freeform");
     expect(await screen.findByText(/Start from a template, an empty canvas, or an imported spec/)).toBeInTheDocument();
 
     // Error state

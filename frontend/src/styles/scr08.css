@@ -206,3 +206,27 @@
 .scr08 .gn > .h .kv { color: var(--text-muted); font: var(--fs-11) var(--font-mono); overflow: hidden; text-overflow: ellipsis; }
 .scr08 .gn > .f { display: flex; gap: var(--sp-2); height: 20px; align-items: center; padding: 0 var(--sp-2); border-top: var(--bw) solid var(--border); font: var(--fs-11) var(--font-mono); color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .scr08 .gn > .f .p { margin-left: auto; color: var(--text-muted); }
+
+/* SCR-08 v13: Architecture eligibility gate (SCR-08gate_v1.html, G2 approved 2026-12-26). Tokens only. */
+.scr08 .gate-scroll { overflow: auto; flex: 1; padding-right: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-3); }
+.scr08 .ds-strip { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; padding: var(--sp-3) var(--sp-4); background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); font-size: var(--fs-12); }
+.scr08 .ds-strip .facts { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; color: var(--text-secondary); }
+.scr08 .ds-strip .sep { width: 1px; height: 14px; background: var(--border); }
+.scr08 .gate-sec-head { display: flex; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-2); border-bottom: var(--bw) solid var(--border); margin-top: var(--sp-2); flex-wrap: wrap; }
+.scr08 .gate-sec-head h2 { margin: 0; font-size: var(--fs-14); font-weight: var(--fw-semibold); color: var(--text-primary); }
+.scr08 .gate-sec-head .sub { font-size: var(--fs-12); color: var(--text-secondary); }
+.scr08 .gate-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: var(--sp-3); }
+.scr08 .acard { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); border: var(--bw) solid var(--border-strong); background: var(--surface); text-align: left; }
+.scr08 .acard.rec { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-soft), var(--surface) 60%); box-shadow: var(--shadow-1); }
+.scr08 .acard.inelig { background: var(--surface-sunken); border-color: var(--border); border-style: dashed; }
+.scr08 .acard-top { display: flex; align-items: center; gap: var(--sp-2); }
+.scr08 .acard .glyph { width: 28px; height: 28px; border-radius: var(--r-sm); display: grid; place-items: center; background: var(--surface-raised); border: var(--bw) solid var(--border); font-size: 14px; color: var(--accent); flex: none; }
+.scr08 .acard.rec .glyph { background: var(--accent-soft); border-color: var(--accent); }
+.scr08 .acard.inelig .glyph { color: var(--text-muted); }
+.scr08 .acard h3 { margin: 0; font-size: var(--fs-14); font-weight: var(--fw-semibold); color: var(--text-primary); }
+.scr08 .acard .blurb { margin: 0; font-size: var(--fs-12); color: var(--text-secondary); }
+.scr08 .acard .fit-why { font-size: var(--fs-12); padding: var(--sp-2); border-radius: var(--r-sm); background: var(--surface-raised); border: var(--bw) solid var(--border); display: flex; align-items: flex-start; gap: var(--sp-2); color: var(--text-primary); }
+.scr08 .acard.rec .fit-why { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.scr08 .acard.inelig .fit-why { color: var(--text-secondary); background: var(--surface); }
+.scr08 .acard .meta-row { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-11); color: var(--text-muted); margin-top: auto; padding-top: var(--sp-1); }
+.scr08 .acard-actions { display: flex; align-items: center; gap: var(--sp-2); padding-top: var(--sp-2); border-top: var(--bw) solid var(--border); }

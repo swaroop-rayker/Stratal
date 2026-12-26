@@ -235,6 +235,8 @@ class _Run:
             self._prepare_text(manifest)
         elif self.dtype == "image_caption":
             self._prepare_image_caption(rows)
+        elif self.dtype == "parallel_text":
+            self._prepare_parallel_text(rows, manifest)
         else:
             self._prepare_images(rows)
         if self.v2_spec is not None and self.v2_inputs is None:
@@ -372,6 +374,121 @@ class _Run:
             image_key: Shape("image", (3, h, w)),
             caption_key: Shape("tokens", (max_len,), vocab=tok.size),
         }
+
+    def _prepare_parallel_text(self, rows: list[dict[str, Any]], manifest: Path) -> None:
+        """Prepare a ``parallel_text`` split for v2 encdec / free-form training (ADR-0029 A)."""
+        import json as _json
+
+        from stratal.build.io import PARALLEL_TEXT_DEFAULT_MAX_LEN, PARALLEL_TEXT_DEFAULT_VOCAB
+        from stratal.storage.manifest import STATUS_ACCEPTED, read_metadata
+        from stratal.train.multi_loss import (
+            CaptionVocab,
+            MarianPairTokenizer,
+            ParallelTextDataset,
+        )
+
+        spec = self.v2_spec
+        if spec is None:
+            raise StratalError("Parallel-text builder training requires a v2 graph spec.")
+
+        keys = list(spec.inputs.keys())
+        src_key = next(
+            (
+                k
+                for k, v in spec.inputs.items()
+                if v.source == "source" or "src" in k or "source" in k
+            ),
+            keys[0] if keys else "source",
+        )
+        tgt_key = next(
+            (
+                k
+                for k, v in spec.inputs.items()
+                if k != src_key and (v.source == "target" or "tgt" in k or "target" in k)
+            ),
+            keys[1] if len(keys) > 1 else "target",
+        )
+        src_inp = spec.inputs.get(src_key)
+        tgt_inp = spec.inputs.get(tgt_key)
+        src_max_len = (
+            int(src_inp.dims[0])
+            if src_inp is not None and src_inp.dims is not None and len(src_inp.dims) >= 1
+            else PARALLEL_TEXT_DEFAULT_MAX_LEN
+        )
+        tgt_max_len = (
+            int(tgt_inp.dims[0])
+            if tgt_inp is not None and tgt_inp.dims is not None and len(tgt_inp.dims) >= 1
+            else PARALLEL_TEXT_DEFAULT_MAX_LEN
+        )
+        vocab_limit = int(
+            (tgt_inp.vocab if tgt_inp is not None and tgt_inp.vocab is not None else None)
+            or (src_inp.vocab if src_inp is not None and src_inp.vocab is not None else None)
+            or PARALLEL_TEXT_DEFAULT_VOCAB
+        )
+
+        accepted = sorted(
+            (r for r in rows if r.get("status") == STATUS_ACCEPTED and r.get("split")),
+            key=lambda r: str(r["row_key"]),
+        )
+        by_split: dict[str, list[tuple[str, str]]] = {"train": [], "val": [], "test": []}
+        for row in accepted:
+            raw_rec = row.get("record")
+            if isinstance(raw_rec, str):
+                rec = _json.loads(raw_rec)
+            elif isinstance(raw_rec, dict):
+                rec = raw_rec
+            else:
+                continue
+            src_s = str(rec.get("source", ""))
+            tgt_s = str(rec.get("target", ""))
+            by_split.setdefault(str(row["split"]), []).append((src_s, tgt_s))
+
+        meta = read_metadata(manifest)
+        raw_langs = meta.get("stratal.languages")
+        langs: tuple[str, str] | None = None
+        if isinstance(raw_langs, str) and ">" in raw_langs:
+            s_code, t_code = raw_langs.split(">", 1)
+            langs = (s_code.strip(), t_code.strip())
+
+        tok: CaptionVocab | MarianPairTokenizer | None = MarianPairTokenizer.try_load(
+            self.run.data_dir, langs, vocab_limit=vocab_limit
+        )
+        if tok is None:
+            all_train_texts = [t for pair in by_split["train"] for t in pair]
+            tok = CaptionVocab.fit(all_train_texts, max_vocab=vocab_limit)
+        self.caption_vocab = tok
+        self.classes = []
+        self.task = "multi_output"
+        self.noun = "pairs"
+        self.train = ParallelTextDataset(
+            by_split["train"],
+            src_max_len=src_max_len,
+            tgt_max_len=tgt_max_len,
+            vocab=tok,
+            src_key=src_key,
+            tgt_key=tgt_key,
+        )
+        self.val = ParallelTextDataset(
+            by_split["val"],
+            src_max_len=src_max_len,
+            tgt_max_len=tgt_max_len,
+            vocab=tok,
+            src_key=src_key,
+            tgt_key=tgt_key,
+        )
+        self.test = ParallelTextDataset(
+            by_split["test"],
+            src_max_len=src_max_len,
+            tgt_max_len=tgt_max_len,
+            vocab=tok,
+            src_key=src_key,
+            tgt_key=tgt_key,
+        )
+        self.v2_inputs = {
+            src_key: Shape("tokens", (src_max_len,), vocab=vocab_limit),
+            tgt_key: Shape("tokens", (tgt_max_len,), vocab=vocab_limit),
+        }
+        self.input = Shape("tokens", (src_max_len,), vocab=vocab_limit)
 
     def _prepare_images(self, rows: list[dict[str, Any]]) -> None:
         version_id = self.run.input_version_id

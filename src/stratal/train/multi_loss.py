@@ -140,6 +140,91 @@ class ImageCaptionDataset(Dataset):
         return inputs, targets
 
 
+class MarianPairTokenizer:
+    """Thin wrapper over a locally pulled MarianMT tokenizer; never downloads (NFR-7)."""
+
+    def __init__(self, tok: Any, *, vocab_limit: int) -> None:
+        self._tok = tok
+        self.vocab_size = vocab_limit
+
+    @classmethod
+    def try_load(
+        cls,
+        data_dir: Path,
+        languages: tuple[str, str] | None,
+        *,
+        vocab_limit: int,
+    ) -> "MarianPairTokenizer | None":
+        if languages is None:
+            return None
+        try:
+            from transformers import AutoTokenizer  # type: ignore[import-untyped]
+
+            from stratal.pretrained.catalog import local_path
+            from stratal.pretrained.status import models_dir
+            from stratal.translate.pairs import DIRECTIONS
+
+            found = DIRECTIONS.get(languages)
+            if found is None:
+                return None
+            folder = local_path(models_dir(data_dir), found.model)
+            if not folder.is_dir():
+                return None
+            tok = AutoTokenizer.from_pretrained(str(folder), local_files_only=True)
+            return cls(tok, vocab_limit=vocab_limit)
+        except Exception:
+            return None
+
+    def encode(self, text: str, *, max_len: int) -> list[int]:
+        ids: list[int] = list(
+            self._tok.encode(text, truncation=True, max_length=max_len, add_special_tokens=True)
+        )
+        ids = [i if 0 <= i < self.vocab_size else UNK_ID for i in ids]
+        if len(ids) < max_len:
+            ids.extend([PAD_ID] * (max_len - len(ids)))
+        return ids[:max_len]
+
+
+class ParallelTextDataset(Dataset[tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]]):
+    """Multi-input dataset for ``parallel_text`` splits (ADR-0029 Addendum A).
+
+    Tokenizes ``(source, target)`` sentence pairs with a locally pulled MarianMT
+    tokenizer or a train-split word vocabulary fallback.
+    """
+
+    def __init__(
+        self,
+        items: Sequence[tuple[str, str]],
+        *,
+        src_max_len: int = 128,
+        tgt_max_len: int = 128,
+        vocab: CaptionVocab | MarianPairTokenizer,
+        src_key: str = "source",
+        tgt_key: str = "target",
+    ) -> None:
+        self.items = list(items)
+        self.src_max_len = src_max_len
+        self.tgt_max_len = tgt_max_len
+        self.vocab = vocab
+        self.src_key = src_key
+        self.tgt_key = tgt_key
+
+    def __len__(self) -> int:
+        return len(self.items)
+
+    def __getitem__(self, index: int) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
+        src_text, tgt_text = self.items[index]
+        src_t = torch.tensor(
+            self.vocab.encode(src_text, max_len=self.src_max_len), dtype=torch.long
+        )
+        tgt_t = torch.tensor(
+            self.vocab.encode(tgt_text, max_len=self.tgt_max_len), dtype=torch.long
+        )
+        inputs = {self.src_key: src_t, self.tgt_key: tgt_t}
+        targets = {"target": tgt_t, self.tgt_key: tgt_t}
+        return inputs, targets
+
+
 @dataclass
 class MultiLossResult:
     total: torch.Tensor

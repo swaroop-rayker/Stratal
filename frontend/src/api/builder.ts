@@ -343,6 +343,8 @@ export interface ArchTemplateSummary {
   default_active: number;
   compatible: boolean;
   incompatible_reason: string | null;
+  recommended?: boolean;
+  recommended_reason?: string | null;
 }
 
 export interface DiagramNode {

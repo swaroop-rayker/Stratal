@@ -35,6 +35,16 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-043 — Inspecting pulled models failed with `model_not_pulled`
+
+- **Date:** 2026-12-26
+- **Seen:** Opening `Models → Downloaded → opus-mt-hi-en → Inspect` returned `409 model_not_pulled` ("Model 'opus-mt-hi-en' has not been pulled yet") even though the model was pulled and verified.
+- **Where:** M16, `src/stratal/pretrained/inspect.py` (`inspect_pretrained_model`); REG-1.9.
+- **Cause:** `inspect_pretrained_model` looked under `data_dir / "pretrained" / name` instead of `local_path(models_dir(data_dir), name)` (`data_dir / "models" / name / revision`). The unit test (`test_REG_1_9_AC2_pulled_models_on_disk_match_headers`) checked the same wrong path and silently returned when `/data/pretrained` did not exist.
+- **Fix:** Use `local_path(models_dir(data_dir), name)` in `inspect_pretrained_model` and iterate `states(data_dir)` in `test_REG_1_9_AC2_pulled_models_on_disk_match_headers`.
+- **Guard:** `test_E043_inspect_pretrained_uses_models_dir_and_revision` and `test_REG_1_9_AC2_pulled_models_on_disk_match_headers` in `tests/unit/test_REG_1_9_inspector.py`.
+- **Status:** fixed
+
 ### E-042 — Two watchdog tests failed now and then on CI
 
 - **Date:** 2026-12-25

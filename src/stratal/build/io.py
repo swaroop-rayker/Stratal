@@ -249,6 +249,46 @@ CARD_MB = 6141.0
 IMAGE_CAPTION_DEFAULT_SIZE = 64
 IMAGE_CAPTION_DEFAULT_MAX_LEN = 48
 IMAGE_CAPTION_DEFAULT_VOCAB = 16_000
+PARALLEL_TEXT_DEFAULT_MAX_LEN = 128
+PARALLEL_TEXT_DEFAULT_VOCAB = 16_000
+
+
+def marian_tokenizer_vocab(data_dir: Path, languages: tuple[str, str] | None) -> int | None:
+    """Return pulled MarianMT vocab size for ``(source, target)`` if present locally."""
+    import json
+
+    from stratal.pretrained.catalog import local_path
+    from stratal.pretrained.status import models_dir
+    from stratal.translate.pairs import DIRECTIONS
+
+    if languages is None:
+        return None
+    found = DIRECTIONS.get(languages)
+    if found is None:
+        return None
+    try:
+        path = local_path(models_dir(data_dir), found.model)
+        cfg = json.loads((path / "config.json").read_text(encoding="utf-8"))
+        return int(cfg.get("vocab_size", 61_950))
+    except Exception:
+        return None
+
+
+def version_languages(engine: Engine, data_dir: Path, version_id: str) -> tuple[str, str] | None:
+    """Return ``(source, target)`` language codes from a parallel-text manifest, or None."""
+    from stratal.storage.manifest import read_metadata
+
+    try:
+        with Session(engine) as session:
+            _, manifest = registry.manifest_for(session, data_dir, version_id)
+        meta = read_metadata(manifest)
+        raw = meta.get("stratal.languages")
+        if isinstance(raw, str) and ">" in raw:
+            src, tgt = raw.split(">", 1)
+            return (src.strip(), tgt.strip())
+    except Exception:
+        return None
+    return None
 
 
 def _clip_tokenizer_vocab(data_dir: Path) -> int | None:
@@ -273,12 +313,22 @@ def v2_input_shapes_for_version(
     io = version_io(engine, data_dir, version_id)
     out: dict[str, Shape] = {}
     is_img_cap = io.dataset_type == "image_caption"
+    is_parallel = io.dataset_type == "parallel_text"
     clip_vocab = _clip_tokenizer_vocab(data_dir) if is_img_cap else None
+    marian_vocab = (
+        marian_tokenizer_vocab(data_dir, version_languages(engine, data_dir, version_id))
+        if is_parallel
+        else None
+    )
     for name, inp in spec.inputs.items():
         if inp.dims is not None:
             vocab = inp.vocab
             if inp.kind == "tokens" and vocab is None:
-                vocab = clip_vocab or IMAGE_CAPTION_DEFAULT_VOCAB
+                vocab = (
+                    (marian_vocab or PARALLEL_TEXT_DEFAULT_VOCAB)
+                    if is_parallel
+                    else (clip_vocab or IMAGE_CAPTION_DEFAULT_VOCAB)
+                )
             out[name] = Shape(inp.kind, inp.dims, vocab=vocab)
         elif is_img_cap:
             if inp.kind == "image" or inp.source == "image":
@@ -291,6 +341,12 @@ def v2_input_shapes_for_version(
                     (IMAGE_CAPTION_DEFAULT_MAX_LEN,),
                     vocab=inp.vocab or clip_vocab or IMAGE_CAPTION_DEFAULT_VOCAB,
                 )
+        elif is_parallel:
+            out[name] = Shape(
+                "tokens",
+                (PARALLEL_TEXT_DEFAULT_MAX_LEN,),
+                vocab=inp.vocab or marian_vocab or PARALLEL_TEXT_DEFAULT_VOCAB,
+            )
         elif io.input_shape is not None and (
             len(spec.inputs) == 1 or inp.kind == io.input_shape.kind
         ):
