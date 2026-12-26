@@ -6,6 +6,7 @@ Pure Python with zero ML imports so metrics can be verified in ``dev`` as well
 as used inside ``worker-gpu``.
 """
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -56,15 +57,19 @@ class RouterHealth:
 
 
 def compute_lm_metrics(*, total_nll: float, token_count: int, utf8_bytes: int) -> LMMetrics:
-    """Compute mean NLL, capped perplexity, and exact bits-per-byte (BPB).
-
-    Contract:
-    - ``loss = total_nll / token_count`` (0.0 when ``token_count == 0``).
-    - ``perplexity = exp(min(loss, 20.0))`` (1.0 when ``token_count == 0``).
-    - ``bpb = total_nll / (utf8_bytes * ln(2))`` (0.0 when ``utf8_bytes == 0``).
-    - Raises ``ValueError`` if any input is negative.
-    """
-    raise NotImplementedError("Owner unit compute_lm_metrics (RUN-1.16, EVAL-1.7)")
+    """Compute mean NLL, capped perplexity, and exact bits-per-byte (BPB)."""
+    if total_nll < 0 or token_count < 0 or utf8_bytes < 0:
+        raise ValueError("total_nll, token_count, and utf8_bytes must be non-negative")
+    loss = (total_nll / token_count) if token_count > 0 else 0.0
+    perplexity = math.exp(min(loss, 20.0)) if token_count > 0 else 1.0
+    bpb = (total_nll / (utf8_bytes * math.log(2.0))) if utf8_bytes > 0 else 0.0
+    return LMMetrics(
+        loss=loss,
+        perplexity=perplexity,
+        bpb=bpb,
+        token_count=token_count,
+        utf8_bytes=utf8_bytes,
+    )
 
 
 def compute_router_health(
@@ -72,20 +77,61 @@ def compute_router_health(
     *,
     dead_threshold_ratio: float = 0.01,
 ) -> RouterHealth:
-    """Aggregate per-layer expert token counts into normalized router health metrics.
+    """Aggregate per-layer expert token counts into normalized router health metrics."""
+    if not expert_counts_per_layer:
+        raise ValueError("expert_counts_per_layer must not be empty")
+    num_experts = len(expert_counts_per_layer[0])
+    if num_experts < 1:
+        raise ValueError("num_experts must be >= 1")
 
-    Contract:
-    - ``expert_counts_per_layer`` is a non-empty sequence of per-layer count vectors,
-      all having the same length ``E >= 1`` and non-negative entries.
-    - Sums counts element-wise across layers to form ``expert_loads`` (normalized to sum
-      to 1.0, or uniform ``1/E`` if total count is 0).
-    - ``expert_entropy`` is normalized Shannon entropy ``-sum(p_i * ln(p_i)) / ln(E)``
-      in ``[0.0, 1.0]`` (1.0 when ``E == 1``).
-    - ``max_expert_load = max(expert_loads)``.
-    - ``dead_experts`` is the number of experts with ``load < dead_threshold_ratio / E``
-      (0 when total count is 0).
-    - ``status`` is ``"collapsed"`` if ``dead_experts > 0`` or (``E >= 2`` and
-      ``max_expert_load > min(0.85, 2.5 / E)``), ``"imbalanced"`` if
-      ``expert_entropy < 0.85``, else ``"healthy"``.
-    """
-    raise NotImplementedError("Owner unit compute_router_health (RUN-1.21)")
+    totals = [0.0] * num_experts
+    for layer_counts in expert_counts_per_layer:
+        if len(layer_counts) != num_experts:
+            raise ValueError(
+                f"inconsistent expert count across layers: expected {num_experts}, "
+                f"got {len(layer_counts)}"
+            )
+        for i, count in enumerate(layer_counts):
+            if count < 0:
+                raise ValueError("expert counts must be non-negative")
+            totals[i] += float(count)
+
+    grand_total = sum(totals)
+    if grand_total <= 0.0:
+        loads = tuple(1.0 / num_experts for _ in range(num_experts))
+        return RouterHealth(
+            num_experts=num_experts,
+            expert_loads=loads,
+            expert_entropy=1.0,
+            max_expert_load=1.0 / num_experts,
+            dead_experts=0,
+            status="healthy",
+        )
+
+    loads = tuple(c / grand_total for c in totals)
+    if num_experts == 1:
+        entropy = 1.0
+    else:
+        raw_h = -sum(p * math.log(p) for p in loads if p > 0.0)
+        entropy = max(0.0, min(1.0, raw_h / math.log(num_experts)))
+
+    max_load = max(loads)
+    dead_cutoff = dead_threshold_ratio / num_experts
+    dead_experts = sum(1 for p in loads if p < dead_cutoff)
+
+    collapsed_cap = min(0.85, 2.5 / num_experts) if num_experts >= 2 else 1.0
+    if dead_experts > 0 or (num_experts >= 2 and max_load > collapsed_cap):
+        status: RouterStatus = "collapsed"
+    elif entropy < 0.85:
+        status = "imbalanced"
+    else:
+        status = "healthy"
+
+    return RouterHealth(
+        num_experts=num_experts,
+        expert_loads=loads,
+        expert_entropy=entropy,
+        max_expert_load=max_load,
+        dead_experts=dead_experts,
+        status=status,
+    )

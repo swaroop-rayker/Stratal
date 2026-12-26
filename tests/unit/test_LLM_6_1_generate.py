@@ -22,7 +22,6 @@ class _TinyCausalLM(nn.Module):
 
 
 @pytest.mark.torch
-@pytest.mark.xfail(strict=True, raises=NotImplementedError)
 def test_LLM_6_1_sample_next_token_greedy_and_seeded() -> None:
     logits = torch.tensor([0.1, 2.5, 1.0, -0.5, 2.4])
     assert sample_next_token(logits, temperature=0.0) == 1
@@ -38,7 +37,6 @@ def test_LLM_6_1_sample_next_token_greedy_and_seeded() -> None:
 
 
 @pytest.mark.torch
-@pytest.mark.xfail(strict=True, raises=NotImplementedError)
 def test_LLM_6_1_generate_tokens_deterministic_with_seed() -> None:
     model = _TinyCausalLM(vocab=32, dim=16).eval()
     r1 = generate_tokens(
@@ -66,3 +64,22 @@ def test_LLM_6_1_generate_tokens_deterministic_with_seed() -> None:
     assert r1.generated_tokens == r2.generated_tokens
     assert 1 <= len(r1.generated_tokens) <= 12
     assert r1.stopped_by in {"eos", "max_new_tokens"}
+
+
+@pytest.mark.torch
+def test_LLM_6_1_generate_tokens_stops_on_callback() -> None:
+    model = _TinyCausalLM(vocab=32, dim=16).eval()
+    seen: list[int] = []
+    res = generate_tokens(
+        model,
+        [1, 4],
+        max_new_tokens=20,
+        eos_id=None,
+        ctx_len=16,
+        temperature=0.0,
+        on_token=seen.append,
+        should_stop=lambda: len(seen) >= 3,
+    )
+    assert res.stopped_by == "stopped"
+    assert len(res.generated_tokens) == 3
+    assert seen == list(res.generated_tokens)

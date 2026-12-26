@@ -11,7 +11,7 @@ with automatic sliding-window fallback for arbitrary free-form v2 graphs.
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 import torch
 from torch import nn
@@ -39,19 +39,82 @@ def sample_next_token(
     past_tokens: Sequence[int] | None = None,
     generator: torch.Generator | None = None,
 ) -> int:
-    """Sample one next token ID from 1-D vocabulary logits.
+    """Sample one next token ID from 1-D vocabulary logits."""
+    if logits.ndim != 1:
+        raise ValueError(f"logits must be 1-D (vocab_size,), got shape {tuple(logits.shape)}")
+    vocab_size = int(logits.shape[0])
+    if vocab_size < 1:
+        raise ValueError("logits vocabulary size must be >= 1")
 
-    Contract:
-    - ``logits`` is a 1-D float tensor of shape ``(vocab_size,)``.
-    - Applies ``repetition_penalty`` (> 1.0) to distinct IDs in ``past_tokens``
-      (dividing positive logits and multiplying negative logits).
-    - When ``temperature <= 0``, returns deterministic ``argmax``.
-    - Otherwise scales by ``1.0 / temperature``, keeps top ``top_k`` logits
-      (if ``0 < top_k < V``), applies nucleus ``top_p`` filter (if ``0 < top_p < 1.0``,
-      always keeping at least the highest-probability token), and samples via
-      ``torch.multinomial`` with ``generator``.
-    """
-    raise NotImplementedError("Owner unit sample_next_token (LLM-6.1)")
+    scores = logits.detach().float().clone()
+
+    if repetition_penalty != 1.0 and past_tokens:
+        seen = {int(t) for t in past_tokens if 0 <= int(t) < vocab_size}
+        if seen:
+            idx = torch.tensor(sorted(seen), dtype=torch.long, device=scores.device)
+            vals = scores[idx]
+            scores[idx] = torch.where(
+                vals > 0, vals / repetition_penalty, vals * repetition_penalty
+            )
+
+    if temperature <= 0.0:
+        return int(torch.argmax(scores).item())
+
+    scores = scores / float(temperature)
+
+    if 0 < top_k < vocab_size:
+        kth_vals = torch.topk(scores, top_k).values
+        threshold = kth_vals[-1]
+        scores = torch.where(
+            scores < threshold, torch.tensor(float("-inf"), device=scores.device), scores
+        )
+
+    if 0.0 < top_p < 1.0:
+        sorted_scores, sorted_indices = torch.sort(scores, descending=True)
+        sorted_probs = torch.softmax(sorted_scores, dim=-1)
+        cumulative = torch.cumsum(sorted_probs, dim=-1)
+        # Keep the first token that pushes cumulative probability over top_p (always keep >= 1)
+        remove = cumulative - sorted_probs > top_p
+        remove[0] = False
+        sorted_scores = sorted_scores.masked_fill(remove, float("-inf"))
+        scores = torch.full_like(scores, float("-inf"))
+        scores.scatter_(0, sorted_indices, sorted_scores)
+
+    probs = torch.softmax(scores, dim=-1)
+    if torch.isnan(probs).any() or probs.sum().item() <= 0.0:
+        return int(torch.argmax(logits).item())
+    return int(torch.multinomial(probs, num_samples=1, generator=generator).item())
+
+
+def _extract_last_logits(raw_out: Any) -> torch.Tensor:
+    """Extract the final sequence position's 1-D logits from a model output."""
+    tensor = next(iter(raw_out.values())) if isinstance(raw_out, dict) else raw_out
+    if tensor.ndim == 3:
+        return tensor[0, -1, :]
+    if tensor.ndim == 2:
+        return tensor[0, :]
+    if tensor.ndim == 1:
+        return tensor
+    raise ValueError(f"unsupported LM output shape {tuple(tensor.shape)}")
+
+
+def _call_lm(model: nn.Module, token_tensor: torch.Tensor) -> torch.Tensor:
+    """Invoke either a GraphModuleV2 (dict input) or a plain nn.Module."""
+    input_names = getattr(model, "input_names", None)
+    if isinstance(input_names, (list, tuple)) and len(input_names) == 1:
+        out = model({str(input_names[0]): token_tensor})
+    else:
+        out = model(token_tensor)
+    return _extract_last_logits(out)
+
+
+def _find_kv_attention_modules(model: nn.Module) -> list[nn.Module]:
+    """Return GroupedQueryAttention modules that expose KV-cache control hooks."""
+    mods: list[nn.Module] = []
+    for mod in model.modules():
+        if hasattr(mod, "set_kv_cache") and callable(mod.set_kv_cache):
+            mods.append(mod)
+    return mods
 
 
 def generate_tokens(
@@ -69,15 +132,77 @@ def generate_tokens(
     on_token: Callable[[int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
 ) -> GenerationResult:
-    """Autoregressively generate up to ``max_new_tokens`` from ``model``.
+    """Autoregressively generate up to ``max_new_tokens`` from ``model``."""
+    if not prompt_ids:
+        raise ValueError("prompt_ids must contain at least one token")
+    if max_new_tokens < 1:
+        raise ValueError("max_new_tokens must be >= 1")
+    if ctx_len < 1:
+        raise ValueError("ctx_len must be >= 1")
 
-    Contract:
-    - Runs under ``torch.no_grad()`` without mutating caller tensors.
-    - Deterministic for identical ``seed`` and model weights (LLM-6.1.AC1).
-    - Stops early when ``eos_id`` is generated (``stopped_by == "eos"``) or
-      ``should_stop()`` returns ``True`` (``stopped_by == "stopped"``).
-    - Uses KV-caching when the model exposes compatible ``GroupedQueryAttention``
-      caching hooks, otherwise falls back to sliding-window causal forward
-      capped at ``ctx_len`` tokens.
-    """
-    raise NotImplementedError("Owner unit generate_tokens (LLM-6.1)")
+    try:
+        device = next(model.parameters()).device
+    except StopIteration:
+        device = torch.device("cpu")
+
+    generator: Any = None
+    if seed is not None:
+        gen = torch.Generator(device=device)
+        gen.manual_seed(int(seed))
+        generator = gen
+
+    prompt_tuple = tuple(int(t) for t in prompt_ids)
+    # Trim prompt to fit context window if needed
+    window = list(prompt_tuple[-ctx_len:])
+    generated: list[int] = []
+    stopped_by: StopReason = "max_new_tokens"
+
+    kv_mods = _find_kv_attention_modules(model)
+    # Use KV-cache only when the entire generation fits within ctx_len
+    use_kv = bool(kv_mods) and (len(window) + max_new_tokens <= ctx_len)
+
+    was_training = model.training
+    model.eval()
+    try:
+        if use_kv:
+            for mod in kv_mods:
+                mod.set_kv_cache(True)
+        with torch.no_grad():
+            for step in range(max_new_tokens):
+                if should_stop is not None and should_stop():
+                    stopped_by = "stopped"
+                    break
+
+                step_ids = (window if step == 0 else [window[-1]]) if use_kv else window[-ctx_len:]
+
+                inp = torch.tensor([step_ids], dtype=torch.long, device=device)
+                last_logits = _call_lm(model, inp)
+                next_id = sample_next_token(
+                    last_logits,
+                    temperature=temperature,
+                    top_k=top_k,
+                    top_p=top_p,
+                    repetition_penalty=repetition_penalty,
+                    past_tokens=window,
+                    generator=generator,
+                )
+                generated.append(next_id)
+                window.append(next_id)
+                if on_token is not None:
+                    on_token(next_id)
+                if eos_id is not None and next_id == eos_id:
+                    stopped_by = "eos"
+                    break
+    finally:
+        if use_kv:
+            for mod in kv_mods:
+                mod.set_kv_cache(False)
+        if was_training:
+            model.train()
+
+    return GenerationResult(
+        prompt_tokens=prompt_tuple,
+        generated_tokens=tuple(generated),
+        stopped_by=stopped_by,
+        used_kv_cache=use_kv,
+    )

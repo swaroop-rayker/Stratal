@@ -8,7 +8,6 @@ from stratal.data.tokenizer_stats import compute_tokenizer_diagnostics
 from stratal.eval.lm_metrics import compute_lm_metrics, compute_router_health
 
 
-@pytest.mark.xfail(strict=True, raises=NotImplementedError)
 def test_DATA_4_9_tokenizer_diagnostics_computes_compression_and_utilization() -> None:
     split_docs = {
         "train": [
@@ -43,7 +42,15 @@ def test_DATA_4_9_tokenizer_diagnostics_computes_compression_and_utilization() -
     assert tr.doc_len_max == 4
 
 
-@pytest.mark.xfail(strict=True, raises=NotImplementedError)
+def test_DATA_4_9_tokenizer_diagnostics_handles_empty_splits() -> None:
+    diag = compute_tokenizer_diagnostics(
+        {"train": [], "val": []}, vocab_size=100, actual_vocab_size=50, unk_id=3
+    )
+    assert diag.vocab_utilization == 0.0
+    assert diag.splits["train"].bytes_per_token == 0.0
+    assert diag.splits["train"].doc_len_max == 0
+
+
 def test_EVAL_1_7_lm_metrics_bpb_is_exact_and_tokenizer_independent() -> None:
     # Two tokenizers with different token counts on the exact same 100 UTF-8 bytes
     # and the exact same total negative log-likelihood (100 * ln(2)) must yield BPB = 1.0.
@@ -55,8 +62,14 @@ def test_EVAL_1_7_lm_metrics_bpb_is_exact_and_tokenizer_independent() -> None:
     assert m_small.perplexity != m_large.perplexity
     assert math.isclose(m_small.loss, total_nll / 50, rel_tol=1e-6)
 
+    # Perplexity is capped at exp(20) to avoid inf on untrained/diverged models
+    huge = compute_lm_metrics(total_nll=5000.0, token_count=10, utf8_bytes=40)
+    assert math.isclose(huge.perplexity, math.exp(20.0), rel_tol=1e-6)
 
-@pytest.mark.xfail(strict=True, raises=NotImplementedError)
+    with pytest.raises(ValueError):
+        compute_lm_metrics(total_nll=-1.0, token_count=10, utf8_bytes=10)
+
+
 def test_RUN_1_21_router_health_detects_uniform_and_collapsed_routing() -> None:
     healthy = compute_router_health([[25, 25, 25, 25], [26, 24, 25, 25]])
     assert healthy.num_experts == 4
@@ -70,3 +83,8 @@ def test_RUN_1_21_router_health_detects_uniform_and_collapsed_routing() -> None:
     assert collapsed.status == "collapsed"
     assert collapsed.max_expert_load > 0.85
     assert collapsed.expert_entropy < 0.5
+
+    zero = compute_router_health([[0, 0, 0, 0]])
+    assert zero.status == "healthy"
+    assert zero.dead_experts == 0
+    assert zero.expert_entropy == 1.0
