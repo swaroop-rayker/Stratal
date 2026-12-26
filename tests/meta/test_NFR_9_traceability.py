@@ -183,3 +183,36 @@ def test_NFR_9_every_phase_5_requirement_has_a_named_test() -> None:
 
     assert phase_5 == ["DATA-5.4", "EVAL-1.4", "TRANS-1.1", "TRANS-1.2", "UI-1.1"]
     assert not untested, f"phase-5 requirements with no named test: {untested}"
+
+
+def test_NFR_9_every_phase_6_requirement_has_a_named_test() -> None:
+    """M16's acceptance check (MILESTONES.md, M16): no phase-6 requirement (BUILD-2.1 to
+    BUILD-2.10, REG-1.9, REG-1.10) without a ``test_<ID>_*`` test. Whether they pass is
+    checked by running the suite."""
+    requirements = _requirements()
+    names = _test_names()
+    phase_6 = sorted(r for r, (_, phase) in requirements.items() if phase == "6")
+
+    untested = [
+        rid
+        for rid in phase_6
+        if not any(
+            name.startswith(f"test_{rid.replace('-', '_').replace('.', '_')}_") for name in names
+        )
+    ]
+
+    assert phase_6 == [
+        "BUILD-2.1",
+        "BUILD-2.10",
+        "BUILD-2.2",
+        "BUILD-2.3",
+        "BUILD-2.4",
+        "BUILD-2.5",
+        "BUILD-2.6",
+        "BUILD-2.7",
+        "BUILD-2.8",
+        "BUILD-2.9",
+        "REG-1.10",
+        "REG-1.9",
+    ]
+    assert not untested, f"phase-6 requirements with no named test: {untested}"

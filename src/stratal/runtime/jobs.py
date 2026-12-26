@@ -430,11 +430,17 @@ def check_network(session: Session, version: DatasetVersion, config: TrainConfig
     (RUN-1.1, ADR-0017 rule 4), with the checkpoint interval fixed into it. Raises
     :class:`ValidationFailed` naming the field."""
     from stratal.build.io import TRAINS_ON
+    from stratal.build.spec_v2 import GraphSpecV2
 
     version_id = version.version_id
     loc: list[str | int] = ["dataset_version"]
+    is_v2_img_cap = (
+        isinstance(config.model.graph, GraphSpecV2)
+        and version.dtype == stage_registry.IMAGE_CAPTION
+        and version.stage == "split"
+    )
     trains_on = TRAINS_ON.get(version.dtype or "")
-    if trains_on is None or version.stage != trains_on:
+    if not is_v2_img_cap and (trains_on is None or version.stage != trains_on):
         made = f"a {version.stage} version of type {version.dtype or 'none'}"
         raise ValidationFailed(
             f"Version {version_id} is {made}; a network trains on a split of labelled images "
@@ -454,9 +460,18 @@ def check_network(session: Session, version: DatasetVersion, config: TrainConfig
         )
     resolved = config
     if resolved.model.graph is not None:  # a builder spec: checked against the version's ends
+        from stratal.build.blocks_store import make_block_resolver, resolve_and_snapshot_blocks
         from stratal.build.io import check_train_graph
+        from stratal.build.spec_v2 import GraphSpecV2
         from stratal.core.settings import get_settings
         from stratal.db.engine import get_engine
+
+        graph = resolved.model.graph
+        if isinstance(graph, GraphSpecV2):
+            graph = resolve_and_snapshot_blocks(graph, make_block_resolver(session))
+            resolved = resolved.model_copy(
+                update={"model": resolved.model.model_copy(update={"graph": graph})}
+            )
 
         optimizer = (
             "adam"
@@ -465,9 +480,7 @@ def check_network(session: Session, version: DatasetVersion, config: TrainConfig
             if resolved.momentum > 0
             else "sgd"
         )
-        check_train_graph(
-            get_engine(), get_settings().data_dir, resolved.model.graph, version_id, optimizer
-        )
+        check_train_graph(get_engine(), get_settings().data_dir, graph, version_id, optimizer)
     if resolved.init_from is not None:
         check_fine_tune(session, version, resolved)
     if "checkpoint_every_s" not in resolved.model_fields_set:
@@ -486,6 +499,7 @@ def check_fine_tune(session: Session, version: DatasetVersion, config: TrainConf
     its fit with the split, and the freeze list. Raises :class:`ValidationFailed` (or
     ``WeightsDeleted``) naming each problem; returns the checked ``FineTune``."""
     from stratal.build.io import graph_report
+    from stratal.build.spec import GraphSpec
     from stratal.core.settings import get_settings
     from stratal.db.engine import get_engine
     from stratal.train import finetune
@@ -495,7 +509,7 @@ def check_fine_tune(session: Session, version: DatasetVersion, config: TrainConf
     finetune.refuse(fine)
     report = (
         graph_report(engine, data_dir, config.model.graph, version.version_id, "adam")
-        if config.model.graph is not None
+        if isinstance(config.model.graph, GraphSpec)
         else None
     )
     problems = finetune.freeze_problems(config, report)

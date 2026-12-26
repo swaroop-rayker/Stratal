@@ -585,9 +585,11 @@ def validate_train(request: TrainRequest, session: Db) -> TrainValidation:
     optimizer = (
         "adam" if config.optimizer == "adam" else "sgd_momentum" if config.momentum > 0 else "sgd"
     )
+    from stratal.build.spec import GraphSpec
+
     report = (
         graph_report(engine, data_dir, config.model.graph, version.version_id, optimizer)
-        if config.model.graph is not None
+        if isinstance(config.model.graph, GraphSpec)
         else None
     )
     checks: list[FineTuneCheck] = []

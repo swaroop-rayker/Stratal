@@ -1191,9 +1191,74 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 
 ---
 
+## Phase 6 in detail (M16)
+
+| | |
+|---|---|
+| Status | **Approved by the owner on 2026-12-26** ("I approve the plan(K1-K10) and also about the owner units,you write them fully."): K1 to K10 as below, zero new dependencies, zero downloads. The draft was `docs/drafts/M16-kickoff-plan-v1.md` (not in git). M16 runs on `m16-model-builder`, from `main` 8db4297 |
+| Done when | Free-form acyclic multi-input/multi-output builder with 112-entry layer library, reusable blocks, routes with one-click fixes, weighted multi-loss training and read-only PyTorch code view; all ten architecture templates built on the same engine with exact parameter counts matching twelve known models; model inspector reading headers/metadata only for pulled models and `.\inspect\` with *Open in the builder* |
+| Requirements | BUILD-2.1 to BUILD-2.9 (P1), BUILD-2.10 (P2), REG-1.9 (P1), REG-1.10 (P2) — all approved 2026-12-23 in SPEC |
+| Owner units 👤 | Core 6: `RMSNorm`, `RoPE`, `GroupedQueryAttention`, `SwiGLU`, `AdaLNZero`, `TopKRouter` + `MoEFFN` (with load-balancing loss). Extra 3 from frame C: `WindowAttention`, `LinearAttention`, `ALiBi`. All handed to the agent on 2026-12-26 (recorded in ADR-0012). Stubs, contracts, strict expected-failure tests and fakes still come first |
+
+### Decisions (approved 2026-12-26)
+
+| # | Decision |
+|---|---|
+| K1 | Add `spec_version: 2` beside v1; leave v1 untouched so existing lineages, saved templates and `structure_hash()` never change (ADR-0017 rule 2). Version 2 adds named inputs and outputs (loss, target, weight, metric), named ports on edges, reusable/inline blocks with repeats and weight sharing, node advanced fields (`init`, `freeze`, `share_weights_with`, `precision`), and optional template metadata. Limits: 500 nodes, 1,000 edges, repeat ≤ 96, block nesting depth ≤ 4 |
+| K2 | Wire generic multi-input / multi-output weighted-loss training in `GraphModule` v2 and `train/stage.py` (`cross_entropy`, `mse`, `next_token`, `contrastive`), logging every loss + total to SCR-04 (`BUILD-2.9.AC1`), and expose `image` + `caption` ends on `image_caption` splits (using already-pulled CLIP B/32 tokenizer or train word vocab) so frame A (`image_text_moe`) trains on `coco10k` (`BUILD-2.5.AC1`). Full family loops, custom tokenizers and evaluations stay in M17–M19 |
+| K3 | Build all 112 non-`later` library entries in 13 groups (excluding `Conv3d`, `Relative bias`, `S4/Mamba`, `Custom formula`, `Vector quantiser`); include `Window attention`, `Linear attention` and `ALiBi` in M16; keep `Noise schedule` schema/shape-only until M18 (`RUN-1.18`) |
+| K4 | Frozen pretrained parts (`sd15_vae`, `clip_b32_text`, `clip_b32_image`) backed by already-allow-listed `sd-1.5` and `clip-vit-b-32-laion2b`, counted apart in `frozen_parameters` (outside the 100 M trainable cap), refused at train time if not pulled locally, never copied into trained checkpoints |
+| K5 | New table `model_blocks` for reusable blocks (`BUILD-2.7`); drafts/templates may reference by `block_id` (with *Detach* to inline), and `POST /jobs` and export always snapshot referenced blocks into `spec.blocks` so trained lineages and exported specs stay immutable (`INV-01`) |
+| K6 | One-click problem fixes (`BUILD-2.8`) computed statelessly in `POST /model-specs/validate` as typed actions matching mockup frame E, tested to clear each problem (`BUILD-2.8.AC1`) |
+| K7 | Port template definitions and formulas from `SCR-08templates_v1.html` into pure Python (`src/stratal/build/arch_templates.py`), returning both v2 `GraphSpec` and structured diagram from one function per template. Wire SCR-09 seq2seq *Edit the structure* (T-H) to the encoder–decoder template, and add `"transformer"` to `labelled_images` families so ViT trains |
+| K8 | Model inspector (`REG-1.9`, `REG-1.10`) in pure Python inside `api` with zero new dependencies: safetensors (100 MB header cap), JSON configs (10 MB cap), GGUF v2/v3 with strict caps and large-array skipping, multi-component diffusers support (`sd-1.5`), pickle/symlink/oversize refusal, and read-only `${STRATAL_INSPECT_DIR:-./inspect}:/inspect:ro` Compose mount |
+| K9 | Verify live training on existing splits (`coco10k`, `iitb50k`, text splits) and synthetic fixtures in tests; ask before downloading any new dataset if a live labelled-image demo split is wanted |
+| K10 | Size XL, five parts on branch `m16-model-builder`: (1) graph engine v2; (2) layer library & owner units; (3) blocks, multi-loss training, code view & free-form UI; (4) architecture templates & UI; (5) model inspector & UI. Each UI part has its own Gate 3 review |
+
+### Spike
+
+- **S-19 — Template sizing, VRAM and host memory (one day, quiet machine, before Part 4).** In `worker-gpu` (with 0.85 VRAM cap). Verify compiled `sum(p.numel())` for all 10 templates and all 12 presets (using `torch.device("meta")` for >100 M presets), and measure VRAM, step time and `peak_anon_mb` at Stratal's defaults (plus frame A's `image_text_moe`). **Stop rule:** any template exceeding 5.1 GB VRAM or `worker-gpu`'s 2,400 MiB RAM cap gets smaller defaults or is marked design-only. Report in `docs/spikes/S-19-template-sizing.md`.
+
+### Architecture to settle first
+
+| ADR | Covers |
+|---|---|
+| ADR-0029 Free-form builder and template engine | K1 to K7: spec v2 beside v1, `model_blocks`, 112-entry layer library, port inference & fixes, multi-output `GraphModule` & multi-loss training, BUILD-2.4 caps, frozen allow-list parts, template engine, code view. *Accepted 2026-12-26 ("APPROVED !", [ADR-0029](decisions/ADR-0029-free-form-builder-and-templates.md))* |
+| ADR-0030 Model inspector | K8: pure-Python safetensors / JSON / GGUF header readers, NFR-8 caps & pickle refusal, multi-component repos, architecture mapping, module-tree fallback, `.\inspect\` mount, *Open in the builder*. *Accepted 2026-12-26 ("APPROVED !", [ADR-0030](decisions/ADR-0030-model-inspector.md))* |
+
+---
+
+## M16 — Free-form model builder, architecture templates, model inspector
+
+**Size** XL · **Branch** `m16-model-builder` (from `main` 8db4297) · **Serves** BUILD-2.1–2.10, REG-1.9, REG-1.10
+
+**Done when**
+
+- [x] ADR-0029 and ADR-0030 accepted by the owner before code that depends on them (*2026-12-26: "APPROVED !"*)
+- [x] S-19 reported (`docs/spikes/S-19-template-sizing.md`), stop rules checked (*2026-12-26: all 12 known-model presets match compiled `sum(p.numel())` exactly on meta device; all 10 defaults + frame A train under 1.9 GB VRAM and 1.5 GB anon RAM on RTX 4050*)
+- [x] Owner units 👤: stubs, contracts, strict expected-failure tests and fakes delivered first; then all 9 units implemented (handed to the agent on 2026-12-26) and explained in `docs/learning/` (*2026-12-26: stubs `1b9f9ee`, all 9 units in `src/stratal/build/scratch_v2.py` `c67c160`, explained in `docs/learning/sys-design.md` §5w*)
+- [x] `test_BUILD_2_5_*`: v2 multi-input/multi-output DAG with named ports; frame A (`image_text_moe`) compiles, matches `sum(p.numel())` and trains on `coco10k` (AC1); cycles refused naming the closing edge (AC2); v1 specs & `structure_hash()` unchanged (*2026-12-26: `e62ff01` + Part 3, `test_BUILD_2_5_spec_v2.py`, `test_BUILD_2_5_parity.py`, `test_BUILD_2_5_AC1_image_text_moe.py`, `test_BUILD_2_9_multi_loss_training.py` — full frame-A `sum(p.numel())` parity on meta device and end-to-end multi-input/multi-loss training on synthetic `image_caption` splits pass; live `coco10k` GPU measurement runs in S-19*)
+- [x] `test_BUILD_2_8_*`: routes and merges with per-port shape checks and one-click fixes; each fix removes the problem at that place (AC1) (*2026-12-26: `e62ff01`, `test_BUILD_2_8_routes_and_fixes.py` and `test_BUILD_2_5_parity.py`*)
+- [x] `test_BUILD_2_4_*`: designs > 100 M trainable or exceeding card cap build/save/inspect but are refused before training naming the field (AC1); frozen allow-list parts counted apart (*2026-12-26: `e62ff01` + Part 2, `test_BUILD_2_4_limits.py` and `test_BUILD_2_6_library.py`*)
+- [x] `test_BUILD_2_6_*`: all 112 M16 library entries across 13 groups have schema, shape inference, parameter formula and parity tests against PyTorch where one exists (AC1) (*2026-12-26: stubs `1b9f9ee`, 9 owner units `c67c160`, all 112 entries compiled & parity-tested in `worker-gpu` — 129 passed*)
+- [x] `test_BUILD_2_7_*`: reusable blocks (`model_blocks` table + migration + API), ×N repeats with own or shared weights, nesting, detach, snapshot-on-train/export; round-trip identity (AC1) and single weight set on shared repeats (AC2) (*2026-12-26: Part 3, migration `5def2ea0eeac`, `blocks_store.py`, `/model-blocks` CRUD, `test_BUILD_2_7_blocks.py`, `test_BUILD_2_7_blocks_parity.py`, `test_BUILD_2_7_blocks_api.py`*)
+- [x] `test_BUILD_2_9_*`: per-output loss, target, weight and metric; multi-loss training optimises weighted sum and reports every loss + total on SCR-04 (AC1) (*2026-12-26: Part 3, `train/multi_loss.py`, `train/stage.py`, SCR-04 `Training.tsx`, `test_BUILD_2_9_multi_loss.py`, `test_BUILD_2_9_multi_loss_training.py`, `Training.test.tsx`*)
+- [x] `test_BUILD_2_10_*`: read-only generated PyTorch code view and validated JSON spec export/import (never executed, NFR-8); re-imported spec preserves `structure_hash()` (AC1) (*2026-12-26: Part 3, `build/codegen.py`, `POST /model-specs/code` & `/import`, `CodeView.tsx`, `test_BUILD_2_10_codegen_import.py`, `test_BUILD_2_10_code_api.py`*)
+- [x] `test_BUILD_2_1_*`: all 10 architecture templates built on v2 graph engine; defaults and all 12 presets match compiled `sum(p.numel())` and published/header counts (AC1) (*2026-12-26: Part 4, `arch_templates.py`, `arch_templates_builders.py`, `test_BUILD_2_1_templates.py`, `test_BUILD_2_1_templates_parity.py` (34 passed in `worker-gpu`), `test_BUILD_2_1_templates_api.py`, `TemplateBuilder.test.tsx`*)
+- [x] `test_BUILD_2_2_*`: every template field/toggle editable; cross-field checks tested naming the field (AC1); each toggle changes the compiled model as documented (AC2) (*2026-12-26: Part 4, 15 cross-field cases + toggle suite in `test_BUILD_2_1_templates.py` & `TemplateBuilder.test.tsx`*)
+- [x] `test_BUILD_2_3_*`: generated diagram draws repeats ×N, cross-column links, shapes and counts; per-block counts sum to total (AC1) (*2026-12-26: Part 4, `TemplateDiagramView.tsx`, `test_BUILD_2_3_AC1_diagram_block_counts_sum_to_total` across all 10 templates + presets*)
+- [x] `test_REG_1_9_*`: pure-Python header-only inspector for pulled models and `.\inspect\`; pickle, symlink escape, oversize and malformed headers refused without reading further (AC1); every pulled model's count matches its headers with tied tensors counted once (AC2) (*2026-12-26: Part 5, `pretrained/inspect.py`, `/pretrained-models/{name}/inspect`, `/inspect-files`, `test_REG_1_9_inspector.py`, `test_REG_1_9_inspect_api.py`, `InspectScreen.test.tsx`*)
+- [x] `test_REG_1_10_*`: inspected models mapping to a template open in SCR-08 as from-scratch designs with equal parameter counts (AC1) (*2026-12-26: Part 5, `test_REG_1_10_AC1_qwen3_safetensors_maps_to_decoder_and_matches_builder_count`, `InspectScreen.test.tsx`*)
+- [x] G3 approved for all three UI areas: SCR-08 free-form builder (`SCR-08freeform_v1.html`), SCR-08 templates gallery & builder (`SCR-08templates_v1.html` frames A–D + SCR-09 seq2seq link), and SCR-11 *Inspect* (`SCR-08templates_v1.html` frames E, E2, E3) (*2026-12-26: all three approved by the owner and logged in `docs/design/APPROVALS.md`*)
+- [x] Docs updated: `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `README.md`, `docs/learning/` notes; `tests/meta` updated with phase-6 check (*2026-12-26*)
+- [x] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed (*2026-12-26 on `e70a25b`: format, lint, pyright 0 errors, unit + meta 1,054, ml 97, frontend 351, integration 357 (after K7 update to `test_M9_builder.py`), integration (ml) 15, torch 366 (`test_IMG_1_3_img_compare.py` passed on isolated rerun), gpu 29*)
+- [x] Owner's OK to merge into `main` (`--no-ff`) and tag (*2026-12-26, "yes , merge into main"; merged into `main` with `--no-ff`, tagged `phase-6` and pushed*)
+
+---
+
 ## Later phases (outline)
 
-Every numbered requirement is assigned to exactly one milestone. Scope and checklists are written at each phase kickoff. M8–M11 were detailed and approved on 2026-11-17 (above), with the requirements their outline rows gave them; those rows are replaced by the detail.
+Every numbered requirement is assigned to exactly one milestone. Scope and checklists are written at each phase kickoff. M8–M16 are detailed above, replacing their outline rows.
 
 | | Scope | Requirements |
 |---|---|---|
@@ -1203,7 +1268,7 @@ Every numbered requirement is assigned to exactly one milestone. Scope and check
 | M14 | Image generation, LoRA fine-tuning, before/after evaluation, remote offload round trip, adapters as deltas | IMG-1.1–1.4; REG-1.3 |
 | M14b | A Colab notebook per bundle and a drop-folder import | IMG-1.4.AC2 |
 | M15 | Translation serving and fine-tuning, parallel-text type, scratch vs pretrained, chat UI in manual and auto mode | TRANS-1.1, 1.2; DATA-5.4; EVAL-1.4; UI-1.1 |
-| M16 | *Scope approved 2026-12-23 (T-E); kickoff to come:* the free-form model builder (BUILD-2.5–2.10), the architecture templates on it (BUILD-2.1–2.4) and the model inspector (REG-1.9, 1.10). Training only where Stratal has the objective already: classification, regression, ViT and encoder-only classification, the encoder–decoder (EVAL-1.4's loop). Replaces the earlier M16 draft's part (b), whose tokenizer and language-model work moves to M17 (`docs/drafts/architecture-templates-and-inspector-proposal-v1.md`; mockups `SCR-08freeform_v1.html`, `SCR-08templates_v1.html`) | BUILD-2.1–2.10; REG-1.9, 1.10 |
+| M16 | *Detailed above (approved 2026-12-26):* free-form model builder, ten architecture templates and model inspector | BUILD-2.1–2.10; REG-1.9, 1.10 |
 | M17 | *Planned (T-E), kickoff to come:* language: a trained tokenizer, decoder-only and MoE training, generation | to be specified (drafts: DATA-4.9; RUN-1.16, 1.21; LLM-6.1; EVAL-1.7) |
 | M18 | *Planned (T-E), kickoff to come:* generative: GAN, DiT and UNet training and sampling; FID if its download is approved | to be specified (draft: RUN-1.17, 1.18; IMG-1.5; EVAL-1.8) |
 | M19 | *Planned (T-E), kickoff to come:* dense prediction and multimodal: a boxes and masks dataset type (a download to ask for), detection and segmentation, CLIP-style and captioner models | to be specified (draft: DATA-5.7; RUN-1.19, 1.20; EVAL-1.8) |

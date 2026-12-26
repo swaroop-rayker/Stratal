@@ -33,8 +33,11 @@ import {
   saveDraft,
   setLayer,
 } from "../../lib/graph";
+import { type GraphV2, saveDraftV2 } from "../../lib/graph_v2";
 import { useCrumbs, useShortcuts } from "../../shell/hooks";
+import { FreeformBuilder } from "./FreeformBuilder";
 import { GraphCanvas } from "./GraphCanvas";
+import { TemplateBuilder } from "./TemplateBuilder";
 import { layerTypes, newLayer, unavailable } from "./layers";
 import { Inspector, ListView, nodeViews, Palette, ProblemList, SummaryBar } from "./parts";
 
@@ -65,9 +68,79 @@ function useNarrow(): boolean {
 }
 
 export function BuilderScreen() {
-  useCrumbs([{ label: "Models", to: "/models" }, { label: "Build" }]);
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const version = params.get("version");
+  const modeParam = params.get("mode");
+  const templateParam = params.get("template");
+  const presetParam = params.get("preset");
+  const narrow = useNarrow();
+  const schema = useSpecSchema();
+  const hasV2 = Array.isArray(schema.data?.v2_catalog) && schema.data.v2_catalog.length > 0;
+  const hasV1Draft = version ? loadDraft(version)?.spec_version === 1 : false;
+  const useTemplates = modeParam === "templates" || templateParam !== null;
+  const useFreeform =
+    !useTemplates &&
+    (modeParam === "freeform" || (modeParam !== "classic" && hasV2 && !hasV1Draft));
+
+  useCrumbs(
+    useTemplates
+      ? [{ label: "Models", to: "/models" }, { label: "Build", to: "/models/build" }, { label: "Templates" }]
+      : useFreeform
+        ? [{ label: "Models", to: "/models" }, { label: "Build", to: "/models/build" }, { label: "Custom" }]
+        : [{ label: "Models", to: "/models" }, { label: "Build" }],
+  );
+
+  if (useTemplates) {
+    return (
+      <TemplateBuilder
+        key={`tpl:${version ?? ""}:${templateParam ?? ""}:${presetParam ?? ""}`}
+        version={version}
+        initialTemplate={templateParam}
+        initialPreset={presetParam}
+        onSelectVersion={(v) => {
+          const next = new URLSearchParams(params);
+          if (v) next.set("version", v);
+          else next.delete("version");
+          setParams(next, { replace: true });
+        }}
+        onOpenFreeform={(spec?: GraphV2) => {
+          if (spec && version) saveDraftV2(version, spec);
+          const next = new URLSearchParams(params);
+          next.set("mode", "freeform");
+          next.delete("template");
+          next.delete("preset");
+          setParams(next, { replace: true });
+        }}
+        onOpenClassic={() => {
+          const next = new URLSearchParams(params);
+          next.set("mode", "classic");
+          next.delete("template");
+          next.delete("preset");
+          setParams(next, { replace: true });
+        }}
+      />
+    );
+  }
+
+  if (useFreeform) {
+    return (
+      <FreeformBuilder
+        key={`ff:${version ?? ""}`}
+        version={version}
+        narrow={narrow}
+        onOpenTemplates={() => {
+          const next = new URLSearchParams(params);
+          next.set("mode", "templates");
+          setParams(next, { replace: true });
+        }}
+        onSwitchToClassic={() => {
+          const next = new URLSearchParams(params);
+          next.set("mode", "classic");
+          setParams(next, { replace: true });
+        }}
+      />
+    );
+  }
   // A new version starts from its own draft: remount rather than reset state in an effect.
   return <Builder key={version ?? ""} version={version} />;
 }

@@ -22,6 +22,9 @@ x-stratal-env: &stratal-env
   LANGCHAIN_TRACING_V2: "false"
   # IMG-1.4.AC2 (ADR-0027 Addendum A3): the drop folder, as the screens show it.
   STRATAL_IMPORTS_DIR_SHOWN: ${STRATAL_IMPORTS_DIR:-.\imports}
+  # REG-1.9 (ADR-0030 rule 4): the read-only inspect folder, as the screens show it.
+  STRATAL_INSPECT_DIR: /inspect
+  STRATAL_INSPECT_DIR_SHOWN: ${STRATAL_INSPECT_DIR:-.\inspect}
 
 # The api, monitor and beat services run the same image (worker-cpu adds PyTorch CPU).
 x-stratal-build: &stratal-build
@@ -36,6 +39,9 @@ x-sources: &sources "${STRATAL_SOURCES_DIR:-./sources}:/sources:ro"
 # The drop folder for remote LoRA results (IMG-1.4.AC2, ADR-0027 Addendum A3), on `beat`
 # only, read-write: it moves each file to processing/, done/ or refused/.
 x-imports: &imports "${STRATAL_IMPORTS_DIR:-./imports}:/imports"
+
+# Read-only folder for header-only model inspection (REG-1.9, ADR-0030 rule 4).
+x-inspect: &inspect "${STRATAL_INSPECT_DIR:-./inspect}:/inspect:ro"
 
 services:
   postgres:
@@ -76,6 +82,7 @@ services:
     volumes:
       - stratal-data:/data
       - *sources
+      - *inspect
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -217,6 +224,7 @@ services:
       - .:/app
       - stratal-data:/data
       - *sources
+      - *inspect
     depends_on:
       postgres:
         condition: service_healthy

@@ -13,7 +13,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from stratal.build.spec import GraphSpec, canonical, structure_hash
+from stratal.build.spec import canonical, structure_hash
+from stratal.build.spec_v2 import AnyGraphSpec, GraphSpecV2, canonical_v2, structure_hash_v2
 from stratal.build.templates import BUILTINS
 from stratal.core.errors import Conflict, NotFound, ValidationFailed
 from stratal.data.dataset_types import TYPE_INFO
@@ -56,18 +57,26 @@ def get_template(session: Session, template_id: str) -> ModelTemplate:
     return template
 
 
+def _canonical_and_hash(spec: AnyGraphSpec) -> tuple[dict[str, Any], str]:
+    if isinstance(spec, GraphSpecV2):
+        form = canonical_v2(spec)
+        return form.model_dump(mode="json"), structure_hash_v2(form)
+    form_v1 = canonical(spec)
+    return form_v1.model_dump(mode="json"), structure_hash(form_v1)
+
+
 def create_template(
-    session: Session, *, name: str, description: str, spec: GraphSpec, dataset_type: str
+    session: Session, *, name: str, description: str, spec: AnyGraphSpec, dataset_type: str
 ) -> ModelTemplate:
-    _check_type(dataset_type)
+    _check_type(dataset_type, allow_v2=isinstance(spec, GraphSpecV2))
     _check_name(session, name, None)
-    form = canonical(spec)
+    dumped, digest = _canonical_and_hash(spec)
     template = ModelTemplate(
         id=_new_id(),
         name=name,
         description=description,
-        spec=form.model_dump(mode="json"),
-        structure_hash=structure_hash(form),
+        spec=dumped,
+        structure_hash=digest,
         dataset_type=dataset_type,
         builtin=False,
     )
@@ -82,7 +91,7 @@ def update_template(
     *,
     name: str | None,
     description: str | None,
-    spec: GraphSpec | None,
+    spec: AnyGraphSpec | None,
 ) -> ModelTemplate:
     template = get_template(session, template_id)
     if template.builtin:
@@ -96,9 +105,9 @@ def update_template(
     if description is not None:
         template.description = description
     if spec is not None:
-        form = canonical(spec)
-        template.spec = form.model_dump(mode="json")
-        template.structure_hash = structure_hash(form)
+        dumped, digest = _canonical_and_hash(spec)
+        template.spec = dumped
+        template.structure_hash = digest
     template.updated_at = utc_now()
     session.flush()
     return template
@@ -129,12 +138,12 @@ def _new_id() -> str:
     return f"mt_{secrets.token_hex(6)}"
 
 
-def _check_type(dataset_type: str) -> None:
+def _check_type(dataset_type: str, *, allow_v2: bool = False) -> None:
     info = TYPE_INFO.get(dataset_type)
-    if info is None or not info.families:
+    if info is None or (not info.families and not (allow_v2 and dataset_type == "image_caption")):
         raise ValidationFailed(
             f"{dataset_type!r} is not a dataset type models are built for.",
-            suggested_action="Use labelled_images, tabular or labelled_text.",
+            suggested_action="Use labelled_images, tabular, labelled_text or image_caption.",
         )
 
 

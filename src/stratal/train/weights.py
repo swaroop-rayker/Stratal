@@ -22,6 +22,21 @@ from stratal.core.errors import StratalError, WeightsUnreadable
 from stratal.registry.store import META_FILE, WEIGHTS_FILE
 
 
+def _detach_unique_tensors(model: torch.nn.Module) -> dict[str, torch.Tensor]:
+    """Extract CPU contiguous tensors, cloning shared/tied weights so safetensors saves cleanly."""
+    seen_ptrs: set[int] = set()
+    tensors: dict[str, torch.Tensor] = {}
+    for k, v in model.state_dict().items():
+        t = v.detach().cpu().contiguous()
+        ptr = int(t.data_ptr())
+        if ptr in seen_ptrs:
+            t = t.clone()
+        else:
+            seen_ptrs.add(ptr)
+        tensors[k] = t
+    return tensors
+
+
 def write(
     folder: Path,
     model: torch.nn.Module,
@@ -35,7 +50,7 @@ def write(
     partial = folder.with_name(folder.name + ".part")
     shutil.rmtree(partial, ignore_errors=True)
     partial.mkdir(parents=True)
-    tensors = {k: v.detach().cpu().contiguous() for k, v in model.state_dict().items()}
+    tensors = _detach_unique_tensors(model)
     save_file(tensors, str(partial / WEIGHTS_FILE))
     (partial / META_FILE).write_text(json.dumps(meta, indent=2), encoding="utf-8")
     for name, text in (extra or {}).items():

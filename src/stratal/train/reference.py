@@ -57,18 +57,38 @@ _BUILDERS = {"mlp": _mlp, "small_cnn": _small_cnn}
 
 
 def build_model(spec: ModelSpec, input_shape: Any, num_classes: int) -> nn.Module:
-    """A new, randomly initialised model for ``input_shape``: a builder ``Shape``, or an
-    image's (C, H, W). ``num_classes`` is the locked head's width (1 for regression).
+    """A new, randomly initialised model for ``input_shape``: a builder ``Shape``, a dict
+    of named ``Shape``s (for multi-input v2 specs), or an image's (C, H, W).
+    ``num_classes`` is the locked head's width (1 for regression).
 
     A builder graph compiles through :mod:`stratal.build.compile` (ADR-0017 rule 8); the
     reference models take images only."""
+    from collections.abc import Mapping
+
     from stratal.build.shapes import Shape
 
-    shape = input_shape if isinstance(input_shape, Shape) else Shape("image", tuple(input_shape))
     if spec.graph is not None:
+        from stratal.build.spec_v2 import GraphSpecV2
+
+        if isinstance(spec.graph, GraphSpecV2):
+            from stratal.build.compile_v2 import compile_graph_v2
+
+            if isinstance(input_shape, Mapping):
+                return compile_graph_v2(spec.graph, input_shape)
+            shape = (
+                input_shape
+                if isinstance(input_shape, Shape)
+                else Shape("image", tuple(input_shape))
+            )
+            only_input = next(iter(spec.graph.inputs))
+            return compile_graph_v2(spec.graph, {only_input: shape})
         from stratal.build.compile import compile_graph
 
+        shape = (
+            input_shape if isinstance(input_shape, Shape) else Shape("image", tuple(input_shape))
+        )
         return compile_graph(spec.graph, shape, num_classes)
+    shape = input_shape if isinstance(input_shape, Shape) else Shape("image", tuple(input_shape))
     if shape.kind != "image":
         raise ValueError(f"the reference model {spec.name} takes images, not {shape.describe()}")
     dims = shape.dims
