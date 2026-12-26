@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from stratal.build.shapes import Shape
 from stratal.build.spec import GraphSpec, Optimizer, SpecReport, validate_graph
+from stratal.build.spec_v2 import AnyGraphSpec, GraphSpecV2, SpecReportV2, validate_graph_v2
 from stratal.core.errors import FieldProblem, StratalError, ValidationFailed
 from stratal.data import registry
 from stratal.data.dataset_types import TYPE_INFO, TypeInfo
@@ -245,6 +246,39 @@ CARD_MB = 6141.0
 """The RTX 4050's memory, when no monitor sample says otherwise."""
 
 
+def v2_input_shapes_for_version(
+    engine: Engine, data_dir: Path, version_id: str, spec: GraphSpecV2
+) -> dict[str, Shape]:
+    """Derive named input shapes for a v2 spec from a dataset version (ADR-0029 rule 17)."""
+    io = version_io(engine, data_dir, version_id)
+    out: dict[str, Shape] = {}
+    for name, inp in spec.inputs.items():
+        if inp.dims is not None:
+            out[name] = Shape(inp.kind, inp.dims, vocab=inp.vocab)
+        elif io.input_shape is not None and (
+            len(spec.inputs) == 1 or inp.kind == io.input_shape.kind
+        ):
+            out[name] = io.input_shape
+    return out
+
+
+def graph_report_v2(
+    engine: Engine,
+    data_dir: Path,
+    graph: GraphSpecV2,
+    version_id: str,
+    optimizer: Optimizer,
+    *,
+    input_shapes: Mapping[str, Shape] | None = None,
+) -> SpecReportV2:
+    shapes = (
+        dict(input_shapes)
+        if input_shapes is not None
+        else v2_input_shapes_for_version(engine, data_dir, version_id, graph)
+    )
+    return validate_graph_v2(graph, input_shapes=shapes, optimizer=optimizer)
+
+
 def vram_problem(engine: Engine, data_dir: Path, config: Any, version_id: str) -> str | None:
     """Why a network's run would not fit on the GPU, or None (ADR-0017 rule 7, ADR-0018
     rule 2): the builder's estimate of one step at the run's batch size against the cap.
@@ -259,15 +293,24 @@ def vram_problem(engine: Engine, data_dir: Path, config: Any, version_id: str) -
     optimizer: Optimizer = (
         "adam" if config.optimizer == "adam" else "sgd_momentum" if config.momentum > 0 else "sgd"
     )
-    report = graph_report(engine, data_dir, config.model.graph, version_id, optimizer)
-    if report.memory is None:
+    if isinstance(config.model.graph, GraphSpecV2):
+        report_v2 = graph_report_v2(engine, data_dir, config.model.graph, version_id, optimizer)
+        if not report_v2.trainable and report_v2.train_problems:
+            return report_v2.train_problems[0].message
+        memory = report_v2.memory
+        total_params = report_v2.trainable_parameters or 0
+        report: SpecReport | None = None
+    else:
+        report = graph_report(engine, data_dir, config.model.graph, version_id, optimizer)
+        memory = report.memory
+        total_params = report.total_parameters or 0
+    if memory is None:
         return None
-    memory = report.memory
-    if config.freeze:  # a fine-tune's frozen layers need no gradients or optimizer state
+    if config.freeze and report is not None:  # a fine-tune's frozen layers need no grad/opt state
         from stratal.train.finetune import frozen_parameters, trainable_memory
 
         frozen = frozen_parameters(report, config.freeze)
-        memory = trainable_memory(memory, report.total_parameters or 0, frozen)
+        memory = trainable_memory(memory, total_params, frozen)
     with Session(engine) as session:
         card = session.scalar(
             select(ResourceSample.vram_total_mb)
@@ -284,10 +327,33 @@ def vram_problem(engine: Engine, data_dir: Path, config: Any, version_id: str) -
 
 
 def check_train_graph(
-    engine: Engine, data_dir: Path, graph: GraphSpec, version_id: str, optimizer: Optimizer
+    engine: Engine, data_dir: Path, graph: AnyGraphSpec, version_id: str, optimizer: Optimizer
 ) -> None:
-    """Refuse a training request whose graph has problems (ADR-0017 rule 4), each as a
-    field error under ``config.model.graph``."""
+    """Refuse a training request whose graph has problems (ADR-0017 rule 4, BUILD-2.4.AC1),
+    each as a field error under ``config.model.graph``."""
+    if isinstance(graph, GraphSpecV2):
+        report_v2 = graph_report_v2(engine, data_dir, graph, version_id, optimizer)
+        if report_v2.valid and report_v2.trainable:
+            return
+        all_probs = [*report_v2.problems, *report_v2.train_problems]
+        raise ValidationFailed(
+            "The model spec has problems: " + "; ".join(p.message for p in all_probs),
+            suggested_action="Fix them on SCR-08 (POST /model-specs/validate lists them).",
+            errors=[
+                FieldProblem(
+                    loc=[
+                        "config",
+                        "model",
+                        "graph",
+                        *([p.node_id] if p.node_id else []),
+                        *([p.field] if p.field else []),
+                    ],
+                    msg=p.message,
+                    code=p.code,
+                )
+                for p in all_probs
+            ],
+        )
     report = graph_report(engine, data_dir, graph, version_id, optimizer)
     if report.valid:
         return

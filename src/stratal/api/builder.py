@@ -21,8 +21,11 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from stratal.api.jobs import Db
 from stratal.build import store
-from stratal.build.io import version_io
+from stratal.build.fixes import GraphFix, apply_fix
+from stratal.build.io import v2_input_shapes_for_version, version_io
 from stratal.build.layers import Layer
+from stratal.build.library import layer_catalog, v2_layer_schema
+from stratal.build.shapes import Shape
 from stratal.build.spec import (
     MAX_EDGES,
     MAX_NODES,
@@ -30,6 +33,14 @@ from stratal.build.spec import (
     Optimizer,
     SpecReport,
     validate_graph,
+)
+from stratal.build.spec_v2 import (
+    MAX_EDGES_V2,
+    MAX_NODES_V2,
+    AnyGraphSpec,
+    GraphSpecV2,
+    SpecReportV2,
+    validate_graph_v2,
 )
 from stratal.core.settings import get_settings
 from stratal.data.dataset_types import TYPE_INFO, Family, InputKind
@@ -44,6 +55,11 @@ class SpecSchema(BaseModel):
     graph: dict[str, Any]
     max_nodes: int
     max_edges: int
+    v2_layers: dict[str, Any]
+    v2_catalog: list[dict[str, Any]]
+    v2_graph: dict[str, Any]
+    v2_max_nodes: int
+    v2_max_edges: int
 
 
 @router.get("/model-specs/schema", response_model=SpecSchema)
@@ -54,14 +70,24 @@ def spec_schema() -> SpecSchema:
         graph=GraphSpec.model_json_schema(),
         max_nodes=MAX_NODES,
         max_edges=MAX_EDGES,
+        v2_layers=v2_layer_schema(),
+        v2_catalog=layer_catalog(),
+        v2_graph=GraphSpecV2.model_json_schema(),
+        v2_max_nodes=MAX_NODES_V2,
+        v2_max_edges=MAX_EDGES_V2,
     )
 
 
 class ValidateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    graph: GraphSpec
-    dataset_version: str = Field(description="The split the model will train on.")
+    graph: AnyGraphSpec
+    dataset_version: str | None = Field(
+        default=None, description="The split the model will train on."
+    )
+    input_shapes: dict[str, dict[str, Any]] | None = Field(
+        default=None, description="Explicit named input shapes for v2 design-only validation."
+    )
     optimizer: Optimizer = Field(default="adam", description="For the memory estimate.")
 
 
@@ -78,14 +104,43 @@ class DatasetEnds(BaseModel):
 
 
 class ValidateResponse(BaseModel):
-    dataset: DatasetEnds
-    report: SpecReport | None
+    dataset: DatasetEnds | None
+    report: SpecReport | SpecReportV2 | None
     """``None`` when the dataset version cannot feed the builder (``dataset.problem``)."""
 
 
 @router.post("/model-specs/validate", response_model=ValidateResponse)
 def validate_spec(body: ValidateRequest) -> ValidateResponse:
-    """Check a spec against a dataset version's two ends (BUILD-1.3 to BUILD-1.6)."""
+    """Check a v1 or v2 spec against a dataset version's ends (BUILD-1.3–1.6, BUILD-2.4–2.8)."""
+    if isinstance(body.graph, GraphSpecV2):
+        ends_out: DatasetEnds | None = None
+        shapes: dict[str, Shape] = {}
+        if body.dataset_version is not None:
+            io = version_io(get_engine(), get_settings().data_dir, body.dataset_version)
+            ends_out = DatasetEnds(
+                version_id=io.version_id,
+                dataset_type=io.dataset_type,
+                input=io.input_shape.as_json() if io.input_shape is not None else None,
+                input_text=io.input_shape.describe() if io.input_shape is not None else None,
+                output_size=io.output_size,
+                classes=list(io.classes),
+                families=list(io.info.families),
+                trainable=io.info.trainable,
+                problem=io.problem,
+            )
+            shapes = v2_input_shapes_for_version(
+                get_engine(), get_settings().data_dir, body.dataset_version, body.graph
+            )
+        if body.input_shapes is not None:
+            for name, raw_shape in body.input_shapes.items():
+                shapes[name] = Shape.from_json(raw_shape)
+        report_v2 = validate_graph_v2(body.graph, input_shapes=shapes, optimizer=body.optimizer)
+        return ValidateResponse(dataset=ends_out, report=report_v2)
+
+    if body.dataset_version is None:
+        from stratal.core.errors import ValidationFailed
+
+        raise ValidationFailed("dataset_version is required for spec_version 1.")
     io = version_io(get_engine(), get_settings().data_dir, body.dataset_version)
     ends = DatasetEnds(
         version_id=io.version_id,
@@ -108,6 +163,19 @@ def validate_spec(body: ValidateRequest) -> ValidateResponse:
         families=io.info.families,
     )
     return ValidateResponse(dataset=ends, report=report)
+
+
+class ApplyFixRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    graph: GraphSpecV2
+    fix: GraphFix
+
+
+@router.post("/model-specs/apply-fix", response_model=GraphSpecV2)
+def apply_graph_fix(body: ApplyFixRequest) -> GraphSpecV2:
+    """Apply a one-click fix from ``POST /model-specs/validate`` (BUILD-2.8)."""
+    return apply_fix(body.graph, body.fix)
 
 
 class TypeStage(BaseModel):
@@ -164,7 +232,7 @@ class TemplateOut(BaseModel):
     description: str
     dataset_type: str
     builtin: bool
-    spec: GraphSpec
+    spec: AnyGraphSpec
     structure_hash: str
     created_at: datetime
     updated_at: datetime
@@ -176,7 +244,7 @@ class TemplateCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     description: str = Field(default="", max_length=500)
     dataset_type: str
-    spec: GraphSpec
+    spec: AnyGraphSpec
 
 
 class TemplateUpdate(BaseModel):
@@ -184,7 +252,7 @@ class TemplateUpdate(BaseModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=80)
     description: str | None = Field(default=None, max_length=500)
-    spec: GraphSpec | None = None
+    spec: AnyGraphSpec | None = None
 
 
 @router.get("/model-templates", response_model=list[TemplateOut])

@@ -486,6 +486,7 @@ def check_fine_tune(session: Session, version: DatasetVersion, config: TrainConf
     its fit with the split, and the freeze list. Raises :class:`ValidationFailed` (or
     ``WeightsDeleted``) naming each problem; returns the checked ``FineTune``."""
     from stratal.build.io import graph_report
+    from stratal.build.spec import GraphSpec
     from stratal.core.settings import get_settings
     from stratal.db.engine import get_engine
     from stratal.train import finetune
@@ -495,7 +496,7 @@ def check_fine_tune(session: Session, version: DatasetVersion, config: TrainConf
     finetune.refuse(fine)
     report = (
         graph_report(engine, data_dir, config.model.graph, version.version_id, "adam")
-        if config.model.graph is not None
+        if isinstance(config.model.graph, GraphSpec)
         else None
     )
     problems = finetune.freeze_problems(config, report)

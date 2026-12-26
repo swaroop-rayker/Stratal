@@ -19,6 +19,7 @@ from pydantic import (
 )
 
 from stratal.build.spec import GraphSpec, identity
+from stratal.build.spec_v2 import AnyGraphSpec, GraphSpecV2, identity_v2
 from stratal.ml.params import ClassicalConfig
 from stratal.translate.seq2seq_config import Seq2SeqConfig
 
@@ -44,7 +45,9 @@ class ModelSpec(BaseModel):
         "global average pool and one linear layer. 'graph': the model in `graph`, "
         "built on SCR-08."
     )
-    graph: GraphSpec | None = Field(default=None, description="The layers and edges, for 'graph'.")
+    graph: AnyGraphSpec | None = Field(
+        default=None, description="The layers and edges, for 'graph' (v1 or v2)."
+    )
 
     @model_validator(mode="after")
     def _graph_iff_named(self) -> "ModelSpec":
@@ -68,6 +71,9 @@ class ModelSpec(BaseModel):
         """The spec as it enters a lineage key: a graph without its label (ADR-0017 rule 1)."""
         if self.graph is None:
             return self.model_dump(mode="json")
+        if isinstance(self.graph, GraphSpecV2):
+            return {"name": "graph", "graph": identity_v2(self.graph)}
+        assert isinstance(self.graph, GraphSpec)
         return {"name": "graph", "graph": identity(self.graph)}
 
 

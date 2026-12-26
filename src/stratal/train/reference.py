@@ -66,6 +66,13 @@ def build_model(spec: ModelSpec, input_shape: Any, num_classes: int) -> nn.Modul
 
     shape = input_shape if isinstance(input_shape, Shape) else Shape("image", tuple(input_shape))
     if spec.graph is not None:
+        from stratal.build.spec_v2 import GraphSpecV2
+
+        if isinstance(spec.graph, GraphSpecV2):
+            from stratal.build.compile_v2 import compile_graph_v2
+
+            only_input = next(iter(spec.graph.inputs))
+            return compile_graph_v2(spec.graph, {only_input: shape})
         from stratal.build.compile import compile_graph
 
         return compile_graph(spec.graph, shape, num_classes)
