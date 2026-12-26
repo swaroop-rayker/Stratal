@@ -514,3 +514,94 @@ def delete_block(session: Db, block_id: str, detach: bool = Query(default=False)
     blocks_store.delete_block(session, block_id, detach=detach)
     session.commit()
     return Response(status_code=204)
+
+
+# ------------------------------------------------------------------ arch templates (BUILD-2.1–2.3)
+
+
+class ArchTemplateBuildRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    config: dict[str, Any] = Field(default_factory=dict)
+    preset: str | None = None
+    dataset_version: str | None = None
+    optimizer: Optimizer = "adam"
+
+
+class ArchTemplateBuildResponse(BaseModel):
+    template_id: str
+    preset: str | None = None
+    config: dict[str, Any]
+    spec: GraphSpecV2 | None = None
+    diagram: dict[str, Any]
+    problems: list[dict[str, Any]]
+    report: SpecReportV2 | None = None
+    compatible: bool = True
+    incompatible_reason: str | None = None
+    trainable_parameters: int
+    active_parameters: int
+    frozen_parameters: int
+    fixed_parameters: int
+
+
+@router.get("/model-specs/templates")
+def list_arch_templates(
+    dataset_version: str | None = Query(default=None),
+) -> list[dict[str, Any]]:
+    """Return gallery metadata for all ten architecture templates (BUILD-2.1, ADR-0029 §6)."""
+    from stratal.build import arch_templates
+
+    dtype: str | None = None
+    if dataset_version is not None:
+        io = version_io(get_engine(), get_settings().data_dir, dataset_version)
+        dtype = io.dataset_type
+    return [
+        item.model_dump(mode="json") for item in arch_templates.list_templates(dataset_type=dtype)
+    ]
+
+
+@router.post("/model-specs/templates/{template_id}/build", response_model=ArchTemplateBuildResponse)
+def build_arch_template(
+    template_id: str,
+    body: ArchTemplateBuildRequest,
+) -> ArchTemplateBuildResponse:
+    """Build a template config into a v2 GraphSpec, diagram and report (BUILD-2.1–2.3)."""
+    from stratal.build import arch_templates
+    from stratal.core.errors import NotFound, ValidationFailed
+
+    if template_id not in arch_templates.TEMPLATES:
+        raise NotFound(f"Unknown architecture template '{template_id}'.")
+    try:
+        built = arch_templates.build_template(template_id, body.config, preset=body.preset)
+    except KeyError as exc:
+        raise ValidationFailed(str(exc)) from exc
+
+    dtype: str | None = None
+    if body.dataset_version is not None:
+        io = version_io(get_engine(), get_settings().data_dir, body.dataset_version)
+        dtype = io.dataset_type
+    compat, reason = arch_templates.template_fits_dataset(template_id, dtype, config=built.config)
+
+    report: SpecReportV2 | None = None
+    if built.spec is not None:
+        report = validate_graph_v2(
+            built.spec,
+            input_shapes=arch_templates.spec_input_shapes(built.spec),
+            optimizer=body.optimizer,
+        )
+
+    return ArchTemplateBuildResponse(
+        template_id=built.template_id,
+        preset=built.preset,
+        config=built.config,
+        spec=built.spec,
+        diagram=built.diagram.model_dump(mode="json"),
+        problems=[p.model_dump(mode="json") for p in built.problems],
+        report=report,
+        compatible=compat,
+        incompatible_reason=reason,
+        trainable_parameters=built.trainable_parameters,
+        active_parameters=built.active_parameters,
+        frozen_parameters=built.frozen_parameters,
+        fixed_parameters=built.fixed_parameters,
+    )

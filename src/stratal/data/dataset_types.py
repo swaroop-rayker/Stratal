@@ -294,10 +294,10 @@ TYPE_INFO: dict[str, TypeInfo] = {
         "labelled_images",
         "Labelled images",
         "image",
-        ("mlp", "cnn"),
+        ("mlp", "cnn", "transformer"),
         ("accuracy", "macro_f1"),
         True,
-        "Transformers need a layer that cuts images into patches, which the builder does not have.",
+        "Classifies images with MLP, CNN or Vision Transformer (ViT, BUILD-2.1) models.",
         "class folders, or images with a CSV of labels",
     ),
     "tabular": TypeInfo(

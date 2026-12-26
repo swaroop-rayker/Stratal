@@ -312,3 +312,144 @@ export function useDeleteBlock() {
     },
   });
 }
+
+// ---- M16 Part 4: Architecture templates (BUILD-2.1–2.3)
+
+export interface ArchTemplateField {
+  key: string;
+  type: "int" | "float" | "bool" | "enum";
+  section: string;
+  help: string;
+  min?: number | null;
+  max?: number | null;
+  options?: (string | number)[] | null;
+}
+
+export interface ArchTemplateSummary {
+  id: string;
+  name: string;
+  group: string;
+  glyph: string;
+  blurb: string;
+  data: string;
+  data_label: string;
+  objective: string;
+  fields: ArchTemplateField[];
+  defaults: Record<string, unknown>;
+  presets: string[];
+  sections: Record<string, string>;
+  default_trainable: number;
+  default_frozen: number;
+  default_active: number;
+  compatible: boolean;
+  incompatible_reason: string | null;
+}
+
+export interface DiagramNode {
+  group: false;
+  id: string;
+  ty: string;
+  kv: string;
+  out: string;
+  parameters: number;
+  section: string;
+  lock: boolean;
+  frozen: boolean;
+  fixed: number;
+  res: boolean;
+  link: string;
+  once: boolean;
+  row: number | null;
+}
+
+export interface DiagramGroup {
+  group: true;
+  id: string;
+  label: string;
+  count: number;
+  nodes: DiagramNode[];
+  section: string;
+  note: string;
+  ptotal: number | null;
+  row: number | null;
+}
+
+export type DiagramItem = DiagramNode | DiagramGroup;
+
+export interface DiagramColumn {
+  key: string;
+  title: string;
+  items: DiagramItem[];
+}
+
+export interface DiagramLink {
+  from_ref: [string, string];
+  to_ref: [string, string];
+  label: string;
+  skip: boolean;
+}
+
+export interface TemplateDiagram {
+  cols: DiagramColumn[];
+  links: DiagramLink[];
+  inactive: number;
+  parts: [string, number][];
+}
+
+export interface ArchTemplateProblem {
+  section: string;
+  field: string;
+  code: string;
+  message: string;
+}
+
+export interface ArchTemplateBuildResponse {
+  template_id: string;
+  preset: string | null;
+  config: Record<string, unknown>;
+  spec: GraphV2 | null;
+  diagram: TemplateDiagram;
+  problems: ArchTemplateProblem[];
+  report: SpecReportV2 | null;
+  compatible: boolean;
+  incompatible_reason: string | null;
+  trainable_parameters: number;
+  active_parameters: number;
+  frozen_parameters: number;
+  fixed_parameters: number;
+}
+
+export function useArchTemplates(datasetVersion: string | null) {
+  return useQuery({
+    queryKey: ["builder", "arch-templates", datasetVersion ?? ""] as const,
+    queryFn: () => {
+      const qs = datasetVersion ? `?dataset_version=${encodeURIComponent(datasetVersion)}` : "";
+      return jsonRequest<ArchTemplateSummary[]>(`/api/v1/model-specs/templates${qs}`);
+    },
+  });
+}
+
+export function useBuildArchTemplate(
+  templateId: string | null,
+  config: Record<string, unknown>,
+  preset: string | null,
+  datasetVersion: string | null,
+  optimizer: Optimizer = "adam",
+) {
+  const body = JSON.stringify({
+    config,
+    preset: preset ?? null,
+    dataset_version: datasetVersion,
+    optimizer,
+  });
+  return useQuery({
+    queryKey: ["builder", "arch-template-build", templateId ?? "", body] as const,
+    queryFn: () =>
+      jsonRequest<ArchTemplateBuildResponse>(
+        `/api/v1/model-specs/templates/${encodeURIComponent(templateId ?? "")}/build`,
+        { method: "POST", body },
+      ),
+    enabled: templateId !== null,
+    placeholderData: keepPreviousData,
+  });
+}

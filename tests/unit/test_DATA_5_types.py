@@ -101,7 +101,7 @@ def test_DATA_5_5_each_type_declares_families_and_default_metrics() -> None:
             continue
         assert info.default_metrics, info.name
         assert bool(info.families) == (info.input_kind is not None), info.name
-    assert TYPE_INFO["labelled_images"].families == ("mlp", "cnn")
+    assert TYPE_INFO["labelled_images"].families == ("mlp", "cnn", "transformer")  # M16 K7: ViT
     assert TYPE_INFO["tabular"].families == ("mlp",)
     assert TYPE_INFO["labelled_text"].families == ("mlp", "rnn", "transformer")
     trainable = [t.name for t in TYPE_INFO.values() if t.trainable]

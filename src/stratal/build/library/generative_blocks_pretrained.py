@@ -326,7 +326,7 @@ class MoELayerBlock(BaseLayerV2):
 
 
 class UNetLevelBlock(BaseLayerV2):
-    """UNet ResNet level with GroupNorm(32), SiLU, and optional spatial down/upsampling."""
+    """UNet ResNet level with GroupNorm(32), SiLU, optional SpatialTransformer and sampling."""
 
     type: Literal["unet_level"] = "unet_level"
     group: ClassVar[str] = TPL_GROUP
@@ -336,9 +336,18 @@ class UNetLevelBlock(BaseLayerV2):
     out_channels: int = Field(default=128, ge=32, le=2048)
     temb_dim: int = Field(default=512, ge=32, le=4096)
     mode: Literal["keep", "down", "up"] = Field(default="keep")
+    has_attn: bool = Field(default=False, description="Add a SpatialTransformer after ResNet.")
+    num_heads: int = Field(default=4, ge=1, le=32)
+    cross_dim: int = Field(
+        default=0, ge=0, le=2048, description="Cross-attention context width (0 = self-attn only)."
+    )
 
     def input_ports(self) -> tuple[PortSpec, ...]:
-        return (PortSpec("x"), PortSpec("temb", required=False))
+        return (
+            PortSpec("x"),
+            PortSpec("temb", required=False),
+            PortSpec("context", required=False),
+        )
 
     def apply_ports(self, inputs: Mapping[str, list[Shape]]) -> AppliedV2:
         x = single_input(inputs, "x")
@@ -348,6 +357,12 @@ class UNetLevelBlock(BaseLayerV2):
         oc = self.out_channels
         if c % 32 != 0 or oc % 32 != 0:
             raise SpecProblem("groups_do_not_divide", "U-Net level channels must divide by 32")
+        if self.has_attn and oc % self.num_heads != 0:
+            raise SpecProblem(
+                "heads_do_not_divide",
+                f"{oc} channels do not divide by {self.num_heads} heads",
+                field="num_heads",
+            )
         res = (
             2 * c
             + (c * oc * 9 + oc)
@@ -356,6 +371,26 @@ class UNetLevelBlock(BaseLayerV2):
             + (oc * oc * 9 + oc)
             + (c * oc + oc if c != oc else 0)
         )
+        attn_p = 0
+        if self.has_attn:
+            # Diffusers SpatialTransformer: GN + proj_in + norm1 + attn1(qkv no bias, out bias)
+            # + norm2 + optional cross-attn2 + norm3 + GEGLU(oc -> 8*oc, 4*oc -> oc) + proj_out
+            cross_p = (
+                (oc * oc + 2 * self.cross_dim * oc + (oc * oc + oc) + 2 * oc)
+                if self.cross_dim > 0
+                else 0
+            )
+            attn_p = (
+                2 * oc
+                + (oc * oc + oc)
+                + 2 * oc
+                + (3 * oc * oc + (oc * oc + oc))
+                + 2 * oc
+                + cross_p
+                + (oc * 8 * oc + 8 * oc)
+                + (4 * oc * oc + oc)
+                + (oc * oc + oc)
+            )
         oh, ow = h, w
         extra = 0
         if self.mode == "down":
@@ -366,7 +401,7 @@ class UNetLevelBlock(BaseLayerV2):
         elif self.mode == "up":
             oh, ow = h * 2, w * 2
             extra = oc * oc * 9 + oc
-        return AppliedV2({"out": Shape("image", (oc, oh, ow))}, res + extra)
+        return AppliedV2({"out": Shape("image", (oc, oh, ow))}, res + attn_p + extra)
 
     def family(self) -> Family | None:
         return "cnn"

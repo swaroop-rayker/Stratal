@@ -152,4 +152,57 @@
   .scr08 .ff-grid { grid-template-columns: 1fr; }
   .scr08 .ff-grid > .panel.side-panel { display: none; }
   .scr08 .ff-two { grid-template-columns: 1fr; }
+  .scr08 .ft-build { grid-template-columns: 1fr; }
+  .scr08 .ft-gal { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* M16 Part 4: Architecture templates gallery, builder & diagram (SCR-08templates_v1, tokens only) */
+.scr08 .ft-gal { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-3); overflow: auto; padding-right: var(--sp-2); align-content: start; flex: 1; }
+.scr08 .ft-card { text-align: left; font: inherit; color: inherit; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3); background: var(--surface); border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); cursor: pointer; }
+.scr08 .ft-card:hover:not(.off) { border-color: var(--accent); }
+.scr08 .ft-card:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.scr08 .ft-card .g { font-size: 20px; line-height: 1; color: var(--accent); }
+.scr08 .ft-card b { font-size: var(--fs-14); color: var(--text-primary); }
+.scr08 .ft-card .d { font-size: var(--fs-12); color: var(--text-secondary); }
+.scr08 .ft-card .m { font-size: var(--fs-11); color: var(--text-muted); }
+.scr08 .ft-card .ok { display: flex; gap: var(--sp-1); align-items: center; font-size: var(--fs-12); color: var(--success); margin-top: auto; }
+.scr08 .ft-card .why { display: flex; gap: var(--sp-1); font-size: var(--fs-12); color: var(--text-secondary); margin-top: auto; }
+.scr08 .ft-card .why svg.i { width: 12px; height: 12px; margin-top: 2px; flex: none; color: var(--text-muted); }
+.scr08 .ft-card.off { border-style: dashed; background: transparent; }
+.scr08 .ft-card.off .g { color: var(--text-muted); }
+.scr08 .ft-build { display: grid; grid-template-columns: 270px 1fr 310px; gap: var(--sp-3); min-height: 0; flex: 1; }
+.scr08 .ft-side { padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); overflow: auto; }
+.scr08 .ft-secs { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.scr08 .ft-secs .btn[aria-selected=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--text-primary); }
+.scr08 .ft-tog { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-primary); cursor: pointer; }
+.scr08 .ft-tog input { accent-color: var(--accent); width: 14px; height: 14px; }
+.scr08 .ft-l { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); }
+.scr08 .ft-blurb { padding: var(--sp-2) var(--sp-3); border: var(--bw) solid var(--accent); border-radius: var(--r-md); background: var(--surface-raised); display: flex; flex-direction: column; gap: var(--sp-1); }
+.scr08 .ft-blurb p { margin: 0; font-size: var(--fs-12); color: var(--text-secondary); }
+.scr08 .ft-canvas-scroll { overflow: auto; flex: 1; background-color: var(--surface-sunken); background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 16px 16px; }
+.scr08 .ft-canvas2 { position: relative; min-height: 100%; }
+.scr08 .ft-edges { position: absolute; inset: 0; pointer-events: none; }
+.scr08 .ft-edges path { fill: none; stroke: var(--border-strong); stroke-width: 1.4; }
+.scr08 .ft-edges path.res { stroke-dasharray: 4 3; stroke: var(--text-muted); }
+.scr08 .ft-edges path.mem2 { stroke: var(--accent); stroke-width: 1.6; }
+.scr08 .ft-edges path.skip2 { stroke: var(--info); stroke-dasharray: 5 3; stroke-width: 1.5; }
+.scr08 .ft-edges text { fill: var(--text-secondary); font: var(--fs-11) var(--font-mono); }
+.scr08 .ft-coltitle { position: absolute; top: 8px; font: var(--fw-semibold) var(--fs-11) var(--font-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--text-muted); }
+.scr08 .ft-stack { position: absolute; border: var(--bw) dashed var(--border-strong); border-radius: var(--r-md); background: color-mix(in srgb, var(--surface) 72%, transparent); cursor: pointer; }
+.scr08 .ft-stack.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface)); }
+.scr08 .ft-stack.bad { border-color: var(--danger); }
+.scr08 .ft-stack > .t { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 var(--sp-2); font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-primary); }
+.scr08 .ft-stack > .t .x { font-family: var(--font-mono); color: var(--accent); }
+.scr08 .ft-stack > .t .nt { font-size: var(--fs-11); color: var(--text-muted); }
+.scr08 .ft-stack > .t .p { margin-left: auto; font: var(--fs-11) var(--font-mono); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.scr08 .gn { position: absolute; height: 44px; background: var(--surface-raised); border: var(--bw) solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow-1); font-size: var(--fs-12); color: var(--text-primary); cursor: pointer; }
+.scr08 .gn.lock { border-style: dashed; background: var(--surface); }
+.scr08 .gn.muted { opacity: 0.78; border-style: dashed; }
+.scr08 .gn.on { border-color: var(--accent); box-shadow: 0 0 0 var(--focus-width) var(--accent-soft), var(--shadow-1); }
+.scr08 .gn.bad { border-color: var(--danger); }
+.scr08 .gn > .h { display: flex; align-items: center; gap: var(--sp-2); height: 24px; padding: 0 var(--sp-2); white-space: nowrap; overflow: hidden; }
+.scr08 .gn > .h .id { font: var(--fw-medium) var(--fs-12) var(--font-mono); }
+.scr08 .gn > .h .ty { color: var(--text-secondary); }
+.scr08 .gn > .h .kv { color: var(--text-muted); font: var(--fs-11) var(--font-mono); overflow: hidden; text-overflow: ellipsis; }
+.scr08 .gn > .f { display: flex; gap: var(--sp-2); height: 20px; align-items: center; padding: 0 var(--sp-2); border-top: var(--bw) solid var(--border); font: var(--fs-11) var(--font-mono); color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scr08 .gn > .f .p { margin-left: auto; color: var(--text-muted); }

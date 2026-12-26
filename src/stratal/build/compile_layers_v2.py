@@ -506,8 +506,91 @@ class _MoELayerBlock(nn.Module):
         return out
 
 
+class _SpatialTransformer(nn.Module):
+    """Diffusers-style SpatialTransformer block used inside UNet levels (BUILD-2.1)."""
+
+    def __init__(self, channels: int, num_heads: int, cross_dim: int) -> None:
+        super().__init__()
+        self.num_heads = num_heads
+        self.cross_dim = cross_dim
+        self.norm = nn.GroupNorm(32, channels)
+        self.proj_in = nn.Linear(channels, channels)
+        self.norm1 = nn.LayerNorm(channels)
+        self.to_q1 = nn.Linear(channels, channels, bias=False)
+        self.to_k1 = nn.Linear(channels, channels, bias=False)
+        self.to_v1 = nn.Linear(channels, channels, bias=False)
+        self.to_out1 = nn.Linear(channels, channels)
+        self.norm2 = nn.LayerNorm(channels)
+        if cross_dim > 0:
+            self.to_q2: nn.Linear | None = nn.Linear(channels, channels, bias=False)
+            self.to_k2: nn.Linear | None = nn.Linear(cross_dim, channels, bias=False)
+            self.to_v2: nn.Linear | None = nn.Linear(cross_dim, channels, bias=False)
+            self.to_out2: nn.Linear | None = nn.Linear(channels, channels)
+            self.norm3: nn.LayerNorm | None = nn.LayerNorm(channels)
+        else:
+            self.to_q2 = self.to_k2 = self.to_v2 = self.to_out2 = None
+            self.norm3 = None
+        self.ff_in = nn.Linear(channels, 8 * channels)
+        self.ff_out = nn.Linear(4 * channels, channels)
+        self.proj_out = nn.Linear(channels, channels)
+
+    def _mha(
+        self,
+        q: torch.Tensor,
+        k: torch.Tensor,
+        v: torch.Tensor,
+    ) -> torch.Tensor:
+        b, lq, d = q.shape
+        lk = k.shape[1]
+        hd = d // self.num_heads
+        qh = q.view(b, lq, self.num_heads, hd).transpose(1, 2)
+        kh = k.view(b, lk, self.num_heads, hd).transpose(1, 2)
+        vh = v.view(b, lk, self.num_heads, hd).transpose(1, 2)
+        out = nn.functional.scaled_dot_product_attention(qh, kh, vh)
+        return out.transpose(1, 2).contiguous().view(b, lq, d)
+
+    def forward(self, x: torch.Tensor, context: torch.Tensor | None = None) -> torch.Tensor:
+        b, c, h, w = x.shape
+        residual = x
+        seq = self.proj_in(self.norm(x).permute(0, 2, 3, 1).reshape(b, h * w, c))
+        n1 = self.norm1(seq)
+        seq = seq + self.to_out1(self._mha(self.to_q1(n1), self.to_k1(n1), self.to_v1(n1)))
+        if (
+            self.cross_dim > 0
+            and self.to_q2 is not None
+            and self.to_k2 is not None
+            and self.to_v2 is not None
+            and self.to_out2 is not None
+            and self.norm3 is not None
+        ):
+            ctx = (
+                context
+                if context is not None
+                else torch.zeros((b, 1, self.cross_dim), device=x.device, dtype=x.dtype)
+            )
+            n2 = self.norm2(seq)
+            seq = seq + self.to_out2(self._mha(self.to_q2(n2), self.to_k2(ctx), self.to_v2(ctx)))
+            ff_in = self.norm3(seq)
+        else:
+            ff_in = self.norm2(seq)
+        a, gate = self.ff_in(ff_in).chunk(2, dim=-1)
+        seq = seq + self.ff_out(a * nn.functional.gelu(gate))
+        out = self.proj_out(seq).reshape(b, h, w, c).permute(0, 3, 1, 2)
+        return residual + out
+
+
 class _UNetLevelBlock(_MultiInputBase):
-    def __init__(self, c_in: int, c_out: int, temb_dim: int, mode: str) -> None:
+    def __init__(
+        self,
+        c_in: int,
+        c_out: int,
+        temb_dim: int,
+        mode: str,
+        *,
+        has_attn: bool = False,
+        num_heads: int = 4,
+        cross_dim: int = 0,
+    ) -> None:
         super().__init__()
         self.mode = mode
         self.gn1 = nn.GroupNorm(32, c_in)
@@ -516,6 +599,9 @@ class _UNetLevelBlock(_MultiInputBase):
         self.gn2 = nn.GroupNorm(32, c_out)
         self.conv2 = nn.Conv2d(c_out, c_out, 3, padding=1)
         self.skip = nn.Conv2d(c_in, c_out, 1) if c_in != c_out else None
+        self.attn: _SpatialTransformer | None = (
+            _SpatialTransformer(c_out, num_heads, cross_dim) if has_attn else None
+        )
         if mode == "down":
             self.sample: nn.Module | None = nn.Conv2d(c_out, c_out, 3, stride=2, padding=1)
         elif mode == "up":
@@ -530,6 +616,9 @@ class _UNetLevelBlock(_MultiInputBase):
             h = h + self.tproj(nn.functional.silu(inputs["temb"][0]))[:, :, None, None]
         h = self.conv2(nn.functional.silu(self.gn2(h)))
         h = h + (self.skip(x) if self.skip is not None else x)
+        if self.attn is not None:
+            ctx = inputs["context"][0] if inputs.get("context") else None
+            h = self.attn(h, ctx)
         if self.mode == "down" and self.sample is not None:
             return self.sample(h)
         if self.mode == "up" and self.sample is not None:
@@ -851,7 +940,13 @@ def build_extended_layer(layer: Any, inputs: dict[str, list[Shape]]) -> nn.Modul
         return _MoELayerBlock(inputs["in"][0].dims[1], layer)
     if isinstance(layer, G.UNetLevelBlock):
         return _UNetLevelBlock(
-            inputs["x"][0].dims[0], layer.out_channels, layer.temb_dim, layer.mode
+            inputs["x"][0].dims[0],
+            layer.out_channels,
+            layer.temb_dim,
+            layer.mode,
+            has_attn=layer.has_attn,
+            num_heads=layer.num_heads,
+            cross_dim=layer.cross_dim,
         )
     if isinstance(layer, G.FPNBlock):
         return _FPNBlock(inputs["in"][0].dims[0], layer.out_channels)

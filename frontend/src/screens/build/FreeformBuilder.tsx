@@ -55,10 +55,12 @@ type ViewMode = "canvas" | "list" | "code";
 export function FreeformBuilder({
   version,
   narrow,
+  onOpenTemplates,
   onSwitchToClassic,
 }: {
   version: string | null;
   narrow: boolean;
+  onOpenTemplates?: () => void;
   onSwitchToClassic?: () => void;
 }) {
   const navigate = useNavigate();
@@ -236,6 +238,11 @@ export function FreeformBuilder({
         <Button size="sm" disabled={graph.nodes.length === 0 || !version} onClick={() => { setDialog("save"); }}>
           Save as template…
         </Button>
+        {onOpenTemplates ? (
+          <Button size="sm" variant="ghost" onClick={onOpenTemplates}>
+            Templates
+          </Button>
+        ) : null}
         {onSwitchToClassic ? (
           <Button size="sm" variant="ghost" onClick={onSwitchToClassic}>
             Classic v1

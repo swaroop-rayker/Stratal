@@ -15,7 +15,7 @@
 import type { RJSFSchema } from "@rjsf/utils";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { useDebounced } from "../../api/builder";
 import { ApiError, api, call, type Schemas } from "../../api/client";
@@ -580,7 +580,19 @@ export function FineTuneRunScreen() {
         <Button size="sm" variant="ghost" disabled={edits === null} onClick={() => { setEdits(null); }}>Reset to defaults</Button>
       </header>
       <div className="b">
-        {shape ? <div className="facts"><span>{family === "nllb" ? NLLB_FACTS : FACTS[shape]}</span></div> : null}
+        {shape ? (
+          <div className="facts">
+            <span>{family === "nllb" ? NLLB_FACTS : FACTS[shape]}</span>
+            {shape === "scratch" ? (
+              <Link
+                className="btn sm ghost"
+                to={`/models/build?mode=templates&template=encdec${versionId ? `&version=${encodeURIComponent(versionId)}` : ""}`}
+              >
+                Edit the structure…
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
         {schema.isError ? <ErrorState error={schema.error} title="The settings could not be loaded" onRetry={() => void schema.refetch()} /> : !values || !shape ? <Skeleton width={480} height={160} /> : (
           SECTIONS[shape].map(([title, names]) => (
             <div key={title}>

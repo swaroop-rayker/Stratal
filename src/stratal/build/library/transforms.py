@@ -290,7 +290,7 @@ class RepeatExpandLayer(BaseLayerV2):
     origin: ClassVar[LayerOrigin] = "torch"
 
     axis: int = Field(default=0, ge=-4, le=4)
-    times: int = Field(default=2, ge=1, le=256)
+    times: int = Field(default=2, ge=1, le=65_536)
 
     def apply_ports(self, inputs: Mapping[str, list[Shape]]) -> AppliedV2:
         shape = single_input(inputs)
