@@ -18,6 +18,7 @@ import torch
 from torch import nn
 
 from stratal.build import compile as compile_v1
+from stratal.build import compile_layers_v2
 from stratal.build import layers as L1
 from stratal.build.library import core as C
 from stratal.build.library import routes as R
@@ -415,6 +416,10 @@ def _build_layer_v2(layer: Any, inputs: dict[str, list[Shape]]) -> nn.Module:
         shape = inputs["in"][0]
         return _SplitV2(list(layer.sizes), normalise_axis(layer.axis, shape.rank, "Split"))
 
+    extended = compile_layers_v2.build_extended_layer(layer, inputs)
+    if extended is not None:
+        return extended
+
     # Adapted v1 layers -> reuse compile_v1.build_layer directly!
     from pydantic import TypeAdapter
 
@@ -561,14 +566,17 @@ class GraphModuleV2(nn.Module):
         }
         aux_losses: list[torch.Tensor] = []
 
+        batch_size = next(iter(inputs.values())).shape[0]
         for index, nid in enumerate(self.order):
             mod = self.nodes[nid]
             port_tensors: dict[str, list[torch.Tensor]] = defaultdict(list)
             for e in self.in_edges[nid]:
                 port_tensors[e.dst_port].append(values[(e.src, e.src_port)])
 
-            if isinstance(mod, _MultiInput | _RepeatedBlock):
+            if isinstance(mod, _MultiInput | _RepeatedBlock | compile_layers_v2._MultiInputBase):
                 out = mod(dict(port_tensors))
+            elif not port_tensors:
+                out = mod(batch_size=batch_size)
             else:
                 out = mod(port_tensors["in"][0])
 

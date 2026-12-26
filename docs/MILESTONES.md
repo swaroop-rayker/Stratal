@@ -1238,9 +1238,9 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [ ] S-19 reported (`docs/spikes/S-19-template-sizing.md`), stop rules checked
 - [ ] Owner units 👤: stubs, contracts, strict expected-failure tests and fakes delivered first; then all 9 units implemented (handed to the agent on 2026-12-26) and explained in `docs/learning/`
 - [ ] `test_BUILD_2_5_*`: v2 multi-input/multi-output DAG with named ports; frame A (`image_text_moe`) compiles, matches `sum(p.numel())` and trains on `coco10k` (AC1); cycles refused naming the closing edge (AC2); v1 specs & `structure_hash()` unchanged
-- [ ] `test_BUILD_2_8_*`: routes and merges with per-port shape checks and one-click fixes; each fix removes the problem at that place (AC1)
-- [ ] `test_BUILD_2_4_*`: designs > 100 M trainable or exceeding card cap build/save/inspect but are refused before training naming the field (AC1); frozen allow-list parts counted apart
-- [ ] `test_BUILD_2_6_*`: all 112 M16 library entries across 13 groups have schema, shape inference, parameter formula and parity tests against PyTorch where one exists (AC1)
+- [x] `test_BUILD_2_8_*`: routes and merges with per-port shape checks and one-click fixes; each fix removes the problem at that place (AC1) (*2026-12-26: `e62ff01`, `test_BUILD_2_8_routes_and_fixes.py` and `test_BUILD_2_5_parity.py`*)
+- [x] `test_BUILD_2_4_*`: designs > 100 M trainable or exceeding card cap build/save/inspect but are refused before training naming the field (AC1); frozen allow-list parts counted apart (*2026-12-26: `e62ff01` + Part 2, `test_BUILD_2_4_limits.py` and `test_BUILD_2_6_library.py`*)
+- [x] `test_BUILD_2_6_*`: all 112 M16 library entries across 13 groups have schema, shape inference, parameter formula and parity tests against PyTorch where one exists (AC1) (*2026-12-26: stubs `1b9f9ee`, 9 owner units `c67c160`, all 112 entries compiled & parity-tested in `worker-gpu` — 129 passed*)
 - [ ] `test_BUILD_2_7_*`: reusable blocks (`model_blocks` table + migration + API), ×N repeats with own or shared weights, nesting, detach, snapshot-on-train/export; round-trip identity (AC1) and single weight set on shared repeats (AC2)
 - [ ] `test_BUILD_2_9_*`: per-output loss, target, weight and metric; multi-loss training optimises weighted sum and reports every loss + total on SCR-04 (AC1)
 - [ ] `test_BUILD_2_10_*`: read-only generated PyTorch code view and validated JSON spec export/import (never executed, NFR-8); re-imported spec preserves `structure_hash()` (AC1)

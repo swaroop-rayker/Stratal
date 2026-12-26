@@ -9,7 +9,7 @@ import hashlib
 import heapq
 import json
 from collections import defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Annotated, Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
@@ -751,7 +751,12 @@ def _validate_core(
                     q.append(e.src)
         return seen
 
-    from_inputs = _reach_forward(input_names)
+    source_nodes = {
+        nid
+        for nid, n in nodes.items()
+        if n.layer is not None and all(not p.required for p in n.layer.input_ports())
+    }
+    from_inputs = _reach_forward(input_names | source_nodes)
     to_outputs = _reach_backward({o.source for o in form.outputs.values()})
     for nid in order:
         if nid not in from_inputs:
@@ -811,7 +816,10 @@ def _validate_core(
             parameters=None,
         )
         node_reports.append(rep)
-        if nid in stuck or not in_edges:
+        is_source_node = node.layer is not None and all(
+            not p.required for p in node.layer.input_ports()
+        )
+        if nid in stuck or (not in_edges and not is_source_node):
             continue
 
         # Gather incoming shapes per destination port
@@ -971,6 +979,7 @@ def validate_graph_v2(
     optimizer: Optimizer = "adam",
     card_cap_bytes: int = DEFAULT_CARD_CAP_BYTES,
     block_resolver: Callable[[str], BlockDef | None] | None = None,
+    pulled_models: Collection[str] | None = None,
 ) -> SpecReportV2:
     """Validate ``spec`` against ``input_shapes``, compute memory and BUILD-2.4 training caps."""
     report = _validate_core(
@@ -1012,6 +1021,24 @@ def validate_graph_v2(
     largest_field = _primary_size_field(by_id[largest_id]) if largest_id is not None else "d"
 
     train_problems: list[ProblemV2] = []
+    if pulled_models is not None:
+        pulled_set = set(pulled_models)
+        for node in spec.nodes:
+            if node.layer is None:
+                continue
+            cat_name = getattr(node.layer, "catalog_name", None)
+            if isinstance(cat_name, str) and cat_name not in pulled_set:
+                train_problems.append(
+                    ProblemV2(
+                        node_id=node.id,
+                        field="type",
+                        code="pretrained_not_pulled",
+                        message=(
+                            f"'{node.id}' needs pretrained model '{cat_name}', which is not "
+                            "pulled locally: pull it with 'stratal.cli models pull' first"
+                        ),
+                    )
+                )
     if trainable_p > TRAINABLE_PARAM_LIMIT:
         train_problems.append(
             ProblemV2(

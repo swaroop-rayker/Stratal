@@ -271,12 +271,15 @@ def graph_report_v2(
     *,
     input_shapes: Mapping[str, Shape] | None = None,
 ) -> SpecReportV2:
+    from stratal.pretrained import status as pretrained_status
+
     shapes = (
         dict(input_shapes)
         if input_shapes is not None
         else v2_input_shapes_for_version(engine, data_dir, version_id, graph)
     )
-    return validate_graph_v2(graph, input_shapes=shapes, optimizer=optimizer)
+    pulled = [s.model.name for s in pretrained_status.states(data_dir) if s.pulled]
+    return validate_graph_v2(graph, input_shapes=shapes, optimizer=optimizer, pulled_models=pulled)
 
 
 def vram_problem(engine: Engine, data_dir: Path, config: Any, version_id: str) -> str | None:

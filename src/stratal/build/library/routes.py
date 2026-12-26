@@ -56,7 +56,7 @@ class StopGradient(BaseLayerV2):
     """Passes tensor values forward while blocking gradients backward (``x.detach()``)."""
 
     type: Literal["stop_gradient"] = "stop_gradient"
-    group: ClassVar[str] = GROUP
+    group: ClassVar[str] = "Transformations"
     title: ClassVar[str] = "Stop gradient"
     origin: ClassVar[LayerOrigin] = "torch"
 
@@ -319,6 +319,83 @@ class WeightedSum(BaseLayerV2):
         return AppliedV2({"out": shapes[0]}, params)
 
 
+class TopKRouterLayer(BaseLayerV2):
+    """Per-token top-k expert router with load-balancing auxiliary loss (owner unit)."""
+
+    type: Literal["topk_router"] = "topk_router"
+    group: ClassVar[str] = GROUP
+    title: ClassVar[str] = "Top-k router"
+    origin: ClassVar[LayerOrigin] = "scratch"
+
+    num_experts: int = Field(default=8, ge=2, le=256, description="Number of experts to score.")
+    top_k: int = Field(default=2, ge=1, le=16, description="Active experts per token.")
+    aux_weight: float = Field(
+        default=0.01, ge=0.0, le=1.0, description="Load-balancing loss weight."
+    )
+
+    def apply_ports(self, inputs: Mapping[str, list[Shape]]) -> AppliedV2:
+        shape = single_input(inputs)
+        require_float(shape, "Top-k router")
+        if self.top_k > self.num_experts:
+            raise SpecProblem(
+                "invalid_topk",
+                f"top_k ({self.top_k}) cannot exceed num_experts ({self.num_experts})",
+                field="top_k",
+            )
+        width = shape.dims[-1]
+        out_dims = (*shape.dims[:-1], self.top_k)
+        return AppliedV2({"out": shape_for_dims(out_dims)}, width * self.num_experts)
+
+
+class MoEFFNLayer(BaseLayerV2):
+    """Sparse Mixture-of-Experts FFN with top-k routing and optional shared expert (owner unit)."""
+
+    type: Literal["moe_ffn"] = "moe_ffn"
+    group: ClassVar[str] = GROUP
+    title: ClassVar[str] = "Mixture of experts"
+    origin: ClassVar[LayerOrigin] = "scratch"
+
+    hidden_dim: int = Field(default=512, ge=16, le=65_536, description="Hidden width per expert.")
+    num_experts: int = Field(default=8, ge=2, le=256, description="Number of expert MLPs.")
+    top_k: int = Field(default=2, ge=1, le=16, description="Active experts per token.")
+    mlp_kind: Literal["swiglu", "gelu", "relu"] = Field(
+        default="swiglu", description="Expert MLP structure."
+    )
+    bias: bool = Field(default=False, description="Biases on expert linear layers.")
+    shared_expert: bool = Field(
+        default=False, description="Add a shared expert run on every token."
+    )
+    shared_hidden_dim: int | None = Field(
+        default=None, ge=16, le=65_536, description="Shared expert hidden width."
+    )
+    aux_weight: float = Field(
+        default=0.01, ge=0.0, le=1.0, description="Load-balancing loss weight."
+    )
+
+    def apply_ports(self, inputs: Mapping[str, list[Shape]]) -> AppliedV2:
+        shape = single_input(inputs)
+        require_float(shape, "Mixture of experts")
+        if self.top_k > self.num_experts:
+            raise SpecProblem(
+                "invalid_topk",
+                f"top_k ({self.top_k}) cannot exceed num_experts ({self.num_experts})",
+                field="top_k",
+            )
+        d = shape.dims[-1]
+
+        def _mlp(h: int) -> int:
+            if self.mlp_kind == "swiglu":
+                return 3 * d * h + (2 * h + d if self.bias else 0)
+            return 2 * d * h + (h + d if self.bias else 0)
+
+        one = _mlp(self.hidden_dim)
+        router_p = d * self.num_experts
+        shared_p = _mlp(self.shared_hidden_dim or self.hidden_dim) if self.shared_expert else 0
+        total = router_p + self.num_experts * one + shared_p
+        inactive = (self.num_experts - self.top_k) * one
+        return AppliedV2({"out": shape}, total, inactive_parameters=inactive)
+
+
 ROUTE_LAYER_TYPES: tuple[type[BaseLayerV2], ...] = (
     Branch,
     Skip,
@@ -330,4 +407,6 @@ ROUTE_LAYER_TYPES: tuple[type[BaseLayerV2], ...] = (
     Gate,
     Switch,
     WeightedSum,
+    TopKRouterLayer,
+    MoEFFNLayer,
 )
