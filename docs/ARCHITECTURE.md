@@ -375,10 +375,10 @@ Stratal/
 │   ├── translate/      translation: languages, MarianMT and NLLB, batching, chat's job, seq2seq fine-tuning and the from-scratch model, the report (M15)
 │   ├── bundles/        LoRA bundles: export, the allow-list, the bundle's own run.py, the import checks (M14)
 │   ├── purge/          deleting as a job: the plan, its token and the run (M12c)
-│   ├── build/          the model builder: layer and graph specs, shapes, counts, templates (plain Python); compile and from-scratch layers (PyTorch) (M9)
+│   ├── build/          the model builder: v1 and v2 multi-input/multi-output graph specs, 112-entry layer library, reusable blocks, one-click fixes, read-only PyTorch codegen, 10 architecture templates + 12 presets (plain Python); compile and from-scratch layers (PyTorch) (M9, M16)
 │   ├── registry/       model registry store, the retention keep rule and the retention job (M8)
 │   ├── inference/      the inference service: the model holder and its /predict app (M8); the LLM adapter, RAG, citations and image search (M12)
-│   ├── pretrained/     the pretrained-model allow-list and the pull command (M4)
+│   ├── pretrained/     the pretrained-model allow-list, the pull command (M4), and the pure-Python header-only model inspector for pulled models and `/inspect` (M16)
 │   ├── runtime/        job model, state machine, supervisor, child, context, GPU lease, VRAM manager
 │   ├── mon/            event schema, emitter, collector, sampler, watchdog
 │   ├── api/            FastAPI app, routers, schemas, SSE
@@ -399,6 +399,7 @@ Domain code in `data/`, `label/` and `eval/` does not import Celery, Redis or Fa
 | 3 | LLM, RAG, router, tools | Built in M12: the `ollama` service behind the GPU lease, on its own internal network; corpora and FAISS indexes as dataset versions; chat over SSE. M13: the LangGraph router in the API, tools, QLoRA |
 | 4 | Text→image and LoRA | Built in M14: SD 1.5 generation and LoRA in `worker-gpu`, the heaviest VRAM user; adapters stored as deltas on the pulled base (REG-1.3); bundles exported on the CPU queue for Kaggle or Colab and their results imported through eight checks, recorded in `remote_runs` (ADR-0026, ADR-0027) |
 | 5 | Translation, chat UI | Built in M15: MarianMT in `inference` and NLLB as a short GPU job; the `parallel_text` dataset type; translation LoRAs and a seq2seq model from scratch as one stage, `seq2seq`; chat with every model type in manual and *Auto* mode (ADR-0028) |
+| 6 | Free-form model builder, architecture templates, model inspector | Built in M16: `spec_version: 2` multi-input/multi-output DAG beside v1; 112-entry layer library + 9 from-scratch PyTorch units; reusable `model_blocks` snapshotted on train/export (`INV-01`); multi-output weighted-loss training; 10 architecture templates + 12 presets; pure-Python header-only model inspector with read-only `./inspect:/inspect:ro` mount (ADR-0029, ADR-0030) |
 
 ## 13. Not decided yet
 

@@ -2,7 +2,7 @@
 
 A local, end-to-end ML lifecycle platform that runs on consumer hardware. It turns raw data into versioned datasets, trains and fine-tunes models, evaluates them, and serves them through a chat UI and an engineer dashboard.
 
-**Status:** phases 1 to 5 are finished; phase 5 (translation and the full chat, milestone M15) was merged on 2026-12-24. Next is M16, a free-form model builder. Progress is tracked in [docs/MILESTONES.md](docs/MILESTONES.md).
+**Status:** phases 1 to 6 (milestones M0 to M16) are implemented on `m16-model-builder` (M16 pending full gate & merge). Progress is tracked in [docs/MILESTONES.md](docs/MILESTONES.md).
 
 ## Target machine
 
@@ -73,6 +73,16 @@ You need Docker Desktop (WSL2 backend) and git. Python runs only inside containe
 1. Pull the models once: `docker compose run --rm dev python -m stratal.cli models pull --all`.
 2. **Chat → Translate**: *Fast* (MarianMT) translates between English and Hindi, Kannada, Malayalam, Tamil or Telugu. *Better* (NLLB-200) translates between any of 202 languages, as a GPU job of about 20 to 40 seconds. NLLB's licence is CC BY-NC: no commercial use.
 3. **To fine-tune:** put a folder of sentence pairs in `.\sources`, ingest it as *Parallel text*, then choose *Train a model…* on its split. The report compares the result with the model it started from.
+
+### Free-form model builder, architecture templates & model inspector (M16: BUILD-2, REG-1.9, REG-1.10)
+
+- **Build → Architecture templates**: 10 parameterised templates (Decoder, Encoder, Encoder–Decoder, MoE, ViT, CNN, UNet, DiT, GAN, Multimodal) with 12 known-model presets (from DCGAN 6.34 M up to Mixtral 8×7B 46.7 B) that compile through the same v2 graph engine and match `sum(p.numel())` exactly.
+- **Build → Free-form**: multi-input / multi-output DAG canvas with 112 layer entries across 13 groups, reusable blocks (`×N` repeats with own or shared weights), one-click shape/route fixes, weighted multi-loss training, and a read-only PyTorch code view + safe JSON import/export.
+- **Models → Inspect**: drop any `.safetensors`, `.gguf`, or `config.json` folder into **`.\inspect\`** (mounted read-only at `/inspect`) or inspect any pulled allow-list model. Reads headers only (refusing pickle/ZIP files and symlink escapes), shows exact tensor/parameter breakdowns, and maps matching architectures to *Open in the builder*.
+
+### Template sizing & VRAM benchmark (Spike S-19, 2026-12-26)
+
+Measured on the RTX 4050 (6 GB) with the 0.85 VRAM cap ([docs/spikes/S-19-template-sizing.md](docs/spikes/S-19-template-sizing.md)): all 12 known-model presets match compiled `sum(p.numel())` to the exact parameter on PyTorch's `meta` device, and all 10 template defaults plus the multimodal `image_text_moe` design train within **74–1,856 MiB peak VRAM** (cap 5,100 MiB) and **908–1,476 MiB `RssAnon`** (`worker-gpu` cap 2,400 MiB).
 
 ## Benchmarks (NFR-3)
 
