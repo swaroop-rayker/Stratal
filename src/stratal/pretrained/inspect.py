@@ -1412,6 +1412,22 @@ def _build_column_items(
     return [item for _, _, item in raw_items]
 
 
+_NON_COLUMN_SUBS = ("embed", "pooler", "norm", "cls", "head", "time_emb", "logit")
+
+
+def _is_branch_candidate(key: str, items: list[_TensorEntry]) -> bool:
+    """True if ``key`` is a real structural branch (not an embedding/norm/head leaf group)."""
+    if key.isdigit():
+        return False
+    lk = key.lower()
+    if any(x in lk for x in _NON_COLUMN_SUBS) and not any(
+        x in lk
+        for x in ("fusion", "encoder", "decoder", "vision", "text", "audio", "branch", "tower")
+    ):
+        return False
+    return any(len(e.parts) >= 3 for e in items)
+
+
 def _partition_into_columns(entries: list[_TensorEntry]) -> list[tuple[str, list[_TensorEntry]]]:
     """Partition tensors into logical vertical columns without hardcoded pattern matching."""
     by_top: dict[str, list[_TensorEntry]] = {}
@@ -1424,7 +1440,7 @@ def _partition_into_columns(entries: list[_TensorEntry]) -> list[tuple[str, list
     standalone_keys: list[str] = []
     for k, items in by_top.items():
         second_segs = {e.parts[1] for e in items if len(e.parts) >= 2}
-        has_deep = any(len(e.parts) >= 3 for e in items)
+        has_deep = _is_branch_candidate(k, items)
         all_indexed_children = bool(second_segs) and all(s.isdigit() for s in second_segs)
         # A container like `encoder` (children: embed_tokens, layers, norm) is a branch;
         # a single flat `layers` or `blk` stack is NOT a separate column unless paired with
@@ -1460,8 +1476,7 @@ def _partition_into_columns(entries: list[_TensorEntry]) -> list[tuple[str, list
         sub_major = [
             sk
             for sk, sitems in sub_top.items()
-            if not sk.isdigit()
-            and any(len(e.parts) >= 3 for e in sitems)
+            if _is_branch_candidate(sk, sitems)
             and not all(e.parts[1].isdigit() for e in sitems if len(e.parts) >= 2)
         ]
         if len(sub_major) >= 2 and len(major_branches) + len(sub_major) - 1 <= 6:
