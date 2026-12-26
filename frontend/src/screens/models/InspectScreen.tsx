@@ -7,7 +7,7 @@ import { ErrorState } from "../../components/states";
 import { Badge, Button, Icon, Skeleton } from "../../components/ui";
 import { bytes, count } from "../../lib/format";
 import { useCrumbs } from "../../shell/hooks";
-import { TemplateDiagramView } from "../build/TemplateDiagramView";
+import { TemplateDiagramView, TemplateListView } from "../build/TemplateDiagramView";
 
 function formatVal(v: unknown): string {
   if (typeof v === "string") return v;
@@ -21,6 +21,7 @@ export function InspectScreen({ kind }: { kind: "pretrained" | "file" }) {
   const rawId = kind === "pretrained" ? (params.name ?? "") : (params["*"] ?? "");
   const [component, setComponent] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [diagramView, setDiagramView] = useState<"canvas" | "list">("canvas");
 
   const query = useInspectModel(kind, rawId, component);
   const rep = query.data;
@@ -236,8 +237,8 @@ export function InspectScreen({ kind }: { kind: "pretrained" | "file" }) {
                 <div className="callout info" role="status">
                   <Icon name="info" />
                   <span>
-                    No template matches this architecture, so the module tree comes from tensor
-                    names. The counts are exact.
+                    <b>Diagram generated from tensor headers and shapes.</b> Parameter counts are
+                    exact (REG-1.11).
                   </span>
                 </div>
               )}
@@ -304,24 +305,45 @@ export function InspectScreen({ kind }: { kind: "pretrained" | "file" }) {
             </div>
           </section>
 
-          {rep.diagram ? (
+          {rep.diagram && rep.diagram.cols.length > 0 ? (
             <section className="card">
               <header>
-                <h2>Diagram, from the config</h2>
+                <h2>Architecture diagram</h2>
+                <Badge>REG-1.11</Badge>
                 <span className="spacer" />
-                <span className="sub">
-                  read only · {rep.builder_template?.template_name ?? ""}
+                <span className="sub">generated from tensors · exact counts</span>
+                <span className="group-btns" role="group" aria-label="Diagram view">
+                  <Button
+                    size="sm"
+                    aria-pressed={diagramView === "canvas"}
+                    onClick={() => { setDiagramView("canvas"); }}
+                  >
+                    Canvas
+                  </Button>
+                  <Button
+                    size="sm"
+                    aria-pressed={diagramView === "list"}
+                    onClick={() => { setDiagramView("list"); }}
+                  >
+                    List
+                  </Button>
                 </span>
               </header>
               <div className="b scr08" style={{ maxHeight: 540 }}>
-                <TemplateDiagramView
-                  diagram={rep.diagram}
-                  selectedSection={null}
-                  badSections={new Set()}
-                />
+                {diagramView === "canvas" ? (
+                  <TemplateDiagramView
+                    diagram={rep.diagram}
+                    selectedSection={null}
+                    badSections={new Set()}
+                  />
+                ) : (
+                  <TemplateListView diagram={rep.diagram} />
+                )}
               </div>
             </section>
-          ) : (
+          ) : null}
+
+          {rep.module_tree.length > 0 ? (
             <section className="card">
               <header>
                 <h2>Module tree</h2>
@@ -370,7 +392,7 @@ export function InspectScreen({ kind }: { kind: "pretrained" | "file" }) {
                 </div>
               </div>
             </section>
-          )}
+          ) : null}
         </div>
       </div>
     </div>

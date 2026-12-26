@@ -255,10 +255,15 @@ def test_REG_1_9_unmapped_architecture_builds_module_tree_fallback(tmp_path: Pat
         model_dir, source_kind="inspect_file", source_id="florence", display_name="Florence"
     )
     assert rep.builder_template is None
-    assert rep.diagram is None
+    assert rep.diagram is not None
     assert rep.module_tree
     paths = {n.path for n in rep.module_tree}
     assert "vision_tower" in paths and "language_model" in paths
+    from stratal.build.arch_templates import TemplateDiagram
+
+    diag = TemplateDiagram.model_validate(rep.diagram)
+    assert len(diag.cols) >= 2
+    assert diag.totals()[0] == rep.unique_parameters
 
 
 def test_REG_1_9_list_inspect_files_reports_ready_and_refused(tmp_path: Path) -> None:
@@ -288,8 +293,64 @@ def test_E043_inspect_pretrained_uses_models_dir_and_revision(tmp_path: Path) ->
     assert rep.source_id == "opus-mt-hi-en"
 
 
+def test_REG_1_11_AC1_generates_exact_diagram_for_unique_complex_hybrid_model(
+    tmp_path: Path,
+) -> None:
+    """REG-1.11.AC1: arbitrary multi-branch hybrid model with identical repeats AND heterogeneous
+    stages generates a multi-column diagram with exact parameter counts and no template match."""
+    from stratal.build.arch_templates import DiagramGroup, TemplateDiagram
+
+    model_dir = tmp_path / "custom_tri_hybrid"
+    model_dir.mkdir()
+    tensors: dict[str, tuple[str, list[int]]] = {
+        "audio_encoder.stem.weight": ("F16", [64, 1, 7]),
+        "audio_encoder.stem.bias": ("F16", [64]),
+        "vision_branch.stages.0.conv.weight": ("F16", [32, 3, 3, 3]),
+        "vision_branch.stages.0.norm.weight": ("F16", [32]),
+        "vision_branch.stages.1.conv.weight": ("F16", [64, 32, 3, 3]),
+        "vision_branch.stages.1.norm.weight": ("F16", [64]),
+        "fusion_head.proj.weight": ("F16", [128, 128]),
+        "fusion_head.proj.bias": ("F16", [128]),
+        "fusion_head.out.weight": ("F16", [10, 128]),
+    }
+    for i in range(3):
+        tensors[f"audio_encoder.blocks.{i}.attn.q_proj.weight"] = ("F16", [64, 64])
+        tensors[f"audio_encoder.blocks.{i}.attn.k_proj.weight"] = ("F16", [64, 64])
+        tensors[f"audio_encoder.blocks.{i}.attn.v_proj.weight"] = ("F16", [64, 64])
+        tensors[f"audio_encoder.blocks.{i}.ffn.w1.weight"] = ("F16", [256, 64])
+        tensors[f"audio_encoder.blocks.{i}.ffn.w2.weight"] = ("F16", [64, 256])
+        tensors[f"audio_encoder.blocks.{i}.norm.weight"] = ("F16", [64])
+
+    _write_safetensors(model_dir / "model.safetensors", tensors)
+    (model_dir / "config.json").write_text(
+        json.dumps({"architectures": ["NovelTriModalHybridV9"]}), encoding="utf-8"
+    )
+
+    rep = inspect_path(
+        model_dir,
+        source_kind="inspect_file",
+        source_id="custom_tri_hybrid",
+        display_name="custom_tri_hybrid",
+    )
+    assert rep.builder_template is None
+    assert rep.diagram is not None
+
+    diag = TemplateDiagram.model_validate(rep.diagram)
+    assert len(diag.cols) == 3
+    audio_col = next(c for c in diag.cols if c.key == "audio_encoder")
+    audio_groups = [it for it in audio_col.items if isinstance(it, DiagramGroup)]
+    assert any(g.count == 3 for g in audio_groups)
+    vis_col = next(c for c in diag.cols if c.key == "vision_branch")
+    vis_groups = [it for it in vis_col.items if isinstance(it, DiagramGroup)]
+    assert len(vis_groups) == 2
+    assert all(g.count == 1 for g in vis_groups)
+    assert len(diag.links) >= 2
+    assert diag.totals()[0] == rep.unique_parameters
+
+
 def test_REG_1_9_AC2_pulled_models_on_disk_match_headers() -> None:
     """Check every pulled allow-list model mounted under /data/models (if any exist)."""
+    from stratal.build.arch_templates import TemplateDiagram
     from stratal.pretrained.status import states
 
     data_dir = Path("/data")
@@ -302,3 +363,7 @@ def test_REG_1_9_AC2_pulled_models_on_disk_match_headers() -> None:
         assert rep.unique_parameters == rep.headers_total + sum(a.delta for a in rep.adjustments)
         assert rep.tensor_count > 0
         assert rep.header_bytes_read <= MAX_HEADER_BYTES
+        assert rep.diagram is not None
+        diag = TemplateDiagram.model_validate(rep.diagram)
+        assert diag.cols
+        assert diag.totals()[0] == rep.unique_parameters
