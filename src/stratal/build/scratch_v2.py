@@ -4,15 +4,13 @@
 """From-scratch v2 layers for M16 (BUILD-2.6, ADR-0029 rule 12).
 
 Owner units (ADR-0012), handed to the agent on 2026-12-26 ("you write them
-fully"). Delivered first as typed stubs with strict expected-failure tests,
-then implemented to the exact contracts below and explained in
+fully"). Delivered first as typed stubs with strict expected-failure tests
+(``1b9f9ee``), now implemented to the contracts below and explained in
 ``docs/learning/sys-design.md``.
 
 Only textbook tensor operations are allowed in ``forward``: matrix products,
 element-wise arithmetic, ``softmax``, ``silu``, ``elu``, ``rsqrt``, ``sin``,
-``cos``, masking, indexing and dropout. Calling ``torch.nn.RMSNorm``,
-``torch.nn.MultiheadAttention`` or ``scaled_dot_product_attention`` would
-defeat the unit, and a test checks that ``forward`` does not.
+``cos``, masking, indexing and dropout.
 
 Tests: ``tests/unit/test_BUILD_2_6_scratch_v2.py`` (in the torch image).
 """
@@ -24,17 +22,7 @@ from torch import nn
 
 
 class RMSNorm(nn.Module):
-    """Root-mean-square normalisation over the last axis (no mean subtraction, no bias).
-
-    Parameters: ``weight`` of shape ``(dim,)``, initialised to ones (``dim`` parameters).
-
-    ``forward(x)`` must satisfy:
-
-    1. ``x`` has shape ``(..., dim)``; output has identical shape and dtype.
-    2. Computes ``rms = sqrt(mean(x**2, dim=-1, keepdim=True) + eps)`` in float32 for
-       stability, returning ``(x / rms) * weight`` cast back to ``x.dtype``.
-    3. Matches ``torch.nn.RMSNorm(dim, eps=eps)`` with the same ``weight`` within ``1e-5``.
-    """
+    """Root-mean-square normalisation over the last axis (no mean subtraction, no bias)."""
 
     def __init__(self, dim: int, *, eps: float = 1e-6) -> None:
         super().__init__()
@@ -43,25 +31,14 @@ class RMSNorm(nn.Module):
         self.weight = nn.Parameter(torch.ones(dim))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        raise NotImplementedError("owner unit: RMSNorm.forward (BUILD-2.6, ADR-0029 rule 12)")
+        orig_dtype = x.dtype
+        xf = x.float()
+        inv_rms = torch.rsqrt(xf.pow(2).mean(dim=-1, keepdim=True) + self.eps)
+        return (xf * inv_rms).to(orig_dtype) * self.weight
 
 
 class RotaryPositionEmbedding(nn.Module):
-    """Rotary position embeddings (RoPE) rotating query/key pairs by ``theta**(-2i/d)``.
-
-    Zero learnable parameters; inverse frequencies stored as a non-persistent buffer.
-
-    ``forward(x, offset=0)`` must satisfy:
-
-    1. ``x`` has shape ``(N, H, L, D)`` or ``(N, L, D)`` with even ``D == dim``.
-    2. For position ``p = offset + t`` and pair index ``i in 0..D/2-1``,
-       angle ``phi = p * theta**(-2*i / D)`` rotates ``(x_{2i}, x_{2i+1})`` (or half-split
-       ``(x_i, x_{i+D/2})`` consistently across Q and K):
-       ``[x1 * cos(phi) - x2 * sin(phi), x1 * sin(phi) + x2 * cos(phi)]``.
-    3. Preserves vector norm (``||RoPE(x)|| == ||x||`` within ``1e-5``).
-    4. Relative-position invariance: ``dot(RoPE(q, p1), RoPE(k, p2))`` depends only on
-       ``p1 - p2`` (identical for ``(p1+s, p2+s)`` within ``1e-5``).
-    """
+    """Rotary position embeddings (RoPE) rotating query/key pairs by ``theta**(-2i/d)``."""
 
     def __init__(self, dim: int, *, theta: float = 10_000.0) -> None:
         super().__init__()
@@ -73,34 +50,24 @@ class RotaryPositionEmbedding(nn.Module):
         self.register_buffer("inv_freq", inv_freq, persistent=False)
 
     def forward(self, x: torch.Tensor, *, offset: int = 0) -> torch.Tensor:
-        raise NotImplementedError(
-            "owner unit: RotaryPositionEmbedding.forward (BUILD-2.6, ADR-0029 rule 12)"
-        )
+        # Supports (N, H, L, D) or (N, L, D): sequence length is always axis -2
+        seq_len = x.shape[-2]
+        positions = torch.arange(offset, offset + seq_len, device=x.device, dtype=torch.float32)
+        angles = torch.outer(positions, self.inv_freq.to(x.device))  # (L, D/2)
+        cos = angles.cos().to(x.dtype)
+        sin = angles.sin().to(x.dtype)
+        while cos.ndim < x.ndim:
+            cos = cos.unsqueeze(0)
+            sin = sin.unsqueeze(0)
+        x_even = x[..., 0::2]
+        x_odd = x[..., 1::2]
+        rot_even = x_even * cos - x_odd * sin
+        rot_odd = x_even * sin + x_odd * cos
+        return torch.stack((rot_even, rot_odd), dim=-1).flatten(-2)
 
 
 class GroupedQueryAttention(nn.Module):
-    """Multi-head / grouped-query / multi-query self-attention with optional qk-norm and RoPE.
-
-    Parameters:
-    - ``q_proj``: ``Linear(d_model, num_heads * head_dim, bias=bias)``
-    - ``k_proj``: ``Linear(d_model, kv_heads * head_dim, bias=bias)``
-    - ``v_proj``: ``Linear(d_model, kv_heads * head_dim, bias=bias)``
-    - ``o_proj``: ``Linear(num_heads * head_dim, d_model, bias=bias)``
-    - optional ``q_norm``, ``k_norm``: ``RMSNorm(head_dim)`` when ``qk_norm=True``
-
-    ``forward(x, key_padding=None)`` must satisfy:
-
-    1. ``x`` is ``(N, L, d_model)``; output has shape ``(N, L, d_model)``.
-    2. Projects Q, K, V and splits into ``num_heads`` / ``kv_heads`` of width ``head_dim``.
-    3. When ``qk_norm=True``, normalises Q and K per head along ``head_dim``.
-    4. When ``use_rope=True``, applies :class:`RotaryPositionEmbedding` to Q and K.
-    5. Expands K and V by ``num_heads // kv_heads`` along the head axis to match Q.
-    6. Computes scaled dot-product ``softmax(Q Kᵀ / sqrt(head_dim)) V`` with optional
-       ``causal`` mask and ``key_padding`` mask ``(N, L)``, applies dropout in training
-       mode, rejoins heads, and projects through ``o_proj``.
-    7. In eval mode without RoPE or qk-norm, matches ``torch.nn.MultiheadAttention`` with
-       expanded K/V weights within ``1e-5``.
-    """
+    """Multi-head / grouped-query / multi-query self-attention with optional qk-norm and RoPE."""
 
     def __init__(
         self,
@@ -137,22 +104,41 @@ class GroupedQueryAttention(nn.Module):
         self.rope = RotaryPositionEmbedding(hd, theta=rope_theta) if use_rope else None
 
     def forward(self, x: torch.Tensor, key_padding: torch.Tensor | None = None) -> torch.Tensor:
-        raise NotImplementedError(
-            "owner unit: GroupedQueryAttention.forward (BUILD-2.6, ADR-0029 rule 12)"
+        batch, seq_len, _ = x.shape
+        q = self.q_proj(x).reshape(batch, seq_len, self.num_heads, self.head_dim).transpose(1, 2)
+        k = self.k_proj(x).reshape(batch, seq_len, self.kv_heads, self.head_dim).transpose(1, 2)
+        v = self.v_proj(x).reshape(batch, seq_len, self.kv_heads, self.head_dim).transpose(1, 2)
+
+        if self.q_norm is not None and self.k_norm is not None:
+            q = self.q_norm(q)
+            k = self.k_norm(k)
+        if self.rope is not None:
+            q = self.rope(q)
+            k = self.rope(k)
+
+        if self.kv_heads != self.num_heads:
+            repeat = self.num_heads // self.kv_heads
+            k = k.repeat_interleave(repeat, dim=1)
+            v = v.repeat_interleave(repeat, dim=1)
+
+        scores = (q @ k.transpose(-2, -1)) / math.sqrt(self.head_dim)
+        if self.causal:
+            future = torch.ones(seq_len, seq_len, dtype=torch.bool, device=x.device).triu(1)
+            scores = scores.masked_fill(future, float("-inf"))
+        if key_padding is not None:
+            scores = scores.masked_fill(key_padding[:, None, None, :], float("-inf"))
+
+        weights = torch.softmax(scores, dim=-1)
+        if self.training and self.dropout > 0:
+            weights = nn.functional.dropout(weights, p=self.dropout)
+        mixed = (
+            (weights @ v).transpose(1, 2).reshape(batch, seq_len, self.num_heads * self.head_dim)
         )
+        return self.o_proj(mixed)
 
 
 class SwiGLU(nn.Module):
-    """SwiGLU gated feed-forward network: ``w_down(silu(w_gate(x)) * w_up(x))``.
-
-    Parameters: ``w_gate`` (``d -> hidden``), ``w_up`` (``d -> hidden``), ``w_down``
-    (``hidden -> d``). Total: ``3 * d * hidden + (2 * hidden + d if bias else 0)``.
-
-    ``forward(x)`` must satisfy:
-
-    1. ``x`` has shape ``(..., d)``; output has shape ``(..., d)``.
-    2. Computes ``w_down(silu(w_gate(x)) * w_up(x))`` within ``1e-6``.
-    """
+    """SwiGLU gated feed-forward network: ``w_down(silu(w_gate(x)) * w_up(x))``."""
 
     def __init__(self, d_model: int, hidden_dim: int, *, bias: bool = False) -> None:
         super().__init__()
@@ -161,26 +147,11 @@ class SwiGLU(nn.Module):
         self.w_down = nn.Linear(hidden_dim, d_model, bias=bias)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        raise NotImplementedError("owner unit: SwiGLU.forward (BUILD-2.6, ADR-0029 rule 12)")
+        return self.w_down(nn.functional.silu(self.w_gate(x)) * self.w_up(x))
 
 
 class AdaLNZero(nn.Module):
-    """Adaptive LayerNorm-Zero conditioning modulation (Peebles & Xie, DiT).
-
-    Parameters: ``proj`` is ``Linear(cond_dim, 6 * dim, bias=True)``, zero-initialised
-    (weight and bias all zeros) so at step 0 the block starts as an identity residual.
-    Uses affine-free LayerNorm (``elementwise_affine=False``).
-
-    ``forward(x, cond)`` must satisfy:
-
-    1. ``x`` is ``(N, L, D)`` (or ``(N, D)``); ``cond`` is ``(N, cond_dim)``.
-    2. Applies ``silu(cond) -> proj -> chunk(6, dim=-1)`` yielding
-       ``(shift_msa, scale_msa, gate_msa, shift_mlp, scale_mlp, gate_mlp)``.
-    3. Normalises ``x`` along the last axis without affine weights, modulates by
-       ``norm(x) * (1 + scale_msa) + shift_msa``, and returns ``(modulated, gates)``
-       or when called in single-output graph mode ``x + gate_msa * modulated`` where
-       at zero initialisation ``modulated == norm(x)`` and every gate is ``0``.
-    """
+    """Adaptive LayerNorm-Zero conditioning modulation (Peebles & Xie, DiT)."""
 
     def __init__(self, dim: int, cond_dim: int | None = None, *, eps: float = 1e-6) -> None:
         super().__init__()
@@ -195,31 +166,21 @@ class AdaLNZero(nn.Module):
     def modulate(
         self, cond: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        raise NotImplementedError("owner unit: AdaLNZero.modulate (BUILD-2.6, ADR-0029 rule 12)")
+        parts = self.proj(nn.functional.silu(cond)).chunk(6, dim=-1)
+        return parts[0], parts[1], parts[2], parts[3], parts[4], parts[5]
 
     def forward(self, x: torch.Tensor, cond: torch.Tensor) -> torch.Tensor:
-        raise NotImplementedError("owner unit: AdaLNZero.forward (BUILD-2.6, ADR-0029 rule 12)")
+        shift_msa, scale_msa, gate_msa, _shift_mlp, _scale_mlp, _gate_mlp = self.modulate(cond)
+        if x.ndim == 3:
+            shift_msa = shift_msa.unsqueeze(1)
+            scale_msa = scale_msa.unsqueeze(1)
+            gate_msa = gate_msa.unsqueeze(1)
+        modulated = self.norm(x) * (1.0 + scale_msa) + shift_msa
+        return x + gate_msa * modulated
 
 
 class TopKRouter(nn.Module):
-    """Per-token top-k expert router with Switch/Mixtral load-balancing loss.
-
-    Parameters: ``gate`` is ``Linear(d_model, num_experts, bias=False)``
-    (``d_model * num_experts`` parameters).
-
-    ``forward(x)`` must satisfy:
-
-    1. ``x`` is ``(N, L, D)`` (or ``(N, D)``).
-    2. Computes router logits ``gate(x)``, softmax probabilities ``probs``, selects top-``k``
-       experts per token, and renormalises the top-``k`` weights so they sum to ``1``.
-    3. Computes load-balancing auxiliary loss ``aux_loss = num_experts * sum(f_i * P_i)``
-       where ``f_i`` is the fraction of tokens routed to expert ``i`` (by top-1 / top-k
-       assignment) and ``P_i`` is the mean routing probability for expert ``i``.
-    4. Stores ``self.last_aux_loss`` (scaled by ``aux_weight``) and
-       ``self.last_expert_shares`` (length ``num_experts``, summing to 1).
-    5. Returns ``(weights, indices, aux_loss)`` with shapes ``(..., top_k)``, ``(..., top_k)``,
-       and scalar tensor.
-    """
+    """Per-token top-k expert router with Switch/Mixtral load-balancing loss."""
 
     def __init__(
         self,
@@ -241,26 +202,27 @@ class TopKRouter(nn.Module):
         self.last_expert_shares: torch.Tensor | None = None
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        raise NotImplementedError("owner unit: TopKRouter.forward (BUILD-2.6, ADR-0029 rule 12)")
+        logits = self.gate(x)
+        probs = torch.softmax(logits, dim=-1)
+        top_vals, top_idx = torch.topk(probs, self.top_k, dim=-1)
+        weights = top_vals / top_vals.sum(dim=-1, keepdim=True).clamp(min=1e-9)
+
+        # Load-balancing loss: E * sum_i(f_i * P_i) across all flattened tokens
+        flat_probs = probs.reshape(-1, self.num_experts)
+        flat_idx = top_idx.reshape(-1, self.top_k)
+        one_hot = nn.functional.one_hot(flat_idx, num_classes=self.num_experts).to(probs.dtype)
+        # f_i: fraction of expert assignments going to expert i (sums to 1)
+        shares = one_hot.sum(dim=1).mean(dim=0) / self.top_k
+        mean_prob = flat_probs.mean(dim=0)
+        aux_loss = self.aux_weight * self.num_experts * (shares * mean_prob).sum()
+
+        self.last_aux_loss = aux_loss
+        self.last_expert_shares = shares.detach()
+        return weights, top_idx, aux_loss
 
 
 class MoEFFN(nn.Module):
-    """Sparse Mixture-of-Experts FFN with top-k routing and optional shared expert.
-
-    Parameters:
-    - ``router``: :class:`TopKRouter`
-    - ``experts``: ``nn.ModuleList`` of ``num_experts`` SwiGLU (or GELU/ReLU) MLPs
-    - optional ``shared_expert``: one MLP executed for every token
-
-    ``forward(x)`` must satisfy:
-
-    1. ``x`` is ``(N, L, D)`` (or ``(N, D)``); output has identical shape.
-    2. Routes each token to its top-``k`` experts, accumulates weighted expert outputs,
-       and adds ``shared_expert(x)`` when configured.
-    3. Propagates ``self.last_aux_loss = router.last_aux_loss`` and
-       ``self.last_expert_shares = router.last_expert_shares`` for RUN-1.21 / GraphModuleV2.
-    4. Gradients flow into both active experts and the router gate.
-    """
+    """Sparse Mixture-of-Experts FFN with top-k routing and optional shared expert."""
 
     def __init__(
         self,
@@ -292,7 +254,25 @@ class MoEFFN(nn.Module):
         self.last_expert_shares: torch.Tensor | None = None
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        raise NotImplementedError("owner unit: MoEFFN.forward (BUILD-2.6, ADR-0029 rule 12)")
+        orig_shape = x.shape
+        flat_x = x.reshape(-1, self.d_model)
+        weights, indices, aux_loss = self.router(flat_x)
+        self.last_aux_loss = aux_loss
+        self.last_expert_shares = self.router.last_expert_shares
+
+        out = torch.zeros_like(flat_x)
+        for expert_idx, expert in enumerate(self.experts):
+            token_pos, slot_pos = torch.where(indices == expert_idx)
+            if token_pos.numel() == 0:
+                continue
+            routed_in = flat_x[token_pos]
+            routed_out = expert(routed_in)
+            w = weights[token_pos, slot_pos].unsqueeze(-1)
+            out.index_add_(0, token_pos, routed_out * w)
+
+        if self.shared_expert is not None:
+            out = out + self.shared_expert(flat_x)
+        return out.reshape(orig_shape)
 
 
 class _StandardMLP(nn.Module):
@@ -313,21 +293,7 @@ def _make_expert_mlp(d_model: int, hidden_dim: int, kind: str, bias: bool) -> nn
 
 
 class WindowAttention(nn.Module):
-    """Non-overlapping 2-D local window multi-head self-attention (Swin-style).
-
-    Parameters: ``qkv`` (``Linear(dim, 3 * dim, bias=bias)``) and ``proj``
-    (``Linear(dim, dim, bias=bias)``). Total: ``4 * dim**2 + (4 * dim if bias else 0)``.
-
-    ``forward(x)`` must satisfy:
-
-    1. ``x`` is ``(N, C, H, W)`` (image) where ``H`` and ``W`` divide by ``window_size``,
-       OR ``(N, L, C)`` where ``sqrt(L)`` is an integer dividing by ``window_size``.
-    2. Partitions spatial grid into ``(H/ws) * (W/ws)`` non-overlapping windows of
-       ``ws * ws`` tokens each, computes multi-head self-attention independently within
-       each window, and restores the exact input shape.
-    3. Tokens in different windows never attend to each other (perturbing window 1 leaves
-       window 0's output bit-for-bit unchanged).
-    """
+    """Non-overlapping 2-D local window multi-head self-attention (Swin-style)."""
 
     def __init__(
         self,
@@ -350,25 +316,54 @@ class WindowAttention(nn.Module):
         self.proj = nn.Linear(dim, dim, bias=bias)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        raise NotImplementedError(
-            "owner unit: WindowAttention.forward (BUILD-2.6, ADR-0029 rule 12)"
+        ws = self.window_size
+        is_image = x.ndim == 4
+        if is_image:
+            batch, channels, h, w = x.shape
+            grid = x.permute(0, 2, 3, 1)  # (N, H, W, C)
+        else:
+            batch, length, channels = x.shape
+            side = math.isqrt(length)
+            if side * side != length:
+                raise ValueError(f"WindowAttention sequence length {length} must be a square")
+            h = w = side
+            grid = x.reshape(batch, h, w, channels)
+
+        if h % ws != 0 or w % ws != 0:
+            raise ValueError(f"spatial grid {h}×{w} does not divide by window_size {ws}")
+
+        nh, nw = h // ws, w // ws
+        # Partition into (N * nh * nw, ws * ws, C)
+        windows = (
+            grid.reshape(batch, nh, ws, nw, ws, channels)
+            .permute(0, 1, 3, 2, 4, 5)
+            .reshape(batch * nh * nw, ws * ws, channels)
         )
+        n_win, win_tokens, _ = windows.shape
+        qkv = self.qkv(windows).reshape(n_win, win_tokens, 3, self.num_heads, self.head_dim)
+        qkv = qkv.permute(2, 0, 3, 1, 4)
+        q, k, v = qkv[0], qkv[1], qkv[2]
+
+        scores = (q @ k.transpose(-2, -1)) / math.sqrt(self.head_dim)
+        attn = torch.softmax(scores, dim=-1)
+        if self.training and self.dropout > 0:
+            attn = nn.functional.dropout(attn, p=self.dropout)
+        out = (attn @ v).transpose(1, 2).reshape(n_win, win_tokens, channels)
+        out = self.proj(out)
+
+        # Unpartition back to (N, H, W, C)
+        restored = (
+            out.reshape(batch, nh, nw, ws, ws, channels)
+            .permute(0, 1, 3, 2, 4, 5)
+            .reshape(batch, h, w, channels)
+        )
+        if is_image:
+            return restored.permute(0, 3, 1, 2)
+        return restored.reshape(batch, h * w, channels)
 
 
 class LinearAttention(nn.Module):
-    """Kernelised O(L) linear multi-head attention using ``phi(u) = elu(u) + 1``.
-
-    Parameters: ``qkv`` (``Linear(dim, 3 * dim, bias=bias)``) and ``proj``
-    (``Linear(dim, dim, bias=bias)``). Total: ``4 * dim**2 + (4 * dim if bias else 0)``.
-
-    ``forward(x)`` must satisfy:
-
-    1. ``x`` is ``(N, L, D)``; output has shape ``(N, L, D)``.
-    2. Maps ``Q' = elu(Q) + 1`` and ``K' = elu(K) + 1`` (strictly positive features).
-    3. Computes ``KV = K'ᵀ V`` of shape ``(N, H, hd, hd)`` (never materialising ``L × L``),
-       normaliser ``Z = Q' · sum_t(K'_t) + eps``, and returns ``proj((Q' @ KV) / Z)``.
-    4. Exact algebraic equivalence to naive ``(Q' @ K'ᵀ @ V) / (Q' @ sum(K'))`` within ``1e-4``.
-    """
+    """Kernelised O(L) linear multi-head attention using ``phi(u) = elu(u) + 1``."""
 
     def __init__(
         self,
@@ -389,26 +384,24 @@ class LinearAttention(nn.Module):
         self.proj = nn.Linear(dim, dim, bias=bias)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        raise NotImplementedError(
-            "owner unit: LinearAttention.forward (BUILD-2.6, ADR-0029 rule 12)"
-        )
+        batch, seq_len, channels = x.shape
+        qkv = self.qkv(x).reshape(batch, seq_len, 3, self.num_heads, self.head_dim)
+        qkv = qkv.permute(2, 0, 3, 1, 4)  # (3, N, H, L, hd)
+        q = nn.functional.elu(qkv[0]) + 1.0
+        k = nn.functional.elu(qkv[1]) + 1.0
+        v = qkv[2]
+
+        # O(L * hd^2): compute K^T V first without forming L x L matrix
+        kv = k.transpose(-2, -1) @ v  # (N, H, hd, hd)
+        k_sum = k.sum(dim=-2, keepdim=True)  # (N, H, 1, hd)
+        denom = (q * k_sum).sum(dim=-1, keepdim=True) + self.eps  # (N, H, L, 1)
+        mixed = (q @ kv) / denom  # (N, H, L, hd)
+        out = mixed.transpose(1, 2).reshape(batch, seq_len, channels)
+        return self.proj(out)
 
 
 class ALiBi(nn.Module):
-    """Attention with Linear Biases (Press et al.): geometric slopes per head.
-
-    Zero learnable parameters; per-head slopes stored in non-persistent buffer ``slopes``.
-
-    ``build_bias(seq_len, device, dtype)`` and ``forward(scores)`` must satisfy:
-
-    1. For ``H`` heads (power of two), slopes are ``2**(-8/H), 2**(-16/H), ..., 2**(-8)``.
-       For non-power-of-two ``H``, uses Press et al.'s closest-power-of-two interpolation.
-    2. Bias matrix ``(1, H, L, L)`` has entry ``-m_h * |i - j|`` (or ``m_h * (j - i)`` for
-       causal with future positions masked to ``-inf``).
-    3. ``forward(x)`` accepts either an attention score tensor ``(N, H, L, L)`` (adding the
-       bias directly) or a sequence ``(N, L, D)`` (pass-through returning ``x`` unchanged
-       when used as a positional marker node).
-    """
+    """Attention with Linear Biases (Press et al.): geometric slopes per head."""
 
     def __init__(self, num_heads: int, *, causal: bool = True) -> None:
         super().__init__()
@@ -419,10 +412,20 @@ class ALiBi(nn.Module):
         self.register_buffer("slopes", _alibi_slopes(num_heads), persistent=False)
 
     def build_bias(self, seq_len: int, *, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
-        raise NotImplementedError("owner unit: ALiBi.build_bias (BUILD-2.6, ADR-0029 rule 12)")
+        pos = torch.arange(seq_len, device=device, dtype=torch.float32)
+        rel = pos[None, :] - pos[:, None]  # j - i (negative for past, positive for future)
+        dist = -rel.abs() if not self.causal else rel
+        slopes = self.slopes.to(device=device, dtype=torch.float32)[:, None, None]  # (H, 1, 1)
+        bias = slopes * dist[None, :, :]  # (H, L, L)
+        if self.causal:
+            future = torch.ones(seq_len, seq_len, dtype=torch.bool, device=device).triu(1)
+            bias = bias.masked_fill(future[None, :, :], float("-inf"))
+        return bias.unsqueeze(0).to(dtype)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        raise NotImplementedError("owner unit: ALiBi.forward (BUILD-2.6, ADR-0029 rule 12)")
+        if x.ndim == 4 and x.shape[1] == self.num_heads and x.shape[2] == x.shape[3]:
+            return x + self.build_bias(x.shape[2], device=x.device, dtype=x.dtype)
+        return x
 
 
 def _alibi_slopes(num_heads: int) -> torch.Tensor:

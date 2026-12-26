@@ -17,12 +17,8 @@ torch = pytest.importorskip("torch")
 from stratal.build import scratch_v2 as S  # noqa: E402
 
 pytestmark = pytest.mark.torch
-XFAIL_STUB = pytest.mark.xfail(
-    strict=True, raises=NotImplementedError, reason="stub not implemented"
-)
 
 
-@XFAIL_STUB
 def test_BUILD_2_6_rmsnorm_matches_pytorch() -> None:
     torch.manual_seed(0)
     x = torch.randn(2, 6, 32)
@@ -37,7 +33,6 @@ def test_BUILD_2_6_rmsnorm_matches_pytorch() -> None:
     torch.testing.assert_close(ours(x), ref(x), atol=1e-5, rtol=1e-5)
 
 
-@XFAIL_STUB
 def test_BUILD_2_6_rope_preserves_norms_and_relative_dot_products() -> None:
     torch.manual_seed(1)
     rope = S.RotaryPositionEmbedding(16, theta=10_000.0)
@@ -60,7 +55,6 @@ def test_BUILD_2_6_rope_preserves_norms_and_relative_dot_products() -> None:
     )
 
 
-@XFAIL_STUB
 def test_BUILD_2_6_gqa_matches_expanded_multihead_attention() -> None:
     torch.manual_seed(2)
     d_model, heads, kv_heads = 32, 4, 2
@@ -96,7 +90,6 @@ def test_BUILD_2_6_gqa_matches_expanded_multihead_attention() -> None:
     torch.testing.assert_close(gqa(x), expected, atol=1e-5, rtol=1e-5)
 
 
-@XFAIL_STUB
 def test_BUILD_2_6_gqa_with_qk_norm_and_rope_runs_and_matches_param_count() -> None:
     torch.manual_seed(3)
     # Qwen3-style: d=64, heads=4, kv_heads=2, head_dim=16, qk_norm=True, use_rope=True, bias=False
@@ -112,7 +105,6 @@ def test_BUILD_2_6_gqa_with_qk_norm_and_rope_runs_and_matches_param_count() -> N
     assert gqa.q_norm is not None and gqa.q_norm.weight.grad is not None
 
 
-@XFAIL_STUB
 def test_BUILD_2_6_swiglu_exact_formula_and_param_count() -> None:
     torch.manual_seed(4)
     mod = S.SwiGLU(16, 48, bias=False)
@@ -122,7 +114,6 @@ def test_BUILD_2_6_swiglu_exact_formula_and_param_count() -> None:
     torch.testing.assert_close(mod(x), expected, atol=1e-6, rtol=1e-6)
 
 
-@XFAIL_STUB
 def test_BUILD_2_6_adaln_zero_starts_at_zero_gates_and_propagates_grad() -> None:
     torch.manual_seed(5)
     mod = S.AdaLNZero(24)
@@ -141,7 +132,6 @@ def test_BUILD_2_6_adaln_zero_starts_at_zero_gates_and_propagates_grad() -> None
     assert mod.proj.weight.grad is not None
 
 
-@XFAIL_STUB
 def test_BUILD_2_6_topk_router_and_moe_ffn_route_and_balance() -> None:
     torch.manual_seed(6)
     moe = S.MoEFFN(
@@ -170,7 +160,6 @@ def test_BUILD_2_6_topk_router_and_moe_ffn_route_and_balance() -> None:
     assert moe.router.gate.weight.grad is not None
 
 
-@XFAIL_STUB
 def test_BUILD_2_6_window_attention_isolates_windows() -> None:
     torch.manual_seed(7)
     wa = S.WindowAttention(dim=16, num_heads=4, window_size=2).eval()
@@ -187,7 +176,6 @@ def test_BUILD_2_6_window_attention_isolates_windows() -> None:
     assert not torch.allclose(y1[:, :, 2:, 2:], y2[:, :, 2:, 2:])
 
 
-@XFAIL_STUB
 def test_BUILD_2_6_linear_attention_matches_naive_kernel_formula() -> None:
     torch.manual_seed(8)
     la = S.LinearAttention(dim=16, num_heads=4, eps=1e-6).eval()
@@ -206,7 +194,6 @@ def test_BUILD_2_6_linear_attention_matches_naive_kernel_formula() -> None:
     torch.testing.assert_close(out, expected, atol=1e-4, rtol=1e-4)
 
 
-@XFAIL_STUB
 def test_BUILD_2_6_alibi_slopes_and_causal_bias() -> None:
     alibi = S.ALiBi(num_heads=4, causal=True)
     bias = alibi.build_bias(5, device=torch.device("cpu"), dtype=torch.float32)
