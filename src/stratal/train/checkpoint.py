@@ -83,10 +83,16 @@ def save(
 ) -> Path:
     """Write a checkpoint, then remove older ones. Returns the JSON file's path."""
     folder.mkdir(parents=True, exist_ok=True)
-    tensors: dict[str, torch.Tensor] = {
-        f"model.{name}": value.detach().cpu().contiguous()
-        for name, value in model.state_dict().items()
-    }
+    seen_ptrs: set[int] = set()
+    tensors: dict[str, torch.Tensor] = {}
+    for name, value in model.state_dict().items():
+        t = value.detach().cpu().contiguous()
+        ptr = int(t.data_ptr())
+        if ptr in seen_ptrs:
+            t = t.clone()
+        else:
+            seen_ptrs.add(ptr)
+        tensors[f"model.{name}"] = t
     state = optimizer.state_dict()
     scalars: dict[str, Any] = {}
     for index, values in state["state"].items():

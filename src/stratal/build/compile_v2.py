@@ -294,6 +294,7 @@ class _RepeatedBlock(nn.Module):
         self.share_across_repeats = share_across_repeats
         self.in_names = in_names
         self.out_names = out_names
+        self.last_aux_loss: torch.Tensor | None = None
         if share_across_repeats:
             self.shared = GraphModuleV2(sub_spec, input_shapes)
             self.copies = nn.ModuleList()
@@ -311,14 +312,19 @@ class _RepeatedBlock(nn.Module):
             elif idx == 0 and "in" in inputs:
                 current[name] = inputs["in"][0]
         last_out: dict[str, torch.Tensor] = {}
+        aux_losses: list[torch.Tensor] = []
         for i in range(self.repeat):
             mod = self.shared if self.shared is not None else self.copies[i]
             assert mod is not None
             last_out = mod(current)
+            aux = getattr(mod, "last_aux_loss", None)
+            if isinstance(aux, torch.Tensor):
+                aux_losses.append(aux)
             # Feed outputs back into matching inputs for the next repeat
             for in_name, out_name in zip(self.in_names, self.out_names, strict=False):
                 if out_name in last_out:
                     current[in_name] = last_out[out_name]
+        self.last_aux_loss = sum(aux_losses) if aux_losses else None
         if len(last_out) == 1 and "out" not in last_out:
             last_out["out"] = next(iter(last_out.values()))
         return last_out
@@ -454,12 +460,17 @@ def _build_block_node(
     resolved_nodes: list[NodeV2] = []
     for n in block_def.nodes:
         if n.layer is not None:
-            raw = _substitute_params(n.layer.model_dump(), bindings)
-            resolved_nodes.append(n.model_copy(update={"layer": parse_layer_v2(raw)}))
+            raw_layer = dict(n.layer) if isinstance(n.layer, dict) else n.layer.model_dump()
+            raw = _substitute_params(raw_layer, bindings)
+            resolved_nodes.append(NodeV2(id=n.id, layer=parse_layer_v2(raw), advanced=n.advanced))
         elif n.block is not None:
             raw_args = _substitute_params(n.block.args, bindings)
             resolved_nodes.append(
-                n.model_copy(update={"block": n.block.model_copy(update={"args": raw_args})})
+                NodeV2(
+                    id=n.id,
+                    block=n.block.model_copy(update={"args": raw_args}),
+                    advanced=n.advanced,
+                )
             )
 
     block_out_names = set(block_def.outputs)

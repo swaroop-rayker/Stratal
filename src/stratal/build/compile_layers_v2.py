@@ -461,9 +461,7 @@ class _DiTBlock(_MultiInputBase):
         h = self.norm1(x) * (1 + sc1.unsqueeze(1)) + s1.unsqueeze(1)
         b, seq_len, d = h.shape
         qkv = (
-            self.qkv(h)
-            .reshape(b, seq_len, 3, self.num_heads, self.head_dim)
-            .permute(2, 0, 3, 1, 4)
+            self.qkv(h).reshape(b, seq_len, 3, self.num_heads, self.head_dim).permute(2, 0, 3, 1, 4)
         )
         q, k, v = qkv[0], qkv[1], qkv[2]
         attn = torch.softmax((q @ k.transpose(-2, -1)) / math.sqrt(self.head_dim), dim=-1)

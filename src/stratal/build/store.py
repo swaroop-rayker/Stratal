@@ -68,7 +68,7 @@ def _canonical_and_hash(spec: AnyGraphSpec) -> tuple[dict[str, Any], str]:
 def create_template(
     session: Session, *, name: str, description: str, spec: AnyGraphSpec, dataset_type: str
 ) -> ModelTemplate:
-    _check_type(dataset_type)
+    _check_type(dataset_type, allow_v2=isinstance(spec, GraphSpecV2))
     _check_name(session, name, None)
     dumped, digest = _canonical_and_hash(spec)
     template = ModelTemplate(
@@ -138,12 +138,12 @@ def _new_id() -> str:
     return f"mt_{secrets.token_hex(6)}"
 
 
-def _check_type(dataset_type: str) -> None:
+def _check_type(dataset_type: str, *, allow_v2: bool = False) -> None:
     info = TYPE_INFO.get(dataset_type)
-    if info is None or not info.families:
+    if info is None or (not info.families and not (allow_v2 and dataset_type == "image_caption")):
         raise ValidationFailed(
             f"{dataset_type!r} is not a dataset type models are built for.",
-            suggested_action="Use labelled_images, tabular or labelled_text.",
+            suggested_action="Use labelled_images, tabular, labelled_text or image_caption.",
         )
 
 

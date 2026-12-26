@@ -42,11 +42,18 @@ from sqlalchemy.orm import Session
 from torch import nn
 from torch.utils.data import DataLoader
 
-from stratal.build.io import TRAIN_VRAM_FRACTION, image_shape
+from stratal.build.io import (
+    IMAGE_CAPTION_DEFAULT_MAX_LEN,
+    IMAGE_CAPTION_DEFAULT_SIZE,
+    IMAGE_CAPTION_DEFAULT_VOCAB,
+    TRAIN_VRAM_FRACTION,
+    image_shape,
+)
 from stratal.build.shapes import Shape
+from stratal.build.spec_v2 import GraphSpecV2
 from stratal.core.errors import CudaUnavailable, GpuOom, StratalError
 from stratal.data import registry
-from stratal.data.dataset_types import validate_labelled_images
+from stratal.data.dataset_types import validate_image_caption, validate_labelled_images
 from stratal.data.records import LABELLED_TEXT, TABULAR, schema_to_json
 from stratal.db.models import Dataset
 from stratal.eval import task_metrics
@@ -193,6 +200,11 @@ class _Run:
         self.frozen: list[nn.Module] = []
         self.parent_id: str | None = None
         """The version this run's version names as parent: ``init_from``, else the base."""
+        self.v2_spec: GraphSpecV2 | None = (
+            config.model.graph if isinstance(config.model.graph, GraphSpecV2) else None
+        )
+        self.v2_inputs: dict[str, Shape] | None = None
+        self.caption_vocab: Any = None
         if run.spec.get("kind") == "hpo_trial":
             from stratal.hpo.trial import TrialLink
 
@@ -221,8 +233,13 @@ class _Run:
             self._prepare_table(manifest)
         elif self.dtype == LABELLED_TEXT:
             self._prepare_text(manifest)
+        elif self.dtype == "image_caption":
+            self._prepare_image_caption(rows)
         else:
             self._prepare_images(rows)
+        if self.v2_spec is not None and self.v2_inputs is None:
+            only = next(iter(self.v2_spec.inputs))
+            self.v2_inputs = {only: self.input}
         if len(self.train) == 0 or len(self.val) == 0:
             raise StratalError(
                 f"{version_id} has {len(self.train)} train and {len(self.val)} val rows; "
@@ -257,6 +274,104 @@ class _Run:
         same_split = fine.parent.version.dataset_version_id == version.version_id
         if same_split and not self.config.reset_head and "val_loss" in metrics:
             self.parent_val_loss = float(metrics["val_loss"])
+
+    def _prepare_image_caption(self, rows: list[dict[str, Any]]) -> None:
+        """Prepare an ``image_caption`` split for multi-input v2 training (BUILD-2.5.AC1)."""
+        from stratal.storage.manifest import STATUS_ACCEPTED
+        from stratal.train.multi_loss import (
+            CaptionVocab,
+            ClipCaptionTokenizer,
+            ImageCaptionDataset,
+        )
+
+        version_id = self.run.input_version_id
+        blobs = BlobStore(self.run.data_dir)
+        report = validate_image_caption(rows, blobs.exists)
+        if not report.is_valid:
+            raise StratalError(
+                f"{len(report.problems):,} rows of {version_id} fail the image-caption "
+                f"schema: {report.by_reason()}.",
+                suggested_action="Run the pipeline again from ingest; files may be missing.",
+            )
+        spec = self.v2_spec
+        if spec is None:
+            raise StratalError("Image-caption training requires a v2 graph spec.")
+
+        image_key = next(
+            (k for k, v in spec.inputs.items() if v.kind == "image" or v.source == "image"),
+            "image",
+        )
+        caption_key = next(
+            (k for k, v in spec.inputs.items() if v.kind == "tokens" or v.source == "caption"),
+            "caption",
+        )
+        img_inp = spec.inputs.get(image_key)
+        cap_inp = spec.inputs.get(caption_key)
+        if img_inp is not None and img_inp.dims is not None and len(img_inp.dims) == 3:
+            h, w = int(img_inp.dims[1]), int(img_inp.dims[2])
+        else:
+            h = w = IMAGE_CAPTION_DEFAULT_SIZE
+        max_len = (
+            int(cap_inp.dims[0])
+            if cap_inp is not None and cap_inp.dims is not None and len(cap_inp.dims) >= 1
+            else IMAGE_CAPTION_DEFAULT_MAX_LEN
+        )
+        vocab_limit = (
+            int(cap_inp.vocab)
+            if cap_inp is not None and cap_inp.vocab is not None
+            else IMAGE_CAPTION_DEFAULT_VOCAB
+        )
+
+        accepted = sorted(
+            (r for r in rows if r.get("status") == STATUS_ACCEPTED and r.get("split")),
+            key=lambda r: str(r["row_key"]),
+        )
+        by_split: dict[str, list[tuple[Path, str]]] = {"train": [], "val": [], "test": []}
+        for row in accepted:
+            sha = str(row.get("derived_sha256") or row["sha256"])
+            by_split.setdefault(str(row["split"]), []).append(
+                (blobs.path_for(sha), str(row["caption"]))
+            )
+
+        tok: CaptionVocab | ClipCaptionTokenizer | None = None
+        if cap_inp is None or cap_inp.vocab is None or cap_inp.vocab >= 49_408:
+            tok = ClipCaptionTokenizer.try_load(self.run.data_dir, vocab_limit=vocab_limit)
+        if tok is None:
+            tok = CaptionVocab.fit((cap for _, cap in by_split["train"]), max_vocab=vocab_limit)
+        self.caption_vocab = tok
+        self.classes = []
+        self.task = "multi_output"
+        self.noun = "pairs"
+        self.train = ImageCaptionDataset(
+            by_split["train"],
+            image_size=(h, w),
+            max_len=max_len,
+            vocab=tok,
+            image_key=image_key,
+            caption_key=caption_key,
+        )
+        self.val = ImageCaptionDataset(
+            by_split["val"],
+            image_size=(h, w),
+            max_len=max_len,
+            vocab=tok,
+            image_key=image_key,
+            caption_key=caption_key,
+        )
+        self.test = ImageCaptionDataset(
+            by_split["test"],
+            image_size=(h, w),
+            max_len=max_len,
+            vocab=tok,
+            image_key=image_key,
+            caption_key=caption_key,
+        )
+        self.shape = (3, h, w)
+        self.input = Shape("image", self.shape)
+        self.v2_inputs = {
+            image_key: Shape("image", (3, h, w)),
+            caption_key: Shape("tokens", (max_len,), vocab=tok.size),
+        }
 
     def _prepare_images(self, rows: list[dict[str, Any]]) -> None:
         version_id = self.run.input_version_id
@@ -437,7 +552,7 @@ class _Run:
         started = time.monotonic()
         config = self.config
         self.choice: device.DeviceChoice | None = None
-        if config.device == "auto":
+        if config.device == "auto" and self.v2_spec is None:
             self._choose_device()
         random.seed(config.seed)
         torch.manual_seed(config.seed)
@@ -445,7 +560,8 @@ class _Run:
             os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
             torch.use_deterministic_algorithms(True)
             torch.backends.cudnn.benchmark = False
-        model = with_table_input(build_model(config.model, self.input, self.outputs), self.prep)
+        model_input: Any = self.v2_inputs if self.v2_inputs is not None else self.input
+        model = with_table_input(build_model(config.model, model_input, self.outputs), self.prep)
         self.parameters = parameter_count(model)
         if self.parent is not None:
             self._start_from_parent(model)
@@ -502,6 +618,8 @@ class _Run:
     def _train(
         self, model: nn.Module, optimizer: torch.optim.Optimizer, started: float
     ) -> StageResult:
+        if self.v2_spec is not None:
+            return self._train_v2(model, optimizer, started)
         config, ctx = self.config, self.ctx
         cuda = self.device == "cuda"
         scheduler = _schedule(optimizer, config, self.total_steps)
@@ -681,6 +799,242 @@ class _Run:
             metrics={"model_version_id": version_id},
         )
         return StageResult(metrics=metrics)
+
+    def _v2_batch_on_device(
+        self, batch: Any, *, non_blocking: bool = False
+    ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor], int]:
+        assert self.v2_spec is not None
+        raw_x, raw_y = batch
+        if isinstance(raw_x, dict):
+            x_dict = {k: v.to(self.device, non_blocking=non_blocking) for k, v in raw_x.items()}
+            bsz = int(next(iter(x_dict.values())).shape[0])
+        else:
+            only = next(iter(self.v2_spec.inputs))
+            t = self._on_device(raw_x, non_blocking=non_blocking)
+            x_dict = {only: t}
+            bsz = int(t.shape[0])
+        if isinstance(raw_y, dict):
+            y_dict = {k: v.to(self.device, non_blocking=non_blocking) for k, v in raw_y.items()}
+        else:
+            yt = raw_y.to(self.device, non_blocking=non_blocking)
+            y_dict = {o.target: yt for o in self.v2_spec.outputs.values()}
+        return x_dict, y_dict, bsz
+
+    def _train_v2(
+        self, model: nn.Module, optimizer: torch.optim.Optimizer, started: float
+    ) -> StageResult:
+        """Multi-input, multi-output weighted-loss training loop (BUILD-2.9, ADR-0029 §5)."""
+        from stratal.train.multi_loss import compute_multi_loss
+
+        assert self.v2_spec is not None
+        spec = self.v2_spec
+        config, ctx = self.config, self.ctx
+        cuda = self.device == "cuda"
+        scheduler = _schedule(optimizer, config, self.total_steps)
+        state = ckpt.Checkpoint(ckpt.Position(0, 0, 0), self.hash)
+        found = ckpt.latest(self.folder)
+        if found is not None:
+            loaded = ckpt.load(found)
+            if loaded.checkpoint.config_hash == self.hash:
+                ckpt.restore(loaded, model=model, optimizer=optimizer, scheduler=scheduler)
+                state = loaded.checkpoint
+                p = state.position
+                ctx.emit(
+                    stage=STAGE,
+                    substage="resume",
+                    message=f"Resuming from checkpoint: epoch {p.epoch + 1}/{config.epochs}, "
+                    f"step {p.batches_done}/{self.steps_per_epoch}",
+                    metrics={"resumed_at_step": p.global_step, "resumed_epoch": p.epoch + 1},
+                )
+        self._train_mode(model)
+        last_checkpoint = time.monotonic()
+        checkpoint_bytes = 0
+        position = state.position
+        global_step = position.global_step
+        out_names = list(spec.outputs)
+
+        for epoch in range(position.epoch, config.epochs):
+            first = position.batches_done if epoch == position.epoch else 0
+            sampler = EpochOrder(
+                len(self.train), seed=config.seed, epoch=epoch, start=first * config.batch_size
+            )
+            loader = _loader(
+                self.train,
+                batch=config.batch_size,
+                sampler=sampler,
+                workers=self.workers,
+                cuda=cuda,
+                collate=self.collate,
+            )
+            window_start, window_steps, window_samples = time.monotonic(), 0, 0
+            loss_sum = 0.0
+            per_out_sum: dict[str, float] = dict.fromkeys(out_names, 0.0)
+            aux_sum = 0.0
+            has_aux = False
+            seen = 0
+            grad_norm = torch.zeros((), device=self.device)
+
+            for batch_index, batch in enumerate(loader, start=first):
+                self._stop_if_asked(model, optimizer, scheduler, state, position)
+                x_dict, y_dict, bsz = self._v2_batch_on_device(batch, non_blocking=True)
+                optimizer.zero_grad(set_to_none=True)
+                out_of_memory = False
+                loss_res = None
+                outputs = None
+                try:
+                    outputs = model(x_dict)
+                    aux = getattr(model, "last_aux_loss", None)
+                    loss_res = compute_multi_loss(spec, outputs, y_dict, aux_loss=aux)
+                    loss_res.total.backward()
+                    grad_norm = nn.utils.clip_grad_norm_(model.parameters(), float("inf"))
+                    optimizer.step()
+                except torch.cuda.OutOfMemoryError:
+                    out_of_memory = True
+                if out_of_memory:
+                    x_dict = y_dict = outputs = loss_res = None  # type: ignore[assignment]
+                    raise self._oom(optimizer) from None
+                assert loss_res is not None
+                scheduler.step()
+                global_step += 1
+                loss_sum += float(loss_res.total.detach()) * bsz
+                for name in out_names:
+                    per_out_sum[name] += float(loss_res.per_output[name].detach()) * bsz
+                if loss_res.aux_loss is not None:
+                    has_aux = True
+                    aux_sum += float(loss_res.aux_loss.detach()) * bsz
+                seen += bsz
+                window_steps += 1
+                window_samples += bsz
+                position = ckpt.Position(epoch, batch_index + 1, global_step)
+                now = time.monotonic()
+                last_of_epoch = batch_index + 1 == self.steps_per_epoch
+                if now - window_start >= PROGRESS_EVERY_S or last_of_epoch:
+                    elapsed = max(now - window_start, 1e-9)
+                    step_metrics: dict[str, MetricValue] = {
+                        "epoch": epoch + 1,
+                        "loss": round(loss_sum / seen, 5),
+                        **{f"loss_{n}": round(per_out_sum[n] / seen, 5) for n in out_names},
+                        **({"loss_aux": round(aux_sum / seen, 5)} if has_aux else {}),
+                        **{k: round(v, 5) for k, v in loss_res.metrics.items()},
+                        "learning_rate": round(scheduler.get_last_lr()[0], 8),
+                        "grad_norm": round(float(grad_norm), 5),
+                        "step_ms": round(1000 * elapsed / window_steps, 2),
+                        "samples_per_s": round(window_samples / elapsed, 1),
+                    }
+                    ctx.emit(
+                        stage=STAGE,
+                        substage="train",
+                        message=f"Epoch {epoch + 1}/{config.epochs} · step "
+                        f"{batch_index + 1}/{self.steps_per_epoch} · {config.model.display} · "
+                        f"loss {loss_sum / seen:.4f} · bs={config.batch_size}",
+                        step=global_step,
+                        total=self.total_steps,
+                        metrics=step_metrics,
+                    )
+                    window_start, window_steps, window_samples = now, 0, 0
+                if not last_of_epoch and now - last_checkpoint >= config.checkpoint_every_s:
+                    state = ckpt.Checkpoint(position, self.hash, state.history)
+                    checkpoint_bytes = self._save(model, optimizer, scheduler, state)
+                    last_checkpoint = time.monotonic()
+
+            val_total, val_per_out, val_extra = self._evaluate_v2(model, self.val)
+            train_total = loss_sum / max(seen, 1)
+            record: dict[str, Any] = {
+                "epoch": epoch + 1,
+                "train_loss": round(train_total, 5),
+                "val_loss": round(val_total, 5),
+                **{f"train_loss_{n}": round(per_out_sum[n] / max(seen, 1), 5) for n in out_names},
+                **{f"val_loss_{n}": round(val_per_out[n], 5) for n in out_names},
+                **{f"val_{k}": round(v, 5) for k, v in val_extra.items()},
+            }
+            position = ckpt.Position(epoch + 1, 0, global_step)
+            state = ckpt.Checkpoint(position, self.hash, [*state.history, record])
+            per_out_text = " · ".join(f"{n} {val_per_out[n]:.4f}" for n in out_names)
+            ctx.emit(
+                stage=STAGE,
+                substage="validate",
+                message=f"Epoch {epoch + 1}/{config.epochs}: val loss {val_total:.4f} "
+                f"({per_out_text})",
+                metrics=dict(record),
+            )
+            checkpoint_bytes = self._save(model, optimizer, scheduler, state)
+            last_checkpoint = time.monotonic()
+
+        last = state.history[-1] if state.history else {}
+        metrics: dict[str, MetricValue] = {
+            "epochs": config.epochs,
+            "steps": global_step,
+            "parameters": self.parameters,
+            "device": "gpu" if cuda else "cpu",
+            "val_loss": last.get("val_loss", 0.0),
+            "train_loss": last.get("train_loss", 0.0),
+            **{f"val_loss_{n}": last.get(f"val_loss_{n}", 0.0) for n in out_names},
+            "checkpoint_bytes": checkpoint_bytes,
+            "seconds": round(time.monotonic() - started, 1),
+        }
+        if len(self.test) > 0:
+            test_total, test_per_out, test_extra = self._evaluate_v2(model, self.test)
+            metrics["test_loss"] = round(test_total, 5)
+            for n in out_names:
+                metrics[f"test_loss_{n}"] = round(test_per_out[n], 5)
+            for k, v in test_extra.items():
+                metrics[f"test_{k}"] = round(v, 5)
+        if cuda:
+            metrics["peak_vram_allocated_mb"] = round(torch.cuda.max_memory_allocated() / MB, 1)
+            metrics["peak_vram_reserved_mb"] = round(torch.cuda.max_memory_reserved() / MB, 1)
+        version_id = self._register(model, state.history, metrics, {"task": self.task})
+        freed = self._remove_checkpoints()
+        ctx.emit(
+            stage=STAGE,
+            substage="finish",
+            message=f"Run complete: registered {version_id}; checkpoints removed "
+            f"({freed / MB:.1f} MB)",
+            metrics={"model_version_id": version_id},
+        )
+        return StageResult(metrics=metrics)
+
+    def _evaluate_v2(
+        self, model: nn.Module, dataset: Any
+    ) -> tuple[float, dict[str, float], dict[str, float]]:
+        from stratal.train.multi_loss import compute_multi_loss
+
+        assert self.v2_spec is not None
+        spec = self.v2_spec
+        out_names = list(spec.outputs)
+        model.eval()
+        total_sum = 0.0
+        per_out_sum: dict[str, float] = dict.fromkeys(out_names, 0.0)
+        metric_sum: dict[str, float] = {}
+        seen = 0
+        loader = _loader(
+            dataset,
+            batch=min(self.config.batch_size, 128),
+            sampler=None,
+            workers=self.workers,
+            cuda=self.device == "cuda",
+            collate=self.collate,
+        )
+        with torch.no_grad():
+            for batch in loader:
+                if self.ctx.stop_request() == "cancel":
+                    raise JobCancelled(self.ctx.job_id)
+                x_dict, y_dict, bsz = self._v2_batch_on_device(batch)
+                outputs = model(x_dict)
+                aux = getattr(model, "last_aux_loss", None)
+                res = compute_multi_loss(spec, outputs, y_dict, aux_loss=aux)
+                total_sum += float(res.total) * bsz
+                for n in out_names:
+                    per_out_sum[n] += float(res.per_output[n]) * bsz
+                for k, v in res.metrics.items():
+                    metric_sum[k] = metric_sum.get(k, 0.0) + v * bsz
+                seen += bsz
+        self._train_mode(model)
+        denom = max(seen, 1)
+        return (
+            total_sum / denom,
+            {n: per_out_sum[n] / denom for n in out_names},
+            {k: v / denom for k, v in metric_sum.items()},
+        )
 
     def _pruned(
         self, reason: str, record: dict[str, Any], epoch: int, started: float

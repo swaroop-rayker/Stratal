@@ -681,6 +681,20 @@ class ModelTemplate(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class ModelBlock(Base):
+    """A reusable, parameterised sub-graph block (BUILD-2.7, ADR-0029 rule 13)."""
+
+    __tablename__ = "model_blocks"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text, unique=True)
+    description: Mapped[str] = mapped_column(Text, server_default="")
+    spec: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    structure_hash: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 # -- chat (M12, ADR-0021 rule 9, DATA_MODEL §4.16) ------------------------------------
 
 CHAT_ROLES = ("user", "assistant")

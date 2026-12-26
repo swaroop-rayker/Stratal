@@ -5,9 +5,23 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useState } from "react";
 
 import type { Graph } from "../lib/graph";
-import { api, call, type Schemas } from "./client";
+import type {
+  BlockDefV2,
+  CatalogEntryV2,
+  GraphFixV2,
+  GraphV2,
+  ModelBlockOut,
+  SpecReportV2,
+} from "../lib/graph_v2";
+import { api, ApiError, call, type Problem, type Schemas, unreachable } from "./client";
 
-export type SpecSchema = Schemas["SpecSchema"];
+export type SpecSchema = Schemas["SpecSchema"] & {
+  v2_layers?: { $defs?: Record<string, Record<string, unknown>> };
+  v2_catalog?: CatalogEntryV2[];
+  v2_graph?: Record<string, unknown>;
+  v2_max_nodes?: number;
+  v2_max_edges?: number;
+};
 export type ValidateResponse = Schemas["ValidateResponse"];
 export type SpecReport = NonNullable<ValidateResponse["report"]>;
 export type DatasetEnds = Schemas["DatasetEnds"];
@@ -26,7 +40,7 @@ export const builderKeys = {
 };
 
 export function useSpecSchema() {
-  return useQuery({
+  return useQuery<SpecSchema>({
     queryKey: builderKeys.schema,
     queryFn: () => call(() => api.GET("/api/v1/model-specs/schema")),
     staleTime: Infinity,
@@ -115,4 +129,186 @@ export function useDeleteTemplate() {
 /** The parameter count of a template on this dataset's ends, for the start screen. */
 export function useTemplateCount(version: string | null, spec: Graph) {
   return useValidate(version, spec, "adam");
+}
+
+// ---------------------------------------------------------------------------- v2 free-form API (M16)
+
+async function jsonRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  let response: Response;
+  try {
+    response = await globalThis.fetch(new Request(`${globalThis.location.origin}${path}`, {
+      ...init,
+      headers,
+    }));
+  } catch {
+    throw unreachable();
+  }
+  if (response.status === 204) return undefined as T;
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  if (!response.ok) {
+    if (body && typeof body === "object" && "code" in body && "detail" in body) {
+      throw new ApiError({ ...(body as Problem), status: response.status });
+    }
+    if (response.status >= 502 && response.status <= 504) throw unreachable();
+    throw new ApiError({
+      status: response.status,
+      code: response.status >= 500 ? "dependency_unavailable" : "http_error",
+      title: "HTTP error",
+      detail: `The API answered ${String(response.status)} ${response.statusText}.`,
+      suggested_action: null,
+      request_id: response.headers.get("X-Request-ID"),
+      errors: [],
+    });
+  }
+  return body as T;
+}
+
+export interface ValidateV2Response {
+  dataset: DatasetEnds | null;
+  report: SpecReportV2 | null;
+}
+
+export function useValidateV2(
+  version: string | null,
+  graph: GraphV2,
+  optimizer: Optimizer,
+  enabled = true,
+) {
+  const body = useDebounced(JSON.stringify(graph), 250);
+  return useQuery({
+    queryKey: ["builder", "validate-v2", version ?? "", body, optimizer] as const,
+    queryFn: () =>
+      jsonRequest<ValidateV2Response>("/api/v1/model-specs/validate", {
+        method: "POST",
+        body: JSON.stringify({
+          graph: JSON.parse(body) as GraphV2,
+          dataset_version: version,
+          optimizer,
+        }),
+      }),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useApplyFix() {
+  return useMutation({
+    mutationFn: (input: { graph: GraphV2; fix: GraphFixV2 }) =>
+      jsonRequest<GraphV2>("/api/v1/model-specs/apply-fix", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+  });
+}
+
+export interface CodeResponse {
+  python: string;
+  spec_json: string;
+  spec: GraphV2 | Graph;
+  structure_hash: string;
+}
+
+export function useSpecCode(version: string | null, graph: GraphV2, optimizer: Optimizer, enabled: boolean) {
+  const body = useDebounced(JSON.stringify(graph), 250);
+  return useQuery({
+    queryKey: ["builder", "code", version ?? "", body, optimizer] as const,
+    queryFn: () =>
+      jsonRequest<CodeResponse>("/api/v1/model-specs/code", {
+        method: "POST",
+        body: JSON.stringify({
+          graph: JSON.parse(body) as GraphV2,
+          dataset_version: version,
+          optimizer,
+        }),
+      }),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export interface ImportSpecResponse {
+  spec: GraphV2 | Graph;
+  report: SpecReportV2 | SpecReport | null;
+  structure_hash: string;
+}
+
+export function useImportSpec() {
+  return useMutation({
+    mutationFn: (input: { raw: string | Record<string, unknown>; dataset_version?: string | null; optimizer?: Optimizer }) =>
+      jsonRequest<ImportSpecResponse>("/api/v1/model-specs/import", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+  });
+}
+
+export function useSaveTemplateV2() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { name: string; description: string; dataset_type: string; spec: GraphV2 }) =>
+      jsonRequest<Template>("/api/v1/model-templates", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["builder", "templates"] });
+    },
+  });
+}
+
+export function useModelBlocks() {
+  return useQuery({
+    queryKey: ["builder", "blocks"] as const,
+    queryFn: () => jsonRequest<ModelBlockOut[]>("/api/v1/model-blocks"),
+  });
+}
+
+export function useCreateBlock() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { name: string; description: string; spec: BlockDefV2 }) =>
+      jsonRequest<ModelBlockOut>("/api/v1/model-blocks", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["builder", "blocks"] });
+    },
+  });
+}
+
+export function useUpdateBlock() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; name?: string; description?: string; spec?: BlockDefV2 }) =>
+      jsonRequest<ModelBlockOut>(`/api/v1/model-blocks/${input.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ name: input.name, description: input.description, spec: input.spec }),
+      }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["builder", "blocks"] });
+      void client.invalidateQueries({ queryKey: ["builder", "validate-v2"] });
+    },
+  });
+}
+
+export function useDeleteBlock() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; detach?: boolean }) =>
+      jsonRequest<undefined>(`/api/v1/model-blocks/${input.id}${input.detach ? "?detach=true" : ""}`, {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["builder", "blocks"] });
+      void client.invalidateQueries({ queryKey: ["builder", "templates"] });
+    },
+  });
 }

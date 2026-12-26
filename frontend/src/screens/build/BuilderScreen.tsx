@@ -34,6 +34,7 @@ import {
   setLayer,
 } from "../../lib/graph";
 import { useCrumbs, useShortcuts } from "../../shell/hooks";
+import { FreeformBuilder } from "./FreeformBuilder";
 import { GraphCanvas } from "./GraphCanvas";
 import { layerTypes, newLayer, unavailable } from "./layers";
 import { Inspector, ListView, nodeViews, Palette, ProblemList, SummaryBar } from "./parts";
@@ -65,9 +66,37 @@ function useNarrow(): boolean {
 }
 
 export function BuilderScreen() {
-  useCrumbs([{ label: "Models", to: "/models" }, { label: "Build" }]);
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const version = params.get("version");
+  const modeParam = params.get("mode");
+  const narrow = useNarrow();
+  const schema = useSpecSchema();
+  const hasV2 = Array.isArray(schema.data?.v2_catalog) && schema.data.v2_catalog.length > 0;
+  const hasV1Draft = version ? loadDraft(version)?.spec_version === 1 : false;
+  const useFreeform =
+    modeParam === "freeform" ||
+    (modeParam !== "classic" && hasV2 && !hasV1Draft);
+
+  useCrumbs(
+    useFreeform
+      ? [{ label: "Models", to: "/models" }, { label: "Build", to: "/models/build" }, { label: "Custom" }]
+      : [{ label: "Models", to: "/models" }, { label: "Build" }],
+  );
+
+  if (useFreeform) {
+    return (
+      <FreeformBuilder
+        key={`ff:${version ?? ""}`}
+        version={version}
+        narrow={narrow}
+        onSwitchToClassic={() => {
+          const next = new URLSearchParams(params);
+          next.set("mode", "classic");
+          setParams(next, { replace: true });
+        }}
+      />
+    );
+  }
   // A new version starts from its own draft: remount rather than reset state in an effect.
   return <Builder key={version ?? ""} version={version} />;
 }

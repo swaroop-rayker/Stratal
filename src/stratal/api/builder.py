@@ -20,7 +20,7 @@ from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from stratal.api.jobs import Db
-from stratal.build import store
+from stratal.build import blocks_store, codegen, store
 from stratal.build.fixes import GraphFix, apply_fix
 from stratal.build.io import v2_input_shapes_for_version, version_io
 from stratal.build.layers import Layer
@@ -38,6 +38,7 @@ from stratal.build.spec_v2 import (
     MAX_EDGES_V2,
     MAX_NODES_V2,
     AnyGraphSpec,
+    BlockDef,
     GraphSpecV2,
     SpecReportV2,
     validate_graph_v2,
@@ -110,31 +111,43 @@ class ValidateResponse(BaseModel):
 
 
 @router.post("/model-specs/validate", response_model=ValidateResponse)
-def validate_spec(body: ValidateRequest) -> ValidateResponse:
+def validate_spec(session: Db, body: ValidateRequest) -> ValidateResponse:
     """Check a v1 or v2 spec against a dataset version's ends (BUILD-1.3–1.6, BUILD-2.4–2.8)."""
     if isinstance(body.graph, GraphSpecV2):
         ends_out: DatasetEnds | None = None
         shapes: dict[str, Shape] = {}
         if body.dataset_version is not None:
             io = version_io(get_engine(), get_settings().data_dir, body.dataset_version)
+            shapes = v2_input_shapes_for_version(
+                get_engine(), get_settings().data_dir, body.dataset_version, body.graph
+            )
+            is_img_cap_split = io.dataset_type == "image_caption" and (
+                io.problem is None or "not trained by the builder" in io.problem
+            )
             ends_out = DatasetEnds(
                 version_id=io.version_id,
                 dataset_type=io.dataset_type,
                 input=io.input_shape.as_json() if io.input_shape is not None else None,
-                input_text=io.input_shape.describe() if io.input_shape is not None else None,
+                input_text=(
+                    " · ".join(f"{k}: {s.describe()}" for k, s in shapes.items())
+                    if is_img_cap_split and shapes
+                    else (io.input_shape.describe() if io.input_shape is not None else None)
+                ),
                 output_size=io.output_size,
                 classes=list(io.classes),
                 families=list(io.info.families),
-                trainable=io.info.trainable,
-                problem=io.problem,
-            )
-            shapes = v2_input_shapes_for_version(
-                get_engine(), get_settings().data_dir, body.dataset_version, body.graph
+                trainable=True if is_img_cap_split else io.info.trainable,
+                problem=None if is_img_cap_split else io.problem,
             )
         if body.input_shapes is not None:
             for name, raw_shape in body.input_shapes.items():
                 shapes[name] = Shape.from_json(raw_shape)
-        report_v2 = validate_graph_v2(body.graph, input_shapes=shapes, optimizer=body.optimizer)
+        report_v2 = validate_graph_v2(
+            body.graph,
+            input_shapes=shapes,
+            optimizer=body.optimizer,
+            block_resolver=blocks_store.make_block_resolver(session),
+        )
         return ValidateResponse(dataset=ends_out, report=report_v2)
 
     if body.dataset_version is None:
@@ -176,6 +189,133 @@ class ApplyFixRequest(BaseModel):
 def apply_graph_fix(body: ApplyFixRequest) -> GraphSpecV2:
     """Apply a one-click fix from ``POST /model-specs/validate`` (BUILD-2.8)."""
     return apply_fix(body.graph, body.fix)
+
+
+class CodeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    graph: AnyGraphSpec
+    dataset_version: str | None = None
+    input_shapes: dict[str, dict[str, Any]] | None = None
+    optimizer: Optimizer = "adam"
+
+
+class CodeResponse(BaseModel):
+    python: str
+    spec_json: str
+    spec: AnyGraphSpec
+    structure_hash: str
+
+
+@router.post("/model-specs/code", response_model=CodeResponse)
+def spec_code(session: Db, body: CodeRequest) -> CodeResponse:
+    """Generate read-only PyTorch code and self-contained canonical JSON (BUILD-2.10, INV-01)."""
+    import json
+
+    from stratal.build.spec import canonical as canonical_v1
+    from stratal.build.spec import structure_hash as structure_hash_v1
+    from stratal.build.spec_v2 import structure_hash_v2
+
+    if isinstance(body.graph, GraphSpecV2):
+        snap = blocks_store.resolve_and_snapshot_blocks(
+            body.graph, blocks_store.make_block_resolver(session)
+        )
+        shapes: dict[str, Shape] = {}
+        if body.dataset_version is not None:
+            shapes = v2_input_shapes_for_version(
+                get_engine(), get_settings().data_dir, body.dataset_version, snap
+            )
+        if body.input_shapes is not None:
+            for name, raw_shape in body.input_shapes.items():
+                shapes[name] = Shape.from_json(raw_shape)
+        rep_v2 = (
+            validate_graph_v2(snap, input_shapes=shapes, optimizer=body.optimizer)
+            if shapes
+            else None
+        )
+        py_code = codegen.generate_pytorch_code(snap, report=rep_v2)
+        digest = structure_hash_v2(snap)
+        return CodeResponse(
+            python=py_code,
+            spec_json=json.dumps(snap.model_dump(mode="json"), indent=2),
+            spec=snap,
+            structure_hash=digest,
+        )
+
+    form_v1 = canonical_v1(body.graph)
+    rep_v1: SpecReport | None = None
+    if body.dataset_version is not None:
+        io = version_io(get_engine(), get_settings().data_dir, body.dataset_version)
+        if io.input_shape is not None and io.output_size is not None:
+            rep_v1 = validate_graph(
+                form_v1,
+                input_shape=io.input_shape,
+                output_size=io.output_size,
+                optimizer=body.optimizer,
+                families=io.info.families,
+            )
+    py_code = codegen.generate_pytorch_code(form_v1, report=rep_v1)
+    digest = structure_hash_v1(form_v1)
+    return CodeResponse(
+        python=py_code,
+        spec_json=json.dumps(form_v1.model_dump(mode="json"), indent=2),
+        spec=form_v1,
+        structure_hash=digest,
+    )
+
+
+class ImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    raw: str | dict[str, Any]
+    dataset_version: str | None = None
+    input_shapes: dict[str, dict[str, Any]] | None = None
+    optimizer: Optimizer = "adam"
+
+
+class ImportResponse(BaseModel):
+    spec: AnyGraphSpec
+    report: SpecReport | SpecReportV2 | None
+    structure_hash: str
+
+
+@router.post("/model-specs/import", response_model=ImportResponse)
+def import_spec(session: Db, body: ImportRequest) -> ImportResponse:
+    """Safely parse and validate a JSON spec without executing code (BUILD-2.10.AC1, NFR-8)."""
+    spec, digest = codegen.import_spec_json(body.raw)
+    if isinstance(spec, GraphSpecV2):
+        shapes: dict[str, Shape] = {}
+        if body.dataset_version is not None:
+            shapes = v2_input_shapes_for_version(
+                get_engine(), get_settings().data_dir, body.dataset_version, spec
+            )
+        if body.input_shapes is not None:
+            for name, raw_shape in body.input_shapes.items():
+                shapes[name] = Shape.from_json(raw_shape)
+        rep_v2 = (
+            validate_graph_v2(
+                spec,
+                input_shapes=shapes,
+                optimizer=body.optimizer,
+                block_resolver=blocks_store.make_block_resolver(session),
+            )
+            if shapes
+            else None
+        )
+        return ImportResponse(spec=spec, report=rep_v2, structure_hash=digest)
+
+    rep_v1: SpecReport | None = None
+    if body.dataset_version is not None:
+        io = version_io(get_engine(), get_settings().data_dir, body.dataset_version)
+        if io.input_shape is not None and io.output_size is not None:
+            rep_v1 = validate_graph(
+                spec,
+                input_shape=io.input_shape,
+                output_size=io.output_size,
+                optimizer=body.optimizer,
+                families=io.info.families,
+            )
+    return ImportResponse(spec=spec, report=rep_v1, structure_hash=digest)
 
 
 class TypeStage(BaseModel):
@@ -294,5 +434,83 @@ def update_template(session: Db, template_id: str, body: TemplateUpdate) -> Any:
 @router.delete("/model-templates/{template_id}", status_code=204)
 def delete_template(session: Db, template_id: str) -> Response:
     store.delete_template(session, template_id)
+    session.commit()
+    return Response(status_code=204)
+
+
+# ---------------------------------------------------------------------------- blocks (BUILD-2.7)
+
+
+class BlockUsageOut(BaseModel):
+    kind: str
+    id: str
+    name: str
+    node_ids: list[str]
+
+
+class BlockOut(BaseModel):
+    id: str
+    name: str
+    description: str
+    spec: BlockDef
+    structure_hash: str
+    usages: list[BlockUsageOut] = Field(default_factory=list[BlockUsageOut])
+    created_at: datetime
+    updated_at: datetime
+
+
+class BlockCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
+    description: str = Field(default="", max_length=500)
+    spec: BlockDef
+
+
+class BlockUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(
+        default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$"
+    )
+    description: str | None = Field(default=None, max_length=500)
+    spec: BlockDef | None = None
+
+
+@router.get("/model-blocks", response_model=list[BlockOut])
+def list_blocks(session: Db) -> list[Any]:
+    return [
+        blocks_store.block_view(b, blocks_store.block_usages(session, b.id))
+        for b in blocks_store.list_blocks(session)
+    ]
+
+
+@router.post("/model-blocks", response_model=BlockOut, status_code=201)
+def create_block(session: Db, body: BlockCreate) -> Any:
+    block = blocks_store.create_block(
+        session, name=body.name, description=body.description, spec=body.spec
+    )
+    session.commit()
+    return blocks_store.block_view(block, [])
+
+
+@router.get("/model-blocks/{block_id}", response_model=BlockOut)
+def get_block(session: Db, block_id: str) -> Any:
+    block = blocks_store.get_block(session, block_id)
+    return blocks_store.block_view(block, blocks_store.block_usages(session, block.id))
+
+
+@router.put("/model-blocks/{block_id}", response_model=BlockOut)
+def update_block(session: Db, block_id: str, body: BlockUpdate) -> Any:
+    block = blocks_store.update_block(
+        session, block_id, name=body.name, description=body.description, spec=body.spec
+    )
+    session.commit()
+    return blocks_store.block_view(block, blocks_store.block_usages(session, block.id))
+
+
+@router.delete("/model-blocks/{block_id}", status_code=204)
+def delete_block(session: Db, block_id: str, detach: bool = Query(default=False)) -> Response:
+    blocks_store.delete_block(session, block_id, detach=detach)
     session.commit()
     return Response(status_code=204)

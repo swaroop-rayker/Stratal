@@ -172,6 +172,67 @@ class NodeV2(BaseModel):
         return self
 
 
+def _has_param_ref(value: Any) -> bool:
+    if isinstance(value, dict):
+        mapping = cast(dict[str, Any], value)
+        if set(mapping) == {"$param"}:
+            return True
+        return any(_has_param_ref(v) for v in mapping.values())
+    if isinstance(value, list):
+        items = cast(list[Any], value)
+        return any(_has_param_ref(v) for v in items)
+    return False
+
+
+def _validate_block_layer(value: Any) -> dict[str, Any] | BaseLayerV2:
+    """Validate a layer inside a ``BlockDef``, allowing ``{"$param": "<name>"}`` bindings."""
+    from stratal.build.library import BY_TYPE
+
+    if isinstance(value, BaseLayerV2):
+        return value
+    if not isinstance(value, dict):
+        raise ValueError("layer must be an object with a 'type' field")
+    data = cast(dict[str, Any], value)
+    if not _has_param_ref(data):
+        return parse_layer_v2(data)
+    layer_type = data.get("type")
+    if not isinstance(layer_type, str) or layer_type not in BY_TYPE:
+        raise ValueError(f"unknown layer type {layer_type!r}")
+    allowed = set(BY_TYPE[layer_type].model_fields)
+    unknown = set(data) - allowed
+    if unknown:
+        raise ValueError(
+            f"unknown field(s) {', '.join(sorted(unknown))} for layer type {layer_type!r}"
+        )
+    return dict(data)
+
+
+class BlockNodeV2(BaseModel):
+    """One node inside a :class:`BlockDef`; layer fields may hold ``{"$param": "name"}``."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str = Field(pattern=NODE_ID, description="Unique node ID in this block.")
+    layer: dict[str, Any] | LayerV2 | None = None
+    block: BlockCall | None = None
+    advanced: NodeAdvanced = Field(default_factory=NodeAdvanced)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_layer(cls, value: Any) -> Any:
+        if isinstance(value, dict):
+            mapping = cast(dict[str, Any], value)
+            if mapping.get("layer") is not None:
+                return {**mapping, "layer": _validate_block_layer(mapping["layer"])}
+        return cast(Any, value)
+
+    @model_validator(mode="after")
+    def _layer_xor_block(self) -> "BlockNodeV2":
+        if (self.layer is None) == (self.block is None):
+            raise ValueError("a node must set exactly one of 'layer' or 'block'")
+        return self
+
+
 class BlockDef(BaseModel):
     """Reusable sub-graph with exposed parameters (BUILD-2.7)."""
 
@@ -180,7 +241,7 @@ class BlockDef(BaseModel):
     params: list[BlockParam] = Field(default_factory=list[BlockParam])
     inputs: list[str] = Field(default_factory=lambda: ["x"], min_length=1, max_length=16)
     outputs: list[str] = Field(default_factory=lambda: ["y"], min_length=1, max_length=16)
-    nodes: list[NodeV2] = Field(default_factory=list[NodeV2], max_length=MAX_NODES_V2)
+    nodes: list[BlockNodeV2] = Field(default_factory=list[BlockNodeV2], max_length=MAX_NODES_V2)
     edges: list[EdgeV2] = Field(default_factory=list[EdgeV2], max_length=MAX_EDGES_V2)
     output_sources: dict[str, tuple[str, str]] = Field(
         default_factory=dict,
@@ -267,7 +328,7 @@ class SpecReportV2(BaseModel):
 # ---------------------------------------------------------------------------- topology & canonical
 
 
-def _topo_v2(
+def topo_v2(
     node_ids: list[str], edges: list[EdgeV2], input_names: set[str]
 ) -> tuple[list[str], set[str]]:
     known = set(node_ids)
@@ -328,7 +389,7 @@ def canonical_v2(spec: GraphSpecV2) -> GraphSpecV2:
     """Canonical JSON form: nodes topologically sorted (ties by ID), edges sorted, maps sorted."""
     ids = [n.id for n in spec.nodes]
     input_names = set(spec.inputs)
-    order, stuck = _topo_v2(ids, spec.edges, input_names)
+    order, stuck = topo_v2(ids, spec.edges, input_names)
     sequence = order + sorted(stuck)
     rank: dict[str, int] = {name: -1 for name in input_names}
     for i, node_id in enumerate(sequence):
@@ -357,14 +418,14 @@ def canonical_v2(spec: GraphSpecV2) -> GraphSpecV2:
     )
 
 
-def _strip_block_ids(data: Any) -> Any:
+def strip_block_ids(data: Any) -> Any:
     """Strip live ``block_id`` references when computing canonical identity/hash."""
     if isinstance(data, dict):
         mapping = cast(dict[str, Any], data)
-        return {k: _strip_block_ids(v) for k, v in mapping.items() if k != "block_id"}
+        return {k: strip_block_ids(v) for k, v in mapping.items() if k != "block_id"}
     if isinstance(data, list):
         items = cast(list[Any], data)
-        return [_strip_block_ids(v) for v in items]
+        return [strip_block_ids(v) for v in items]
     return data
 
 
@@ -373,7 +434,7 @@ def identity_v2(spec: GraphSpecV2) -> dict[str, Any]:
     dumped = canonical_v2(spec).model_dump(mode="json")
     dumped.pop("label", None)
     dumped.pop("template", None)
-    return _strip_block_ids(dumped)
+    return strip_block_ids(dumped)
 
 
 def structure_hash_v2(spec: GraphSpecV2) -> str:
@@ -518,12 +579,17 @@ def _evaluate_block(
     resolved_nodes: list[NodeV2] = []
     for n in block_def.nodes:
         if n.layer is not None:
-            raw = _substitute_params(n.layer.model_dump(), bindings)
-            resolved_nodes.append(n.model_copy(update={"layer": parse_layer_v2(raw)}))
+            raw_layer = n.layer.model_dump() if isinstance(n.layer, BaseLayerV2) else dict(n.layer)
+            raw = _substitute_params(raw_layer, bindings)
+            resolved_nodes.append(NodeV2(id=n.id, layer=parse_layer_v2(raw), advanced=n.advanced))
         elif n.block is not None:
             raw_args = _substitute_params(n.block.args, bindings)
             resolved_nodes.append(
-                n.model_copy(update={"block": n.block.model_copy(update={"args": raw_args})})
+                NodeV2(
+                    id=n.id,
+                    block=n.block.model_copy(update={"args": raw_args}),
+                    advanced=n.advanced,
+                )
             )
 
     # Identify block output sources
@@ -552,7 +618,7 @@ def _evaluate_block(
         sub_spec,
         input_shapes=sub_inputs,
         block_resolver=block_resolver,
-        depth=depth + 1,
+        depth=depth,
         block_stack=stack | {call.name},
     )
     if not sub_report.valid:
@@ -562,6 +628,20 @@ def _evaluate_block(
     out_shapes: dict[str, Shape] = {}
     for out_name, out_data in sub_report.outputs.items():
         out_shapes[out_name] = Shape.from_json(out_data)
+    if call.repeat > 1:
+        for in_name, out_name in zip(block_def.inputs, block_def.outputs, strict=False):
+            in_s = sub_inputs.get(in_name)
+            out_s = out_shapes.get(out_name)
+            if (
+                in_s is not None
+                and out_s is not None
+                and (in_s.kind != out_s.kind or in_s.dims != out_s.dims)
+            ):
+                raise SpecProblem(
+                    "shape_mismatch",
+                    f"block '{call.name}' repeated ×{call.repeat} changes shape from "
+                    f"{in_s.describe()} to {out_s.describe()}; repeated blocks must preserve shape",
+                )
     if len(out_shapes) == 1 and "out" not in out_shapes:
         only = next(iter(out_shapes.values()))
         out_shapes["out"] = only
@@ -689,7 +769,7 @@ def _validate_core(
     edges = form.edges
 
     # 2. Topological sort & deterministic cycle reporting (BUILD-2.5.AC2)
-    order, stuck = _topo_v2(list(nodes), edges, input_names)
+    order, stuck = topo_v2(list(nodes), edges, input_names)
     if stuck:
         cycles = _find_cycles(stuck, edges)
         if cycles:
@@ -860,9 +940,11 @@ def _validate_core(
                 applied = node.layer.apply_ports(resolved_inputs)
             else:
                 assert node.block is not None
-                bdef = form.blocks.get(node.block.name)
-                if bdef is None and node.block.block_id and block_resolver is not None:
+                bdef: BlockDef | None = None
+                if node.block.block_id and block_resolver is not None:
                     bdef = block_resolver(node.block.block_id)
+                if bdef is None:
+                    bdef = form.blocks.get(node.block.name)
                 if bdef is None:
                     raise SpecProblem(
                         "unknown_block",
@@ -872,9 +954,9 @@ def _validate_core(
                     bdef,
                     node.block,
                     resolved_inputs,
-                    form.blocks,
+                    {**form.blocks, node.block.name: bdef},
                     block_resolver,
-                    depth=depth,
+                    depth=depth + 1,
                     stack=block_stack,
                 )
         except SpecProblem as prob:
@@ -1102,6 +1184,7 @@ __all__ = [
     "BaseLayerV2",
     "BlockCall",
     "BlockDef",
+    "BlockNodeV2",
     "BlockParam",
     "EdgeV2",
     "GraphSpecV2",
@@ -1119,6 +1202,8 @@ __all__ = [
     "TemplateOrigin",
     "canonical_v2",
     "identity_v2",
+    "strip_block_ids",
     "structure_hash_v2",
+    "topo_v2",
     "validate_graph_v2",
 ]

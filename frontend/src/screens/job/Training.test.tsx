@@ -118,4 +118,49 @@ describe("SCR-04 v2 training", () => {
 
     expect(screen.getByRole("status", { name: "Device benchmark" })).toHaveTextContent("GPU9 ms/stepCPUmeasuring…");
   });
+
+  test("test_BUILD_2_9_AC1_per_output_losses_and_total_loss_render_on_scr04", () => {
+    const multi = [
+      event({
+        type: "stage_progress",
+        substage: "train",
+        step: 10,
+        total: 40,
+        message: "step 10",
+        metrics: {
+          loss: 2.35,
+          loss_lm_head: 3.1,
+          loss_match: 0.8,
+          learning_rate: 0.001,
+          grad_norm: 1.5,
+          step_ms: 20,
+          samples_per_s: 160,
+        },
+      }),
+      event({
+        substage: "validate",
+        message: "Epoch 1",
+        metrics: {
+          epoch: 1,
+          train_loss: 2.35,
+          val_loss: 2.1,
+          train_loss_lm_head: 3.1,
+          val_loss_lm_head: 2.8,
+          train_loss_match: 0.8,
+          val_loss_match: 0.7,
+        },
+      }),
+    ];
+    const data = deriveTraining(multi);
+    expect(data.lossNames).toEqual(["lm_head", "match"]);
+    expect(data.steps[0]?.losses).toEqual({ lm_head: 3.1, match: 0.8 });
+    expect(data.epochs[0]?.valLosses).toEqual({ lm_head: 2.8, match: 0.7 });
+
+    render(<TrainingCharts job={trainJob("running")} data={data} />);
+    const region = screen.getByRole("region", { name: "Per-output losses" });
+    expect(region).toHaveTextContent("loss_lm_head");
+    expect(region).toHaveTextContent("loss_match");
+    expect(region).toHaveTextContent("2.800");
+    expect(region).toHaveTextContent("0.700");
+  });
 });

@@ -246,15 +246,51 @@ CARD_MB = 6141.0
 """The RTX 4050's memory, when no monitor sample says otherwise."""
 
 
+IMAGE_CAPTION_DEFAULT_SIZE = 64
+IMAGE_CAPTION_DEFAULT_MAX_LEN = 48
+IMAGE_CAPTION_DEFAULT_VOCAB = 16_000
+
+
+def _clip_tokenizer_vocab(data_dir: Path) -> int | None:
+    """Return CLIP B/32 vocab size if already pulled locally; never downloads."""
+    import json
+
+    from stratal.pretrained.catalog import local_path
+    from stratal.pretrained.status import models_dir
+
+    try:
+        path = local_path(models_dir(data_dir), "clip-vit-b-32-laion2b")
+        cfg = json.loads((path / "config.json").read_text(encoding="utf-8"))
+        return int(cfg.get("text_config", {}).get("vocab_size", 49408))
+    except Exception:
+        return None
+
+
 def v2_input_shapes_for_version(
     engine: Engine, data_dir: Path, version_id: str, spec: GraphSpecV2
 ) -> dict[str, Shape]:
     """Derive named input shapes for a v2 spec from a dataset version (ADR-0029 rule 17)."""
     io = version_io(engine, data_dir, version_id)
     out: dict[str, Shape] = {}
+    is_img_cap = io.dataset_type == "image_caption"
+    clip_vocab = _clip_tokenizer_vocab(data_dir) if is_img_cap else None
     for name, inp in spec.inputs.items():
         if inp.dims is not None:
-            out[name] = Shape(inp.kind, inp.dims, vocab=inp.vocab)
+            vocab = inp.vocab
+            if inp.kind == "tokens" and vocab is None:
+                vocab = clip_vocab or IMAGE_CAPTION_DEFAULT_VOCAB
+            out[name] = Shape(inp.kind, inp.dims, vocab=vocab)
+        elif is_img_cap:
+            if inp.kind == "image" or inp.source == "image":
+                out[name] = Shape(
+                    "image", (3, IMAGE_CAPTION_DEFAULT_SIZE, IMAGE_CAPTION_DEFAULT_SIZE)
+                )
+            elif inp.kind == "tokens" or inp.source == "caption":
+                out[name] = Shape(
+                    "tokens",
+                    (IMAGE_CAPTION_DEFAULT_MAX_LEN,),
+                    vocab=inp.vocab or clip_vocab or IMAGE_CAPTION_DEFAULT_VOCAB,
+                )
         elif io.input_shape is not None and (
             len(spec.inputs) == 1 or inp.kind == io.input_shape.kind
         ):

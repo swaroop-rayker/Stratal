@@ -24,6 +24,8 @@ function metrics(e: StreamEvent): Metrics {
 export interface StepPoint {
   step: number;
   loss: number | null;
+  /** Per-output training losses keyed by output name (BUILD-2.9.AC1, e.g. ``loss_lm_head``). */
+  losses: Record<string, number>;
   /** The run's score metric at this step (see SCORES), whatever the task. */
   score: number | null;
   lr: number | null;
@@ -38,6 +40,8 @@ export interface EpochPoint {
   trainScore: number | null;
   valLoss: number | null;
   valScore: number | null;
+  trainLosses: Record<string, number>;
+  valLosses: Record<string, number>;
 }
 
 /** The score metrics a run may report beside its loss, in the order one is chosen when a run
@@ -92,6 +96,18 @@ export interface TrainingData {
   baseline: EpochPoint | null;
   /** The score metric the run reports, from its first event that has one; null until then. */
   score: Score | null;
+  /** Sorted names of per-output losses emitted by a multi-output v2 run (BUILD-2.9.AC1). */
+  lossNames: string[];
+}
+
+function prefixedNums(m: Metrics, prefix: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(m)) {
+    if (!k.startsWith(prefix)) continue;
+    const n = num(v);
+    if (n !== null) out[k.slice(prefix.length)] = n;
+  }
+  return out;
 }
 
 const CHECKPOINT_END = /end of epoch (\d+)/;
@@ -99,7 +115,17 @@ const CHECKPOINT_IN = /in epoch (\d+), step (\d+)/;
 
 /** Everything SCR-04 v2 shows about a training run, from its events in order. */
 export function deriveTraining(events: StreamEvent[]): TrainingData {
-  const data: TrainingData = { steps: [], epochs: [], checkpoints: [], pauses: [], bench: null, baseline: null, score: null };
+  const data: TrainingData = {
+    steps: [],
+    epochs: [],
+    checkpoints: [],
+    pauses: [],
+    bench: null,
+    baseline: null,
+    score: null,
+    lossNames: [],
+  };
+  const lossNameSet = new Set<string>();
   let heatSinceResume: number | null = null;
   let sawHeat = false;
   for (const e of events) {
@@ -120,9 +146,12 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
     }
     if (e.stage !== "train") continue;
     if (e.type === "stage_progress" && e.substage === "train" && e.step !== null) {
+      const stepLosses = prefixedNums(m, "loss_");
+      for (const name of Object.keys(stepLosses)) lossNameSet.add(name);
       data.steps.push({
         step: e.step,
         loss: num(m.loss),
+        losses: stepLosses,
         score: (() => {
           data.score ??= scoreIn(m, "");
           return data.score ? num(m[data.score.key]) : null;
@@ -136,7 +165,23 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
       const epoch = num(m.epoch);
       data.score ??= scoreIn(m, "val_") ?? scoreIn(m, "train_");
       const key = data.score?.key;
-      const point = epoch === null ? null : { epoch, trainLoss: num(m.train_loss), trainScore: key ? num(m[`train_${key}`]) : null, valLoss: num(m.val_loss), valScore: key ? num(m[`val_${key}`]) : null };
+      const trainLosses = prefixedNums(m, "train_loss_");
+      const valLosses = prefixedNums(m, "val_loss_");
+      for (const name of [...Object.keys(trainLosses), ...Object.keys(valLosses)]) {
+        lossNameSet.add(name);
+      }
+      const point =
+        epoch === null
+          ? null
+          : {
+              epoch,
+              trainLoss: num(m.train_loss),
+              trainScore: key ? num(m[`train_${key}`]) : null,
+              valLoss: num(m.val_loss),
+              valScore: key ? num(m[`val_${key}`]) : null,
+              trainLosses,
+              valLosses,
+            };
       if (point && epoch === 0) data.baseline = point;
       else if (point) {
         data.epochs = data.epochs.filter((x) => x.epoch !== epoch);
@@ -160,6 +205,7 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
   }
   data.steps.sort((a, b) => a.step - b.step);
   data.epochs.sort((a, b) => a.epoch - b.epoch);
+  data.lossNames = [...lossNameSet].sort();
   return data;
 }
 
@@ -352,10 +398,17 @@ function quantile(xs: number[], q: number): number | null {
   return s[Math.min(s.length - 1, Math.floor(q * s.length))] ?? null;
 }
 
-function series(steps: StepPoint[], key: Exclude<keyof StepPoint, "step">): [number, number][] {
+function series(steps: StepPoint[], key: Exclude<keyof StepPoint, "step" | "losses">): [number, number][] {
   return steps.flatMap((p): [number, number][] => {
     const value = p[key];
     return value === null ? [] : [[p.step, value]];
+  });
+}
+
+function lossSeries(steps: StepPoint[], name: string): [number, number][] {
+  return steps.flatMap((p): [number, number][] => {
+    const value = p.losses[name];
+    return value === undefined ? [] : [[p.step, value]];
   });
 }
 
@@ -446,6 +499,43 @@ export function TrainingCharts({ job, data }: { job: Job; data: TrainingData }) 
           <Line values={series(data.steps, "stepMs")} xMax={total} />
         </div>
       </div>
+      {data.lossNames.length > 0 ? (
+        <div className="tcharts" role="region" aria-label="Per-output losses">
+          {data.lossNames.map((name) => {
+            const cur = last?.losses[name] ?? null;
+            const curVal = lastEpoch?.valLosses[name] ?? null;
+            const valPts: [number, number][] = (data.baseline ? [data.baseline, ...data.epochs] : data.epochs).flatMap(
+              (ep) => {
+                const v = ep.valLosses[name];
+                return v !== undefined ? [[ep.epoch * perEpoch, v] as [number, number]] : [];
+              },
+            );
+            return (
+              <div
+                key={name}
+                className="tchart"
+                {...toggle}
+                aria-label={`Loss ${name}: train ${fixed(cur, 3)}, validation ${fixed(curVal, 3)}. Opens the table view.`}
+              >
+                <div className="k">
+                  <span className="mono">loss_{name}</span>
+                  <span className="spacer" />
+                  <Key />
+                </div>
+                <div className="v" style={{ fontSize: "var(--fs-16)" }}>{fixed(cur, 3)}</div>
+                <div className="d">
+                  {curVal !== null && lastEpoch ? (
+                    <>val <b>{fixed(curVal, 3)}</b> after epoch {lastEpoch.epoch}</>
+                  ) : (
+                    "no validation yet"
+                  )}
+                </div>
+                <TrainChart train={lossSeries(data.steps, name)} val={valPts} xMax={total} />
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
       {table ? (
         <div className="table-wrap">
           <table className="t" aria-label="Training metrics per epoch">
@@ -454,6 +544,12 @@ export function TrainingCharts({ job, data }: { job: Job; data: TrainingData }) 
                 <th className="r">Epoch</th>
                 <th className="r">Train loss</th>
                 <th className="r">Val loss</th>
+                {data.lossNames.map((name) => (
+                  <Fragment key={name}>
+                    <th className="r">Train {name}</th>
+                    <th className="r">Val {name}</th>
+                  </Fragment>
+                ))}
                 <th className="r">Train {score ? label : "score"}</th>
                 <th className="r">Val {score ? label : "score"}</th>
               </tr>
@@ -464,6 +560,12 @@ export function TrainingCharts({ job, data }: { job: Job; data: TrainingData }) 
                   <td className="r">{e.epoch}</td>
                   <td className="r">{fixed(e.trainLoss, 4)}</td>
                   <td className="r">{fixed(e.valLoss, 4)}</td>
+                  {data.lossNames.map((name) => (
+                    <Fragment key={name}>
+                      <td className="r">{fixed(e.trainLosses[name] ?? null, 4)}</td>
+                      <td className="r">{fixed(e.valLosses[name] ?? null, 4)}</td>
+                    </Fragment>
+                  ))}
                   <td className="r">{show(e.trainScore)}</td>
                   <td className="r">{show(e.valScore)}</td>
                 </tr>
