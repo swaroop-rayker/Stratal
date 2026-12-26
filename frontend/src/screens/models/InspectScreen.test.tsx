@@ -78,7 +78,27 @@ const FLORENCE_REPORT: InspectReport = {
   template_match: null,
   template_delta: null,
   config_mapping: [],
-  diagram: null,
+  diagram: {
+    cols: [
+      {
+        key: "vision_tower",
+        title: "Vision Tower",
+        items: [
+          { group: false, id: "stem", ty: "Conv2d", kv: "3→96 · 7×7", out: "96 ch", parameters: 90_368_000, section: "vision_tower", lock: false, frozen: false, fixed: 0, res: false, link: "", once: false, row: null },
+        ],
+      },
+      {
+        key: "language_model",
+        title: "Language Model",
+        items: [
+          { group: false, id: "layers", ty: "Attention", kv: "4 ops · d=768", out: "d=768", parameters: 141_178_368, section: "language_model", lock: false, frozen: false, fixed: 0, res: true, link: "", once: false, row: null },
+        ],
+      },
+    ],
+    links: [{ from_ref: ["vision_tower", "stem"], to_ref: ["language_model", "layers"], label: "features", skip: false }],
+    inactive: 0,
+    parts: [],
+  },
   builder_template: null,
   module_tree: [
     { path: "vision_tower", label: "vision_tower", depth: 0, parameters: 90_368_000, share: 39.0, tensor_count: 100 },
@@ -137,9 +157,15 @@ describe("SCR-11 Model Inspector (REG-1.9, REG-1.10)", () => {
     renderInspect("/models/inspect/pretrained/florence-2-base");
 
     expect(await screen.findByText(/Florence-2-base \(safetensors\)/)).toBeInTheDocument();
+    expect(screen.getByText("Architecture diagram")).toBeInTheDocument();
+    expect(screen.getByText("Vision Tower")).toBeInTheDocument();
+    expect(screen.getByText("Language Model")).toBeInTheDocument();
     expect(screen.getByText("Module tree")).toBeInTheDocument();
     expect(screen.getByText("vision_tower")).toBeInTheDocument();
     expect(screen.getByText("language_model")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Open in the builder/ })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    expect(await screen.findByRole("columnheader", { name: "Repeats" })).toBeInTheDocument();
   });
 });

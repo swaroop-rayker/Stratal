@@ -522,24 +522,17 @@ function InspectFolderSection() {
   const files = useInspectFiles();
   const folder = files.data?.folder_shown ?? ".\\inspect";
   const items = files.data?.items ?? [];
+  if (!files.isError && items.length === 0) return null;
   return (
     <section className="mm-sec" aria-labelledby="h-inspect">
       <div className="h">
         <h2 id="h-inspect">
-          Files in <span className="mono">{folder}</span>
+          <span className="mono">{folder}</span>
         </h2>
         <span className="count">{items.length}</span>
-        <span className="note2">
-          Inspected from headers only (REG-1.9). Nothing here is served, trained or added to the allow-list.
-        </span>
       </div>
       {files.isError ? (
         <ErrorState error={files.error} title="Inspect folder could not be listed" onRetry={() => void files.refetch()} />
-      ) : items.length === 0 ? (
-        <div className="note2" style={{ padding: "var(--sp-2) 0" }}>
-          Put any <span className="mono">.safetensors</span>, <span className="mono">.gguf</span> or model folder in{" "}
-          <span className="mono">{folder}</span> to inspect its architecture without loading weights.
-        </div>
       ) : (
         <div className="table-wrap">
           <table className="t">

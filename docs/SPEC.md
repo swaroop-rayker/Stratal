@@ -311,6 +311,8 @@ This document is the source of truth for what Stratal must do. It restates every
   - `REG-1.9.AC2` every pulled model's inspected count matches its headers, with tied tensors counted once.
 - **REG-1.10** `[P2][6]` An inspected model whose architecture maps to a template shall open in the builder as a from-scratch design (BUILD-2.4's limits apply).
   - `REG-1.10.AC1` the builder's count equals the inspector's.
+- **REG-1.11** `[P1][6]` The model inspector shall generate a structural architecture diagram directly from any model's tensor headers and shapes — without matching hardcoded architecture patterns — grouping identical repeated blocks (`×N`), splitting multi-branch or multi-stage hierarchies into columns with cross-column links, and preserving exact parameter counts even for unique or complex models. Approved 2026-12-26 (owner request).
+  - `REG-1.11.AC1` every inspected model (including arbitrary custom/hybrid architectures and every pulled model on disk) produces a generated diagram whose block/node parameter totals equal `unique_parameters` exactly, with identical repeated blocks folded into `×N` groups and heterogeneous stages kept distinct.
 
 #### REG-2 Weight Retention Policy
 

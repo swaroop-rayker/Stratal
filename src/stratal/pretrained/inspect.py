@@ -18,7 +18,16 @@ from typing import Any, BinaryIO, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from stratal.build.arch_templates import UNET_MULTS, build_template
+from stratal.build.arch_templates import (
+    UNET_MULTS,
+    DiagramColumn,
+    DiagramGroup,
+    DiagramItem,
+    DiagramLink,
+    DiagramNode,
+    TemplateDiagram,
+    build_template,
+)
 from stratal.build.spec_v2 import structure_hash_v2
 from stratal.core.errors import (
     HeaderTooLarge,
@@ -1043,6 +1052,640 @@ def _map_gguf_to_template(
     return None, {}, rows, arch
 
 
+# ------------------------------------------------------------------ Universal diagram synthesis
+
+_PARAM_ATTRS = frozenset(
+    {
+        "weight",
+        "bias",
+        "running_mean",
+        "running_var",
+        "num_batches_tracked",
+        "scale",
+        "shift",
+        "gamma",
+        "beta",
+        "inv_freq",
+        "alpha",
+        "log_scale",
+        "logit_scale",
+        "final_logits_bias",
+    }
+)
+
+_INPUT_HINTS = (
+    "embed",
+    "wte",
+    "wpe",
+    "token_embd",
+    "shared",
+    "patch",
+    "stem",
+    "conv_in",
+    "time_emb",
+    "class_emb",
+    "pos_emb",
+    "position",
+    "input",
+)
+_PRE_NORM_HINTS = ("layernorm_embedding", "pre_norm", "pre_layernorm", "emb_norm")
+_POST_NORM_HINTS = ("final_layer_norm", "ln_f", "output_norm", "post_layernorm", "norm_out")
+_HEAD_HINTS = (
+    "lm_head",
+    "output",
+    "head",
+    "classifier",
+    "conv_out",
+    "proj_out",
+    "logit_scale",
+    "final_logits_bias",
+    "pooler",
+    "projection",
+    "visual_projection",
+    "text_projection",
+)
+
+
+@dataclass(frozen=True)
+class _TensorEntry:
+    parts: tuple[str, ...]
+    info: TensorInfo
+    eff_params: int
+    tied: bool
+
+
+def _pretty_title(key: str) -> str:
+    return key.replace("_", " ").replace("-", " ").strip().title() or "Model"
+
+
+def _strip_common_wrapper(entries: list[_TensorEntry]) -> list[_TensorEntry]:
+    """Strip outer singleton prefixes shared by 100% of tensors (e.g. ``model.``, ``module.``)."""
+    cur = entries
+    for _ in range(2):
+        if not cur or any(len(e.parts) < 3 for e in cur):
+            break
+        firsts = {e.parts[0] for e in cur}
+        if len(firsts) != 1:
+            break
+        only = next(iter(firsts))
+        if only.isdigit():
+            break
+        cur = [_TensorEntry(e.parts[1:], e.info, e.eff_params, e.tied) for e in cur]
+    return cur
+
+
+def _module_key(parts: tuple[str, ...]) -> tuple[str, ...]:
+    """Strip a trailing parameter leaf attribute (``weight``, ``bias``, ...) when depth >= 2."""
+    if len(parts) >= 2 and parts[-1] in _PARAM_ATTRS:
+        return parts[:-1]
+    return parts
+
+
+def _infer_leaf_meta(name: str, items: list[_TensorEntry]) -> tuple[str, str, str]:
+    """Infer ``(ty, kv, out)`` purely from tensor shapes and local leaf name."""
+    if all(e.tied for e in items):
+        primary = items[0].info
+        sh = "×".join(str(d) for d in primary.shape)
+        return "Tied", f"{sh} · tied (not counted)", "tied"
+
+    low = name.lower()
+    # Pick the primary weight tensor (highest rank, then largest param count)
+    weight_like = [
+        e.info for e in items if e.info.name.endswith(".weight") or e.info.name == "weight"
+    ]
+    prim = max(
+        weight_like or [e.info for e in items],
+        key=lambda t: (len(t.shape), t.parameters),
+    )
+    sh = prim.shape
+    n_tensors = len(items)
+
+    # Check if this groups multiple distinct sub-modules (e.g. self_attn = q/k/v/out)
+    distinct_mods = {_module_key(e.parts) for e in items}
+    if len(distinct_mods) >= 2:
+        dims_2d = [e.info.shape for e in items if len(e.info.shape) == 2]
+        dims_4d = [e.info.shape for e in items if len(e.info.shape) == 4]
+        if any(k in low for k in ("expert", "moe", "router")):
+            ty = "MoE"
+        elif any(k in low for k in ("cross", "encoder_attn", "attn2")):
+            ty = "Cross-Attn"
+        elif any(k in low for k in ("attn", "attention")):
+            ty = "Attention"
+        elif any(k in low for k in ("mlp", "ffn", "feed_forward", "fc")):
+            ty = "FFN / MLP"
+        elif dims_4d:
+            ty = "Conv block"
+        elif any(k in low for k in ("norm", "ln", "bn", "gn")):
+            ty = "Norm"
+        elif any(k in low for k in ("embed", "patch", "pos")):
+            ty = "Embedding"
+        else:
+            ty = "Sub-module"
+        if dims_4d:
+            ch = dims_4d[0][0]
+            kh, kw = dims_4d[0][2], dims_4d[0][3]
+            kv = f"{len(distinct_mods)} ops · {ch}ch · {kh}×{kw}"
+            out = f"{ch} ch"
+        elif dims_2d:
+            widths = sorted({d for s in dims_2d for d in s})
+            kv = f"{len(distinct_mods)} ops · d={widths[0]}" + (
+                f"→{widths[-1]}" if len(widths) > 1 else ""
+            )
+            out = f"d={widths[0]}"
+        else:
+            kv = f"{n_tensors} tensors"
+            out = f"{len(distinct_mods)} ops"
+        return ty, kv, out
+
+    if len(sh) == 5:
+        return "Conv3d", f"{sh[1]}→{sh[0]} · {sh[2]}×{sh[3]}×{sh[4]}", f"{sh[0]} ch"
+    if len(sh) == 4:
+        return "Conv2d", f"{sh[1]}→{sh[0]} · {sh[2]}×{sh[3]}", f"{sh[0]} ch"
+    if len(sh) == 3:
+        return "Conv1d", f"{sh[1]}→{sh[0]} · k={sh[2]}", f"{sh[0]} ch"
+    if len(sh) == 2:
+        r, c = sh
+        if any(k in low for k in ("embed", "wte", "wpe", "token", "shared", "pos")):
+            return "Embedding", f"{r:,} × {c}", f"d={c}"
+        return "Linear", f"{c} → {r}", f"d={r}"
+    if len(sh) == 1:
+        if any(k in low for k in ("norm", "ln", "bn", "gn")):
+            return "Norm", f"d={sh[0]}", f"d={sh[0]}"
+        return "Param", f"({sh[0]},)", f"{sh[0]}"
+    return "Scalar", "scalar", "1"
+
+
+def _order_bucket(name: str, is_group: bool) -> int:
+    low = name.lower()
+    if any(k in low for k in _HEAD_HINTS):
+        return 4
+    if any(k in low for k in _POST_NORM_HINTS) or low == "norm":
+        return 3
+    if is_group:
+        return 2
+    if any(k in low for k in _PRE_NORM_HINTS):
+        return 1
+    if any(k in low for k in _INPUT_HINTS):
+        return 0
+    return 2
+
+
+def _build_block_subnodes(
+    block_entries: list[_TensorEntry],
+    *,
+    section_key: str,
+) -> list[DiagramNode]:
+    """Turn one indexed block's tensors into <= 8 clean sub-nodes preserving exact params."""
+    by_mod: dict[tuple[str, ...], list[_TensorEntry]] = {}
+    for e in block_entries:
+        mk = _module_key(e.parts)
+        by_mod.setdefault(mk, []).append(e)
+
+    # If a block has more than 8 distinct leaves, group by its first segment inside the block
+    grouped: dict[str, list[_TensorEntry]] = {}
+    if len(by_mod) > 8:
+        for mk, items in by_mod.items():
+            top = mk[0] if mk else "block"
+            grouped.setdefault(top, []).extend(items)
+    else:
+        for mk, items in by_mod.items():
+            label = ".".join(mk) if mk else "op"
+            grouped.setdefault(label, []).extend(items)
+
+    # Stable ordering: norm/attn/cross-attn/mlp/ffn/out
+    def _sub_rank(k: str) -> tuple[int, str]:
+        lk = k.lower()
+        if any(x in lk for x in ("input_layernorm", "norm1", "ln_1", "self_attn_layer_norm")):
+            return (0, lk)
+        if any(x in lk for x in ("self_attn", "attn1", "attn", "attention", "conv", "mixer")):
+            if any(x in lk for x in ("cross", "encoder_attn", "attn2")):
+                return (3, lk)
+            return (1, lk)
+        if any(x in lk for x in ("norm2", "ln_2", "post_attention")):
+            return (2, lk)
+        if any(x in lk for x in ("cross", "encoder_attn", "attn2")):
+            return (3, lk)
+        if any(x in lk for x in ("mlp", "ffn", "fc", "gate", "up", "down", "expert", "moe")):
+            return (4, lk)
+        return (5, lk)
+
+    nodes: list[DiagramNode] = []
+    for sub_name in sorted(grouped.keys(), key=_sub_rank):
+        items = grouped[sub_name]
+        ty, kv, out = _infer_leaf_meta(sub_name, items)
+        params = sum(e.eff_params for e in items)
+        nodes.append(
+            DiagramNode(
+                id=sub_name,
+                ty=ty,
+                kv=kv,
+                out=out,
+                parameters=params,
+                section=section_key,
+                res=ty in ("Attention", "Cross-Attn", "FFN / MLP", "MoE", "Conv block"),
+            )
+        )
+    return nodes
+
+
+def _build_column_items(
+    col_key: str,
+    entries: list[_TensorEntry],
+) -> list[DiagramItem]:
+    """Convert one column's tensors into ordered DiagramNodes and ×N DiagramGroups."""
+    # Separate entries that pass through an integer index from standalone leaf modules.
+    indexed_containers: dict[tuple[str, ...], dict[int, list[_TensorEntry]]] = {}
+    standalone: dict[tuple[str, ...], list[_TensorEntry]] = {}
+
+    for e in entries:
+        idx_pos = next((i for i, seg in enumerate(e.parts) if seg.isdigit()), None)
+        if idx_pos is not None:
+            container_prefix = e.parts[:idx_pos]
+            idx_val = int(e.parts[idx_pos])
+            inner_parts = e.parts[idx_pos + 1 :] or (e.parts[idx_pos],)
+            indexed_containers.setdefault(container_prefix, {}).setdefault(idx_val, []).append(
+                _TensorEntry(inner_parts, e.info, e.eff_params, e.tied)
+            )
+        else:
+            mk = _module_key(e.parts)
+            standalone.setdefault(mk, []).append(e)
+
+    # Collapse standalone leaves if there are too many small siblings (> 10)
+    if len(standalone) > 10:
+        collapsed: dict[tuple[str, ...], list[_TensorEntry]] = {}
+        for mk, items in standalone.items():
+            key = (mk[0],) if mk else ("params",)
+            collapsed.setdefault(key, []).extend(items)
+        standalone = collapsed
+
+    raw_items: list[tuple[int, str, DiagramItem]] = []
+    used_ids: set[str] = set()
+
+    def _unique_id(base: str) -> str:
+        clean = base or "block"
+        if clean not in used_ids:
+            used_ids.add(clean)
+            return clean
+        n = 2
+        while f"{clean}_{n}" in used_ids:
+            n += 1
+        cand = f"{clean}_{n}"
+        used_ids.add(cand)
+        return cand
+
+    # 1. Standalone leaf modules
+    for mk, items in standalone.items():
+        name = ".".join(mk) if mk else col_key
+        ty, kv, out = _infer_leaf_meta(name, items)
+        params = sum(e.eff_params for e in items)
+        node = DiagramNode(
+            id=_unique_id(name),
+            ty=ty,
+            kv=kv,
+            out=out,
+            parameters=params,
+            section=col_key,
+        )
+        raw_items.append((_order_bucket(name, is_group=False), name, node))
+
+    # 2. Indexed block containers with heterogeneous-safe run-length grouping
+    for prefix, by_idx in indexed_containers.items():
+        prefix_name = ".".join(prefix) if prefix else "blocks"
+        prefix_title = _pretty_title(prefix[-1]) if prefix else "Blocks"
+        indices = sorted(by_idx.keys())
+
+        block_infos: list[
+            tuple[int, list[DiagramNode], int, tuple[tuple[str, str, str, int], ...]]
+        ] = []
+        for idx in indices:
+            b_entries = by_idx[idx]
+            sub_nodes = _build_block_subnodes(b_entries, section_key=col_key)
+            b_total = sum(e.eff_params for e in b_entries)
+            sig = tuple((n.id, n.ty, n.kv, n.parameters) for n in sub_nodes)
+            block_infos.append((idx, sub_nodes, b_total, sig))
+
+        # Run-length encode consecutive identical signatures
+        runs: list[
+            list[tuple[int, list[DiagramNode], int, tuple[tuple[str, str, str, int], ...]]]
+        ] = []
+        for bi in block_infos:
+            if runs and runs[-1][-1][3] == bi[3]:
+                runs[-1].append(bi)
+            else:
+                runs.append([bi])
+
+        for run_i, run in enumerate(runs):
+            first_idx, last_idx = run[0][0], run[-1][0]
+            sub_nodes = run[0][1]
+            run_total = sum(b[2] for b in run)
+            count = len(run)
+            if len(runs) == 1:
+                label = prefix_title
+            elif count == 1:
+                label = f"{prefix_title} {first_idx}"
+            else:
+                label = f"{prefix_title} {first_idx}–{last_idx}"
+
+            if count == 1 and len(sub_nodes) == 1:
+                only = sub_nodes[0]
+                node = DiagramNode(
+                    id=_unique_id(f"{prefix_name}.{first_idx}.{only.id}"),
+                    ty=only.ty,
+                    kv=only.kv,
+                    out=only.out,
+                    parameters=run_total,
+                    section=col_key,
+                )
+                raw_items.append((2, f"{prefix_name}_{run_i:03d}", node))
+            else:
+                grp = DiagramGroup(
+                    id=_unique_id(f"{prefix_name}_{run_i}"),
+                    label=label,
+                    count=count,
+                    nodes=sub_nodes,
+                    section=col_key,
+                    ptotal=run_total,
+                )
+                raw_items.append((2, f"{prefix_name}_{run_i:03d}", grp))
+
+    raw_items.sort(key=lambda t: (t[0], t[1]))
+    return [item for _, _, item in raw_items]
+
+
+_NON_COLUMN_SUBS = ("embed", "pooler", "norm", "cls", "head", "time_emb", "logit")
+
+
+def _is_branch_candidate(key: str, items: list[_TensorEntry]) -> bool:
+    """True if ``key`` is a real structural branch (not an embedding/norm/head leaf group)."""
+    if key.isdigit():
+        return False
+    lk = key.lower()
+    if any(x in lk for x in _NON_COLUMN_SUBS) and not any(
+        x in lk
+        for x in ("fusion", "encoder", "decoder", "vision", "text", "audio", "branch", "tower")
+    ):
+        return False
+    return any(len(e.parts) >= 3 for e in items)
+
+
+def _partition_into_columns(entries: list[_TensorEntry]) -> list[tuple[str, list[_TensorEntry]]]:
+    """Partition tensors into logical vertical columns without hardcoded pattern matching."""
+    by_top: dict[str, list[_TensorEntry]] = {}
+    for e in entries:
+        by_top.setdefault(e.parts[0], []).append(e)
+
+    # Identify major container branches: non-digit top segments that contain deeper sub-modules
+    # (and are NOT merely a single flat indexed layer stack like `layers.0..N` or `blk.0..N`).
+    major_branches: list[str] = []
+    standalone_keys: list[str] = []
+    for k, items in by_top.items():
+        second_segs = {e.parts[1] for e in items if len(e.parts) >= 2}
+        has_deep = _is_branch_candidate(k, items)
+        all_indexed_children = bool(second_segs) and all(s.isdigit() for s in second_segs)
+        # A container like `encoder` (children: embed_tokens, layers, norm) is a branch;
+        # a single flat `layers` or `blk` stack is NOT a separate column unless paired with
+        # other multi-stage indexed stacks (like `down_blocks` + `mid_block` + `up_blocks`).
+        if has_deep and (not all_indexed_children or len(by_top) >= 3):
+            major_branches.append(k)
+        else:
+            standalone_keys.append(k)
+
+    # Check if we really have 2+ distinct branches (e.g. encoder + decoder, vision + text,
+    # down_blocks + mid_block + up_blocks). If <= 1, keep one clean single-column diagram.
+    deep_indexed = [
+        k
+        for k in major_branches
+        if all(e.parts[1].isdigit() for e in by_top[k] if len(e.parts) >= 2)
+    ]
+    non_indexed_branches = [k for k in major_branches if k not in deep_indexed]
+    # Single flat `layers.0..N` plus `embed_tokens` / `norm` / `lm_head` -> 1 column
+    if len(non_indexed_branches) == 0 and len(deep_indexed) <= 1:
+        return [("model", entries)]
+
+    # Expand 1 wrapper branch if it internally splits into 2+ clean sub-branches
+    # (e.g. Florence-2's `language_model` containing `model.encoder` + `model.decoder`)
+    expanded: list[tuple[str, list[_TensorEntry]]] = []
+    for k in major_branches:
+        sub = [
+            _TensorEntry(e.parts[1:] or e.parts, e.info, e.eff_params, e.tied) for e in by_top[k]
+        ]
+        sub_stripped = _strip_common_wrapper(sub)
+        sub_top: dict[str, list[_TensorEntry]] = {}
+        for e in sub_stripped:
+            sub_top.setdefault(e.parts[0], []).append(e)
+        sub_major = [
+            sk
+            for sk, sitems in sub_top.items()
+            if _is_branch_candidate(sk, sitems)
+            and not all(e.parts[1].isdigit() for e in sitems if len(e.parts) >= 2)
+        ]
+        if len(sub_major) >= 2 and len(major_branches) + len(sub_major) - 1 <= 6:
+            # Attach sub-standalone items to the first/last sub-branch
+            sub_standalone = [sk for sk in sub_top if sk not in sub_major]
+            sub_cols: dict[str, list[_TensorEntry]] = {
+                sk: [
+                    _TensorEntry(e.parts[1:] or e.parts, e.info, e.eff_params, e.tied)
+                    for e in sub_top[sk]
+                ]
+                for sk in sub_major
+            }
+            for sk in sub_standalone:
+                target_sk = (
+                    sub_major[-1] if any(h in sk.lower() for h in _HEAD_HINTS) else sub_major[0]
+                )
+                sub_cols[target_sk].extend(sub_top[sk])
+            for sk in sub_major:
+                expanded.append((sk, sub_cols[sk]))
+        else:
+            expanded.append((k, sub))
+
+    if len(expanded) <= 1:
+        return [("model", entries)]
+
+    # Order columns naturally: vision/down/encoder first, mid/projector middle, up/decoder/head last
+    def _col_rank(item: tuple[str, list[_TensorEntry]]) -> tuple[int, str]:
+        lk = item[0].lower()
+        if any(x in lk for x in ("vision", "image", "visual", "down", "audio")):
+            return (0, lk)
+        if "encoder" in lk:
+            return (1, lk)
+        if any(x in lk for x in ("mid", "project", "connector", "bridge", "fusion")):
+            return (2, lk)
+        if any(x in lk for x in ("text", "up", "decoder", "language")):
+            return (3, lk)
+        if any(x in lk for x in _HEAD_HINTS):
+            return (4, lk)
+        return (2, lk)
+
+    expanded.sort(key=_col_rank)
+
+    # Cap at 6 columns by merging any tail overflow into the last column
+    if len(expanded) > 6:
+        kept = expanded[:5]
+        overflow_entries: list[_TensorEntry] = []
+        for k, items in expanded[5:]:
+            for e in items:
+                overflow_entries.append(_TensorEntry((k, *e.parts), e.info, e.eff_params, e.tied))
+        kept.append(("other", overflow_entries))
+        expanded = kept
+
+    # Attach root standalone keys (shared/embed -> first col, head/out -> last col)
+    for sk in standalone_keys:
+        if any(h in sk.lower() for h in _HEAD_HINTS) or any(
+            h in sk.lower() for h in _POST_NORM_HINTS
+        ):
+            expanded[-1][1].extend(by_top[sk])
+        else:
+            expanded[0][1].extend(by_top[sk])
+
+    return expanded
+
+
+def _infer_column_links(cols: list[DiagramColumn]) -> list[DiagramLink]:
+    """Infer cross-column flow links from column structure and names."""
+    if len(cols) < 2:
+        return []
+    links: list[DiagramLink] = []
+    by_key = {c.key.lower(): c for c in cols}
+
+    def _first_group_or_first(c: DiagramColumn) -> str:
+        for it in c.items:
+            if isinstance(it, DiagramGroup):
+                return it.id
+        return c.items[0].id
+
+    # Encoder -> Decoder memory link
+    enc = next((c for k, c in by_key.items() if "encoder" in k and c.items), None)
+    dec = next((c for k, c in by_key.items() if "decoder" in k and c.items), None)
+    if enc is not None and dec is not None and enc.key != dec.key:
+        links.append(
+            DiagramLink(
+                from_ref=(enc.key, enc.items[-1].id),
+                to_ref=(dec.key, _first_group_or_first(dec)),
+                label="memory",
+            )
+        )
+
+    # UNet-like down -> mid -> up + skip link
+    down = next((c for k, c in by_key.items() if "down" in k and c.items), None)
+    mid = next((c for k, c in by_key.items() if "mid" in k and c.items), None)
+    up = next((c for k, c in by_key.items() if "up" in k and c.items), None)
+    if down is not None and mid is not None and up is not None:
+        links.append(
+            DiagramLink(
+                from_ref=(down.key, down.items[-1].id),
+                to_ref=(mid.key, mid.items[0].id),
+                label="bottleneck",
+            )
+        )
+        links.append(
+            DiagramLink(
+                from_ref=(mid.key, mid.items[-1].id),
+                to_ref=(up.key, up.items[0].id),
+                label="upsample",
+            )
+        )
+        links.append(
+            DiagramLink(
+                from_ref=(down.key, _first_group_or_first(down)),
+                to_ref=(up.key, _first_group_or_first(up)),
+                label="skips",
+                skip=True,
+            )
+        )
+
+    # Multi-branch -> fusion / head / merge sink (e.g. audio + vision -> fusion_head)
+    last = cols[-1]
+    if (
+        not links
+        and len(cols) >= 3
+        and last.items
+        and any(x in last.key.lower() for x in ("fusion", "head", "merge", "output", "joint"))
+    ):
+        for prev in cols[:-1]:
+            if prev.items:
+                links.append(
+                    DiagramLink(
+                        from_ref=(prev.key, prev.items[-1].id),
+                        to_ref=(last.key, last.items[0].id),
+                        label="flow",
+                    )
+                )
+
+    # Vision -> Projector / Language / Encoder feature link (e.g. Florence-2)
+    vis = next(
+        (
+            c
+            for k, c in by_key.items()
+            if any(x in k for x in ("vision", "image", "visual")) and c.items
+        ),
+        None,
+    )
+    if vis is not None and not any(lk.from_ref[0] == vis.key for lk in links):
+        nxt = next(
+            (
+                c
+                for c in cols
+                if c.key != vis.key
+                and c.items
+                and any(x in c.key.lower() for x in ("project", "encoder", "language", "fusion"))
+                and "audio" not in c.key.lower()
+            ),
+            None,
+        )
+        if nxt is not None:
+            links.append(
+                DiagramLink(
+                    from_ref=(vis.key, vis.items[-1].id),
+                    to_ref=(nxt.key, nxt.items[0].id),
+                    label="features",
+                )
+            )
+    return links
+
+
+def synthesize_diagram_from_tensors(
+    tensors: list[TensorInfo],
+    tied_names: set[str],
+) -> TemplateDiagram:
+    """Generate a structural :class:`TemplateDiagram` directly from any model's tensor headers.
+
+    Never relies on hardcoded architecture-pattern matching (REG-1.11): splits multi-branch
+    hierarchies into columns, folds consecutive identical indexed blocks into ``×N`` groups,
+    keeps heterogeneous stages distinct, and preserves exact ``unique_parameters`` totals.
+    """
+    if not tensors:
+        return TemplateDiagram(cols=[])
+
+    raw_entries = [
+        _TensorEntry(
+            parts=tuple(t.name.split(".")),
+            info=t,
+            eff_params=0 if t.name in tied_names else t.parameters,
+            tied=t.name in tied_names,
+        )
+        for t in tensors
+    ]
+    entries = _strip_common_wrapper(raw_entries)
+    col_specs = _partition_into_columns(entries)
+
+    cols: list[DiagramColumn] = []
+    used_col_keys: set[str] = set()
+    for raw_key, col_entries in col_specs:
+        ck = raw_key
+        n = 2
+        while ck in used_col_keys:
+            ck = f"{raw_key}_{n}"
+            n += 1
+        used_col_keys.add(ck)
+        items = _build_column_items(ck, col_entries)
+        if items:
+            cols.append(DiagramColumn(key=ck, title=_pretty_title(raw_key), items=items))
+
+    links = _infer_column_links(cols)
+    return TemplateDiagram(cols=cols, links=links)
+
+
 # ---------------------------------------------------------------------------- Core inspection
 
 
@@ -1166,7 +1809,6 @@ def _finalize_report(
     tpl_params: int | None = None
     tpl_match: bool | None = None
     tpl_delta: int | None = None
-    diagram_dict: dict[str, Any] | None = None
     builder_ref: BuilderTemplateRef | None = None
     if tid is not None:
         from stratal.build.arch_templates import TEMPLATES
@@ -1175,7 +1817,6 @@ def _finalize_report(
         tpl_params = built.trainable_parameters
         tpl_delta = unique_params - tpl_params
         tpl_match = tpl_delta == 0
-        diagram_dict = built.diagram.model_dump(mode="json")
         shash = structure_hash_v2(built.spec) if built.spec is not None else None
         builder_ref = BuilderTemplateRef(
             template_id=tid,
@@ -1185,6 +1826,10 @@ def _finalize_report(
             structure_hash=shash,
         )
 
+    # REG-1.11: always generate the diagram directly from the model's tensor headers & shapes
+    diagram_dict: dict[str, Any] | None = synthesize_diagram_from_tensors(
+        tensors, tied_names
+    ).model_dump(mode="json")
     tree = build_module_tree(tensors, unique_params)
     meta_out = dict(extra_metadata or {})
     if gguf_meta:

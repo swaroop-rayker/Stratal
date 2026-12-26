@@ -111,3 +111,14 @@ Builds on:
 | Run inspection in `worker-gpu` as a background job | Unnecessary queue latency for an operation that takes 0.06 s for 6.7 GB of files; pure-Python header reading is instant in `api` |
 | Load models with `transformers.AutoConfig` | Pulls `transformers` into `api` (banned) and risks `trust_remote_code` / unsupported custom model classes |
 | Auto-register files in `.\inspect\` on the allow-list | Breaks NFR-7/NFR-8's pinned allow-list invariant; inspection must stay strictly read-only |
+
+---
+
+## Addendum A — Universal tensor-to-diagram synthesis (`REG-1.11`, accepted 2026-12-26)
+
+13. **Always synthesize the architecture diagram directly from tensor headers and shapes:**
+    - Replaces §5 rule 10's "template diagram when matched, flat module-tree fallback otherwise" behavior: `synthesize_diagram_from_tensors(tensors, tied_names)` generates a `TemplateDiagram` directly from the model's real tensor hierarchy and shapes for **every** inspected model — never by matching hardcoded architecture templates.
+    - Multi-branch hierarchies (e.g. `encoder` + `decoder`, `vision_tower` + `language_model`, `down_blocks` + `mid_block` + `up_blocks`, or arbitrary custom branches) become separate `DiagramColumn`s with inferred `DiagramLink`s; single-stack models form one vertical column.
+    - Integer-indexed block sequences are run-length grouped by **structural signature** (sub-module names + shapes + unique parameter counts): consecutive identical blocks fold into `DiagramGroup` (`×N`), while heterogeneous stages (e.g. ResNet / DaViT / UNet levels with different channel widths or hybrid layer types) stay distinct.
+    - Every unique (non-tied) tensor is accounted for in exactly one `DiagramNode` or `DiagramGroup`, guaranteeing `diagram.totals()[0] == unique_parameters` for every model (`REG-1.11.AC1`).
+    - `builder_template` (`REG-1.10`) remains independent so models that match one of the 10 templates can still open in SCR-08 with equal parameter counts.
