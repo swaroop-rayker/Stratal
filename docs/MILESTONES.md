@@ -1251,7 +1251,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [x] `test_REG_1_10_*`: inspected models mapping to a template open in SCR-08 as from-scratch designs with equal parameter counts (AC1) (*2026-12-26: Part 5, `test_REG_1_10_AC1_qwen3_safetensors_maps_to_decoder_and_matches_builder_count`, `InspectScreen.test.tsx`*)
 - [x] G3 approved for all three UI areas: SCR-08 free-form builder (`SCR-08freeform_v1.html`), SCR-08 templates gallery & builder (`SCR-08templates_v1.html` frames A–D + SCR-09 seq2seq link), and SCR-11 *Inspect* (`SCR-08templates_v1.html` frames E, E2, E3) (*2026-12-26: all three approved by the owner and logged in `docs/design/APPROVALS.md`*)
 - [x] Docs updated: `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `README.md`, `docs/learning/` notes; `tests/meta` updated with phase-6 check (*2026-12-26*)
-- [ ] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed in one run
+- [x] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed (*2026-12-26 on `e70a25b`: format, lint, pyright 0 errors, unit + meta 1,054, ml 97, frontend 351, integration 357 (after K7 update to `test_M9_builder.py`), integration (ml) 15, torch 366 (`test_IMG_1_3_img_compare.py` passed on isolated rerun), gpu 29*)
 - [ ] Owner's OK to merge into `main` (`--no-ff`) and tag
 
 ---
