@@ -336,6 +336,8 @@ class DatasetTypeOut(BaseModel):
     """What a source folder of this type holds (the Start pipeline drawer, SCREENS.md v4)."""
     stages: list[TypeStage]
     """The type's pipeline stages in order, as POST /jobs runs them (open point 7b)."""
+    lm_stages: list[TypeStage] | None = None
+    """Optional alternate LM pipeline branch stages (text_corpus, DATA-4.9, ADR-0031)."""
 
 
 @router.get("/dataset-types", response_model=list[DatasetTypeOut])
@@ -358,6 +360,15 @@ def dataset_types() -> list[DatasetTypeOut]:
                 for name in stage_registry.PIPELINE_ORDERS[t.name]
                 if name in available
             ],
+            lm_stages=(
+                [
+                    TypeStage(name=name, optional=name in stage_registry.OPTIONAL_STAGES)
+                    for name in stage_registry.TEXT_CORPUS_LM_ORDER
+                    if name in available
+                ]
+                if t.name == "text_corpus"
+                else None
+            ),
         )
         for t in TYPE_INFO.values()
     ]

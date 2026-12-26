@@ -84,6 +84,11 @@ class PipelineRequest(BaseModel):
         description="Per-stage overrides of the default config.",
     )
     until_stage: str | None = Field(default=None, description="Stop after this stage.")
+    target: Literal["rag", "lm"] | None = Field(
+        default=None,
+        description="For text_corpus: 'rag' (chunk -> index, default) or 'lm' "
+        "(split -> train_tokenizer, DATA-4.9, ADR-0031).",
+    )
     dataset_type: (
         Literal[
             "image_caption",
@@ -302,7 +307,16 @@ def create_pipeline_job(session: Session, request: PipelineRequest) -> tuple[Job
     else:
         slug = str(request.dataset)
     dtype = _dataset_type(request, version_dtype)
-    order = stage_registry.PIPELINE_ORDERS[dtype]
+    if dtype == "text_corpus" and (
+        request.target == "lm"
+        or made_by == "split"
+        or request.until_stage in ("split", "train_tokenizer")
+        or "train_tokenizer" in request.stages
+        or "split" in request.stages
+    ):
+        order = stage_registry.TEXT_CORPUS_LM_ORDER
+    else:
+        order = stage_registry.PIPELINE_ORDERS[dtype]
     names = [name for name in order if name in available]
     all_names = list(names)
     if made_by is not None:

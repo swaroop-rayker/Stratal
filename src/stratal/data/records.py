@@ -40,9 +40,11 @@ TEXT_TYPES = (LABELLED_TEXT, TEXT_CORPUS, INSTRUCTION_PAIRS, PARALLEL_TEXT)
 
 META_TABLE_SCHEMA = "stratal.table_schema"
 META_VOCAB = "stratal.vocab"
+META_TOKENIZER = "stratal.tokenizer"
+"""A text_corpus train_tokenizer version's subword tokenizer and packed token blobs (DATA-4.9)."""
 META_LANGUAGES = "stratal.languages"
 """A parallel-text version's pair of languages, "en>hi" (DATA-5.4, ADR-0028 rule 9)."""
-INHERITED_METADATA = (META_TABLE_SCHEMA, META_VOCAB, META_LANGUAGES)
+INHERITED_METADATA = (META_TABLE_SCHEMA, META_VOCAB, META_TOKENIZER, META_LANGUAGES)
 """Metadata a stage that keeps the rows passes on to the version it makes."""
 
 Task = Literal["classification", "regression"]

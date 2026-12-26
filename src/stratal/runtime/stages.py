@@ -41,6 +41,7 @@ from stratal.data.records import (
 from stratal.data.split_stage import OWNER_UNITS as SPLIT_UNITS
 from stratal.data.split_stage import PreviousSplit, SplitConfig, SplitUnits, run_split
 from stratal.data.tokenize import TokenizeConfig, run_tokenize
+from stratal.data.tokenizer_stage import TrainTokenizerConfig, run_train_tokenizer
 from stratal.data.transform import TransformConfig
 from stratal.data.transform_stage import run_transform
 from stratal.data.versioning import derive_version_identity
@@ -100,11 +101,13 @@ PIPELINE_ORDERS: dict[str, tuple[str, ...]] = {
     # transform runs only when the request gives it operations (ADR-0019 Addendum B rule 25).
     TABULAR: ("ingest", "transform", "clean_table", "split"),
     LABELLED_TEXT: ("ingest", "clean_text", "split", "tokenize"),
-    # DATA-5.3, ADR-0022: a corpus is chunked and indexed for retrieval, not split.
+    # DATA-5.3, ADR-0022: a corpus is chunked/indexed for RAG, or split + tokenized for LM.
     TEXT_CORPUS: ("ingest", "clean_text", "chunk", "index"),
     INSTRUCTION_PAIRS: ("ingest", "clean_text", "split"),
     PARALLEL_TEXT: ("ingest", "clean_text", "split"),
 }
+TEXT_CORPUS_LM_ORDER: tuple[str, ...] = ("ingest", "clean_text", "split", "train_tokenizer")
+"""Alternate ``text_corpus`` pipeline branch for from-scratch LM (DATA-4.9, ADR-0031)."""
 """Each dataset type's stages, in order (DATA-5.2)."""
 TYPE_DEFAULTS: dict[str, dict[str, dict[str, Any]]] = {
     LABELLED_IMAGES: {
@@ -125,9 +128,17 @@ TYPE_DEFAULTS: dict[str, dict[str, dict[str, Any]]] = {
         "split": {"stratum_keys": [], "leakage_distance": 0},
     },
     # A whole document is one row, and its headings must reach chunk (ADR-0022 rule 1).
+    # In the LM branch (DATA-4.9, ADR-0031), split groups by document with 90/5/5 ratios.
     TEXT_CORPUS: {
         "ingest": {"corpus": {}},
         "clean_text": {"max_chars": 1_000_000, "keep_line_breaks": True},
+        "split": {
+            "stratum_keys": [],
+            "leakage_distance": 0,
+            "train": 0.90,
+            "val": 0.05,
+            "test": 0.05,
+        },
     },
     INSTRUCTION_PAIRS: {
         "ingest": {"pairs": {}},
@@ -455,6 +466,29 @@ def _run_tokenize(run: StageRun) -> StageResult:
         return DerivedOutput(result.record, 0, result.metrics)
 
     return run_derived_stage(run, stage="tokenize", config_model=TokenizeConfig, body=body)
+
+
+def _run_train_tokenizer(run: StageRun) -> StageResult:
+    """Subword BPE/Unigram tokenizer + packed uint32 token streams (DATA-4.9, ADR-0031)."""
+
+    def body(given: DerivedInput) -> DerivedOutput:
+        result = run_train_tokenizer(
+            parent_manifest=given.manifest,
+            parent_version_id=given.version_id,
+            data_dir=run.data_dir,
+            config=TrainTokenizerConfig.model_validate(given.config),
+            derive=derive_version_identity,
+            sink=run.ctx,
+            checkpoint=run.ctx.raise_if_cancelled,
+        )
+        return DerivedOutput(result.record, 0, result.metrics)
+
+    return run_derived_stage(
+        run, stage="train_tokenizer", config_model=TrainTokenizerConfig, body=body
+    )
+
+
+register(StageDef("train_tokenizer", "cpu", TrainTokenizerConfig, _run_train_tokenizer))
 
 
 register(
