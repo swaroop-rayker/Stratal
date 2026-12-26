@@ -1257,9 +1257,67 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 
 ---
 
+## Phase 7 in detail (M17)
+
+| | |
+|---|---|
+| Status | **Approved by the owner on 2026-12-26** ("Approved , as for owner units you write it fully"): K1 to K10 as below, zero new dependencies. Draft: `docs/drafts/M17-kickoff-plan-v1.md` (not in git). Runs on `m17-language-lm`, from `main` `1fdf8cf` |
+| Done when | Document-grouped `text_corpus` split + train-only subword tokenizer (`DATA-4.9`); Decoder-only LM and MoE training from SCR-08 with mixed precision, cosine warmup, grad accumulation, live perplexity, MoE router-health telemetry and sample completions (`RUN-1.16`, `RUN-1.21`); autoregressive text generation served under the GPU lease in SCR-11 and SCR-12 (`LLM-6.1`); held-out test BPB/PPL evaluation report with side-by-side LM comparison (`EVAL-1.7`) |
+| Requirements | DATA-4.9, RUN-1.16, RUN-1.21, LLM-6.1, EVAL-1.7 (all P1, phase 7) — approved 2026-12-26 in SPEC |
+| Owner units 👤 | `tokenizer_diagnostics` (`DATA-4.9`), `lm_metrics_and_router_health` (`RUN-1.16`, `RUN-1.21`, `EVAL-1.7`), `sample_next_token` & `generate_tokens` (`LLM-6.1`). All three handed to the agent on 2026-12-26 (recorded in ADR-0012). Stubs, contracts, strict expected-failure tests and fakes still come first |
+
+### Decisions (approved 2026-12-26)
+
+| # | Decision |
+|---|---|
+| K1 | Add all 5 phase-7 requirements (`DATA-4.9`, `RUN-1.16`, `RUN-1.21`, `LLM-6.1`, `EVAL-1.7`) to `SPEC.md` (146 → 151) |
+| K2 | Use HuggingFace Rust `tokenizers` (already locked in `uv.lock`, zero new deps) for Byte-level BPE (default) and Unigram, fitted on `train` split only; store `tokenizer.json` as an immutable blob referenced in `stratal.tokenizer` manifest metadata, plus packed sequence blocks |
+| K3 | Keep `text_corpus` RAG pipeline (`ingest → clean_text → chunk → index`) untouched; add LM branch from `clean_text`: `clean_text → split (document-grouped) → train_tokenizer` |
+| K4 | Wire `train_tokenizer` versions into `build/io.py`, SCR-08's Architecture eligibility gate (recommending Decoder-only LM, with MoE and Free-form eligible), and `train/stage.py` with `bf16` amp, cosine warmup, grad accumulation, grad clip, exact resume, and periodic sample generations on SCR-04 |
+| K5 | Expose `aux_loss_weight` (default 0.01) for MoE specs and emit per-step router-health telemetry (`aux_loss`, `expert_entropy`, `max_expert_load`, `dead_experts`, per-expert load histogram) to SCR-04 |
+| K6 | Serve autoregressive generation (`temperature`, `top_k`, `top_p`, `repetition_penalty`, `max_new_tokens`, `seed`, KV-cache) via `POST /models/{id}/generate` in `inference` (GPU lease + CPU fallback ≤ 50 M params), interactive SCR-11 *Try it*, and optional *Trained here* entry in SCR-12 Chat manual mode |
+| K7 | Auto-queue one-stage `lm_eval` report job after LM/MoE training completes: test NLL, perplexity, tokenizer-independent bits-per-byte (BPB), tokens/s, peak VRAM, 5 held-out prefix continuations, and side-by-side LM comparison on SCR-11 |
+| K8 | Download a small curated prose corpus (WikiText-2 ~4 MB or TinyStories ~25 MB subset — exact URL & size confirmed before download) for Spike S-20 and live verification |
+| K9 | Full UI/UX gate before frontend code: G1 (`SCREENS.md` v14) → G2 (hi-fi `M17-language_v1.html`) → G3 per screen |
+| K10 | Size L, four parts on `m17-language-lm`: (1) `text_corpus` split + `train_tokenizer` + SCR-03; (2) Spike S-20 + Decoder/MoE training + SCR-04; (3) autoregressive generation + `inference` + SCR-11/SCR-12; (4) `lm_eval` BPB/PPL report + full gate & acceptance |
+
+### Spike
+
+- **S-20 — From-scratch Decoder & MoE sizing on RTX 4050 (before Part 2).** Measure VRAM, `RssAnon`, tokens/s, validation perplexity & BPB for ~16 M Decoder (`bf16` vs `fp32`), ~24 M MoE (4 experts top-2, `aux_loss_weight=0.01` vs `0.0`), and generation memory inside `inference`'s 1,800 MiB cap. Report in `docs/spikes/S-20-language-lm.md`.
+
+### Architecture to settle first
+
+| ADR | Covers |
+|---|---|
+| ADR-0031 Language modeling from scratch | K2–K7: `text_corpus` LM branch, `train_tokenizer` stage & artifact layout, `bf16` + cosine warmup + grad accum + exact resume, MoE router telemetry, KV-cached generator in `inference` + `POST /models/{id}/generate`, `lm_eval` report & DB migration |
+
+---
+
+## M17 — Language (from scratch)
+
+**Size** L · **Branch** `m17-language-lm` (from `main` `1fdf8cf`) · **Serves** DATA-4.9, RUN-1.16, RUN-1.21, LLM-6.1, EVAL-1.7
+
+**Done when**
+
+- [ ] ADR-0031 accepted by the owner before code that depends on it
+- [ ] G1 (`SCREENS.md` v14) and G2 (`docs/design/screens/M17-language_v1.html`) approved before frontend code
+- [ ] S-20 reported (`docs/spikes/S-20-language-lm.md`), stop rules checked
+- [ ] Owner units 👤: stubs, contracts, strict expected-failure tests and fakes delivered first; then all 3 units implemented (handed to the agent on 2026-12-26) and explained in `docs/learning/`
+- [ ] `test_DATA_4_9_*`: document-grouped `text_corpus` split with zero leakage; train-only BPE/Unigram tokenizer deterministic (AC1); immutable blob + packed streams; SCR-03 tokenizer view & sample tester
+- [ ] `test_RUN_1_16_*`: Decoder-only LM training from SCR-08 with `bf16`, cosine warmup, grad accum, exact pause/resume, OOM suggestion, live perplexity & sample completions on SCR-04 (AC1)
+- [ ] `test_RUN_1_21_*`: MoE training with `aux_loss_weight` and live router-health telemetry (`expert_entropy`, `max_expert_load`, `dead_experts`, histogram) keeping all experts active (AC1)
+- [ ] `test_LLM_6_1_*`: autoregressive generation (`temperature`, `top_k`, `top_p`, `repetition_penalty`, `seed`, KV-cache) deterministic (AC1), served under GPU lease via `POST /models/{id}/generate`, SCR-11 *Try it* & SCR-12 *Trained here*, `409 weights_deleted`
+- [ ] `test_EVAL_1_7_*`: held-out `lm_eval` test report with NLL, perplexity, BPB verified against independent formula (AC1), fixed-prefix continuations, and side-by-side LM comparison on SCR-11
+- [ ] G3 approved for M17 UI screens (SCR-03 tokenizer, SCR-04 LM/MoE, SCR-11 Try it & LM report, *Start pipeline* LM branch)
+- [ ] Docs updated: `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `README.md`, `docs/learning/` notes; `tests/meta` updated with phase-7 check
+- [ ] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed
+- [ ] Owner's OK to merge into `main` (`--no-ff`) and tag `phase-7`
+
+---
+
 ## Later phases (outline)
 
-Every numbered requirement is assigned to exactly one milestone. Scope and checklists are written at each phase kickoff. M8–M16 are detailed above, replacing their outline rows.
+Every numbered requirement is assigned to exactly one milestone. Scope and checklists are written at each phase kickoff. M8–M17 are detailed above, replacing their outline rows.
 
 | | Scope | Requirements |
 |---|---|---|
@@ -1269,8 +1327,8 @@ Every numbered requirement is assigned to exactly one milestone. Scope and check
 | M14 | Image generation, LoRA fine-tuning, before/after evaluation, remote offload round trip, adapters as deltas | IMG-1.1–1.4; REG-1.3 |
 | M14b | A Colab notebook per bundle and a drop-folder import | IMG-1.4.AC2 |
 | M15 | Translation serving and fine-tuning, parallel-text type, scratch vs pretrained, chat UI in manual and auto mode | TRANS-1.1, 1.2; DATA-5.4; EVAL-1.4; UI-1.1 |
-| M16 | *Detailed above (approved 2026-12-26):* free-form model builder, ten architecture templates and model inspector | BUILD-2.1–2.10; REG-1.9, 1.10 |
-| M17 | *Planned (T-E), kickoff to come:* language: a trained tokenizer, decoder-only and MoE training, generation | to be specified (drafts: DATA-4.9; RUN-1.16, 1.21; LLM-6.1; EVAL-1.7) |
+| M16 | *Detailed above (merged 2026-12-26, tag `phase-6`):* free-form model builder, ten architecture templates and model inspector | BUILD-2.1–2.10; REG-1.9–1.11 |
+| M17 | *Detailed above (approved 2026-12-26):* language: trained tokenizer, decoder-only and MoE training, generation and BPB evaluation | DATA-4.9; RUN-1.16, 1.21; LLM-6.1; EVAL-1.7 |
 | M18 | *Planned (T-E), kickoff to come:* generative: GAN, DiT and UNet training and sampling; FID if its download is approved | to be specified (draft: RUN-1.17, 1.18; IMG-1.5; EVAL-1.8) |
 | M19 | *Planned (T-E), kickoff to come:* dense prediction and multimodal: a boxes and masks dataset type (a download to ask for), detection and segmentation, CLIP-style and captioner models | to be specified (draft: DATA-5.7; RUN-1.19, 1.20; EVAL-1.8) |
 | M20 | *Proposed, not approved:* adapters for every pretrained model type and adding external models (the earlier M16 draft's part (a), `docs/drafts/M15-finetuning-proposal-v1.md` §2–§5) | to be proposed (draft: RUN-1.12, 1.13; ML-1.6; REG-1.6, 1.7; EVAL-1.5) |

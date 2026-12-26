@@ -137,6 +137,8 @@ This document is the source of truth for what Stratal must do. It restates every
   - `DATA-4.7.AC1` every review item carries its row's split, and the phase-1 report (EVAL-1.1) gives the acceptance rate overall and for the test split.
 - **DATA-4.8** `[P2][1]` 👤 When semantic-duplicate clusters exist (DATA-2.3), rows in one cluster shall also join one split group.
   - `DATA-4.8.AC1` two photos of one scene from different angles (far apart by pHash, close by CLIP embedding) land in the same split.
+- **DATA-4.9** `[P1][7]` 👤 The pipeline shall split a `text_corpus` by document (no document split across train/val/test) and train a subword tokenizer (Byte-level BPE or Unigram) on the train split only, storing the tokenizer as an immutable content-addressed artifact with compression and vocabulary diagnostics. Approved 2026-12-26 (M17 kickoff).
+  - `DATA-4.9.AC1` two runs with the same corpus, config and seed produce identical tokenizer artifacts and packed token streams; zero documents leak across splits; test-only rare words never merge into the trained vocabulary.
 
 #### DATA-5 Dataset Types
 
@@ -216,6 +218,10 @@ This document is the source of truth for what Stratal must do. It restates every
   - `RUN-1.10.AC4` (approved 2026-12-23, SCREENS v11 open point 14 (b)) a LoRA or QLoRA fine-tune may start from an adapter version trained here, not only from the downloaded base; it keeps the adapter's rank and target layers and registers with it as parent. Widened on 2026-12-23 (ADR-0028 Addendum D): a from-scratch seq2seq model may continue from its own trained version too, keeping its layers, width and heads.
 - **RUN-1.11** `[P1][2]` `⚑ CL-19` The user shall be able to delete finished jobs' history (the job, its stages, transitions, events, process samples and folder): one job, a selection, or every job of a time period. Queued, running, paused and stalled jobs are refused. What a job made stays, its "made by" link shown as a deleted job ([ADR-0024](decisions/ADR-0024-deleting-data.md)).
   - `RUN-1.11.AC1` deleting a period's jobs removes exactly the finished jobs created in it, including ones not loaded on the page, and nulls every reference to them.
+- **RUN-1.16** `[P1][7]` 👤 The system shall train Decoder-only language models built in SCR-08 (from template or free-form v2 graph) on tokenized `text_corpus` splits with mixed precision, cosine warmup schedule, gradient accumulation, exact checkpoint pause/resume, VRAM cap enforcement, and periodic sample generations logged to SCR-04. Approved 2026-12-26 (M17 kickoff).
+  - `RUN-1.16.AC1` validation loss and perplexity decrease on a real corpus within NFR-1 and NFR-2 budgets; pause + resume matches an uninterrupted run; OOM fails cleanly with a smaller batch suggestion.
+- **RUN-1.21** `[P1][7]` 👤 The system shall train Mixture-of-Experts (MoE) language models built in SCR-08 with configurable load-balancing auxiliary loss weight and live router-health telemetry (expert utilization distribution, normalized entropy, max load, dead-expert count, auxiliary loss) on SCR-04. Approved 2026-12-26 (M17 kickoff).
+  - `RUN-1.21.AC1` training an MoE model with `aux_loss_weight > 0` logs per-step routing balance metrics to SCR-04 and keeps all experts active (zero dead experts).
 
 > **Added at the owner's request on 2026-11-19** ("add it as a requirement"), for M11: fine-tuning models built in the builder, which the plan otherwise covers only for SD 1.5, the LLM and MarianMT (IMG-1.2, LLM-5.1, TRANS-1.2). Full-weight continuation, not adapters; REG-1.3's adapters stay with those three.
 
@@ -374,6 +380,8 @@ retention:
   - `EVAL-1.3.AC1` ≥3 models compared in one view.
 - **EVAL-1.4** `[P1][5]` Scratch vs pretrained comparison on the same split.
   - `EVAL-1.4.AC1` tiny seq2seq vs MarianMT, both BLEU scores shown.
+- **EVAL-1.7** `[P1][7]` 👤 The system shall evaluate a trained language model once on its held-out test split, reporting token cross-entropy loss, perplexity, tokenizer-independent bits-per-byte (BPB), throughput (tokens/s), and fixed held-out prefix continuations, with side-by-side comparison against other LMs trained on the same split. Approved 2026-12-26 (M17 kickoff).
+  - `EVAL-1.7.AC1` test evaluation runs without leaking into training; BPB matches an independent reference formula (`NLL_total / (utf8_bytes * ln(2))`); comparing models with different tokenizers ranks them fairly by BPB.
 
 ### Module LLM — Language Model, RAG, Router
 
@@ -397,6 +405,8 @@ retention:
   - `LLM-4.1.AC1` “best F1 on dataset v3?” answered correctly from metadata.
 - **LLM-5.1** `[P2][3]` QLoRA fine-tuning of the LLM on instruction pairs.
   - `LLM-5.1.AC1` held-out loss improves over base.
+- **LLM-6.1** `[P1][7]` 👤 Any trained from-scratch Decoder or MoE version in the registry shall serve autoregressive text generation with configurable decoding (`temperature`, `top_k`, `top_p`, `repetition_penalty`, `max_new_tokens`, `seed`) under the GPU lease (with CPU fallback for models ≤ 50 M parameters). Approved 2026-12-26 (M17 kickoff).
+  - `LLM-6.1.AC1` greedy decoding or seeded sampling returns identical tokens across repeated calls (`NFR-4`); `POST /models/{id}/generate` returns or streams generated text, token count and tokens/s; a deleted-weights version returns `409 weights_deleted`.
 
 ### Module IMG — Text→Image
 
