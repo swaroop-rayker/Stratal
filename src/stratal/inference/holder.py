@@ -183,6 +183,10 @@ class _Loaded:
     """A text network's vocabulary and L (ADR-0019 rule 11)."""
     classical: inputs.ClassicalModel | None = None
     """A classical model's pipeline, always on the CPU (ADR-0019 rule 20)."""
+    lm_tokenizer: Any = None
+    lm_ctx_len: int = 256
+    lm_eos_id: int | None = None
+    """A from-scratch LM's subword tokenizer, context length, and EOS ID (LLM-6.1, ADR-0031)."""
 
 
 def decode_image(*, image_b64: str | None, blob: str | None, data_dir: Path) -> Image.Image:
@@ -594,6 +598,78 @@ class ModelHolder:
                 "total_ms": round(1000 * (time.monotonic() - started), 1),
             }
 
+    def generate(
+        self,
+        version_id: str,
+        *,
+        prompt: str,
+        max_new_tokens: int = 128,
+        temperature: float = 0.8,
+        top_k: int = 40,
+        top_p: float = 0.95,
+        repetition_penalty: float = 1.1,
+        seed: int | None = None,
+    ) -> dict[str, Any]:
+        """Autoregressive completion from a from-scratch LM/MoE version (LLM-6.1, ADR-0031 §3)."""
+        from stratal.train.generate import generate_tokens
+
+        with self._lock:
+            started = time.monotonic()
+            version, _ = self._check(version_id)
+            meta = self._meta(version)
+            if meta.get("task") != "language_modeling" and not meta.get("tokenizer_sha256"):
+                raise WrongInput(
+                    f"{version_id} is a {meta.get('task', 'non-LM')} model; /generate serves "
+                    "from-scratch language models trained on a train_tokenizer corpus.",
+                    suggested_action="Use /predict for classifiers and regressors.",
+                )
+            loaded, fallback, load_ms = self._place(version_id)
+            if loaded.lm_tokenizer is None:
+                raise NotFound(
+                    f"{version_id} has no tokenizer blob available for generation.",
+                    suggested_action="Ensure the dataset version's tokenizer blob is present.",
+                )
+            tok = loaded.lm_tokenizer
+            prompt_ids = tok.encode_ids(prompt)
+            if not prompt_ids:
+                bos = int((meta.get("tokenizer_meta") or {}).get("bos_id", 1))
+                prompt_ids = [bos]
+            model = loaded.model if loaded.device == "cpu" else self._gpu_model()
+            assert model is not None
+            gen_started = time.monotonic()
+            res = generate_tokens(
+                model,
+                prompt_ids,
+                max_new_tokens=max_new_tokens,
+                eos_id=loaded.lm_eos_id,
+                ctx_len=loaded.lm_ctx_len,
+                temperature=temperature,
+                top_k=top_k,
+                top_p=top_p,
+                repetition_penalty=repetition_penalty,
+                seed=seed,
+            )
+            gen_elapsed = max(time.monotonic() - gen_started, 1e-6)
+            del model
+            if loaded.device == "gpu":
+                self._last_gpu_use = time.monotonic()
+            completion = tok.decode(res.generated_tokens)
+            n_gen = len(res.generated_tokens)
+            return {
+                "version_id": loaded.version_id,
+                "lineage_id": loaded.lineage_id,
+                "device": loaded.device,
+                "fallback_reason": fallback,
+                "prompt_tokens": len(res.prompt_tokens),
+                "generated_tokens": n_gen,
+                "text": completion,
+                "tokens_per_s": round(n_gen / gen_elapsed, 1),
+                "load_ms": load_ms,
+                "total_ms": round(1000 * (time.monotonic() - started), 1),
+                "stopped_by": res.stopped_by,
+                "used_kv_cache": res.used_kv_cache,
+            }
+
     def _place_classical(self, version: Any, lineage: Any) -> tuple[_Loaded, float | None]:
         """A classical model on the CPU: it never takes the lease (ADR-0019 rule 20)."""
         loaded = self._loaded
@@ -757,12 +833,33 @@ class ModelHolder:
         shape: Any = (
             Shape.from_json(meta["input"]) if meta.get("input") else tuple(meta["input_shape"])
         )
-        outputs = 1 if meta.get("task") == "regression" else len(meta["classes"])
+        outputs = 1 if meta.get("task") == "regression" else len(meta.get("classes") or [])
         if (folder / PREPROCESS_FILE).exists():
             meta["_prep"] = TablePrep.from_json((folder / PREPROCESS_FILE).read_text("utf-8"))
-        model = with_table_input(
-            build_model(ModelSpec.model_validate(meta["model"]), shape, outputs), meta.get("_prep")
-        )
+        model_spec = ModelSpec.model_validate(meta["model"])
+        if meta.get("task") == "language_modeling" or meta.get("tokenizer_sha256"):
+            from stratal.build.compile_v2 import compile_graph_v2
+            from stratal.build.spec_v2 import GraphSpecV2
+            from stratal.data.tokenizer_stage import SampleTokenizer
+
+            if not isinstance(model_spec.graph, GraphSpecV2):
+                raise WrongInput(f"{version.id} language model does not carry a v2 graph spec.")
+            in_key = next(iter(model_spec.graph.inputs))
+            model = compile_graph_v2(model_spec.graph, input_shapes={in_key: shape})
+            model.load_state_dict(tensors, strict=True)
+            del tensors
+            tok_sha = str(meta["tokenizer_sha256"])
+            blob = BlobStore(self._settings.data_dir).path_for(tok_sha)
+            if not blob.is_file():
+                raise NotFound(f"Tokenizer blob {tok_sha[:12]} is missing from disk.")
+            tok_meta = meta.get("tokenizer_meta") or {}
+            meta["_lm_tokenizer"] = (
+                SampleTokenizer.from_json(blob.read_text(encoding="utf-8")),
+                int(meta.get("ctx_len") or tok_meta.get("max_length") or 256),
+                int(tok_meta["eos_id"]) if "eos_id" in tok_meta else None,
+            )
+            return model.eval(), meta
+        model = with_table_input(build_model(model_spec, shape, outputs), meta.get("_prep"))
         model.load_state_dict(tensors, strict=True)
         del tensors
         if (meta.get("input") or {}).get("kind") == "tokens":
@@ -819,6 +916,8 @@ class ModelHolder:
         )
         if "_vocab" in meta:
             loaded.vocab, loaded.length = meta["_vocab"]
+        if "_lm_tokenizer" in meta:
+            loaded.lm_tokenizer, loaded.lm_ctx_len, loaded.lm_eos_id = meta["_lm_tokenizer"]
         if device == "cpu":
             loaded.model = model
             self._sink.emit(

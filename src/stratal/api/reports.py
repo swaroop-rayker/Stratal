@@ -208,6 +208,21 @@ def _translation_base(session: Db, version_id: str) -> str | None:
     return None
 
 
+def _is_lm_version(session: Db, version_id: str) -> bool:
+    from stratal.db.models import DatasetVersion, ModelVersion
+
+    ver = session.get(ModelVersion, version_id)
+    if ver is None:
+        return False
+    if (ver.metrics or {}).get("task") == "language_modeling":
+        return True
+    if ver.dataset_version_id:
+        dv = session.get(DatasetVersion, ver.dataset_version_id)
+        if dv is not None and dv.stage == "train_tokenizer":
+            return True
+    return False
+
+
 @router.post("/model-versions/{version_id}/reports", status_code=202, response_model=schemas.Job)
 def build_img_compare(
     version_id: str,
@@ -216,12 +231,13 @@ def build_img_compare(
     bus: Redis,
     body: ImgCompareRequest | TranslateCompareRequest | None = None,
 ) -> Json:
-    """Queue the before/after report of a trained SD 1.5 adapter (IMG-1.3): base against
-    LoRA on its split's test captions, scored by CLIP. For a translation adapter or a model
-    from scratch, the translation report (TRANS-1.2, EVAL-1.4), with ``others`` when the body
-    gives them. ``422`` for anything else."""
+    """Queue the before/after report of a trained SD 1.5 adapter (IMG-1.3), a translation
+    report (TRANS-1.2, EVAL-1.4), or a held-out LM BPB evaluation (EVAL-1.7)."""
     with session.begin():
-        if _translation_base(session, version_id) is not None:  # ADR-0028 rule 30
+        if _is_lm_version(session, version_id):
+            others = body.others if isinstance(body, TranslateCompareRequest) else None
+            job, first = job_service.create_lm_eval_job(session, version_id, others)
+        elif _translation_base(session, version_id) is not None:  # ADR-0028 rule 30
             others = body.others if isinstance(body, TranslateCompareRequest) else None
             job, first = job_service.create_translate_compare_job(session, version_id, others)
         else:
@@ -306,6 +322,10 @@ def list_model_reports(version_id: str, session: Db) -> Json:
                 and_(
                     JobStage.name == "translate_compare",
                     JobStage.config["systems"].contains([version_id]),
+                ),
+                and_(
+                    JobStage.name == "lm_eval",
+                    JobStage.config["model_version_id"].as_string() == version_id,
                 ),
             ),
             Job.state.in_(("queued", "running", "paused", "stalled")),

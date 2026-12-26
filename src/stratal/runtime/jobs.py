@@ -2082,16 +2082,52 @@ def newest_translation_adapter(session: Session, scratch: ModelVersion) -> str |
     ).first()
 
 
+def create_lm_eval_job(
+    session: Session, model_version_id: str, others: list[str] | None = None
+) -> tuple[Job, Enqueue]:
+    """Queue a held-out ``lm_eval`` report job for a from-scratch LM/MoE version (EVAL-1.7)."""
+    from stratal.eval.lm_eval import LmEvalConfig
+
+    version = session.get(ModelVersion, model_version_id)
+    if version is None or version.state != "trained" or version.weights_status != "present":
+        raise ValidationFailed(
+            f"{model_version_id} is not a trained model version with weights on disk.",
+            suggested_action="Build the LM evaluation report from a trained Decoder/MoE version.",
+        )
+    if version.dataset_version_id is None:
+        raise ValidationFailed(f"{model_version_id} has no dataset_version_id.")
+    ds_ver = registry.get_version(session, version.dataset_version_id)
+    for other_id in others or []:
+        other = session.get(ModelVersion, other_id)
+        if other is None or other.state != "trained" or other.weights_status != "present":
+            raise ValidationFailed(
+                f"{other_id} cannot join this LM evaluation: weights are not present.",
+                errors=[FieldProblem(loc=["others"], msg="weights missing", code="invalid")],
+            )
+    resolved = LmEvalConfig(model_version_id=model_version_id, others=list(others or []))
+    cfg = resolved.model_dump(mode="json")
+    return create_job_from_plan(
+        session,
+        kind="report",
+        spec={"kind": "report", "report": "lm_eval", **cfg},
+        plan=[("lm_eval", cfg)],
+        dataset_id=ds_ver.dataset_id,
+        input_version_id=version.dataset_version_id,
+    )
+
+
 def report_after_lora(session: Session, job: Job) -> Enqueue | None:
-    """Rule 22: a completed image LoRA run queues its before/after report. ``None`` for any
-    other job, or a run that registered nothing."""
+    """Rule 22: a completed image LoRA, seq2seq, or LM run queues its evaluation report."""
     if job.kind not in ("train", "import") or job.state != "completed":
         return None
     names = {s.name for s in stages_of(session, job.id)}
-    if not names & {"lora", "lora_import", "seq2seq"}:
-        return None
     version = model_registry.run_version(session, job.id)
     if version is None or version.state != "trained":
+        return None
+    if "train" in names and (version.metrics or {}).get("task") == "language_modeling":
+        _, enqueue = create_lm_eval_job(session, version.id)
+        return enqueue
+    if not names & {"lora", "lora_import", "seq2seq"}:
         return None
     if "seq2seq" in names:  # ADR-0028 rule 24: the base against the new adapter
         others: list[str] = []

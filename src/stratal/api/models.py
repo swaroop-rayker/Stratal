@@ -322,3 +322,66 @@ def predict(
     if status >= 400:
         return JSONResponse(status_code=status, content=payload, media_type=PROBLEM_JSON)
     return payload
+
+
+class GenerateRequest(BaseModel):
+    """Autoregressive text generation request for a from-scratch LM/MoE version (LLM-6.1)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str = Field(min_length=1, max_length=8_000)
+    max_new_tokens: int = Field(default=128, ge=1, le=512)
+    temperature: float = Field(default=0.8, ge=0.0, le=2.0)
+    top_k: int = Field(default=40, ge=0, le=200)
+    top_p: float = Field(default=0.95, ge=0.05, le=1.0)
+    repetition_penalty: float = Field(default=1.1, ge=1.0, le=2.0)
+    seed: int | None = Field(default=None, ge=0)
+
+
+def _forward_generate_http(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    settings = get_settings()
+    request = urllib.request.Request(
+        f"{settings.inference_url}/generate",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=settings.inference_timeout_s) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as exc:
+        try:
+            return exc.code, json.loads(exc.read())
+        except ValueError:
+            return exc.code, {"code": "internal_error", "detail": f"HTTP {exc.code}"}
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+        raise DependencyUnavailable(
+            f"The inference service at {settings.inference_url} did not answer ({exc}).",
+            suggested_action="Start it with the GPU profile: docker compose --profile gpu "
+            "up -d inference",
+        ) from None
+
+
+def get_forward_generate() -> Forward:
+    return _forward_generate_http
+
+
+@router.post("/models/{version_id}/generate")
+def generate_text(
+    version_id: str,
+    body: GenerateRequest,
+    session: Db,
+    forward: Annotated[Forward, Depends(get_forward_generate)],
+) -> Any:
+    """Autoregressive completion from a registered from-scratch LM/MoE version (LLM-6.1)."""
+    version = store.get_version(session, version_id)
+    if version.weights_kind != "full":
+        raise AdapterNotServable(
+            f"{version_id} is not a full trained language model; /generate serves from-scratch "
+            "LM/MoE models trained in Stratal.",
+            suggested_action="Use a trained Decoder or MoE language model version.",
+        )
+    status, payload = forward({"version_id": version_id, **body.model_dump(exclude_none=True)})
+    if status >= 400:
+        return JSONResponse(status_code=status, content=payload, media_type=PROBLEM_JSON)
+    return payload

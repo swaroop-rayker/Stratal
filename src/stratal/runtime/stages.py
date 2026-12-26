@@ -1146,6 +1146,17 @@ run_img_compare_stage = _run_img_compare
 register(StageDef("img_compare", "gpu", ImgCompareConfig, _run_img_compare))
 
 
+def _run_lm_eval(run: StageRun) -> StageResult:
+    from stratal.eval.lm_eval import run_lm_eval
+
+    return run_lm_eval(run)
+
+
+from stratal.eval.lm_eval import LmEvalConfig  # noqa: E402
+
+register(StageDef("lm_eval", "gpu", LmEvalConfig, _run_lm_eval))
+
+
 def _run_train_classical(run: StageRun) -> StageResult:
     """A classical model's run (ML-1.1, ADR-0019 part D). scikit-learn loads only here."""
     from stratal.ml import stage as classical_stage
