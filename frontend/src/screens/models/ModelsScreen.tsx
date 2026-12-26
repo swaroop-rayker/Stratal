@@ -6,6 +6,7 @@ import { type CSSProperties, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import type { Job } from "../../api/client";
+import { useInspectFiles } from "../../api/inspect";
 import { type Pretrained, requestOf, type PurgeRequest, usePretrained } from "../../api/purge";
 import { type Lineage, useLineages, useRegistryLive, type VersionState } from "../../api/registry";
 import { BulkBar, Check, PurgeDialog, usePurgeJob, useSelection } from "../../components/purge";
@@ -171,17 +172,29 @@ function Downloaded({ removing, onRemove }: { removing: { name: string; job: str
                 </td>
                 <td className="mm-act">
                   {present ? (
-                    <Button
-                      size="sm"
-                      className="k-dangerghost"
-                      disabled={busy !== null || user !== null}
-                      title={user ? `${user.split(" · ")[0] ?? ""} runs the ${user.split(" · ")[1] ?? ""} stage, which loads it: wait for it, or cancel it` : undefined}
-                      aria-label={`Remove ${p.display}'s files`}
-                      onClick={() => { onRemove(p); }}
-                    >
-                      <Icon name="ban" />
-                      Remove files…
-                    </Button>
+                    <>
+                      {p.pulled ? (
+                        <Link
+                          className="btn sm"
+                          to={`/models/inspect/pretrained/${encodeURIComponent(p.name)}`}
+                          aria-label={`Inspect ${p.display}`}
+                        >
+                          <Icon name="eye" />
+                          Inspect
+                        </Link>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        className="k-dangerghost"
+                        disabled={busy !== null || user !== null}
+                        title={user ? `${user.split(" · ")[0] ?? ""} runs the ${user.split(" · ")[1] ?? ""} stage, which loads it: wait for it, or cancel it` : undefined}
+                        aria-label={`Remove ${p.display}'s files`}
+                        onClick={() => { onRemove(p); }}
+                      >
+                        <Icon name="ban" />
+                        Remove files…
+                      </Button>
+                    </>
                   ) : (
                     <Button size="sm" onClick={() => void copy(p.pull_command)} aria-label={`Copy the command that pulls ${p.display}`}>
                       <Icon name="copy" />
@@ -438,6 +451,8 @@ export function ModelsScreen() {
         />
       </section>
 
+      <InspectFolderSection />
+
       {training ? <TrainDrawer open onOpenChange={setTraining} /> : null}
       <PurgeDialog
         open={deletion !== null}
@@ -500,6 +515,82 @@ export function ModelsScreen() {
         }}
       />
     </div>
+  );
+}
+
+function InspectFolderSection() {
+  const files = useInspectFiles();
+  const folder = files.data?.folder_shown ?? ".\\inspect";
+  const items = files.data?.items ?? [];
+  return (
+    <section className="mm-sec" aria-labelledby="h-inspect">
+      <div className="h">
+        <h2 id="h-inspect">
+          Files in <span className="mono">{folder}</span>
+        </h2>
+        <span className="count">{items.length}</span>
+        <span className="note2">
+          Inspected from headers only (REG-1.9). Nothing here is served, trained or added to the allow-list.
+        </span>
+      </div>
+      {files.isError ? (
+        <ErrorState error={files.error} title="Inspect folder could not be listed" onRetry={() => void files.refetch()} />
+      ) : items.length === 0 ? (
+        <div className="note2" style={{ padding: "var(--sp-2) 0" }}>
+          Put any <span className="mono">.safetensors</span>, <span className="mono">.gguf</span> or model folder in{" "}
+          <span className="mono">{folder}</span> to inspect its architecture without loading weights.
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table className="t">
+            <thead>
+              <tr>
+                <th>File</th>
+                <th>Format</th>
+                <th>What was read</th>
+                <th>Result</th>
+                <th className="r"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.rel_path}>
+                  <td className="mono">{item.name}</td>
+                  <td>{item.format}</td>
+                  <td>{item.summary}</td>
+                  <td>
+                    {item.status === "ready" ? (
+                      <span className="pill completed">
+                        <Icon name="check" />
+                        ready
+                      </span>
+                    ) : (
+                      <span className="pill failed" title={item.refusal_reason ?? undefined}>
+                        <Icon name="ban" />
+                        refused
+                      </span>
+                    )}
+                  </td>
+                  <td className="mm-act">
+                    {item.status === "ready" ? (
+                      <Link
+                        className="btn sm"
+                        to={`/models/inspect/file/${encodeURI(item.rel_path)}`}
+                      >
+                        <Icon name="eye" />
+                        Inspect
+                      </Link>
+                    ) : (
+                      <span className="note2">{item.refusal_reason}</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 

@@ -102,6 +102,38 @@ class ModelNotPulled(StratalError):
     http_status = 409
 
 
+class PickleRefused(StratalError):
+    """A pickle weight file was refused without opening its payload (REG-1.9, NFR-8)."""
+
+    code = "pickle_refused"
+    title = "Pickle file refused"
+    http_status = 422
+
+
+class HeaderTooLarge(StratalError):
+    """A model header or config exceeded the safe read cap (REG-1.9.AC1, ADR-0030)."""
+
+    code = "header_too_large"
+    title = "Header too large"
+    http_status = 422
+
+
+class MalformedHeader(StratalError):
+    """A safetensors, GGUF or JSON header could not be parsed safely (REG-1.9.AC1)."""
+
+    code = "malformed_header"
+    title = "Malformed model header"
+    http_status = 422
+
+
+class PathOutsideRoot(StratalError):
+    """A path or symlink escaped its allowed inspection directory (ADR-0030 rule 3)."""
+
+    code = "path_outside_root"
+    title = "Path outside allowed folder"
+    http_status = 422
+
+
 class GpuOom(StratalError):
     """PyTorch ran out of VRAM and a smaller batch did not help (RUN-1.5, BUG2)."""
 

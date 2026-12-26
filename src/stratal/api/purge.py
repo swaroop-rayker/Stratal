@@ -11,7 +11,7 @@
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from stratal.api import schemas
@@ -249,3 +249,48 @@ def pretrained_models(session: Db) -> Json:
         rows = adapters_on(session, state.model)
         items.append({**state.view(data_dir), "adapters": rows})
     return {"items": items, "disk_bytes": sum(int(i["disk_bytes"]) for i in items)}
+
+
+@router.get("/pretrained-models/{name}/inspect", tags=["models"])
+def inspect_pretrained(
+    name: str,
+    component: str | None = Query(default=None),
+) -> Json:
+    """Header-only inspection of a pulled allow-list model (REG-1.9, REG-1.10, ADR-0030)."""
+    from stratal.pretrained.inspect import inspect_pretrained_model
+
+    report = inspect_pretrained_model(get_settings().data_dir, name, component=component)
+    return report.model_dump(mode="json")
+
+
+@router.get("/inspect-files", tags=["models"])
+def inspect_files() -> Json:
+    """List files and folders in ``.\\inspect\\`` with safety pre-checks (REG-1.9, Frame E3)."""
+    from stratal.pretrained.inspect import list_inspect_files
+
+    settings = get_settings()
+    items = list_inspect_files(settings.inspect_dir)
+    return {
+        "folder_shown": settings.inspect_dir_shown,
+        "items": [i.model_dump(mode="json") for i in items],
+    }
+
+
+@router.get("/inspect-files/{rel_path:path}/inspect", tags=["models"])
+def inspect_dropped_file(
+    rel_path: str,
+    component: str | None = Query(default=None),
+) -> Json:
+    """Header-only inspection of a file or folder under ``.\\inspect\\`` (REG-1.9, ADR-0030)."""
+    from stratal.pretrained.inspect import inspect_path, resolve_contained
+
+    root = get_settings().inspect_dir
+    target = resolve_contained(root, rel_path)
+    report = inspect_path(
+        target,
+        source_kind="inspect_file",
+        source_id=rel_path,
+        display_name=target.name,
+        component=component,
+    )
+    return report.model_dump(mode="json")

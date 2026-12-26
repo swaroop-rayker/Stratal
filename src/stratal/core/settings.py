@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     imports_dir: Path = Path("/imports")
     imports_dir_shown: str = ".\\imports"
     imports_every_s: float = 30.0
+    # REG-1.9, ADR-0030: read-only folder for inspecting user-supplied model files.
+    inspect_dir: Path = Path("/inspect")
+    inspect_dir_shown: str = ".\\inspect"
     # REG-1.4, ADR-0016: the inference service, reached by the API on the Compose network.
     inference_url: str = "http://inference:8100"
     inference_port: int = 8100

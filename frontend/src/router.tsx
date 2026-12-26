@@ -7,8 +7,9 @@ import { Crash } from "./screens/Crash";
 import { DatasetsScreen } from "./screens/datasets/DatasetsScreen";
 import { JobScreen } from "./screens/job/JobScreen";
 import { JobsScreen } from "./screens/jobs/JobsScreen";
-import { LineageScreen } from "./screens/models/LineageScreen";
 import { CompareScreen } from "./screens/models/CompareScreen";
+import { InspectScreen } from "./screens/models/InspectScreen";
+import { LineageScreen } from "./screens/models/LineageScreen";
 import { ModelsScreen } from "./screens/models/ModelsScreen";
 import { Placeholder } from "./screens/Placeholder";
 import { ReportScreen } from "./screens/report/ReportScreen";
@@ -42,6 +43,8 @@ export const router = createBrowserRouter([
           { path: "models", element: <ModelsScreen /> },
           { path: "models/build", element: <BuilderScreen /> },
           { path: "models/compare", element: <CompareScreen /> },
+          { path: "models/inspect/pretrained/:name", element: <InspectScreen kind="pretrained" /> },
+          { path: "models/inspect/file/*", element: <InspectScreen kind="file" /> },
           { path: "models/:lineageId", element: <LineageScreen /> },
           { path: "runs/new", element: <RunScreen /> },
           { path: "studies/:studyId", element: <StudyScreen /> },

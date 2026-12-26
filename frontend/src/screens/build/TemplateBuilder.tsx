@@ -1,7 +1,7 @@
 // SCR-08 Architecture templates gallery (Frame A) and interactive builder (Frame B–D)
 // (BUILD-2.1, BUILD-2.2, BUILD-2.3, SCR-08templates_v1.html).
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 
 import {
   type ArchTemplateField,
@@ -113,9 +113,11 @@ export function TemplateBuilder({
   onOpenClassic: () => void;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const inspectState = (location.state as { inspectConfig?: Record<string, unknown> } | null)?.inspectConfig;
   const [templateId, setTemplateId] = useState<string | null>(initialTemplate);
   const [preset, setPreset] = useState<string | null>(initialPreset);
-  const [overrides, setOverrides] = useState<Record<string, unknown>>({});
+  const [overrides, setOverrides] = useState<Record<string, unknown>>(() => inspectState ?? {});
   const [selectedSection, setSelectedSection] = useState<string | null>(null);
   const [view, setView] = useState<"canvas" | "list">("canvas");
   const [saveOpen, setSaveOpen] = useState(false);
