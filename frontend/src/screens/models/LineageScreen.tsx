@@ -23,6 +23,7 @@ import { Button, Icon, Skeleton } from "../../components/ui";
 import { bytes, clock } from "../../lib/format";
 import { useCrumbs } from "../../shell/hooks";
 import { DiskCard } from "./DiskCard";
+import { LmPanel } from "./LmPanel";
 import { metric, PinButton, VersionLabel } from "./parts";
 import { RetentionCard } from "./RetentionCard";
 import { TryIt } from "./TryIt";
@@ -118,6 +119,7 @@ export function LineageScreen() {
   const imageLora = all.some((v) => v.weights_kind === "adapter" && (v.base_model ?? "").startsWith("sd-1.5@"));
   const baseModel = all.find((v) => v.weights_kind === "pulled")?.base_model ?? all.find((v) => v.base_model)?.base_model ?? null;
   const translation = data.task === "translation";
+  const languageModeling = data.task === "language_modeling";
   const translationLora = translation && all.some((v) => v.weights_kind === "adapter");
   const rank = imageLora ? latestRank : null;
   const shown = filterVersions(all, state, weights);
@@ -332,6 +334,8 @@ export function LineageScreen() {
                 <Link className="btn primary sm" to={`/chat?adapter=${tryVersion}`} style={{ alignSelf: "flex-start" }}><Icon name="translate" />Translate with this adapter</Link>
               ) : <span className="note2">No version with weights yet.</span>}
             </section>
+          ) : languageModeling ? (
+            <LmPanel key={tryVersion ?? "none"} versionId={tryVersion} />
           ) : <TryIt key={tryVersion ?? "none"} versionId={tryVersion} datasetVersion={tryDataset} />}
         </div>
       </div>

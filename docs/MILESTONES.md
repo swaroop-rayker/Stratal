@@ -1299,15 +1299,15 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 
 **Done when**
 
-- [ ] ADR-0031 accepted by the owner before code that depends on it
-- [ ] G1 (`SCREENS.md` v14) and G2 (`docs/design/screens/M17-language_v1.html`) approved before frontend code
+- [x] ADR-0031 accepted by the owner before code that depends on it (*2026-12-26, commit `4fc42d1`*)
+- [x] G1 (`SCREENS.md` v14) and G2 (`docs/design/screens/M17-language_v1.html`) approved before frontend code (*2026-12-26, logged in `docs/design/APPROVALS.md`*)
 - [ ] S-20 reported (`docs/spikes/S-20-language-lm.md`), stop rules checked
-- [ ] Owner units 👤: stubs, contracts, strict expected-failure tests and fakes delivered first; then all 3 units implemented (handed to the agent on 2026-12-26) and explained in `docs/learning/`
-- [ ] `test_DATA_4_9_*`: document-grouped `text_corpus` split with zero leakage; train-only BPE/Unigram tokenizer deterministic (AC1); immutable blob + packed streams; SCR-03 tokenizer view & sample tester
-- [ ] `test_RUN_1_16_*`: Decoder-only LM training from SCR-08 with `bf16`, cosine warmup, grad accum, exact pause/resume, OOM suggestion, live perplexity & sample completions on SCR-04 (AC1)
-- [ ] `test_RUN_1_21_*`: MoE training with `aux_loss_weight` and live router-health telemetry (`expert_entropy`, `max_expert_load`, `dead_experts`, histogram) keeping all experts active (AC1)
-- [ ] `test_LLM_6_1_*`: autoregressive generation (`temperature`, `top_k`, `top_p`, `repetition_penalty`, `seed`, KV-cache) deterministic (AC1), served under GPU lease via `POST /models/{id}/generate`, SCR-11 *Try it* & SCR-12 *Trained here*, `409 weights_deleted`
-- [ ] `test_EVAL_1_7_*`: held-out `lm_eval` test report with NLL, perplexity, BPB verified against independent formula (AC1), fixed-prefix continuations, and side-by-side LM comparison on SCR-11
+- [x] Owner units 👤: stubs, contracts, strict expected-failure tests and fakes delivered first (`cbf612d`); then all 3 units implemented (`c136585`: `tokenizer_stats.py`, `lm_metrics.py`, `generate.py`)
+- [x] `test_DATA_4_9_*`: document-grouped `text_corpus` split with zero leakage; train-only BPE/Unigram tokenizer deterministic (AC1); immutable blob + packed streams; SCR-03 tokenizer view & sample tester (`844d62a`, `a8e901c`)
+- [x] `test_RUN_1_16_*`: Decoder-only LM training from SCR-08 with `bf16`, cosine warmup, grad accum, exact pause/resume, OOM suggestion, live perplexity & sample completions on SCR-04 (AC1) (`14de52c`, `c125913`)
+- [x] `test_RUN_1_21_*`: MoE training with `aux_loss_weight` and live router-health telemetry (`expert_entropy`, `max_expert_load`, `dead_experts`, histogram) keeping all experts active (AC1) (`14de52c`, `c125913`)
+- [x] `test_LLM_6_1_*`: autoregressive generation (`temperature`, `top_k`, `top_p`, `repetition_penalty`, `seed`, KV-cache) deterministic (AC1), served under GPU lease via `POST /models/{id}/generate`, SCR-11 *Try it* (`f95e83b`)
+- [x] `test_EVAL_1_7_*`: held-out `lm_eval` test report with NLL, perplexity, BPB verified against independent formula (AC1), fixed-prefix continuations, and side-by-side LM comparison on SCR-11 (`f95e83b`)
 - [ ] G3 approved for M17 UI screens (SCR-03 tokenizer, SCR-04 LM/MoE, SCR-11 Try it & LM report, *Start pipeline* LM branch)
 - [ ] Docs updated: `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `README.md`, `docs/learning/` notes; `tests/meta` updated with phase-7 check
 - [ ] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed

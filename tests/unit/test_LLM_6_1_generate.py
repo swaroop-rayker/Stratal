@@ -1,4 +1,7 @@
+# pyright: basic, reportMissingImports=false
 """PyTorch unit tests for M17 generation owner unit (LLM-6.1)."""
+
+from typing import Any
 
 import pytest
 
@@ -17,7 +20,7 @@ class _TinyCausalLM(nn.Module):
         self.emb = nn.Embedding(vocab, dim)
         self.head = nn.Linear(dim, vocab)
 
-    def forward(self, tokens: torch.Tensor) -> torch.Tensor:
+    def forward(self, tokens: Any) -> Any:
         return self.head(self.emb(tokens))
 
 

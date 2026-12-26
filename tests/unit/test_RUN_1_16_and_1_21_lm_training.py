@@ -1,3 +1,4 @@
+# pyright: basic, reportMissingImports=false
 """PyTorch tests for M17 Part 2: Decoder & MoE LM training, KV-cache parity, and router health."""
 
 import array
