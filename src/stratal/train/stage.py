@@ -205,6 +205,8 @@ class _Run:
         )
         self.v2_inputs: dict[str, Shape] | None = None
         self.caption_vocab: Any = None
+        self.lm_tokenizer_meta: dict[str, Any] | None = None
+        self.lm_ctx_len: int = 256
         if run.spec.get("kind") == "hpo_trial":
             from stratal.hpo.trial import TrialLink
 
@@ -227,12 +229,14 @@ class _Run:
             assert dataset is not None
             self.dataset_id, self.dataset_slug = dataset.id, dataset.slug
             self.dtype = version.dtype
-            if self.dtype not in (TABULAR, LABELLED_TEXT):
+            if self.dtype not in (TABULAR, LABELLED_TEXT, "text_corpus"):
                 rows = list(registry.load_version(session, self.run.data_dir, version_id))
         if self.dtype == TABULAR:
             self._prepare_table(manifest)
         elif self.dtype == LABELLED_TEXT:
             self._prepare_text(manifest)
+        elif self.dtype == "text_corpus":
+            self._prepare_lm_corpus(manifest)
         elif self.dtype == "image_caption":
             self._prepare_image_caption(rows)
         elif self.dtype == "parallel_text":
@@ -252,7 +256,7 @@ class _Run:
         self.device = _device(self.config.device)
         # A table's or text's row is a slice of a mapped file: no decoding to spread over
         # worker processes, unlike an image (ADR-0023 rule 5).
-        compact = self.dtype in (TABULAR, LABELLED_TEXT)
+        compact = self.dtype in (TABULAR, LABELLED_TEXT, "text_corpus")
         default_workers = 0 if compact else 4 if self.device == "cuda" else 1
         self.workers = (
             self.config.loader_workers
@@ -489,6 +493,40 @@ class _Run:
             tgt_key: Shape("tokens", (tgt_max_len,), vocab=vocab_limit),
         }
         self.input = Shape("tokens", (src_max_len,), vocab=vocab_limit)
+
+    def _prepare_lm_corpus(self, manifest: Path) -> None:
+        """Prepare packed uint32 token windows from a ``train_tokenizer`` version (RUN-1.16)."""
+        from stratal.train.lm_data import load_lm_datasets
+
+        spec = self.v2_spec
+        if spec is None:
+            raise StratalError("Language modeling training requires a v2 graph spec.")
+        in_key = next(iter(spec.inputs))
+        out_key = next(iter(spec.outputs))
+        inp_def = spec.inputs[in_key]
+        ctx_len = (
+            int(inp_def.dims[0]) if inp_def.dims is not None and len(inp_def.dims) >= 1 else None
+        )
+        train_ds, val_ds, test_ds, tok_meta = load_lm_datasets(
+            manifest,
+            self.run.data_dir,
+            ctx_len=ctx_len,
+            input_name=in_key,
+            output_name=out_key,
+        )
+        vocab = int(tok_meta["actual_vocab_size"])
+        resolved_ctx = train_ds.ctx_len
+        self.lm_tokenizer_meta = tok_meta
+        self.lm_ctx_len = resolved_ctx
+        self.classes = []
+        self.task = "language_modeling"
+        self.noun = "windows"
+        self.train = train_ds
+        self.val = val_ds
+        self.test = test_ds
+        shape = Shape("tokens", (resolved_ctx,), vocab=vocab)
+        self.v2_inputs = {in_key: shape}
+        self.input = shape
 
     def _prepare_images(self, rows: list[dict[str, Any]]) -> None:
         version_id = self.run.input_version_id
@@ -947,7 +985,36 @@ class _Run:
         spec = self.v2_spec
         config, ctx = self.config, self.ctx
         cuda = self.device == "cuda"
-        scheduler = _schedule(optimizer, config, self.total_steps)
+        is_lm = self.lm_tokenizer_meta is not None
+
+        # Apply configured MoE aux_loss_weight to all TopKRouter layers (RUN-1.21)
+        for mod in model.modules():
+            if hasattr(mod, "aux_weight") and hasattr(mod, "last_expert_counts"):
+                mod.aux_weight = config.aux_loss_weight
+
+        accum = max(1, int(config.grad_accum_steps))
+        opt_steps_total = max(1, math.ceil(self.total_steps / accum))
+        if config.warmup_steps > 0:
+            warmup = min(int(config.warmup_steps), opt_steps_total)
+
+            def _lr_lambda(step: int) -> float:
+                if step < warmup:
+                    return float(step + 1) / float(max(1, warmup))
+                if config.schedule == "constant":
+                    return 1.0
+                prog = float(step - warmup) / float(max(1, opt_steps_total - warmup))
+                return 0.5 * (1.0 + math.cos(math.pi * min(1.0, prog)))
+
+            scheduler: Any = torch.optim.lr_scheduler.LambdaLR(optimizer, _lr_lambda)
+        else:
+            scheduler = _schedule(optimizer, config, opt_steps_total)
+
+        use_amp = cuda and config.precision in ("bf16", "fp16")
+        if config.precision == "bf16" and cuda and not torch.cuda.is_bf16_supported():
+            use_amp = False
+        amp_dtype = torch.bfloat16 if config.precision == "bf16" else torch.float16
+        scaler = torch.amp.GradScaler("cuda", enabled=use_amp and config.precision == "fp16")
+
         state = ckpt.Checkpoint(ckpt.Position(0, 0, 0), self.hash)
         found = ckpt.latest(self.folder)
         if found is not None:
@@ -969,6 +1036,8 @@ class _Run:
         position = state.position
         global_step = position.global_step
         out_names = list(spec.outputs)
+        sample_tok = self._load_lm_sample_tokenizer() if is_lm else None
+        sample_prompt = self._resolve_sample_prompt(sample_tok) if sample_tok is not None else ""
 
         for epoch in range(position.epoch, config.epochs):
             first = position.batches_done if epoch == position.epoch else 0
@@ -990,28 +1059,48 @@ class _Run:
             has_aux = False
             seen = 0
             grad_norm = torch.zeros((), device=self.device)
+            optimizer.zero_grad(set_to_none=True)
 
             for batch_index, batch in enumerate(loader, start=first):
-                self._stop_if_asked(model, optimizer, scheduler, state, position)
+                at_accum_start = (batch_index - first) % accum == 0
+                if at_accum_start:
+                    self._stop_if_asked(model, optimizer, scheduler, state, position)
                 x_dict, y_dict, bsz = self._v2_batch_on_device(batch, non_blocking=True)
-                optimizer.zero_grad(set_to_none=True)
                 out_of_memory = False
                 loss_res = None
                 outputs = None
+                last_of_epoch = batch_index + 1 == self.steps_per_epoch
+                do_step = ((batch_index - first + 1) % accum == 0) or last_of_epoch
                 try:
-                    outputs = model(x_dict)
-                    aux = getattr(model, "last_aux_loss", None)
-                    loss_res = compute_multi_loss(spec, outputs, y_dict, aux_loss=aux)
-                    loss_res.total.backward()
-                    grad_norm = nn.utils.clip_grad_norm_(model.parameters(), float("inf"))
-                    optimizer.step()
+                    with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_amp):
+                        outputs = model(x_dict)
+                        aux = getattr(model, "last_aux_loss", None)
+                        loss_res = compute_multi_loss(spec, outputs, y_dict, aux_loss=aux)
+                        scaled_loss = loss_res.total / accum
+                    if scaler.is_enabled():
+                        scaler.scale(scaled_loss).backward()
+                    else:
+                        scaled_loss.backward()
+                    if do_step:
+                        if scaler.is_enabled():
+                            scaler.unscale_(optimizer)
+                        clip_max = (
+                            config.grad_clip_norm if config.grad_clip_norm > 0 else float("inf")
+                        )
+                        grad_norm = nn.utils.clip_grad_norm_(model.parameters(), clip_max)
+                        if scaler.is_enabled():
+                            scaler.step(optimizer)
+                            scaler.update()
+                        else:
+                            optimizer.step()
+                        optimizer.zero_grad(set_to_none=True)
+                        scheduler.step()
                 except torch.cuda.OutOfMemoryError:
                     out_of_memory = True
                 if out_of_memory:
                     x_dict = y_dict = outputs = loss_res = None  # type: ignore[assignment]
                     raise self._oom(optimizer) from None
                 assert loss_res is not None
-                scheduler.step()
                 global_step += 1
                 loss_sum += float(loss_res.total.detach()) * bsz
                 for name in out_names:
@@ -1024,12 +1113,12 @@ class _Run:
                 window_samples += bsz
                 position = ckpt.Position(epoch, batch_index + 1, global_step)
                 now = time.monotonic()
-                last_of_epoch = batch_index + 1 == self.steps_per_epoch
                 if now - window_start >= PROGRESS_EVERY_S or last_of_epoch:
                     elapsed = max(now - window_start, 1e-9)
+                    mean_loss = loss_sum / seen
                     step_metrics: dict[str, MetricValue] = {
                         "epoch": epoch + 1,
-                        "loss": round(loss_sum / seen, 5),
+                        "loss": round(mean_loss, 5),
                         **{f"loss_{n}": round(per_out_sum[n] / seen, 5) for n in out_names},
                         **({"loss_aux": round(aux_sum / seen, 5)} if has_aux else {}),
                         **{k: round(v, 5) for k, v in loss_res.metrics.items()},
@@ -1038,18 +1127,37 @@ class _Run:
                         "step_ms": round(1000 * elapsed / window_steps, 2),
                         "samples_per_s": round(window_samples / elapsed, 1),
                     }
+                    if is_lm:
+                        step_metrics["perplexity"] = round(math.exp(min(mean_loss, 20.0)), 4)
+                        step_metrics["tokens_per_s"] = round(
+                            (window_samples * self.lm_ctx_len) / elapsed, 1
+                        )
+                    router_m = _collect_router_metrics(model)
+                    if router_m:
+                        step_metrics.update(router_m)
                     ctx.emit(
                         stage=STAGE,
                         substage="train",
                         message=f"Epoch {epoch + 1}/{config.epochs} · step "
                         f"{batch_index + 1}/{self.steps_per_epoch} · {config.model.display} · "
-                        f"loss {loss_sum / seen:.4f} · bs={config.batch_size}",
+                        f"loss {mean_loss:.4f} · bs={config.batch_size}",
                         step=global_step,
                         total=self.total_steps,
                         metrics=step_metrics,
                     )
                     window_start, window_steps, window_samples = now, 0, 0
-                if not last_of_epoch and now - last_checkpoint >= config.checkpoint_every_s:
+                if (
+                    is_lm
+                    and sample_tok is not None
+                    and config.sample_every_steps > 0
+                    and global_step % config.sample_every_steps == 0
+                ):
+                    self._emit_lm_sample(model, sample_tok, sample_prompt, global_step)
+                if (
+                    do_step
+                    and not last_of_epoch
+                    and now - last_checkpoint >= config.checkpoint_every_s
+                ):
                     state = ckpt.Checkpoint(position, self.hash, state.history)
                     checkpoint_bytes = self._save(model, optimizer, scheduler, state)
                     last_checkpoint = time.monotonic()
@@ -1064,6 +1172,11 @@ class _Run:
                 **{f"val_loss_{n}": round(val_per_out[n], 5) for n in out_names},
                 **{f"val_{k}": round(v, 5) for k, v in val_extra.items()},
             }
+            if is_lm:
+                record.update(_lm_split_metrics(val_total, self.val, prefix="val_"))
+            router_val = _collect_router_metrics(model)
+            if router_val:
+                record.update(router_val)
             position = ckpt.Position(epoch + 1, 0, global_step)
             state = ckpt.Checkpoint(position, self.hash, [*state.history, record])
             per_out_text = " · ".join(f"{n} {val_per_out[n]:.4f}" for n in out_names)
@@ -1089,6 +1202,11 @@ class _Run:
             "checkpoint_bytes": checkpoint_bytes,
             "seconds": round(time.monotonic() - started, 1),
         }
+        if is_lm:
+            if "val_perplexity" in last:
+                metrics["val_perplexity"] = last["val_perplexity"]
+            if "val_bpb" in last:
+                metrics["val_bpb"] = last["val_bpb"]
         if len(self.test) > 0:
             test_total, test_per_out, test_extra = self._evaluate_v2(model, self.test)
             metrics["test_loss"] = round(test_total, 5)
@@ -1096,10 +1214,17 @@ class _Run:
                 metrics[f"test_loss_{n}"] = round(test_per_out[n], 5)
             for k, v in test_extra.items():
                 metrics[f"test_{k}"] = round(v, 5)
+            if is_lm:
+                metrics.update(_lm_split_metrics(test_total, self.test, prefix="test_"))
         if cuda:
             metrics["peak_vram_allocated_mb"] = round(torch.cuda.max_memory_allocated() / MB, 1)
             metrics["peak_vram_reserved_mb"] = round(torch.cuda.max_memory_reserved() / MB, 1)
-        version_id = self._register(model, state.history, metrics, {"task": self.task})
+        extra_meta: dict[str, Any] = {"task": self.task}
+        if is_lm and self.lm_tokenizer_meta is not None:
+            extra_meta["tokenizer_sha256"] = self.lm_tokenizer_meta["sha256"]
+            extra_meta["tokenizer_meta"] = self.lm_tokenizer_meta
+            extra_meta["ctx_len"] = self.lm_ctx_len
+        version_id = self._register(model, state.history, metrics, extra_meta)
         freed = self._remove_checkpoints()
         ctx.emit(
             stage=STAGE,
@@ -1109,6 +1234,52 @@ class _Run:
             metrics={"model_version_id": version_id},
         )
         return StageResult(metrics=metrics)
+
+    def _load_lm_sample_tokenizer(self) -> Any:
+        if self.lm_tokenizer_meta is None:
+            return None
+        from stratal.data.tokenizer_stage import SampleTokenizer
+
+        blob = BlobStore(self.run.data_dir).path_for(str(self.lm_tokenizer_meta["sha256"]))
+        if not blob.is_file():
+            return None
+        return SampleTokenizer.from_json(blob.read_text(encoding="utf-8"))
+
+    def _resolve_sample_prompt(self, tok: Any) -> str:
+        if self.config.sample_prompt.strip():
+            return self.config.sample_prompt.strip()
+        if len(self.val) > 0:
+            x_dict, _ = self.val[0]
+            first_ids = next(iter(x_dict.values()))[:16].tolist()
+            text = str(tok.decode(first_ids)).strip()
+            if text:
+                return text[:64]
+        return "The"
+
+    def _emit_lm_sample(self, model: nn.Module, tok: Any, prompt: str, step: int) -> None:
+        from stratal.train.generate import generate_tokens
+
+        ids = tok.encode_ids(prompt)
+        if not ids:
+            ids = [int(self.lm_tokenizer_meta.get("bos_id", 1)) if self.lm_tokenizer_meta else 1]
+        eos_id = int(self.lm_tokenizer_meta["eos_id"]) if self.lm_tokenizer_meta else None
+        res = generate_tokens(
+            model,
+            ids,
+            max_new_tokens=48,
+            eos_id=eos_id,
+            ctx_len=self.lm_ctx_len,
+            temperature=0.0,
+        )
+        completion = tok.decode(res.generated_tokens)
+        self.ctx.emit(
+            stage=STAGE,
+            substage="sample",
+            message=f"Sample at step {step}: {prompt}{completion}",
+            step=step,
+            total=self.total_steps,
+            metrics={"sample_step": step, "sample_tokens": len(res.generated_tokens)},
+        )
 
     def _evaluate_v2(
         self, model: nn.Module, dataset: Any
@@ -1940,6 +2111,43 @@ def _score_version(run: StageRun, version_id: str, units: TrainUnits) -> StageRe
         metrics={"model_version_id": version_id, **test},
     )
     return StageResult(metrics={**test, "model_version_id": version_id})
+
+
+def _collect_router_metrics(model: nn.Module) -> dict[str, MetricValue]:
+    """Collect MoE router-health metrics across all ``TopKRouter`` layers (RUN-1.21)."""
+    from stratal.eval.lm_metrics import compute_router_health
+
+    per_layer: list[list[float]] = []
+    for mod in model.modules():
+        counts = getattr(mod, "last_expert_counts", None)
+        if counts is not None and not hasattr(mod, "router"):
+            per_layer.append([float(x) for x in counts.detach().cpu().tolist()])
+    if not per_layer:
+        return {}
+    health = compute_router_health(per_layer)
+    out: dict[str, MetricValue] = {
+        "router_entropy": round(health.expert_entropy, 5),
+        "max_expert_load": round(health.max_expert_load, 5),
+        "dead_experts": health.dead_experts,
+    }
+    for idx, load in enumerate(health.expert_loads):
+        out[f"expert_load_{idx}"] = round(load, 5)
+    return out
+
+
+def _lm_split_metrics(mean_loss: float, dataset: Any, *, prefix: str) -> dict[str, MetricValue]:
+    """Compute perplexity and exact BPB for a ``PackedTokenDataset`` split (RUN-1.16, EVAL-1.7)."""
+    from stratal.eval.lm_metrics import compute_lm_metrics
+
+    ctx_len = int(getattr(dataset, "ctx_len", 0))
+    n_tokens = len(dataset) * ctx_len
+    utf8_bytes = int(getattr(dataset, "utf8_bytes", 0))
+    total_nll = max(0.0, mean_loss) * n_tokens
+    lm = compute_lm_metrics(total_nll=total_nll, token_count=n_tokens, utf8_bytes=utf8_bytes)
+    return {
+        f"{prefix}perplexity": round(lm.perplexity, 4),
+        f"{prefix}bpb": round(lm.bpb, 5),
+    }
 
 
 def run_train(run: StageRun, units: TrainUnits = OWNER_UNITS) -> StageResult:

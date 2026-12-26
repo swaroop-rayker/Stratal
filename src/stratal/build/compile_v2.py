@@ -524,6 +524,7 @@ class GraphModuleV2(nn.Module):
         for e in form.edges:
             incoming[e.dst].append(e)
 
+        self.input_names: tuple[str, ...] = tuple(input_shapes)
         self.order: list[str] = [n.id for n in form.nodes]
         self.in_edges: dict[str, list[EdgeV2]] = {nid: incoming.get(nid, []) for nid in self.order}
         self.output_map: dict[str, tuple[str, str]] = {

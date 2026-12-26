@@ -631,6 +631,23 @@ def build_arch_template(
         marian_vocab = marian_tokenizer_vocab(get_settings().data_dir, langs)
         if marian_vocab is not None:
             cfg["vocab"] = marian_vocab
+    if (
+        template_id in ("decoder", "moe")
+        and dtype == "text_corpus"
+        and body.dataset_version
+        and body.preset is None
+    ):
+        from stratal.build.io import corpus_tokenizer_info
+        from stratal.db.engine import get_engine
+
+        tok_meta = corpus_tokenizer_info(
+            get_engine(), get_settings().data_dir, body.dataset_version
+        )
+        if tok_meta is not None:
+            if "vocab" not in cfg:
+                cfg["vocab"] = int(tok_meta["actual_vocab_size"])
+            if "ctx" not in cfg:
+                cfg["ctx"] = int(tok_meta["max_length"])
 
     try:
         built = arch_templates.build_template(template_id, cfg, preset=body.preset)

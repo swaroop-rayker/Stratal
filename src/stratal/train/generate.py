@@ -100,11 +100,16 @@ def _extract_last_logits(raw_out: Any) -> torch.Tensor:
 
 def _call_lm(model: nn.Module, token_tensor: torch.Tensor) -> torch.Tensor:
     """Invoke either a GraphModuleV2 (dict input) or a plain nn.Module."""
-    input_names = getattr(model, "input_names", None)
-    if isinstance(input_names, (list, tuple)) and len(input_names) == 1:
-        out = model({str(input_names[0]): token_tensor})
+    spec = getattr(model, "spec", None)
+    if spec is not None and hasattr(spec, "inputs") and len(spec.inputs) == 1:
+        in_name = next(iter(spec.inputs))
+        out = model({str(in_name): token_tensor})
     else:
-        out = model(token_tensor)
+        input_names = getattr(model, "input_names", None)
+        if isinstance(input_names, (list, tuple)) and len(input_names) == 1:
+            out = model({str(input_names[0]): token_tensor})
+        else:
+            out = model(token_tensor)
     return _extract_last_logits(out)
 
 

@@ -102,6 +102,13 @@ class GroupedQueryAttention(nn.Module):
         self.q_norm = RMSNorm(hd) if qk_norm else None
         self.k_norm = RMSNorm(hd) if qk_norm else None
         self.rope = RotaryPositionEmbedding(hd, theta=rope_theta) if use_rope else None
+        self._kv_enabled: bool = False
+        self._kv_cache: tuple[torch.Tensor, torch.Tensor] | None = None
+
+    def set_kv_cache(self, enabled: bool) -> None:
+        """Enable or disable incremental KV caching for autoregressive decoding (LLM-6.1)."""
+        self._kv_enabled = enabled
+        self._kv_cache = None
 
     def forward(self, x: torch.Tensor, key_padding: torch.Tensor | None = None) -> torch.Tensor:
         batch, seq_len, _ = x.shape
@@ -112,19 +119,33 @@ class GroupedQueryAttention(nn.Module):
         if self.q_norm is not None and self.k_norm is not None:
             q = self.q_norm(q)
             k = self.k_norm(k)
-        if self.rope is not None:
-            q = self.rope(q)
-            k = self.rope(k)
 
+        past_len = 0
+        if self._kv_enabled and self._kv_cache is not None:
+            past_len = int(self._kv_cache[0].shape[2])
+
+        if self.rope is not None:
+            q = self.rope(q, offset=past_len)
+            k = self.rope(k, offset=past_len)
+
+        if self._kv_enabled:
+            if self._kv_cache is not None:
+                k = torch.cat((self._kv_cache[0], k), dim=2)
+                v = torch.cat((self._kv_cache[1], v), dim=2)
+            self._kv_cache = (k, v)
+
+        total_len = int(k.shape[2])
         if self.kv_heads != self.num_heads:
             repeat = self.num_heads // self.kv_heads
             k = k.repeat_interleave(repeat, dim=1)
             v = v.repeat_interleave(repeat, dim=1)
 
         scores = (q @ k.transpose(-2, -1)) / math.sqrt(self.head_dim)
-        if self.causal:
-            future = torch.ones(seq_len, seq_len, dtype=torch.bool, device=x.device).triu(1)
-            scores = scores.masked_fill(future, float("-inf"))
+        if self.causal and seq_len > 1:
+            # Mask future positions relative to each query's absolute offset
+            q_pos = torch.arange(past_len, past_len + seq_len, device=x.device).unsqueeze(1)
+            k_pos = torch.arange(total_len, device=x.device).unsqueeze(0)
+            scores = scores.masked_fill(k_pos > q_pos, float("-inf"))
         if key_padding is not None:
             scores = scores.masked_fill(key_padding[:, None, None, :], float("-inf"))
 
@@ -200,6 +221,7 @@ class TopKRouter(nn.Module):
         self.gate = nn.Linear(d_model, num_experts, bias=False)
         self.last_aux_loss: torch.Tensor | None = None
         self.last_expert_shares: torch.Tensor | None = None
+        self.last_expert_counts: torch.Tensor | None = None
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         logits = self.gate(x)
@@ -212,12 +234,14 @@ class TopKRouter(nn.Module):
         flat_idx = top_idx.reshape(-1, self.top_k)
         one_hot = nn.functional.one_hot(flat_idx, num_classes=self.num_experts).to(probs.dtype)
         # f_i: fraction of expert assignments going to expert i (sums to 1)
+        expert_counts = one_hot.sum(dim=(0, 1))
         shares = one_hot.sum(dim=1).mean(dim=0) / self.top_k
         mean_prob = flat_probs.mean(dim=0)
         aux_loss = self.aux_weight * self.num_experts * (shares * mean_prob).sum()
 
         self.last_aux_loss = aux_loss
         self.last_expert_shares = shares.detach()
+        self.last_expert_counts = expert_counts.detach()
         return weights, top_idx, aux_loss
 
 
@@ -252,6 +276,7 @@ class MoEFFN(nn.Module):
         )
         self.last_aux_loss: torch.Tensor | None = None
         self.last_expert_shares: torch.Tensor | None = None
+        self.last_expert_counts: torch.Tensor | None = None
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         orig_shape = x.shape
@@ -259,6 +284,7 @@ class MoEFFN(nn.Module):
         weights, indices, aux_loss = self.router(flat_x)
         self.last_aux_loss = aux_loss
         self.last_expert_shares = self.router.last_expert_shares
+        self.last_expert_counts = self.router.last_expert_counts
 
         out = torch.zeros_like(flat_x)
         for expert_idx, expert in enumerate(self.experts):
