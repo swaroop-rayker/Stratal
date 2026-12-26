@@ -1223,8 +1223,8 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 
 | ADR | Covers |
 |---|---|
-| ADR-0029 Free-form builder and template engine | K1 to K7: spec v2 beside v1, `model_blocks`, 112-entry layer library, port inference & fixes, multi-output `GraphModule` & multi-loss training, BUILD-2.4 caps, frozen allow-list parts, template engine, code view |
-| ADR-0030 Model inspector | K8: pure-Python safetensors / JSON / GGUF header readers, NFR-8 caps & pickle refusal, multi-component repos, architecture mapping, module-tree fallback, `.\inspect\` mount, *Open in the builder* |
+| ADR-0029 Free-form builder and template engine | K1 to K7: spec v2 beside v1, `model_blocks`, 112-entry layer library, port inference & fixes, multi-output `GraphModule` & multi-loss training, BUILD-2.4 caps, frozen allow-list parts, template engine, code view. *Accepted 2026-12-26 ("APPROVED !", [ADR-0029](decisions/ADR-0029-free-form-builder-and-templates.md))* |
+| ADR-0030 Model inspector | K8: pure-Python safetensors / JSON / GGUF header readers, NFR-8 caps & pickle refusal, multi-component repos, architecture mapping, module-tree fallback, `.\inspect\` mount, *Open in the builder*. *Accepted 2026-12-26 ("APPROVED !", [ADR-0030](decisions/ADR-0030-model-inspector.md))* |
 
 ---
 
@@ -1234,7 +1234,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 
 **Done when**
 
-- [ ] ADR-0029 and ADR-0030 accepted by the owner before code that depends on them
+- [x] ADR-0029 and ADR-0030 accepted by the owner before code that depends on them (*2026-12-26: "APPROVED !"*)
 - [ ] S-19 reported (`docs/spikes/S-19-template-sizing.md`), stop rules checked
 - [ ] Owner units 👤: stubs, contracts, strict expected-failure tests and fakes delivered first; then all 9 units implemented (handed to the agent on 2026-12-26) and explained in `docs/learning/`
 - [ ] `test_BUILD_2_5_*`: v2 multi-input/multi-output DAG with named ports; frame A (`image_text_moe`) compiles, matches `sum(p.numel())` and trains on `coco10k` (AC1); cycles refused naming the closing edge (AC2); v1 specs & `structure_hash()` unchanged
