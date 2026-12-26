@@ -95,13 +95,13 @@ def test_DATA_5_5_a_family_the_type_does_not_take_is_a_problem(
     split: tuple[PipelineApi, str],
 ) -> None:
     api, version = split
-    rnn = {"label": "r", "nodes": [{"id": "a", "layer": {"type": "attention"}}], "edges": []}
+    rnn = {"label": "r", "nodes": [{"id": "a", "layer": {"type": "lstm"}}], "edges": []}
 
     report = _validate(api, version, rnn).json()["report"]
 
     assert "incompatible_family" in [p["code"] for p in report["problems"]]
     types = {t["name"]: t for t in api.client.get("/api/v1/dataset-types").json()}
-    assert types["labelled_images"]["families"] == ["mlp", "cnn"]
+    assert types["labelled_images"]["families"] == ["mlp", "cnn", "transformer"]
     assert types["labelled_text"]["default_metrics"] == ["accuracy", "macro_f1"]
 
 
