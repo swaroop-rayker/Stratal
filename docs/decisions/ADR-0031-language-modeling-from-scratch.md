@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Proposed — awaiting owner approval** (2026-12-26) |
+| Status | **Accepted** (2026-12-26) |
 | Milestone | M17 (Phase 7: `DATA-4.9`, `RUN-1.16`, `RUN-1.21`, `LLM-6.1`, `EVAL-1.7`) |
 | Supersedes / Extends | Extends [ADR-0022](ADR-0022-corpora-and-retrieval.md) (`text_corpus` pipeline), [ADR-0029](ADR-0029-free-form-builder-and-templates.md) (`GraphModuleV2` training), [ADR-0016](ADR-0016-inference-service.md) (`inference` serving), and [ADR-0015](ADR-0015-model-registry-and-retention.md) (`eval_reports`) |
 

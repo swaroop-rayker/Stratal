@@ -1,0 +1,968 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M17 Language modeling from scratch — hi-fi v1 (Gate 2)</title>
+<style>
+:root {
+  --bg: #0e1116; --surface: #161a22; --surface-raised: #1d222c; --surface-sunken: #0a0d11;
+  --border: #2a313d; --border-strong: #66728a;
+  --text-primary: #e6e9ef; --text-secondary: #a9b1bf; --text-muted: #8a93a3;
+  --accent: #a596ff; --accent-hover: #b9adff; --accent-soft: #a596ff24; --on-accent: #14102e;
+  --success: #3fb97f; --warning: #e0a23a; --danger: #f4737b; --info: #58a6f0; --on-danger: #2b0b0e;
+  --success-soft: #3fb97f22; --warning-soft: #e0a23a22; --danger-soft: #f4737b22; --info-soft: #58a6f022;
+  --state-queued: #98a2b3; --state-running: #58a6f0; --state-paused: #e0a23a;
+  --state-completed: #3fb97f; --state-failed: #f4737b; --state-cancelled: #8a93a3;
+  --res-cpu: #5aa9f5; --res-ram: #3cc4b4; --res-gpu: #a3d35c; --res-vram: #f29e4c; --res-temp: #f4737b;
+  --cat-1: #5aa9f5; --cat-2: #f29e4c; --cat-3: #3cc4b4; --cat-4: #e58ad6;
+  --cat-5: #a3d35c; --cat-6: #b79cff; --cat-7: #f0d264; --cat-8: #f4737b;
+  --shadow-1: 0 1px 2px #00000066; --shadow-2: 0 4px 12px #00000080; --shadow-3: 0 12px 32px #000000a6;
+  --focus: #a596ff;
+  --font-ui: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px; --fs-24: 24px;
+  --lh-tight: 1.25; --lh-normal: 1.5;
+  --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px;
+  --r-xs: 2px; --r-sm: 4px; --r-md: 6px; --r-lg: 10px; --r-pill: 999px;
+  --bw: 1px; --focus-width: 2px;
+  --h-sm: 24px; --h-md: 32px; --h-lg: 40px;
+}
+[data-theme="light"] {
+  --bg: #f5f6f8; --surface: #ffffff; --surface-raised: #ffffff; --surface-sunken: #eceef2;
+  --border: #d9dde4; --border-strong: #79828f;
+  --text-primary: #171b22; --text-secondary: #4a5361; --text-muted: #5f6877;
+  --accent: #5a45d6; --accent-hover: #4a36c2; --accent-soft: #5a45d61a; --on-accent: #ffffff;
+  --success: #177a4b; --warning: #8a5800; --danger: #c22f3d; --info: #1c69bd; --on-danger: #ffffff;
+  --success-soft: #177a4b1a; --warning-soft: #8a58001a; --danger-soft: #c22f3d1a; --info-soft: #1c69bd1a;
+  --state-queued: #566070; --state-running: #1c69bd; --state-paused: #8a5800;
+  --state-completed: #177a4b; --state-failed: #c22f3d; --state-cancelled: #5f6877;
+  --res-cpu: #1f6fc4; --res-ram: #0b7d70; --res-gpu: #4d7a12; --res-vram: #b0560a; --res-temp: #c2364a;
+  --cat-1: #1f6fc4; --cat-2: #b0560a; --cat-3: #0b7d70; --cat-4: #a8348f;
+  --cat-5: #4d7a12; --cat-6: #6a4fd8; --cat-7: #7d6300; --cat-8: #c2364a;
+  --shadow-1: 0 1px 2px #171b221f; --shadow-2: 0 4px 12px #171b2224; --shadow-3: 0 12px 32px #171b2233;
+  --focus: #5a45d6;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); color-scheme: dark; }
+[data-theme="light"] { color-scheme: light; }
+body { margin: 0; background: var(--bg); color: var(--text-primary); font: var(--fw-regular) var(--fs-13)/var(--lh-normal) var(--font-ui); }
+.mono, code { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+svg.i { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Mockup toolbar */
+.mbar {
+  position: sticky; top: 0; z-index: 60;
+  display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-5);
+  background: var(--surface-sunken); border-bottom: var(--bw) solid var(--border);
+}
+.mbar .title { font-weight: var(--fw-semibold); font-size: var(--fs-13); }
+.mbar .meta { font-size: var(--fs-12); color: var(--text-secondary); }
+.spacer { flex: 1; }
+.tabs { display: inline-flex; gap: var(--sp-1); background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: 2px; }
+.tab {
+  border: 0; background: transparent; color: var(--text-secondary);
+  padding: 5px var(--sp-3); border-radius: var(--r-sm); cursor: pointer;
+  font: var(--fw-medium) var(--fs-12)/1.2 var(--font-ui);
+}
+.tab:hover { color: var(--text-primary); }
+.tab[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+
+/* Core controls */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2);
+  height: var(--h-md); padding: 0 var(--sp-3); border: var(--bw) solid var(--border-strong);
+  border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text-primary);
+  font: var(--fw-medium) var(--fs-13)/1 var(--font-ui); cursor: pointer; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: var(--text-secondary); background: var(--surface); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
+.btn.ghost:hover:not(:disabled) { background: var(--accent-soft); color: var(--text-primary); }
+.btn.sm { height: var(--h-sm); padding: 0 var(--sp-2); font-size: var(--fs-12); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+
+.badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border-radius: var(--r-pill);
+  font: var(--fw-medium) var(--fs-11)/1.4 var(--font-ui);
+  border: var(--bw) solid var(--border); background: var(--surface-sunken); color: var(--text-secondary);
+  white-space: nowrap;
+}
+.badge.rec { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+[data-theme="light"] .badge.rec { color: color-mix(in srgb, var(--accent) 82%, var(--text-primary)); }
+.badge.ok { background: var(--success-soft); border-color: var(--success); color: var(--success); }
+[data-theme="light"] .badge.ok { color: color-mix(in srgb, var(--success) 80%, var(--text-primary)); }
+.badge.warn { background: var(--warning-soft); border-color: var(--warning); color: var(--warning); }
+[data-theme="light"] .badge.warn { color: color-mix(in srgb, var(--warning) 80%, var(--text-primary)); }
+.badge.err { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+[data-theme="light"] .badge.err { color: color-mix(in srgb, var(--danger) 80%, var(--text-primary)); }
+.badge.info { background: var(--info-soft); border-color: var(--info); color: var(--info); }
+[data-theme="light"] .badge.info { color: color-mix(in srgb, var(--info) 80%, var(--text-primary)); }
+
+.callout {
+  display: flex; align-items: flex-start; gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md);
+  border: var(--bw) solid var(--border); background: var(--surface);
+  font-size: var(--fs-12);
+}
+.callout.info { border-color: var(--info); background: var(--info-soft); }
+.callout.warn { border-color: var(--warning); background: var(--warning-soft); }
+.callout.err { border-color: var(--danger); background: var(--danger-soft); }
+.callout.ok { border-color: var(--success); background: var(--success-soft); }
+
+.select, .input, .textarea {
+  padding: 0 var(--sp-2); border: var(--bw) solid var(--border-strong);
+  border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--text-primary);
+  font: var(--fs-13) var(--font-ui);
+}
+.select, .input { height: var(--h-md); }
+.textarea { padding: var(--sp-2) var(--sp-3); width: 100%; resize: vertical; line-height: var(--lh-normal); }
+
+.seg {
+  display: inline-flex; background: var(--surface-sunken);
+  border: var(--bw) solid var(--border); border-radius: var(--r-sm); padding: 2px; gap: 2px;
+}
+.seg button {
+  border: 0; background: transparent; color: var(--text-secondary);
+  padding: 4px var(--sp-3); border-radius: var(--r-xs); cursor: pointer;
+  font: var(--fw-medium) var(--fs-12)/1.2 var(--font-ui);
+}
+.seg button[aria-pressed="true"] { background: var(--surface-raised); color: var(--text-primary); box-shadow: var(--shadow-1); border: var(--bw) solid var(--border-strong); }
+
+/* Layout */
+.stage { max-width: 1320px; margin: 0 auto; padding: var(--sp-5); }
+.frame { display: none; }
+.frame.active { display: block; }
+.frame-note {
+  margin-bottom: var(--sp-4); padding: var(--sp-2) var(--sp-3);
+  border-left: 3px solid var(--accent); background: var(--surface);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0; font-size: var(--fs-12); color: var(--text-secondary);
+}
+.card {
+  background: var(--surface); border: var(--bw) solid var(--border);
+  border-radius: var(--r-md); padding: var(--sp-4);
+}
+.card-head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
+  margin-bottom: var(--sp-3); flex-wrap: wrap;
+}
+.card-head h3 { margin: 0; font-size: var(--fs-14); font-weight: var(--fw-semibold); }
+.sub { font-size: var(--fs-12); color: var(--text-secondary); }
+.muted { color: var(--text-muted); }
+.row { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); }
+.grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); }
+.grid-6 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--sp-3); }
+@media (max-width: 1080px) {
+  .grid-2 { grid-template-columns: 1fr; }
+  .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.kpi {
+  background: var(--surface-raised); border: var(--bw) solid var(--border);
+  border-radius: var(--r-md); padding: var(--sp-3);
+}
+.kpi .k { font-size: var(--fs-11); color: var(--text-secondary); margin-bottom: 2px; }
+.kpi .v { font-size: var(--fs-20); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.kpi .d { font-size: var(--fs-11); color: var(--text-muted); margin-top: 2px; }
+
+/* Tables */
+table.dense { width: 100%; border-collapse: collapse; font-size: var(--fs-12); }
+table.dense th, table.dense td {
+  padding: 7px var(--sp-2); text-align: left; border-bottom: var(--bw) solid var(--border);
+  vertical-align: top;
+}
+table.dense th { color: var(--text-secondary); font-weight: var(--fw-medium); background: var(--surface-sunken); }
+table.dense td.num, table.dense th.num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+table.dense tr.best-row { background: var(--accent-soft); }
+
+/* Frame A: Start pipeline drawer */
+.drawer-wrap { display: flex; justify-content: center; gap: var(--sp-5); align-items: flex-start; flex-wrap: wrap; }
+.drawer {
+  width: 520px; background: var(--surface); border: var(--bw) solid var(--border);
+  border-radius: var(--r-lg); box-shadow: var(--shadow-3); overflow: hidden;
+}
+.drawer-head {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-4) var(--sp-5); border-bottom: var(--bw) solid var(--border);
+}
+.drawer-head h2 { margin: 0; font-size: var(--fs-16); font-weight: var(--fw-semibold); }
+.drawer-body { padding: var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); }
+.drawer-foot {
+  display: flex; justify-content: flex-end; gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-5); border-top: var(--bw) solid var(--border); background: var(--surface-sunken);
+}
+.target-cards { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+.tcard {
+  display: flex; flex-direction: column; gap: 4px; text-align: left;
+  padding: var(--sp-3); border-radius: var(--r-md);
+  border: var(--bw) solid var(--border); background: var(--surface-raised); color: var(--text-primary);
+  cursor: pointer;
+}
+.tcard[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.tcard .tname { font-weight: var(--fw-semibold); font-size: var(--fs-13); display: flex; align-items: center; justify-content: space-between; }
+.tcard .tdesc { font-size: var(--fs-12); color: var(--text-secondary); }
+.stage-chain { display: flex; flex-direction: column; gap: var(--sp-2); }
+.st-row {
+  border: var(--bw) solid var(--border); border-radius: var(--r-md);
+  padding: var(--sp-2) var(--sp-3); background: var(--surface-raised);
+}
+.st-row.dim { opacity: .55; background: var(--surface-sunken); }
+.st-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-2); }
+.field { display: flex; flex-direction: column; gap: 3px; }
+.field label { font-size: var(--fs-11); color: var(--text-secondary); display: flex; justify-content: space-between; }
+
+/* Frame B: SCR-03 Tokenizer tab */
+.lineage {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-3); background: var(--surface); border: var(--bw) solid var(--border);
+  border-radius: var(--r-md); font-size: var(--fs-12); margin-bottom: var(--sp-4);
+}
+.lchip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px;
+  border-radius: var(--r-sm); border: var(--bw) solid var(--border); background: var(--surface-raised);
+}
+.lchip.cur { border-color: var(--accent); background: var(--accent-soft); font-weight: var(--fw-semibold); }
+.lchip.dashed { border-style: dashed; }
+.scr-tabs {
+  display: flex; gap: var(--sp-1); border-bottom: var(--bw) solid var(--border); margin-bottom: var(--sp-4);
+}
+.scr-tab {
+  border: 0; border-bottom: 2px solid transparent; background: transparent;
+  color: var(--text-secondary); padding: var(--sp-2) var(--sp-3); cursor: pointer;
+  font: var(--fw-medium) var(--fs-13)/1.2 var(--font-ui);
+}
+.scr-tab.active { color: var(--text-primary); border-bottom-color: var(--accent); }
+.tok-chips {
+  display: flex; flex-wrap: wrap; gap: 6px; padding: var(--sp-3);
+  background: var(--surface-sunken); border: var(--bw) solid var(--border); border-radius: var(--r-md);
+  min-height: 74px; align-content: flex-start;
+}
+.tok {
+  display: inline-flex; align-items: baseline; gap: 5px;
+  padding: 3px 7px; border-radius: var(--r-sm);
+  border: var(--bw) solid var(--border-strong); background: var(--surface-raised);
+  font-family: var(--font-mono); font-size: var(--fs-12);
+}
+.tok .tid { font-size: var(--fs-11); color: var(--text-secondary); }
+.tok.c0 { border-left: 3px solid var(--cat-1); }
+.tok.c1 { border-left: 3px solid var(--cat-2); }
+.tok.c2 { border-left: 3px solid var(--cat-3); }
+.tok.c3 { border-left: 3px solid var(--cat-4); }
+.tok.c4 { border-left: 3px solid var(--cat-5); }
+.tok.c5 { border-left: 3px solid var(--cat-6); }
+
+/* Frame C: SCR-04 LM & MoE */
+.chart-box {
+  background: var(--surface-sunken); border: var(--bw) solid var(--border);
+  border-radius: var(--r-sm); padding: var(--sp-3);
+}
+.expert-bar-row {
+  display: grid; grid-template-columns: 74px 1fr 66px; align-items: center; gap: var(--sp-2);
+  margin: 6px 0; font-size: var(--fs-12);
+}
+.bar-track {
+  position: relative; height: 14px; background: var(--surface-sunken);
+  border: var(--bw) solid var(--border); border-radius: var(--r-xs); overflow: hidden;
+}
+.bar-fill { height: 100%; background: var(--cat-1); border-radius: var(--r-xs); }
+.bar-fill.warn { background: var(--warning); }
+.bar-fill.dead { background: var(--danger); }
+.bar-ref {
+  position: absolute; top: 0; bottom: 0; width: 0;
+  border-left: 1.5px dashed var(--text-secondary);
+}
+.sample-box {
+  background: var(--surface-sunken); border: var(--bw) solid var(--border);
+  border-radius: var(--r-md); padding: var(--sp-3); font-family: var(--font-mono);
+  font-size: var(--fs-12); line-height: 1.65; white-space: pre-wrap;
+}
+.sample-prompt { color: var(--accent); font-weight: var(--fw-semibold); }
+
+/* Frame D: SCR-11 Try it + Report + SCR-12 */
+.gen-out {
+  background: var(--surface-sunken); border: var(--bw) solid var(--border);
+  border-radius: var(--r-md); padding: var(--sp-3); font-size: var(--fs-13); line-height: 1.65;
+  min-height: 104px; white-space: pre-wrap;
+}
+.gen-foot {
+  display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap;
+  margin-top: var(--sp-2); font-size: var(--fs-11); color: var(--text-secondary);
+}
+.chat-menu {
+  width: 340px; background: var(--surface-raised); border: var(--bw) solid var(--border-strong);
+  border-radius: var(--r-md); box-shadow: var(--shadow-2); overflow: hidden;
+}
+.chat-grp {
+  padding: 6px var(--sp-3); font-size: var(--fs-11); font-weight: var(--fw-semibold);
+  color: var(--text-secondary); background: var(--surface-sunken); border-bottom: var(--bw) solid var(--border);
+}
+.chat-item {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
+  padding: 8px var(--sp-3); border-bottom: var(--bw) solid var(--border); font-size: var(--fs-12);
+}
+.chat-item.sel { background: var(--accent-soft); }
+
+/* Skeletons */
+.skel {
+  height: 14px; border-radius: var(--r-xs);
+  background: linear-gradient(90deg, var(--surface-sunken) 25%, var(--border) 50%, var(--surface-sunken) 75%);
+  background-size: 200% 100%;
+}
+</style>
+</head>
+<body>
+
+<header class="mbar" role="banner">
+  <span class="title">M17 Language modeling from scratch — Gate 2 hi-fi v1</span>
+  <span class="meta">DATA-4.9 · RUN-1.16 · RUN-1.21 · LLM-6.1 · EVAL-1.7 · ADR-0031</span>
+  <span class="spacer"></span>
+  <div class="tabs" role="tablist" aria-label="Mockup frames">
+    <button class="tab" role="tab" aria-selected="true" data-frame="A">A · Start pipeline</button>
+    <button class="tab" role="tab" aria-selected="false" data-frame="B">B · SCR-03 Tokenizer</button>
+    <button class="tab" role="tab" aria-selected="false" data-frame="C">C · SCR-04 LM &amp; MoE</button>
+    <button class="tab" role="tab" aria-selected="false" data-frame="D">D · SCR-11 &amp; SCR-12</button>
+    <button class="tab" role="tab" aria-selected="false" data-frame="E">E · Empty / Loading / Error</button>
+  </div>
+  <button class="btn sm" id="themeBtn" type="button" aria-label="Toggle light or dark theme">Light theme</button>
+</header>
+
+<main class="stage">
+
+  <!-- ==================== FRAME A ==================== -->
+  <section class="frame active" id="frame-A" aria-label="Frame A: Start pipeline LM branch">
+    <div class="frame-note">
+      <strong>Frame A — Start pipeline drawer (Text corpus → Language modeling branch, DATA-4.9, open point 16a).</strong>
+      One dataset type (<em>Text corpus</em>) with a target switch: <em>RAG index</em> (unchanged M12 branch) or <em>Language modeling</em> (<code>ingest → clean_text → split → train_tokenizer</code>). Toggle the switch below to compare both branches.
+    </div>
+
+    <div class="drawer-wrap">
+      <div class="drawer" role="dialog" aria-label="Start pipeline">
+        <div class="drawer-head">
+          <h2>Start pipeline</h2>
+          <span class="spacer"></span>
+          <span class="badge mono">Esc</span>
+        </div>
+        <div class="drawer-body">
+          <div class="field">
+            <label for="srcSel">Source folder</label>
+            <select id="srcSel" class="select">
+              <option>/sources/wikitext2-raw (3 files · 10.9 MB)</option>
+              <option>/sources/stratal-docs (42 files · 1.2 MB)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="typeSel">Dataset type</label>
+            <select id="typeSel" class="select">
+              <option selected>Text corpus — plain text or Markdown documents</option>
+            </select>
+          </div>
+
+          <div>
+            <div class="sub" style="margin-bottom:6px;font-weight:500;">Pipeline target</div>
+            <div class="target-cards" role="group" aria-label="Text corpus pipeline target">
+              <button type="button" class="tcard" id="tgtRag" aria-pressed="false">
+                <span class="tname">RAG index <span class="badge">M12</span></span>
+                <span class="tdesc">Chunk &amp; embed for retrieval in Chat.</span>
+                <span class="mono" style="font-size:11px;color:var(--text-muted)">ingest → clean_text → chunk → index</span>
+              </button>
+              <button type="button" class="tcard" id="tgtLm" aria-pressed="true">
+                <span class="tname">Language modeling <span class="badge rec">New</span></span>
+                <span class="tdesc">Document split &amp; subword tokenizer for Decoder / MoE training.</span>
+                <span class="mono" style="font-size:11px;color:var(--text-muted)">ingest → clean_text → split → train_tokenizer</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="stage-chain" id="chainLm">
+            <div class="sub">Each stage reads the one before it.</div>
+            <div class="st-row">
+              <div class="st-top"><strong>1. ingest</strong><span class="badge">Stop after</span></div>
+            </div>
+            <div class="st-row">
+              <div class="st-top"><strong>2. clean_text</strong><span class="badge">Stop after</span></div>
+            </div>
+            <div class="st-row">
+              <div class="st-top"><strong>3. split</strong><span class="badge ok">document-grouped · 0 leakage</span></div>
+              <div class="field-grid">
+                <div class="field"><label>train / val / test</label><input class="input mono" value="0.90 / 0.05 / 0.05" aria-label="Split ratios"></div>
+                <div class="field"><label>seed</label><input class="input mono" value="42" aria-label="Split seed"></div>
+              </div>
+            </div>
+            <div class="st-row" style="border-color:var(--accent)">
+              <div class="st-top"><strong>4. train_tokenizer</strong><span class="badge rec">Selected stop</span></div>
+              <div class="sub" style="margin-top:2px;">Fits strictly on the <code>train</code> split; packs train/val/test streams as immutable <code>uint32</code> blobs.</div>
+              <div class="field-grid">
+                <div class="field">
+                  <label>kind <span class="mono">enum</span></label>
+                  <select class="select" aria-label="Tokenizer kind">
+                    <option selected>bpe (Byte-level BPE · 0 &lt;unk&gt;)</option>
+                    <option>unigram (SentencePiece-style)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>vocab_size <span class="mono">256..65536</span></label>
+                  <input class="input mono" value="8192" aria-label="Vocab size">
+                </div>
+                <div class="field">
+                  <label>max_length (ctx) <span class="mono">32..2048</span></label>
+                  <input class="input mono" value="256" aria-label="Max length">
+                </div>
+                <div class="field">
+                  <label>min_frequency <span class="mono">1..100</span></label>
+                  <input class="input mono" value="2" aria-label="Min frequency">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="stage-chain" id="chainRag" style="display:none;">
+            <div class="sub">Existing RAG pipeline (unchanged).</div>
+            <div class="st-row"><div class="st-top"><strong>1. ingest</strong><span class="badge">Stop after</span></div></div>
+            <div class="st-row"><div class="st-top"><strong>2. clean_text</strong><span class="badge">Stop after</span></div></div>
+            <div class="st-row"><div class="st-top"><strong>3. chunk</strong><span class="badge">chunk_tokens: 256</span></div></div>
+            <div class="st-row" style="border-color:var(--accent)"><div class="st-top"><strong>4. index</strong><span class="badge rec">Selected stop</span></div></div>
+          </div>
+        </div>
+        <div class="drawer-foot">
+          <button class="btn ghost" type="button">Cancel</button>
+          <button class="btn primary" type="button">Start pipeline</button>
+        </div>
+      </div>
+
+      <div class="card" style="width:360px;">
+        <div class="card-head"><h3>Continuing from an existing clean_text version</h3></div>
+        <p class="sub" style="margin-top:0;">When opening <em>Start pipeline</em> from a <code>clean_text</code> version of <code>stratal-docs</code>, both targets reuse the exact same cleaned documents — no re-ingest needed.</p>
+        <div class="callout info">
+          <div>
+            <strong>Zero document leakage (DATA-4.9.AC1)</strong><br>
+            Documents are grouped by content hash before splitting, and <code>train_tokenizer</code> sees only <code>split == "train"</code>.
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== FRAME B ==================== -->
+  <section class="frame" id="frame-B" aria-label="Frame B: SCR-03 Tokenizer tab">
+    <div class="frame-note">
+      <strong>Frame B — SCR-03 Version detail: Tokenizer tab &amp; interactive sample tester (DATA-4.9).</strong>
+      Type into the sample box below to see live token chips, IDs, byte count, and compression ratio (<code>POST /versions/{id}/tokenize-sample</code> runs pure Python in <code>api</code> with zero ML imports).
+    </div>
+
+    <div class="row" style="justify-content:space-between;margin-bottom:12px;">
+      <div>
+        <div class="sub">Datasets › wikitext2 › <span class="mono">ds_a8f4c19e02b1</span></div>
+        <h2 style="margin:2px 0 0;font-size:20px;">wikitext2 · <span class="mono">train_tokenizer</span> <span class="badge ok">ready to train</span></h2>
+      </div>
+      <div class="row">
+        <button class="btn" type="button">Continue pipeline…</button>
+        <button class="btn primary" type="button">Train a model…</button>
+      </div>
+    </div>
+
+    <div class="lineage" aria-label="Version lineage">
+      <span class="lchip">ingest <span class="mono muted">ds_10c9…</span></span> →
+      <span class="lchip">clean_text <span class="mono muted">ds_3f81…</span></span> →
+      <span class="lchip">split <span class="mono muted">ds_7b20…</span></span> →
+      <span class="lchip cur">train_tokenizer <span class="mono">ds_a8f4…</span></span>
+      <span class="lchip dashed">→ 2 models</span>
+    </div>
+
+    <div class="scr-tabs" role="tablist">
+      <button class="scr-tab" type="button">Rows</button>
+      <button class="scr-tab active" type="button" aria-selected="true">Tokenizer</button>
+      <button class="scr-tab" type="button">Reasons</button>
+      <button class="scr-tab" type="button">Compare</button>
+      <button class="scr-tab" type="button">Models <span class="badge">2</span></button>
+      <button class="scr-tab" type="button">Config</button>
+    </div>
+
+    <div class="grid-6" style="margin-bottom:16px;">
+      <div class="kpi"><div class="k">Algorithm</div><div class="v">Byte-BPE</div><div class="d mono">min_freq = 2 · seed 0</div></div>
+      <div class="kpi"><div class="k">Vocabulary</div><div class="v mono">8,192</div><div class="d">94.8% used in train</div></div>
+      <div class="kpi"><div class="k">Context window</div><div class="v mono">256</div><div class="d">packed uint32 blocks</div></div>
+      <div class="kpi"><div class="k">Bytes / token</div><div class="v mono">4.18</div><div class="d">val: 4.09 · test: 4.11</div></div>
+      <div class="kpi"><div class="k">Tokens / word</div><div class="v mono">1.31</div><div class="d">val: 1.34 · test: 1.33</div></div>
+      <div class="kpi"><div class="k">&lt;unk&gt; rate</div><div class="v mono">0.00%</div><div class="d">byte-level lossless</div></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head">
+          <h3>Packed token streams by split</h3>
+          <span class="badge ok">0 shared documents across splits</span>
+        </div>
+        <table class="dense">
+          <thead>
+            <tr>
+              <th>Split</th>
+              <th class="num">Documents</th>
+              <th class="num">Tokens</th>
+              <th class="num">UTF-8 bytes</th>
+              <th class="num">Bytes/tok</th>
+              <th class="num">Doc len (p50 / p95)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>train</strong> <span class="badge">fit</span></td><td class="num">2,840</td><td class="num">2,384,120</td><td class="num">9,965,621</td><td class="num">4.18</td><td class="num">612 / 2,140</td></tr>
+            <tr><td><strong>val</strong></td><td class="num">158</td><td class="num">134,890</td><td class="num">551,700</td><td class="num">4.09</td><td class="num">594 / 1,980</td></tr>
+            <tr><td><strong>test</strong> <span class="badge info">BPB denom</span></td><td class="num">158</td><td class="num">139,412</td><td class="num">572,983</td><td class="num">4.11</td><td class="num">608 / 2,050</td></tr>
+          </tbody>
+        </table>
+        <div class="sub" style="margin-top:10px;">
+          Special tokens: <code class="mono">&lt;pad&gt;=0</code> · <code class="mono">&lt;bos&gt;=1</code> · <code class="mono">&lt;eos&gt;=2</code> · <code class="mono">&lt;unk&gt;=3</code> · Tokenizer blob <code class="mono">sha256:9c41f0…e8b2</code>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Tokenize a sample</h3>
+          <span class="sub mono" id="tokStats">13 tokens · 53 bytes · 4.08 B/tok</span>
+        </div>
+        <label for="sampleIn" class="sub" style="display:block;margin-bottom:4px;">Paste up to 4,096 characters to inspect how this tokenizer splits text:</label>
+        <textarea id="sampleIn" class="textarea mono" rows="2">The mixture-of-experts router balances token traffic.</textarea>
+        <div class="tok-chips" id="tokChips" style="margin-top:10px;" aria-live="polite"></div>
+        <div class="sub" style="margin-top:8px;">Hover or focus any chip for exact token ID and UTF-8 byte length. Leading spaces are shown as <code>·</code>.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== FRAME C ==================== -->
+  <section class="frame" id="frame-C" aria-label="Frame C: SCR-04 LM and MoE training run">
+    <div class="frame-note">
+      <strong>Frame C — SCR-04 Live training run for Decoder &amp; MoE language models (RUN-1.16, RUN-1.21, open point 16b).</strong>
+      Shows perplexity, bits-per-byte (BPB), tokens/s, MoE router-health bar chart (toggle healthy vs collapsed-expert warning), and periodic sample completions with a step slider.
+    </div>
+
+    <div class="row" style="justify-content:space-between;margin-bottom:12px;">
+      <div>
+        <div class="sub">Jobs › <span class="mono">job_0412</span> · <span class="mono">moe · wikitext2</span> · GPU (RTX 4050 · bf16 · grad_accum 4)</div>
+        <h2 style="margin:2px 0 0;font-size:20px;">Training MoE Language Model (4 experts, top-2) <span class="badge info">running · step 800 / 1,200</span></h2>
+      </div>
+      <div class="row">
+        <div class="seg" role="group" aria-label="Router health scenario">
+          <button type="button" id="moeHealthyBtn" aria-pressed="true">Healthy routing</button>
+          <button type="button" id="moeCollapsedBtn" aria-pressed="false">Collapsed expert warning</button>
+        </div>
+        <button class="btn" type="button">Pause</button>
+        <button class="btn ghost" type="button">Cancel</button>
+      </div>
+    </div>
+
+    <div class="grid-6" style="margin-bottom:16px;">
+      <div class="kpi"><div class="k">Val perplexity</div><div class="v mono">38.4</div><div class="d">val loss 3.648 (↓ from 9.01)</div></div>
+      <div class="kpi"><div class="k">Val BPB</div><div class="v mono">1.287</div><div class="d">bits per UTF-8 byte</div></div>
+      <div class="kpi"><div class="k">Throughput</div><div class="v mono">24,800</div><div class="d">tokens/s · lr 1.82e-4</div></div>
+      <div class="kpi"><div class="k">Peak VRAM</div><div class="v mono" style="color:var(--res-vram)">3.42 GB</div><div class="d">of 5.10 GB cap · 74 °C</div></div>
+      <div class="kpi"><div class="k">Router entropy</div><div class="v mono" id="kpiEntropy">0.986</div><div class="d" id="kpiEntropySub">normalized (1.0 = uniform)</div></div>
+      <div class="kpi"><div class="k">Aux loss / dead</div><div class="v mono" id="kpiDead">0.014 · 0</div><div class="d" id="kpiDeadSub">aux weight 0.01 · 0 dead</div></div>
+    </div>
+
+    <div class="grid-2" style="margin-bottom:16px;">
+      <div class="card">
+        <div class="card-head">
+          <h3>Loss &amp; bits-per-byte</h3>
+          <div class="row">
+            <span class="badge" style="border-color:var(--cat-1)">━ Train loss</span>
+            <span class="badge" style="border-color:var(--cat-2)">━ Val loss</span>
+            <span class="badge" style="border-color:var(--cat-3)">┅ Val BPB</span>
+          </div>
+        </div>
+        <div class="chart-box">
+          <svg viewBox="0 0 540 175" width="100%" height="175" role="img" aria-label="Training and validation loss decreasing smoothly over 800 steps">
+            <line x1="42" y1="20" x2="520" y2="20" stroke="var(--border)" stroke-dasharray="3 3"/>
+            <line x1="42" y1="65" x2="520" y2="65" stroke="var(--border)" stroke-dasharray="3 3"/>
+            <line x1="42" y1="110" x2="520" y2="110" stroke="var(--border)" stroke-dasharray="3 3"/>
+            <line x1="42" y1="150" x2="520" y2="150" stroke="var(--border-strong)"/>
+            <text x="6" y="24" fill="var(--text-muted)" font-size="10" font-family="var(--font-mono)">9.0</text>
+            <text x="6" y="69" fill="var(--text-muted)" font-size="10" font-family="var(--font-mono)">6.0</text>
+            <text x="6" y="114" fill="var(--text-muted)" font-size="10" font-family="var(--font-mono)">4.0</text>
+            <text x="6" y="152" fill="var(--text-muted)" font-size="10" font-family="var(--font-mono)">2.0</text>
+            <!-- Train loss -->
+            <polyline fill="none" stroke="var(--cat-1)" stroke-width="2"
+              points="44,24 90,52 140,78 200,96 270,108 350,118 430,124 510,128"/>
+            <!-- Val loss -->
+            <polyline fill="none" stroke="var(--cat-2)" stroke-width="2"
+              points="44,26 140,82 270,109 390,119 510,122"/>
+            <!-- Val BPB -->
+            <polyline fill="none" stroke="var(--cat-3)" stroke-width="1.8" stroke-dasharray="5 3"
+              points="44,58 140,98 270,120 390,130 510,134"/>
+            <text x="42" y="168" fill="var(--text-muted)" font-size="10" font-family="var(--font-mono)">0</text>
+            <text x="195" y="168" fill="var(--text-muted)" font-size="10" font-family="var(--font-mono)">step 250</text>
+            <text x="350" y="168" fill="var(--text-muted)" font-size="10" font-family="var(--font-mono)">step 500</text>
+            <text x="480" y="168" fill="var(--text-muted)" font-size="10" font-family="var(--font-mono)">step 800</text>
+          </svg>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>MoE Router Health (4 experts · top-2)</h3>
+          <span class="badge ok" id="moeBadge">Balanced · max load 27.4%</span>
+        </div>
+        <div id="moeWarnCallout" class="callout warn" style="display:none;margin-bottom:10px;">
+          <div><strong>Expert collapse detected:</strong> Expert 2 receives &lt; 0.25% of tokens (1 dead expert) while Expert 0 takes 69.2%. Consider raising <code>aux_loss_weight</code> (e.g. 0.01 → 0.05) or lowering learning rate.</div>
+        </div>
+        <div class="sub" style="margin-bottom:8px;">Share of routed tokens across all MoE layers (dashed line = uniform 25.0%).</div>
+        <div id="expertBars"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h3>Sample completions during training</h3>
+        <div class="row">
+          <label for="stepSlider" class="sub">Checkpoint step:</label>
+          <input type="range" id="stepSlider" min="0" max="4" step="1" value="4" aria-label="Sample completion step">
+          <span class="badge rec mono" id="stepLabel">step 800 (latest)</span>
+        </div>
+      </div>
+      <div class="sample-box" id="sampleOut"></div>
+      <div class="sub" style="margin-top:8px;">Deterministic prompt from validation split · greedy decode (<code>temperature = 0</code>, <code>max_new_tokens = 64</code>).</div>
+    </div>
+  </section>
+
+  <!-- ==================== FRAME D ==================== -->
+  <section class="frame" id="frame-D" aria-label="Frame D: SCR-11 Try it, LM Evaluation report, and SCR-12">
+    <div class="frame-note">
+      <strong>Frame D — SCR-11 Try it (Generate), Held-out LM BPB Report &amp; SCR-12 Chat manual completion (LLM-6.1, EVAL-1.7, open point 16c).</strong>
+      Models trained on the same corpus split — even with different tokenizer vocab sizes — are compared fairly by tokenizer-independent <strong>Bits-per-byte (BPB)</strong>.
+    </div>
+
+    <div class="grid-2" style="margin-bottom:16px;">
+      <!-- SCR-11 Try it (Generate) -->
+      <div class="card">
+        <div class="card-head">
+          <h3>Try it — Generate (LLM-6.1)</h3>
+          <span class="badge">mv_0042 · moe · 18.4M params</span>
+        </div>
+        <label for="genPrompt" class="sub" style="display:block;margin-bottom:4px;">Prompt</label>
+        <textarea id="genPrompt" class="textarea" rows="2">In 1924, the observatory published a catalogue of</textarea>
+        <div class="field-grid" style="grid-template-columns:repeat(3,1fr);margin-top:8px;margin-bottom:10px;">
+          <div class="field"><label>max_new_tokens</label><input class="input mono" value="128" aria-label="Max new tokens"></div>
+          <div class="field"><label>temperature</label><input class="input mono" value="0.8" aria-label="Temperature"></div>
+          <div class="field"><label>top_k / top_p</label><input class="input mono" value="40 / 0.95" aria-label="Top k and top p"></div>
+          <div class="field"><label>repetition_penalty</label><input class="input mono" value="1.1" aria-label="Repetition penalty"></div>
+          <div class="field"><label>seed (optional)</label><input class="input mono" value="42" aria-label="Generation seed"></div>
+          <div class="field" style="justify-content:flex-end;"><button class="btn primary" type="button" id="genBtn">Generate</button></div>
+        </div>
+        <div class="gen-out" id="genOut"><span class="sample-prompt">In 1924, the observatory published a catalogue of</span> faint southern stars observed between 1911 and 1921, recording photographic magnitudes and spectral classes for over four thousand entries. Later surveys revised the proper motions using plates taken from Mount Wilson.</div>
+        <div class="gen-foot">
+          <span class="badge ok">GPU · KV-cache</span>
+          <span class="mono">54 tokens · 164 tok/s</span>
+          <span class="mono">load 380 ms · total 710 ms</span>
+          <span class="mono">stopped_by: eos · seed 42</span>
+        </div>
+      </div>
+
+      <!-- SCR-12 Chat manual selector -->
+      <div class="card">
+        <div class="card-head">
+          <h3>SCR-12 Chat — Manual LLM mode (open point 16c)</h3>
+          <span class="badge info">Never routed by Auto</span>
+        </div>
+        <p class="sub" style="margin-top:0;">In <strong>Manual › LLM</strong> mode, trained scratch LMs appear under their own group so they cannot be confused with instruction-tuned Ollama chat models.</p>
+        <div class="chat-menu" role="listbox" aria-label="LLM model selector">
+          <div class="chat-grp">Downloaded (instruction chat · Ollama)</div>
+          <div class="chat-item"><span><strong>qwen3-1.7b</strong> <span class="muted mono">Q4_K_M</span></span><span class="badge ok">chat</span></div>
+          <div class="chat-grp">Trained here (completion · inference)</div>
+          <div class="chat-item sel">
+            <span><strong>wikitext2 · moe</strong> <span class="mono muted">mv_0042</span></span>
+            <span class="badge rec">base completion</span>
+          </div>
+          <div class="chat-item">
+            <span><strong>wikitext2 · decoder</strong> <span class="mono muted">mv_0041</span></span>
+            <span class="badge">base completion</span>
+          </div>
+        </div>
+        <div class="callout info" style="margin-top:12px;">
+          <div><strong>Base completion model:</strong> continues the prompt text rather than answering as a chat assistant. <em>Auto</em> mode never routes to base completion models.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- EVAL-1.7 LM evaluation report -->
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>Held-out Language Model Evaluation (<code>lm_eval</code> · EVAL-1.7)</h3>
+          <div class="sub">Split: <code>wikitext2 · ds_7b20…</code> (158 test docs · 572,983 UTF-8 bytes) · Ranked by <strong>Bits-per-byte (BPB)</strong> (lower is better; fair across different tokenizers)</div>
+        </div>
+        <button class="btn sm" type="button">Add model to compare…</button>
+      </div>
+
+      <table class="dense" style="margin-bottom:16px;">
+        <thead>
+          <tr>
+            <th>Model version</th>
+            <th>Tokenizer</th>
+            <th class="num">Test BPB ↓</th>
+            <th class="num">Test PPL ↓</th>
+            <th class="num">Test NLL</th>
+            <th class="num">Tokens/s</th>
+            <th class="num">Peak VRAM</th>
+            <th>MoE Test Router Health</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="best-row">
+            <td><strong>mv_0042 · moe (18.4M)</strong> <span class="badge rec">best BPB</span></td>
+            <td class="mono">BPE 8,192</td>
+            <td class="num"><strong>1.264</strong></td>
+            <td class="num">36.9</td>
+            <td class="num">3.608</td>
+            <td class="num">164</td>
+            <td class="num">0.48 GB</td>
+            <td><span class="badge ok">entropy 0.98 · 0 dead</span></td>
+          </tr>
+          <tr>
+            <td><strong>mv_0041 · decoder (12.1M)</strong></td>
+            <td class="mono">BPE 16,384</td>
+            <td class="num">1.318</td>
+            <td class="num">44.2</td>
+            <td class="num">3.789</td>
+            <td class="num">210</td>
+            <td class="num">0.34 GB</td>
+            <td class="muted">dense (no router)</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h4 style="margin:0 0 8px;font-size:13px;">5 deterministic held-out test prefix completions (greedy, seed 0)</h4>
+      <table class="dense">
+        <thead>
+          <tr>
+            <th style="width:24%">Held-out prefix</th>
+            <th style="width:24%">Reference continuation</th>
+            <th style="width:26%">mv_0042 · moe (best BPB)</th>
+            <th style="width:26%">mv_0041 · decoder</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="mono">The first railway line across the valley opened in</td>
+            <td>1879, linking the port towns to the northern coal fields.</td>
+            <td>1884, connecting the eastern river towns with the main depot.</td>
+            <td>1890, and the town was built by the river in the year.</td>
+          </tr>
+          <tr>
+            <td class="mono">After the treaty was signed, the council voted to</td>
+            <td>disband the regional garrison and restore local trade charters.</td>
+            <td>reduce the regional tax and appoint a new governor.</td>
+            <td>make a new treaty with the northern states of the region.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ==================== FRAME E ==================== -->
+  <section class="frame" id="frame-E" aria-label="Frame E: Empty, loading, and error states">
+    <div class="frame-note">
+      <strong>Frame E — Empty, loading, and error states across all M17 surfaces.</strong>
+      Verified in both dark and light themes; status is always conveyed by icons and explicit text, never colour alone.
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head"><h3>Empty states</h3></div>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div class="callout">
+            <div><strong>SCR-03 Tokenizer — no sample entered:</strong> Type or paste text above to inspect token boundaries, IDs, and bytes-per-token.</div>
+          </div>
+          <div class="callout">
+            <div><strong>SCR-04 Sample completions — waiting for step 200:</strong> Periodic sample completions will appear at step 200 (or are disabled when <code>sample_every_steps = 0</code>).</div>
+          </div>
+          <div class="callout">
+            <div><strong>SCR-11 Evaluation report — not evaluated yet:</strong> No held-out <code>lm_eval</code> report exists for this model version yet. <button class="btn sm" type="button" style="margin-left:6px;">Run LM evaluation</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>Loading states</h3></div>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <div class="sub">Tokenizing sample / loading LM evaluation report…</div>
+          <div class="skel" style="width:72%"></div>
+          <div class="skel" style="width:94%"></div>
+          <div class="skel" style="width:58%"></div>
+          <div class="callout info" style="margin-top:6px;">
+            <div><strong>Generating…</strong> Loading <code>mv_0042</code> onto GPU (cold start ~0.4 s)… <button class="btn sm" type="button" style="margin-left:6px;">Stop</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="grid-column:1 / -1;">
+        <div class="card-head"><h3>Error &amp; fallback states (stable StratalError codes)</h3></div>
+        <div class="grid-2">
+          <div class="callout warn">
+            <div>
+              <strong>CPU fallback active</strong> <span class="badge warn mono">gpu_busy_cpu_fallback</span><br>
+              GPU is in use by <code class="mono">job_0415</code>. Generated on CPU (18.4M ≤ 50M parameter CPU limit · 28 tok/s).
+            </div>
+          </div>
+          <div class="callout err">
+            <div>
+              <strong>GPU busy</strong> <span class="badge err mono">gpu_busy</span><br>
+              GPU is held by <code class="mono">job_0415</code> and this model (68M params) exceeds the 50M CPU fallback limit. Pause the job or try again once it finishes.
+            </div>
+          </div>
+          <div class="callout err">
+            <div>
+              <strong>Weights deleted</strong> <span class="badge err mono">weights_deleted</span><br>
+              Retention deleted this version's weights. Evaluation metrics remain readable above; re-train or restore weights to generate text.
+            </div>
+          </div>
+          <div class="callout err">
+            <div>
+              <strong>Sample too long</strong> <span class="badge err mono">sample_too_long</span><br>
+              Interactive sample tokenization is capped at 4,096 characters (received 6,120). Shorten the input and try again.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+// Frame switcher
+const tabs = document.querySelectorAll('.mbar .tab');
+const frames = document.querySelectorAll('.frame');
+tabs.forEach(t => {
+  t.addEventListener('click', () => {
+    tabs.forEach(x => x.setAttribute('aria-selected', String(x === t)));
+    frames.forEach(f => f.classList.toggle('active', f.id === 'frame-' + t.dataset.frame));
+  });
+});
+
+// Theme switcher
+const themeBtn = document.getElementById('themeBtn');
+themeBtn.addEventListener('click', () => {
+  const root = document.documentElement;
+  const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  root.setAttribute('data-theme', next);
+  themeBtn.textContent = next === 'dark' ? 'Light theme' : 'Dark theme';
+});
+
+// Frame A target toggle
+const tgtRag = document.getElementById('tgtRag');
+const tgtLm = document.getElementById('tgtLm');
+const chainRag = document.getElementById('chainRag');
+const chainLm = document.getElementById('chainLm');
+function setTarget(mode) {
+  tgtRag.setAttribute('aria-pressed', String(mode === 'rag'));
+  tgtLm.setAttribute('aria-pressed', String(mode === 'lm'));
+  chainRag.style.display = mode === 'rag' ? 'flex' : 'none';
+  chainLm.style.display = mode === 'lm' ? 'flex' : 'none';
+}
+tgtRag.addEventListener('click', () => setTarget('rag'));
+tgtLm.addEventListener('click', () => setTarget('lm'));
+
+// Frame B live demo tokenizer
+const sampleIn = document.getElementById('sampleIn');
+const tokChips = document.getElementById('tokChips');
+const tokStats = document.getElementById('tokStats');
+function renderSampleTokens() {
+  const txt = sampleIn.value;
+  if (!txt) {
+    tokChips.innerHTML = '<span class="muted">Type or paste text above to inspect tokens.</span>';
+    tokStats.textContent = '0 tokens · 0 bytes';
+    return;
+  }
+  const parts = txt.match(/\s?\w+|[^\s\w]/g) || [];
+  const pieces = [];
+  parts.forEach(p => {
+    if (p.length > 7) { pieces.push(p.slice(0, 4), p.slice(4)); }
+    else { pieces.push(p); }
+  });
+  const bytes = new TextEncoder().encode(txt).length;
+  const bpt = (bytes / Math.max(pieces.length, 1)).toFixed(2);
+  tokStats.textContent = `${pieces.length} tokens · ${bytes} bytes · ${bpt} B/tok`;
+  tokChips.innerHTML = pieces.map((p, i) => {
+    let h = 100;
+    for (let j = 0; j < p.length; j++) h = (h * 31 + p.charCodeAt(j)) % 8000 + 4;
+    const shown = p.replace(/ /g, '·').replace(/\n/g, '↵');
+    return `<span class="tok c${i % 6}" title="Token ID ${h} · ${new TextEncoder().encode(p).length} UTF-8 bytes">${shown}<span class="tid">#${h}</span></span>`;
+  }).join('');
+}
+sampleIn.addEventListener('input', renderSampleTokens);
+renderSampleTokens();
+
+// Frame C MoE router health toggle
+const healthyLoads = [
+  { name: 'Expert 0', pct: 27.4, cls: '' },
+  { name: 'Expert 1', pct: 24.8, cls: '' },
+  { name: 'Expert 2', pct: 23.1, cls: '' },
+  { name: 'Expert 3', pct: 24.7, cls: '' },
+];
+const collapsedLoads = [
+  { name: 'Expert 0', pct: 69.2, cls: 'warn' },
+  { name: 'Expert 1', pct: 18.4, cls: '' },
+  { name: 'Expert 2', pct: 0.1, cls: 'dead' },
+  { name: 'Expert 3', pct: 12.3, cls: '' },
+];
+const expertBars = document.getElementById('expertBars');
+const moeHealthyBtn = document.getElementById('moeHealthyBtn');
+const moeCollapsedBtn = document.getElementById('moeCollapsedBtn');
+const moeBadge = document.getElementById('moeBadge');
+const moeWarnCallout = document.getElementById('moeWarnCallout');
+const kpiEntropy = document.getElementById('kpiEntropy');
+const kpiDead = document.getElementById('kpiDead');
+const kpiDeadSub = document.getElementById('kpiDeadSub');
+
+function renderExperts(collapsed) {
+  moeHealthyBtn.setAttribute('aria-pressed', String(!collapsed));
+  moeCollapsedBtn.setAttribute('aria-pressed', String(collapsed));
+  const data = collapsed ? collapsedLoads : healthyLoads;
+  moeWarnCallout.style.display = collapsed ? 'flex' : 'none';
+  moeBadge.className = 'badge ' + (collapsed ? 'warn' : 'ok');
+  moeBadge.textContent = collapsed ? 'Imbalanced · 1 dead · max 69.2%' : 'Balanced · max load 27.4%';
+  kpiEntropy.textContent = collapsed ? '0.612' : '0.986';
+  kpiDead.textContent = collapsed ? '0.284 · 1' : '0.014 · 0';
+  kpiDeadSub.textContent = collapsed ? 'aux weight 0.01 · 1 dead (<0.25%)' : 'aux weight 0.01 · 0 dead';
+  expertBars.innerHTML = data.map(d => `
+    <div class="expert-bar-row">
+      <span class="mono">${d.name}</span>
+      <div class="bar-track" aria-label="${d.name} ${d.pct}%">
+        <div class="bar-fill ${d.cls}" style="width:${Math.max(d.pct, 1)}%"></div>
+        <div class="bar-ref" style="left:25%" title="Uniform target: 25%"></div>
+      </div>
+      <span class="mono" style="text-align:right">${d.pct.toFixed(1)}%</span>
+    </div>`).join('');
+}
+moeHealthyBtn.addEventListener('click', () => renderExperts(false));
+moeCollapsedBtn.addEventListener('click', () => renderExperts(true));
+renderExperts(false);
+
+// Frame C step slider
+const stepSamples = [
+  { step: 'step 0 (untrained)', text: 'quixote ##92 ;;; northern ?== harbour [0] the the and ::' },
+  { step: 'step 200', text: 'the city of the river in the 1900s and the the station was the first of the' },
+  { step: 'step 400', text: 'the port of Liverpool in 1892, when a new rail line opened between the docks and the' },
+  { step: 'step 600', text: 'the northern harbour in 1894, serving cargo vessels bound for Dublin and Belfast through the winter months.' },
+  { step: 'step 800 (latest)', text: 'the northern harbour in 1894, where timber and grain shipments were transferred from coastal steamers to the inland railway.' },
+];
+const stepSlider = document.getElementById('stepSlider');
+const stepLabel = document.getElementById('stepLabel');
+const sampleOut = document.getElementById('sampleOut');
+function renderStepSample() {
+  const s = stepSamples[Number(stepSlider.value)];
+  stepLabel.textContent = s.step;
+  sampleOut.innerHTML = `<span class="sample-prompt">The company built a warehouse near </span>${s.text}`;
+}
+stepSlider.addEventListener('input', renderStepSample);
+renderStepSample();
+</script>
+</body>
+</html>
