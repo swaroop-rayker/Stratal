@@ -163,3 +163,34 @@ def test_BUILD_2_2_AC2_toggles_change_compiled_spec_and_counts() -> None:
     # Range check returns out_of_range
     bad_range = check_template_config("vit", {**TEMPLATES["vit"].defaults, "layers": 999})
     assert any(p.field == "layers" and p.code == "out_of_range" for p in bad_range)
+
+
+def test_BUILD_2_1_eligibility_gate_recommendations_and_dataset_reasons() -> None:
+    """SCREENS v13 / ADR-0029 Addendum A: recommended template + dataset-specific reasons."""
+    parallel = {
+        t.id: t
+        for t in list_templates(
+            dataset_type="parallel_text", dataset_name="iitb50k", languages=("en", "hi")
+        )
+    }
+    assert parallel["encdec"].compatible is True
+    assert parallel["encdec"].recommended is True
+    assert (
+        parallel["encdec"].recommended_reason and "iitb50k" in parallel["encdec"].recommended_reason
+    )
+    assert parallel["vit"].compatible is False
+    assert parallel["vit"].incompatible_reason is not None
+    assert "iitb50k" in parallel["vit"].incompatible_reason
+    assert "en → hi" in parallel["vit"].incompatible_reason
+
+    images = {
+        t.id: t for t in list_templates(dataset_type="labelled_images", dataset_name="cifar10")
+    }
+    assert images["detect"].compatible is True
+    assert images["detect"].recommended is True
+    assert images["detect"].defaults["task"] == "classify"
+    assert images["vit"].compatible is True
+    assert images["encdec"].compatible is False
+    assert (
+        images["encdec"].incompatible_reason and "cifar10" in images["encdec"].incompatible_reason
+    )

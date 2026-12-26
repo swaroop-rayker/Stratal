@@ -209,3 +209,17 @@ Builds on:
 | Compute template parameter counts in frontend JS only | Duplicates logic outside Python and cannot be verified against compiled PyTorch `sum(p.numel())` in `api` / `worker-gpu` |
 | Keep live `block_id` links inside trained job configs | Editing a block later would silently change past trained models' structure, violating INV-01 and REG-1.1 |
 | Execute imported PyTorch code for `BUILD-2.10` | Arbitrary code execution in `api` or workers, violating NFR-8 |
+
+---
+
+## Addendum A — Architecture eligibility gate & `parallel_text` training in the v2 builder (accepted 2026-12-26, Gate 1 decision 15c)
+
+1. **`GET /model-specs/templates?dataset_version=` eligibility & recommendations:**
+   - Each `TemplateSummary` gains `recommended: bool = False` and `recommended_reason: str | None = None`.
+   - `template_fits_dataset(...)` accepts optional `dataset_name` and `languages` so `incompatible_reason` names the actual split and datatype (e.g. *"Needs labelled images; iitb50k is parallel text (en → hi)."*).
+   - For `labelled_images`, `detect` is eligible in `classify` mode (`task="classify"`) and auto-defaults `task="classify"` when built for a `labelled_images` split.
+   - For `parallel_text`, `encdec` is marked `recommended=True` and pre-fills `vocab` from the split's pulled MarianMT tokenizer when available (61,950 for `opus-mt-en-hi`), or falls back cleanly to a train-split word vocabulary.
+2. **`parallel_text` in `build/io.py` and `train/stage.py`:**
+   - `v2_input_shapes_for_version(...)` derives named token input shapes (`src` / `source` and `tgt` / `target`) for `parallel_text` splits so any customised `encdec` template or free-form v2 graph validates and trains end-to-end.
+   - `train/multi_loss.py` adds `ParallelTextDataset`, tokenizing `(source, target)` pairs from the manifest's `record` JSON with the split's pulled MarianMT tokenizer (if present locally; never downloads) or `CaptionVocab` fitted on the train split.
+   - `train/stage.py` handles `self.dtype == "parallel_text"` for `GraphSpecV2` specs through the same multi-output `next_token` training loop (`GraphModuleV2`), registering the trained weights in the model registry and emitting per-output & total losses to SCR-04.

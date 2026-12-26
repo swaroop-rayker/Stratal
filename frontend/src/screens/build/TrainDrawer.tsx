@@ -143,19 +143,28 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
   const typeTitle = (type?.title ?? ends?.dataset_type ?? "").toLowerCase();
   const holds = info.data?.stage === "split" ? "split" : "version";
   const pairs = ends?.dataset_type === "parallel_text";
+  const captionedSplit = ends?.dataset_type === "image_caption" && info.data?.stage === "split";
+  const pairSplit = pairs && info.data?.stage === "split";
   const reasons: Record<Kind, string | null> = {
     lora: null,
     seq2seq: null,
     scratch: null,
     finetune: null,
-    network: pairs ? "Sentence pairs are not trained by the builder." : problem ? (ends?.trainable === false ? (type ? `${type.title} are not trained by the builder.` : "This type is not trained by the builder.") : problem) : null,
+    network:
+      pairSplit || captionedSplit
+        ? null
+        : problem
+          ? ends?.trainable === false
+            ? type
+              ? `${type.title} are not trained by the builder.`
+              : "This type is not trained by the builder."
+            : problem
+          : null,
     classical: ends?.dataset_type === "tabular" && !problem ? null : problem || pairs ? "Classical models train on tables." : `Classical models train on tables. This ${holds} holds ${typeTitle}.`,
   };
   // A translation fine-tune (TRANS-1.2): a parallel-text split, a MarianMT base for its
-  // direction, pulled on this laptop. Seq2seq from scratch (EVAL-1.4) needs the same
-  // base: it uses its tokenizer (ADR-0028 rule 25).
+  // direction, pulled on this laptop.
   const langs = info.data?.languages ?? null;
-  const pairSplit = pairs && info.data?.stage === "split";
   const marian = langs ? MARIAN[`${langs.source}>${langs.target}`] ?? null : null;
   const marianModel = marian ? pretrained.data?.items.find((m) => m.name === marian) ?? null : null;
   const marianMissing = pairSplit && marian !== null && pretrained.isSuccess && marianModel?.pulled !== true;
@@ -194,7 +203,8 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
     : `A fine-tune learns from parallel text, image–caption pairs or instruction pairs; this ${holds} holds ${typeTitle || "another type"}.`;
   reasons.lora = "Part of Fine-tune.";
   reasons.seq2seq = "Part of Fine-tune.";
-  const allowed: Kind[] = (["network", "classical", "finetune", "scratch"] as const).filter((k) => reasons[k] === null);
+  reasons.scratch = "Part of Network (Encoder–Decoder in the builder).";
+  const allowed: Kind[] = (["network", "classical", "finetune"] as const).filter((k) => reasons[k] === null);
   const firstAllowed = change?.current && allowed.includes(change.current) ? change.current : allowed[0] ?? null;
   const kind = kindChoice && allowed.includes(kindChoice) ? kindChoice : firstAllowed;
   const families = (type?.families ?? []).map((f) => f.toUpperCase().replace("TRANSFORMER", "transformer")).join(", ").replace(/, ([^,]*)$/, " or $1");
@@ -211,7 +221,7 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
       onClose();
       return;
     }
-    void navigate(kind === "network" ? `/models/build?version=${picked}` : `/runs/new?version=${picked}&kind=${kind}`);
+    void navigate(kind === "network" ? `/models/build?version=${picked}&mode=templates` : `/runs/new?version=${picked}&kind=${kind}`);
     onClose();
   }
 
@@ -233,6 +243,8 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
       <span className={step === 2 ? "st2 done" : "st2"} aria-current={step === 1 ? "step" : undefined}><i>{step === 2 ? <Icon name="check" /> : "1"}</i>Data</span>
       <Icon name="chevron" />
       <span className="st2" aria-current={step === 2 ? "step" : undefined}><i>2</i>Kind</span>
+      <Icon name="chevron" />
+      <span className="st2"><i>3</i>Architecture</span>
     </div>
   );
 
@@ -326,8 +338,13 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
             <fieldset className="kinds">
               <legend>What kind of model?</legend>
               <KindCard kind="network" title="Network" checked={kind === "network"} reason={reasons.network} current={change?.current === "network"} onPick={setKind}
-                what={`Layers you stack in the builder${families ? ` (${families})` : ""}, or a template. GPU or CPU, with a VRAM check.`}
-                to="Next: the builder, then the run setup" icon="branch" />
+                badge={pairs && reasons.network === null ? "Encoder–Decoder recommended" : undefined}
+                what={
+                  pairs
+                    ? "Build from an architecture template or free-form graph in the builder. For parallel text, start with Encoder–Decoder (full diagram, editable params & free-form)."
+                    : `Layers you stack in the builder${families ? ` (${families})` : ""}, or an architecture template. GPU or CPU, with a VRAM check.`
+                }
+                to="Next: architecture eligibility gate, then builder" icon="branch" />
               <KindCard kind="classical" title="Classical" checked={kind === "classical"} reason={reasons.classical} current={change?.current === "classical"} onPick={setKind}
                 what="A scikit-learn estimator, such as a random forest, with its parameters. CPU, seconds."
                 to="Next: the run setup, no builder" icon="sliders" />
@@ -336,11 +353,6 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
                 extra={tuneMissing && tuneBase ? <CopyCommand command={tuneBase.pull_command} /> : undefined}
                 what="Adapt a model you already have, downloaded or trained here, and store only a small adapter. You choose the model and its version, the dataset, LoRA or QLoRA, and every setting."
                 to="Next: choose the model" icon="sliders" />
-              {pairs ? (
-                <KindCard kind="scratch" title="Seq2seq from scratch" checked={kind === "scratch"} reason={reasons.scratch} current={change?.current === "scratch"} onPick={setKind}
-                  what="Trains a small translation Transformer from random weights, to compare with MarianMT on the same split (EVAL-1.4). About 3.6 min an epoch."
-                  to="Next: the run setup" icon="cube" />
-              ) : null}
             </fieldset>
             {leftBehind ? (
               <div className="callout warn" role="status">
@@ -361,8 +373,8 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
   const primary = step === 1
     ? <Button variant="primary" disabled={!picked || !ends} onClick={() => { setStep(2); }}>Next<Icon name="chevron" /></Button>
     : change?.current && sameVersion
-      ? <Button variant="primary" disabled={!kind} onClick={go}>{kind === "classical" ? "Use Classical" : kind === "finetune" ? "Choose the model" : kind === "scratch" ? "Use from scratch" : "Use Network"}</Button>
-      : <Button variant="primary" disabled={!kind} onClick={go}>{kind === "finetune" ? "Choose the model" : kind === "classical" || kind === "scratch" ? "Set up the run" : kind === "network" ? "Open the builder" : "Next"}{kind ? <Icon name="chevron" /> : null}</Button>;
+      ? <Button variant="primary" disabled={!kind} onClick={go}>{kind === "classical" ? "Use Classical" : kind === "finetune" ? "Choose the model" : "Use Network"}</Button>
+      : <Button variant="primary" disabled={!kind} onClick={go}>{kind === "finetune" ? "Choose the model" : kind === "classical" ? "Set up the run" : kind === "network" ? "Choose architecture" : "Next"}{kind ? <Icon name="chevron" /> : null}</Button>;
 
   return (
     <div className="train-steps" onKeyDown={onKey}>
@@ -408,7 +420,7 @@ function KindCard({ kind, title, what, to, icon, checked, reason, current, onPic
   return (
     <label className="kc" aria-disabled={off || undefined}>
       <input type="radio" name="train-kind" value={kind} checked={checked && !off} disabled={off} onChange={() => { onPick(kind); }} />
-      <b>{title}{off ? <Badge>{badge ?? "not for this split"}</Badge> : current ? <Badge>current</Badge> : null}</b>
+      <b>{title}{off ? <Badge>{badge ?? "not for this split"}</Badge> : current ? <Badge>current</Badge> : badge ? <Badge>{badge}</Badge> : null}</b>
       {off ? (
         <>
           <span className="why"><Icon name="info" /><span>{reason}</span></span>

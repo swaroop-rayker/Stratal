@@ -31,6 +31,8 @@ const TEMPLATES: ArchTemplateSummary[] = [
     default_active: 2_698_186,
     compatible: true,
     incompatible_reason: null,
+    recommended: true,
+    recommended_reason: "Fits labelled images directly.",
   },
   {
     id: "decoder",
@@ -214,12 +216,17 @@ describe("SCR-08 Architecture Templates (BUILD-2.1–2.3)", () => {
   it("test_BUILD_2_1_gallery_shows_templates_and_opens_interactive_builder", async () => {
     renderAt("/models/build?mode=templates&version=ds_abc");
 
-    expect(await screen.findByText("Start from a template")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Choose an architecture" })).toBeInTheDocument();
+    expect(screen.getByText("Eligible for this split")).toBeInTheDocument();
+    expect(screen.getByText("Not eligible for this split")).toBeInTheDocument();
     expect(screen.getByText("Vision Transformer (ViT)")).toBeInTheDocument();
-    expect(screen.getByText("Trains on this split")).toBeInTheDocument();
+    expect(screen.getByText("★ Recommended")).toBeInTheDocument();
+    expect(screen.getByText("Fits labelled images directly.")).toBeInTheDocument();
     expect(screen.getByText(/Needs a text corpus/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cannot train on this split" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Design only →" })).toBeEnabled();
 
-    fireEvent.click(screen.getByRole("button", { name: /Vision Transformer \(ViT\)/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Customize & build/ }));
 
     expect(await screen.findByRole("heading", { name: "Vision Transformer (ViT)" })).toBeInTheDocument();
     expect(await screen.findByText("× 6")).toBeInTheDocument();

@@ -78,7 +78,7 @@ describe("Train a model drawer, Image LoRA", () => {
     const dialog = await screen.findByRole("dialog", { name: "Train a model" });
     const lora = await within(dialog).findByRole("radio", { name: /Fine-tune \(LoRA, QLoRA\)/ });
     await waitFor(() => { expect(lora).toBeEnabled(); });
-    expect(within(dialog).getByRole("radio", { name: /Network/ })).toBeDisabled();
+    expect(within(dialog).getByRole("radio", { name: /Network/ })).toBeEnabled();
     expect(within(dialog).queryByText(/Nothing can be trained/)).toBeNull();
     fireEvent.click(lora);
     fireEvent.click(within(dialog).getByRole("button", { name: /Choose the model/ }));
@@ -92,7 +92,7 @@ describe("Train a model drawer, Image LoRA", () => {
     expect(await within(dialog).findByText("base not downloaded")).toBeInTheDocument();
     expect(within(dialog).getByRole("radio", { name: /Fine-tune/ })).toBeDisabled();
     expect(within(dialog).getByText(/models pull sd-1.5/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/Nothing can be trained on this version yet/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: /Network/ })).toBeEnabled();
   });
 });
 

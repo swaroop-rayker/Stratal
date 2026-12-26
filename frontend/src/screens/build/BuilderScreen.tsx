@@ -33,7 +33,7 @@ import {
   saveDraft,
   setLayer,
 } from "../../lib/graph";
-import { type GraphV2, saveDraftV2 } from "../../lib/graph_v2";
+import { type GraphV2, loadDraftV2, saveDraftV2 } from "../../lib/graph_v2";
 import { useCrumbs, useShortcuts } from "../../shell/hooks";
 import { FreeformBuilder } from "./FreeformBuilder";
 import { GraphCanvas } from "./GraphCanvas";
@@ -77,14 +77,18 @@ export function BuilderScreen() {
   const schema = useSpecSchema();
   const hasV2 = Array.isArray(schema.data?.v2_catalog) && schema.data.v2_catalog.length > 0;
   const hasV1Draft = version ? loadDraft(version)?.spec_version === 1 : false;
-  const useTemplates = modeParam === "templates" || templateParam !== null;
+  const savedV2Draft = version ? loadDraftV2(version) : null;
+  const useTemplates =
+    modeParam === "templates" ||
+    templateParam !== null ||
+    (modeParam !== "freeform" && modeParam !== "classic" && hasV2 && !hasV1Draft);
   const useFreeform =
     !useTemplates &&
     (modeParam === "freeform" || (modeParam !== "classic" && hasV2 && !hasV1Draft));
 
   useCrumbs(
     useTemplates
-      ? [{ label: "Models", to: "/models" }, { label: "Build", to: "/models/build" }, { label: "Templates" }]
+      ? [{ label: "Models", to: "/models" }, { label: "Build", to: "/models/build" }, { label: "Architectures" }]
       : useFreeform
         ? [{ label: "Models", to: "/models" }, { label: "Build", to: "/models/build" }, { label: "Custom" }]
         : [{ label: "Models", to: "/models" }, { label: "Build" }],
@@ -97,6 +101,7 @@ export function BuilderScreen() {
         version={version}
         initialTemplate={templateParam}
         initialPreset={presetParam}
+        savedDraft={savedV2Draft}
         onSelectVersion={(v) => {
           const next = new URLSearchParams(params);
           if (v) next.set("version", v);

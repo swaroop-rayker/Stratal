@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SCR-08 Architecture eligibility gate &amp; seq2seq in builder — hi-fi v1</title>
+<style>
+:root {
+  --bg: #0e1116; --surface: #161a22; --surface-raised: #1d222c; --surface-sunken: #0a0d11;
+  --border: #2a313d; --border-strong: #66728a;
+  --text-primary: #e6e9ef; --text-secondary: #a9b1bf; --text-muted: #8a93a3;
+  --accent: #a596ff; --accent-hover: #b9adff; --accent-soft: #a596ff24; --on-accent: #14102e;
+  --success: #3fb97f; --warning: #e0a23a; --danger: #f4737b; --info: #58a6f0; --on-danger: #2b0b0e;
+  --success-soft: #3fb97f22; --warning-soft: #e0a23a22; --danger-soft: #f4737b22; --info-soft: #58a6f022;
+  --cat-1: #5aa9f5; --cat-2: #f29e4c; --cat-3: #3cc4b4; --cat-4: #e58ad6;
+  --shadow-1: 0 1px 2px #00000066; --shadow-2: 0 4px 12px #00000080; --shadow-3: 0 12px 32px #000000a6;
+  --focus: #a596ff;
+  --font-ui: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px;
+  --lh-tight: 1.25; --lh-normal: 1.5;
+  --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px;
+  --r-sm: 4px; --r-md: 6px; --r-lg: 10px; --r-pill: 999px;
+  --bw: 1px; --focus-width: 2px;
+  --h-sm: 24px; --h-md: 32px; --h-lg: 40px;
+}
+[data-theme="light"] {
+  --bg: #f5f6f8; --surface: #ffffff; --surface-raised: #ffffff; --surface-sunken: #eceef2;
+  --border: #d9dde4; --border-strong: #79828f;
+  --text-primary: #171b22; --text-secondary: #4a5361; --text-muted: #5f6877;
+  --accent: #5a45d6; --accent-hover: #4a36c2; --accent-soft: #5a45d61a; --on-accent: #ffffff;
+  --success: #177a4b; --warning: #8a5800; --danger: #c22f3d; --info: #1c69bd; --on-danger: #ffffff;
+  --success-soft: #177a4b1a; --warning-soft: #8a58001a; --danger-soft: #c22f3d1a; --info-soft: #1c69bd1a;
+  --cat-1: #1f6fc4; --cat-2: #b0560a; --cat-3: #0b7d70; --cat-4: #a8348f;
+  --shadow-1: 0 1px 2px #171b221f; --shadow-2: 0 4px 12px #171b2224; --shadow-3: 0 12px 32px #171b2233;
+  --focus: #5a45d6;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); color-scheme: dark; }
+[data-theme="light"] { color-scheme: light; }
+body { margin: 0; background: var(--bg); color: var(--text-primary); font: var(--fw-regular) var(--fs-13)/var(--lh-normal) var(--font-ui); }
+.mono, code { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+svg.i { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Mockup chrome */
+.mbar {
+  position: sticky; top: 0; z-index: 50;
+  display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-5);
+  background: var(--surface-sunken); border-bottom: var(--bw) solid var(--border);
+}
+.mbar .title { font-weight: var(--fw-semibold); font-size: var(--fs-13); }
+.mbar .meta { font-size: var(--fs-12); color: var(--text-secondary); }
+.spacer { flex: 1; }
+.tabs { display: inline-flex; gap: var(--sp-1); background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: 2px; }
+.tab {
+  border: 0; background: transparent; color: var(--text-secondary);
+  padding: 5px var(--sp-3); border-radius: var(--r-sm); cursor: pointer;
+  font: var(--fw-medium) var(--fs-12)/1.2 var(--font-ui);
+}
+.tab:hover { color: var(--text-primary); }
+.tab[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+
+/* Shared Stratal primitives */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2);
+  height: var(--h-md); padding: 0 var(--sp-3); border: var(--bw) solid var(--border-strong);
+  border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text-primary);
+  font: var(--fw-medium) var(--fs-13)/1 var(--font-ui); cursor: pointer; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: var(--text-secondary); background: var(--surface); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
+.btn.ghost:hover:not(:disabled) { background: var(--accent-soft); color: var(--text-primary); }
+.btn.sm { height: var(--h-sm); padding: 0 var(--sp-2); font-size: var(--fs-12); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+
+.badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border-radius: var(--r-pill);
+  font: var(--fw-medium) var(--fs-11)/1.4 var(--font-ui);
+  border: var(--bw) solid var(--border); background: var(--surface-sunken); color: var(--text-secondary);
+}
+.badge.rec { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+[data-theme="light"] .badge.rec { color: color-mix(in srgb, var(--accent) 85%, var(--text-primary)); }
+.badge.ok { background: var(--success-soft); border-color: var(--success); color: var(--success); }
+[data-theme="light"] .badge.ok { color: color-mix(in srgb, var(--success) 80%, var(--text-primary)); }
+.badge.warn { background: var(--warning-soft); border-color: var(--warning); color: var(--warning); }
+[data-theme="light"] .badge.warn { color: color-mix(in srgb, var(--warning) 80%, var(--text-primary)); }
+.badge.err { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+[data-theme="light"] .badge.err { color: color-mix(in srgb, var(--danger) 80%, var(--text-primary)); }
+
+.callout {
+  display: flex; align-items: flex-start; gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md);
+  border: var(--bw) solid var(--border); background: var(--surface);
+}
+.callout.info { border-color: var(--info); background: var(--info-soft); }
+.callout.warn { border-color: var(--warning); background: var(--warning-soft); }
+.callout.err { border-color: var(--danger); background: var(--danger-soft); }
+
+.select, .input {
+  height: var(--h-md); padding: 0 var(--sp-2); border: var(--bw) solid var(--border-strong);
+  border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--text-primary);
+  font: var(--fs-13) var(--font-ui);
+}
+
+/* Main viewport */
+.stage { max-width: 1320px; margin: 0 auto; padding: var(--sp-5); }
+.frame { display: none; }
+.frame.active { display: block; }
+.frame-note {
+  margin-bottom: var(--sp-4); padding: var(--sp-2) var(--sp-3);
+  border-left: 3px solid var(--accent); background: var(--surface);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0; font-size: var(--fs-12); color: var(--text-secondary);
+}
+
+/* Frame A: Drawer */
+.drawer-wrap { display: flex; justify-content: center; padding: var(--sp-4) 0; }
+.drawer {
+  width: 480px; background: var(--surface); border: var(--bw) solid var(--border);
+  border-radius: var(--r-lg); box-shadow: var(--shadow-3); overflow: hidden;
+}
+.drawer-head {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-4) var(--sp-5); border-bottom: var(--bw) solid var(--border);
+}
+.drawer-head h2 { margin: 0; font-size: var(--fs-16); font-weight: var(--fw-semibold); }
+.stepbar {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-5); border-bottom: var(--bw) solid var(--border);
+  font-size: var(--fs-12); color: var(--text-secondary);
+}
+.st { display: inline-flex; align-items: center; gap: 6px; }
+.st i {
+  width: 18px; height: 18px; border-radius: var(--r-pill); display: grid; place-items: center;
+  font-style: normal; font-size: var(--fs-11); font-weight: var(--fw-semibold);
+  border: var(--bw) solid var(--border-strong);
+}
+.st.done i { background: var(--success-soft); border-color: var(--success); color: var(--success); }
+.st.cur { color: var(--text-primary); font-weight: var(--fw-semibold); }
+.st.cur i { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.drawer-body { padding: var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); }
+.chosen {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3); background: var(--surface-sunken);
+  border: var(--bw) solid var(--border); border-radius: var(--r-md); font-size: var(--fs-12);
+}
+.kinds { display: flex; flex-direction: column; gap: var(--sp-2); border: 0; padding: 0; margin: 0; }
+.kinds legend { font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-secondary); margin-bottom: var(--sp-2); }
+.kc {
+  display: grid; grid-template-columns: 18px 1fr; gap: 2px var(--sp-3);
+  padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md);
+  border: var(--bw) solid var(--border); background: var(--surface-raised); cursor: pointer;
+}
+.kc.sel { border-color: var(--accent); background: var(--accent-soft); }
+.kc.off { opacity: .68; cursor: not-allowed; background: var(--surface-sunken); border-style: dashed; }
+.kc input { grid-row: 1 / span 3; margin-top: 3px; accent-color: var(--accent); }
+.kc b { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-13); }
+.kc .what { font-size: var(--fs-12); color: var(--text-secondary); }
+.kc .to { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-12); color: var(--text-secondary); margin-top: 4px; }
+.kc .why { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-12); color: var(--text-secondary); }
+.drawer-foot {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-5); border-top: var(--bw) solid var(--border); background: var(--surface-sunken);
+}
+
+/* Frame B: Architecture Eligibility Gate */
+.phead { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-3); }
+.phead h1 { margin: 0; font-size: var(--fs-20); font-weight: var(--fw-semibold); letter-spacing: -.01em; }
+.ds-strip {
+  display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap;
+  padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-4);
+  background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md);
+}
+.ds-strip .facts { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; font-size: var(--fs-12); color: var(--text-secondary); }
+.ds-strip .sep { width: 1px; height: 16px; background: var(--border); }
+
+.gate-sec-head {
+  display: flex; align-items: center; gap: var(--sp-2);
+  margin: var(--sp-5) 0 var(--sp-3); padding-bottom: var(--sp-2);
+  border-bottom: var(--bw) solid var(--border);
+}
+.gate-sec-head h2 { margin: 0; font-size: var(--fs-14); font-weight: var(--fw-semibold); }
+.gate-sec-head .sub { font-size: var(--fs-12); color: var(--text-secondary); }
+
+.gate-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: var(--sp-3); }
+.acard {
+  display: flex; flex-direction: column; gap: var(--sp-2);
+  padding: var(--sp-4); border-radius: var(--r-md);
+  border: var(--bw) solid var(--border); background: var(--surface);
+  text-align: left; transition: border-color .12s ease, background .12s ease;
+}
+.acard.rec {
+  border-color: var(--accent);
+  background: linear-gradient(180deg, var(--accent-soft), var(--surface) 60%);
+  box-shadow: var(--shadow-1);
+}
+.acard.elig:hover { border-color: var(--accent); }
+.acard.inelig { background: var(--surface-sunken); border-style: dashed; }
+.acard-top { display: flex; align-items: center; gap: var(--sp-2); }
+.acard .glyph {
+  width: 28px; height: 28px; border-radius: var(--r-sm); display: grid; place-items: center;
+  background: var(--surface-raised); border: var(--bw) solid var(--border); font-size: 14px; flex: none;
+}
+.acard.rec .glyph { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.acard h3 { margin: 0; font-size: var(--fs-14); font-weight: var(--fw-semibold); }
+.acard .blurb { margin: 0; font-size: var(--fs-12); color: var(--text-secondary); }
+.acard .fit-why {
+  font-size: var(--fs-12); padding: var(--sp-2); border-radius: var(--r-sm);
+  background: var(--surface-raised); border: var(--bw) solid var(--border);
+  display: flex; align-items: flex-start; gap: 6px;
+}
+.acard.rec .fit-why { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.acard.inelig .fit-why { color: var(--text-secondary); background: var(--surface); }
+.acard .meta-row { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-11); color: var(--text-muted); margin-top: auto; padding-top: var(--sp-1); }
+.acard-actions { display: flex; align-items: center; gap: var(--sp-2); padding-top: var(--sp-2); border-top: var(--bw) solid var(--border); }
+
+/* Frame C: Encoder-Decoder Builder */
+.ft-build { display: grid; grid-template-columns: 270px 1fr 290px; gap: var(--sp-3); align-items: start; }
+@media (max-width: 1100px) { .ft-build { grid-template-columns: 1fr; } }
+.panel { background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.panel > header {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3); background: var(--surface-raised);
+  border-bottom: var(--bw) solid var(--border); font-weight: var(--fw-semibold); font-size: var(--fs-12);
+}
+.panel-body { padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { display: flex; justify-content: space-between; font-size: var(--fs-12); color: var(--text-secondary); }
+.field small { font-size: var(--fs-11); color: var(--text-muted); }
+
+/* Diagram */
+.diag { padding: var(--sp-4); display: grid; grid-template-columns: 1fr 48px 1fr; gap: var(--sp-2); align-items: start; }
+.dcol { display: flex; flex-direction: column; gap: var(--sp-2); }
+.dcol-title { font-size: var(--fs-11); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); text-align: center; }
+.dnode {
+  padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm);
+  border: var(--bw) solid var(--border); background: var(--surface-raised);
+  display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2);
+  font-size: var(--fs-12);
+}
+.dnode.sel { border-color: var(--accent); background: var(--accent-soft); }
+.dgroup {
+  border: var(--bw) solid var(--accent); border-radius: var(--r-md);
+  padding: var(--sp-2); background: var(--surface-sunken);
+  display: flex; flex-direction: column; gap: var(--sp-2);
+}
+.dgroup-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-12); font-weight: var(--fw-semibold); }
+.dbridge { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; padding-top: 140px; gap: 4px; color: var(--info); font-size: var(--fs-11); text-align: center; }
+.darrow { width: 42px; height: 2px; background: var(--info); position: relative; }
+.darrow::after { content: ""; position: absolute; right: 0; top: -3px; border: 4px solid transparent; border-left-color: var(--info); }
+.sumbar {
+  margin-top: var(--sp-3); padding: var(--sp-3) var(--sp-4);
+  background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md);
+  display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; font-size: var(--fs-12);
+}
+.sumbar .big { font-size: var(--fs-16); font-weight: var(--fw-semibold); }
+
+/* Frame D: States */
+.states-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: var(--sp-4); }
+.state-card { background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.state-card h3 { margin: 0; font-size: var(--fs-13); color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; }
+.skel { height: 14px; border-radius: var(--r-sm); background: linear-gradient(90deg, var(--surface-raised) 25%, var(--border) 50%, var(--surface-raised) 75%); background-size: 200% 100%; }
+</style>
+</head>
+<body>
+
+<div class="mbar" role="banner">
+  <span class="title">SCR-08 Gate 2 Mockup (v13)</span>
+  <span class="meta">Architecture eligibility gate &amp; seq2seq in builder</span>
+  <div class="tabs" role="tablist" aria-label="Mockup frames">
+    <button class="tab" role="tab" aria-selected="false" data-frame="A">A · Train drawer</button>
+    <button class="tab" role="tab" aria-selected="true" data-frame="B">B · Architecture gate</button>
+    <button class="tab" role="tab" aria-selected="false" data-frame="C">C · Seq2seq builder</button>
+    <button class="tab" role="tab" aria-selected="false" data-frame="D">D · States</button>
+  </div>
+  <span class="spacer"></span>
+  <button class="btn sm" id="theme-btn" type="button">Light theme</button>
+</div>
+
+<main class="stage">
+
+  <!-- ===================== FRAME A: TRAIN DRAWER ===================== -->
+  <section class="frame" id="frame-A">
+    <div class="frame-note">
+      <strong>Frame A — Train a model drawer (Step 2 for <code>iitb50k · parallel_text</code>):</strong>
+      The separate <em>Seq2seq from scratch</em> option is removed and folded into <strong>Network</strong>.
+      Selecting <strong>Network</strong> opens the Architecture eligibility gate (Frame B) where Encoder–Decoder is recommended.
+    </div>
+    <div class="drawer-wrap">
+      <div class="drawer" role="dialog" aria-label="Train a model">
+        <div class="drawer-head">
+          <h2>Train a model</h2>
+          <span class="spacer"></span>
+          <span class="badge mono">Esc</span>
+        </div>
+        <div class="stepbar">
+          <span class="st done"><i>✓</i> Data</span>
+          <span>›</span>
+          <span class="st cur"><i>2</i> Kind</span>
+          <span>›</span>
+          <span class="st"><i>3</i> Architecture</span>
+        </div>
+        <div class="drawer-body">
+          <div class="chosen">
+            <span><strong>iitb50k</strong> · <span class="mono">ds_9acf9ce02c78</span> · split · parallel text (en → hi)</span>
+            <span class="spacer"></span>
+            <button class="btn sm ghost" type="button">Change</button>
+          </div>
+          <fieldset class="kinds">
+            <legend>What kind of model?</legend>
+            <label class="kc sel">
+              <input type="radio" name="k" checked>
+              <b>Network <span class="badge rec">Encoder–Decoder recommended</span></b>
+              <span class="what">Build from an architecture template or free-form graph in the builder. For parallel text, start with Encoder–Decoder (full diagram, editable params &amp; free-form).</span>
+              <span class="to">→ Next: architecture eligibility gate, then builder</span>
+            </label>
+            <label class="kc off" aria-disabled="true">
+              <input type="radio" name="k" disabled>
+              <b>Classical <span class="badge">not for this split</span></b>
+              <span class="why">ⓘ Classical models train on tables. This split holds parallel text (en → hi).</span>
+            </label>
+            <label class="kc">
+              <input type="radio" name="k">
+              <b>Fine-tune (LoRA, QLoRA)</b>
+              <span class="what">Adapt a downloaded or trained model (e.g. MarianMT en→hi or NLLB-200) and store only a small adapter.</span>
+              <span class="to">→ Next: choose the model</span>
+            </label>
+          </fieldset>
+        </div>
+        <div class="drawer-foot">
+          <button class="btn ghost" type="button">Back</button>
+          <button class="btn ghost" type="button">Cancel</button>
+          <span class="spacer"></span>
+          <button class="btn primary" type="button" onclick="showFrame('B')">Choose architecture ›</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== FRAME B: ARCHITECTURE ELIGIBILITY GATE ===================== -->
+  <section class="frame active" id="frame-B">
+    <div class="frame-note">
+      <strong>Frame B — Architecture eligibility gate (between dataset selection and builder):</strong>
+      Switch datasets below to inspect how recommended architectures, eligible options, and ineligible reasons adapt to every datatype and split.
+    </div>
+
+    <div class="phead">
+      <h1>Choose an architecture</h1>
+      <span class="spacer"></span>
+      <span style="font-size: var(--fs-12); color: var(--text-secondary);">Preview dataset:</span>
+      <div class="tabs" role="tablist" aria-label="Dataset preview switcher" id="ds-tabs">
+        <button class="tab" role="tab" aria-selected="true" data-ds="parallel_text">iitb50k (parallel_text)</button>
+        <button class="tab" role="tab" aria-selected="false" data-ds="labelled_images">cifar10 (labelled_images)</button>
+        <button class="tab" role="tab" aria-selected="false" data-ds="image_caption">coco10k (image_caption)</button>
+        <button class="tab" role="tab" aria-selected="false" data-ds="labelled_text">captions (labelled_text)</button>
+        <button class="tab" role="tab" aria-selected="false" data-ds="tabular">wine (tabular)</button>
+      </div>
+    </div>
+
+    <div class="ds-strip" id="gate-ds-strip"></div>
+
+    <div class="callout info" id="draft-banner" style="margin-bottom: var(--sp-4); align-items: center;">
+      <span><strong>Saved draft found for this split:</strong> <span class="mono" id="draft-name">encdec_en_hi</span> (last edited 4 min ago).</span>
+      <span class="spacer"></span>
+      <button class="btn sm primary" type="button" onclick="showFrame('C')">Resume draft</button>
+    </div>
+
+    <div class="gate-sec-head">
+      <h2>Eligible for this split</h2>
+      <span class="badge ok" id="elig-count">✓ 2 eligible</span>
+      <span class="sub" id="elig-sub">Recommended architecture first; all eligible designs train end-to-end on this split.</span>
+    </div>
+    <div class="gate-grid" id="elig-grid"></div>
+
+    <div class="gate-sec-head">
+      <h2>Not eligible for this split</h2>
+      <span class="badge" id="inelig-count">⊘ 9 not eligible</span>
+      <span class="sub">Cannot train on this split — each card explains why. You can still open any template in design-only mode.</span>
+    </div>
+    <div class="gate-grid" id="inelig-grid"></div>
+  </section>
+
+  <!-- ===================== FRAME C: ENCODER-DECODER BUILDER ===================== -->
+  <section class="frame" id="frame-C">
+    <div class="frame-note">
+      <strong>Frame C — Encoder–Decoder template builder for <code>iitb50k</code>:</strong>
+      Full live Encoder ×4 / Decoder ×4 structure diagram with cross-attention memory link, every parameter &amp; toggle editable,
+      one-click <strong>Open in free-form</strong> (112-layer canvas), and <strong>Continue to training</strong>.
+    </div>
+
+    <div class="phead">
+      <button class="btn sm ghost" type="button" onclick="showFrame('B')">← Architectures</button>
+      <h1>Encoder–Decoder</h1>
+      <span class="badge rec">★ Recommended for parallel text</span>
+      <span class="spacer"></span>
+      <select class="select" aria-label="Start from preset">
+        <option>Stratal's default (EVAL-1.4 · 23.4 M)</option>
+        <option>T5-small shape (60.5 M)</option>
+        <option>BART-base shape (139 M · design only)</option>
+      </select>
+      <div class="tabs" role="group" aria-label="View">
+        <button class="tab" aria-selected="true" id="v-canvas" type="button">Canvas</button>
+        <button class="tab" aria-selected="false" id="v-list" type="button">List</button>
+      </div>
+      <button class="btn sm" type="button">Open in free-form</button>
+      <button class="btn sm" type="button">Save as template…</button>
+      <button class="btn primary" type="button">Continue to training ›</button>
+    </div>
+
+    <div class="ds-strip">
+      <strong>iitb50k</strong>
+      <span class="mono">ds_9acf9ce02c78</span>
+      <span class="badge">parallel_text</span>
+      <span class="facts">
+        <span>English → Hindi</span>
+        <span class="sep"></span>
+        <span class="mono">50,000 train · 520 val · 2,507 test</span>
+        <span class="sep"></span>
+        <span>Tokenizer: <span class="mono">opus-mt-en-hi</span> (61,950 tokens)</span>
+      </span>
+      <span class="spacer"></span>
+      <span class="badge ok">✓ Trains on this split</span>
+    </div>
+
+    <div class="ft-build">
+      <section class="panel" aria-label="Whole-model fields">
+        <header>Whole model</header>
+        <div class="panel-body">
+          <div class="field"><label><span class="mono">vocab</span><span>int</span></label><input class="input mono" value="61950"><small>Pre-filled from opus-mt-en-hi tokenizer.</small></div>
+          <div class="field"><label><span class="mono">ctx</span><span>int</span></label><input class="input mono" value="512"><small>Maximum sequence length.</small></div>
+          <div class="field"><label><span class="mono">d</span><span>int</span></label><input class="input mono" value="256"><small>Model width (divisible by heads).</small></div>
+          <div class="field"><label><span class="mono">pos</span><span>enum</span></label><select class="select mono"><option selected>learned</option><option>sinusoidal</option><option>rope</option></select></div>
+          <div class="field"><label><span class="mono">norm</span><span>enum</span></label><select class="select mono"><option selected>layer</option><option>rmsnorm</option></select></div>
+          <div class="field"><label><span class="mono">tie</span><span>bool</span></label><label style="justify-content:flex-start; gap:8px; color:var(--text-primary);"><input type="checkbox" checked> Tie source, target &amp; LM head embeddings</label></div>
+        </div>
+      </section>
+
+      <section class="panel" aria-label="Structure diagram">
+        <header>
+          Structure
+          <span class="spacer"></span>
+          <span style="font-weight:400; color:var(--text-secondary);">Encoder · Decoder</span>
+        </header>
+        <div class="diag" id="encdec-canvas">
+          <div class="dcol">
+            <div class="dcol-title">Encoder</div>
+            <div class="dnode"><span><strong>src_tokens</strong> · Embed + Pos</span><span class="mono">15.99 M</span></div>
+            <div class="dgroup">
+              <div class="dgroup-head"><span>Encoder layer</span><span class="badge rec mono">×4</span></div>
+              <div class="dnode sel"><span>Self-Attention (4 heads)</span><span class="mono">263 K</span></div>
+              <div class="dnode"><span>Feed-Forward (256 → 1024 → 256)</span><span class="mono">526 K</span></div>
+              <div class="dnode"><span>LayerNorm (pre-norm)</span><span class="mono">1.0 K</span></div>
+            </div>
+            <div class="dnode"><span>Final LayerNorm</span><span class="mono">512</span></div>
+          </div>
+
+          <div class="dbridge">
+            <span>memory</span>
+            <div class="darrow"></div>
+            <span class="mono">L×256</span>
+          </div>
+
+          <div class="dcol">
+            <div class="dcol-title">Decoder</div>
+            <div class="dnode"><span><strong>tgt_tokens</strong> · Tied Embed + Pos</span><span class="mono">0 (tied)</span></div>
+            <div class="dgroup">
+              <div class="dgroup-head"><span>Decoder layer</span><span class="badge rec mono">×4</span></div>
+              <div class="dnode"><span>Causal Self-Attention (4 heads)</span><span class="mono">263 K</span></div>
+              <div class="dnode" style="border-color: var(--info);"><span>Cross-Attention (K,V ← memory)</span><span class="mono">263 K</span></div>
+              <div class="dnode"><span>Feed-Forward (256 → 1024 → 256)</span><span class="mono">526 K</span></div>
+            </div>
+            <div class="dnode"><span>LM Head → next_token loss</span><span class="mono">0 (tied)</span></div>
+          </div>
+        </div>
+        <div id="encdec-list" style="display:none; padding: var(--sp-3);">
+          <table style="width:100%; border-collapse:collapse; font-size:var(--fs-12);">
+            <thead><tr style="text-align:left; border-bottom:1px solid var(--border);"><th style="padding:6px;">Column</th><th>Block</th><th>Repeat</th><th>Output</th><th style="text-align:right;">Parameters</th></tr></thead>
+            <tbody>
+              <tr style="border-bottom:1px solid var(--border);"><td style="padding:6px;">Encoder</td><td>src_tokens Embed + Pos</td><td class="mono">×1</td><td class="mono">L×256</td><td class="mono" style="text-align:right;">15,990,272</td></tr>
+              <tr style="border-bottom:1px solid var(--border);"><td style="padding:6px;">Encoder</td><td>Encoder layer (Self-Attn + FFN)</td><td class="mono">×4</td><td class="mono">L×256</td><td class="mono" style="text-align:right;">3,159,040</td></tr>
+              <tr style="border-bottom:1px solid var(--border);"><td style="padding:6px;">Decoder</td><td>tgt_tokens Tied Embed + Pos</td><td class="mono">×1</td><td class="mono">T×256</td><td class="mono" style="text-align:right;">0 (tied)</td></tr>
+              <tr style="border-bottom:1px solid var(--border);"><td style="padding:6px;">Decoder</td><td>Decoder layer (Causal + Cross-Attn + FFN)</td><td class="mono">×4</td><td class="mono">T×256</td><td class="mono" style="text-align:right;">4,222,208</td></tr>
+              <tr><td style="padding:6px;">Decoder</td><td>LM Head (next_token)</td><td class="mono">×1</td><td class="mono">T×61950</td><td class="mono" style="text-align:right;">0 (tied)</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" aria-label="Section inspector">
+        <header>Block inspector</header>
+        <div class="panel-body">
+          <div class="tabs" role="tablist">
+            <button class="tab" aria-selected="true" type="button">Encoder</button>
+            <button class="tab" aria-selected="false" type="button">Decoder</button>
+            <button class="tab" aria-selected="false" type="button">Both sides</button>
+          </div>
+          <div class="field"><label><span class="mono">enc</span><span>int (1–48)</span></label><input class="input mono" value="4"><small>Encoder layers.</small></div>
+          <div class="field"><label><span class="mono">dec</span><span>int (1–48)</span></label><input class="input mono" value="4"><small>Decoder layers.</small></div>
+          <div class="field"><label><span class="mono">heads</span><span>int</span></label><input class="input mono" value="4"><small>Attention heads (divides d=256).</small></div>
+          <div class="field"><label><span class="mono">ff</span><span>int</span></label><input class="input mono" value="1024"><small>Feed-forward hidden width.</small></div>
+          <div class="field"><label><span class="mono">mlp</span><span>enum</span></label><select class="select mono"><option selected>relu</option><option>gelu</option><option>swiglu</option></select></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="sumbar" role="status">
+      <span><span class="big mono">23,372,544</span> trainable</span>
+      <span>AdamW: weights <strong class="mono">89.2 MB</strong> · gradients <strong class="mono">89.2 MB</strong> · states <strong class="mono">178.3 MB</strong> = <strong class="mono">356.6 MB</strong></span>
+      <span class="spacer"></span>
+      <span class="badge ok">✓ No problems</span>
+    </div>
+  </section>
+
+  <!-- ===================== FRAME D: STATES ===================== -->
+  <section class="frame" id="frame-D">
+    <div class="frame-note">
+      <strong>Frame D — Required states (Empty, Loading, Error, Missing tokenizer notice):</strong>
+      Every state uses design tokens only and meets WCAG 2.1 AA in both dark and light themes.
+    </div>
+    <div class="states-grid">
+      <div class="state-card">
+        <h3>Empty (no split selected · /models/build)</h3>
+        <div class="callout info">
+          <span><strong>No dataset split chosen yet.</strong> Pick a split to check which architectures can train on it, or open any template below in design mode.</span>
+        </div>
+        <div style="display:flex; gap:var(--sp-2);">
+          <select class="select" style="flex:1;"><option>Choose a dataset…</option><option>iitb50k</option><option>cifar10</option><option>coco10k</option></select>
+          <select class="select" style="flex:1;" disabled><option>Choose a split…</option></select>
+        </div>
+      </div>
+
+      <div class="state-card">
+        <h3>Loading</h3>
+        <div class="skel" style="width: 65%; height: 20px;"></div>
+        <div class="skel" style="width: 100%; height: 72px;"></div>
+        <div class="skel" style="width: 100%; height: 72px;"></div>
+      </div>
+
+      <div class="state-card">
+        <h3>Error</h3>
+        <div class="callout err" role="alert">
+          <div>
+            <strong>Architecture eligibility could not be loaded</strong>
+            <div style="font-size:var(--fs-12); margin-top:4px;"><span class="mono">dependency_unavailable</span> — The API could not read version <span class="mono">ds_9acf9ce02c78</span>. Check that the API container is running and try again.</div>
+            <button class="btn sm" type="button" style="margin-top:8px;">Retry</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-card">
+        <h3>Missing MarianMT tokenizer notice (parallel_text)</h3>
+        <div class="callout warn">
+          <div>
+            <strong>Tokenizer fallback active</strong>
+            <div style="font-size:var(--fs-12); margin-top:4px;">No pulled MarianMT model matches <strong>hi → kn</strong>. Training will build a train-split word vocabulary automatically (or pull a base model first).</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+const DATASETS = {
+  parallel_text: {
+    slug: "iitb50k", version: "ds_9acf9ce02c78", dtype: "parallel_text",
+    facts: ["English → Hindi", "50,000 train · 520 val · 2,507 test", "MarianMT vocab 61,950"],
+    draft: "encdec_en_hi",
+    rec: { id: "encdec", why: "Paired source → target sentences with cross-attention; pre-filled with opus-mt-en-hi's 61,950-token vocabulary (EVAL-1.4)." },
+    eligible: ["encdec", "freeform"],
+    reasons: {
+      vit: "Needs labelled images (e.g. CIFAR-10); iitb50k is parallel text (en → hi).",
+      detect: "Needs labelled images or boxes; iitb50k is parallel text (en → hi).",
+      encoder: "Classifies single text sequences; iitb50k maps source sentences to target sentences.",
+      decoder: "Needs a single text stream (text_corpus); iitb50k is paired source→target sentences.",
+      moe: "Needs a single text stream (text_corpus); iitb50k is paired source→target sentences.",
+      gan: "Generates images from noise; iitb50k has no images.",
+      unet: "Denoises images; iitb50k has no images.",
+      dit: "Denoises latent image patches; iitb50k has no images.",
+      multimodal: "Needs image–caption pairs (e.g. coco10k); iitb50k has no images."
+    }
+  },
+  labelled_images: {
+    slug: "cifar10", version: "ds_f8e67211dd94", dtype: "labelled_images",
+    facts: ["image 3×32×32 → 10 classes", "48,000 train · 6,000 val · 6,000 test"],
+    draft: null,
+    rec: { id: "detect", why: "CNN / ResNet backbone in classify mode fits 3×32×32 labelled images directly with strong accuracy and low VRAM." },
+    eligible: ["detect", "vit", "classic_v1", "freeform"],
+    reasons: {
+      encdec: "Needs paired source→target sentences (parallel_text); cifar10 holds 3×32×32 labelled images.",
+      encoder: "Needs tokenised text (labelled_text); cifar10 holds 3×32×32 images.",
+      decoder: "Needs a text corpus; cifar10 holds 3×32×32 labelled images.",
+      moe: "Needs a text corpus; cifar10 holds 3×32×32 labelled images.",
+      gan: "Generative image training loop arrives in M18 (design-only today).",
+      unet: "Diffusion training loop arrives in M18 (design-only today).",
+      dit: "Diffusion training loop arrives in M18 (design-only today).",
+      multimodal: "Needs image captions (image_caption); cifar10 has class labels only."
+    }
+  },
+  image_caption: {
+    slug: "coco10k", version: "ds_005e3e700ee8", dtype: "image_caption",
+    facts: ["image + caption pairs", "7,870 train · 984 val · 984 test", "CLIP B/32 vocab 49,408"],
+    draft: "image_text_moe",
+    rec: { id: "multimodal", why: "Dual image + caption inputs with contrastive and caption heads match coco10k's paired data." },
+    eligible: ["multimodal", "freeform"],
+    reasons: {
+      vit: "Needs class labels (labelled_images); coco10k has captions, not classes.",
+      detect: "Needs class labels or boxes; coco10k has captions, not classes.",
+      encdec: "Needs paired text sentences (parallel_text); coco10k pairs images with captions.",
+      encoder: "Needs labelled text only; coco10k pairs images with captions.",
+      decoder: "Needs a text corpus; coco10k pairs images with captions.",
+      moe: "Needs a text corpus; coco10k pairs images with captions.",
+      gan: "Generative image training loop arrives in M18 (design-only today).",
+      unet: "Diffusion training loop arrives in M18 (design-only today).",
+      dit: "Diffusion training loop arrives in M18 (design-only today)."
+    }
+  },
+  labelled_text: {
+    slug: "captions-cls", version: "ds_a12b34c56d78", dtype: "labelled_text",
+    facts: ["tokens (L=64, vocab 12,400) → 12 classes", "7,200 train · 900 val · 900 test"],
+    draft: null,
+    rec: { id: "encoder", why: "Transformer encoder pools token sequences into a class prediction on tokenized labelled_text splits." },
+    eligible: ["encoder", "classic_v1", "freeform"],
+    reasons: {
+      encdec: "Needs paired source→target sentences (parallel_text); this split has single texts with class labels.",
+      vit: "Needs labelled images; this split holds tokenised text.",
+      detect: "Needs labelled images or boxes; this split holds tokenised text.",
+      decoder: "Needs a text corpus for next-token LM training (M17).",
+      moe: "Needs a text corpus for next-token LM training (M17).",
+      gan: "Needs images; this split holds tokenised text.",
+      unet: "Needs images; this split holds tokenised text.",
+      dit: "Needs images; this split holds tokenised text.",
+      multimodal: "Needs image–caption pairs; this split has no images."
+    }
+  },
+  tabular: {
+    slug: "wine", version: "ds_6448d354c9c6", dtype: "tabular",
+    facts: ["13 features → classification (3 classes)", "142 train · 18 val · 18 test"],
+    draft: null,
+    rec: { id: "classic_v1", why: "Dense MLP fits 13 tabular features directly. (Tip: for trees, SVMs or boosting, use Classical in the Train drawer.)" },
+    eligible: ["classic_v1", "freeform"],
+    reasons: {
+      encdec: "Needs parallel text sequences; wine is a 13-feature table.",
+      vit: "Needs images; wine is a 13-feature table.",
+      detect: "Needs images; wine is a 13-feature table.",
+      encoder: "Needs tokenised text; wine is a 13-feature table.",
+      decoder: "Needs a text corpus; wine is a 13-feature table.",
+      moe: "Needs a text corpus; wine is a 13-feature table.",
+      gan: "Needs images; wine is a 13-feature table.",
+      unet: "Needs images; wine is a 13-feature table.",
+      dit: "Needs images; wine is a 13-feature table.",
+      multimodal: "Needs image–caption pairs; wine is a 13-feature table."
+    }
+  }
+};
+
+const CATALOG = {
+  encdec: { glyph: "⇄", name: "Encoder–Decoder", group: "Language", blurb: "Transformer encoder + decoder with cross-attention for sequence-to-sequence tasks.", params: "23.4 M default" },
+  detect: { glyph: "⊞", name: "CNN / ResNet", group: "Vision", blurb: "Convolutional backbone for image classification (and detection/segmentation in M19).", params: "11.7 M default" },
+  vit: { glyph: "▦", name: "Vision Transformer (ViT)", group: "Vision", blurb: "Patch embedding + Transformer encoder for image classification.", params: "5.7 M default" },
+  encoder: { glyph: "▤", name: "Transformer Encoder", group: "Language", blurb: "Bidirectional Transformer encoder (BERT-style) for text classification.", params: "14.2 M default" },
+  decoder: { glyph: "▸", name: "Transformer Decoder", group: "Language", blurb: "Causal decoder with RoPE, GQA and SwiGLU (Llama / Qwen style).", params: "42.1 M default" },
+  moe: { glyph: "⑂", name: "Mixture of Experts (MoE)", group: "Language", blurb: "Sparse Top-K routed Transformer with load-balancing auxiliary loss.", params: "68.4 M default" },
+  gan: { glyph: "◐", name: "GAN (DCGAN)", group: "Generative", blurb: "Generator + Discriminator adversarial pair for image synthesis.", params: "6.3 M default" },
+  unet: { glyph: "⊔", name: "UNet (Diffusion)", group: "Generative", blurb: "Multi-scale encoder–decoder with skip connections and time conditioning.", params: "18.5 M default" },
+  dit: { glyph: "◈", name: "Diffusion Transformer (DiT)", group: "Generative", blurb: "Patch Transformer with AdaLN-Zero timestep & class conditioning.", params: "32.8 M default" },
+  multimodal: { glyph: "◫", name: "Multimodal (Image + Text)", group: "Multimodal", blurb: "Dual vision + text towers with contrastive / captioning heads.", params: "19.8 M default" },
+  classic_v1: { glyph: "≡", name: "Classic v1 (MLP / Small CNN)", group: "Saved & v1", blurb: "The builder's original v1 templates and your saved templates.", params: "0.02–0.3 M" },
+  freeform: { glyph: "❖", name: "Free-form canvas", group: "Custom", blurb: "Start from any acyclic multi-input / multi-output graph using all 112 layers & reusable blocks.", params: "Custom" }
+};
+
+function showFrame(id) {
+  document.querySelectorAll(".frame").forEach(f => f.classList.toggle("active", f.id === "frame-" + id));
+  document.querySelectorAll(".mbar .tab").forEach(t => t.setAttribute("aria-selected", String(t.dataset.frame === id)));
+}
+document.querySelectorAll(".mbar .tab").forEach(t => t.addEventListener("click", () => showFrame(t.dataset.frame)));
+
+document.getElementById("theme-btn").addEventListener("click", function() {
+  const html = document.documentElement;
+  const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  html.setAttribute("data-theme", next);
+  this.textContent = next === "dark" ? "Light theme" : "Dark theme";
+});
+
+document.getElementById("v-canvas").addEventListener("click", () => {
+  document.getElementById("encdec-canvas").style.display = "grid";
+  document.getElementById("encdec-list").style.display = "none";
+  document.getElementById("v-canvas").setAttribute("aria-selected", "true");
+  document.getElementById("v-list").setAttribute("aria-selected", "false");
+});
+document.getElementById("v-list").addEventListener("click", () => {
+  document.getElementById("encdec-canvas").style.display = "none";
+  document.getElementById("encdec-list").style.display = "block";
+  document.getElementById("v-canvas").setAttribute("aria-selected", "false");
+  document.getElementById("v-list").setAttribute("aria-selected", "true");
+});
+
+function renderGate(dsKey) {
+  const ds = DATASETS[dsKey];
+  document.querySelectorAll("#ds-tabs .tab").forEach(t => t.setAttribute("aria-selected", String(t.dataset.ds === dsKey)));
+  document.getElementById("gate-ds-strip").innerHTML = `
+    <strong>${ds.slug}</strong>
+    <span class="mono">${ds.version}</span>
+    <span class="badge">${ds.dtype}</span>
+    <span class="facts">${ds.facts.map((f, i) => (i ? '<span class="sep"></span>' : '') + '<span>' + f + '</span>').join('')}</span>
+    <span class="spacer"></span>
+    <button class="btn sm ghost" type="button" onclick="showFrame('A')">Change split…</button>
+  `;
+  const banner = document.getElementById("draft-banner");
+  if (ds.draft) {
+    banner.style.display = "flex";
+    document.getElementById("draft-name").textContent = ds.draft;
+  } else {
+    banner.style.display = "none";
+  }
+
+  const elig = ds.eligible;
+  const inelig = Object.keys(ds.reasons);
+  document.getElementById("elig-count").textContent = `✓ ${elig.length} eligible`;
+  document.getElementById("inelig-count").textContent = `⊘ ${inelig.length} not eligible`;
+
+  document.getElementById("elig-grid").innerHTML = elig.map(id => {
+    const c = CATALOG[id];
+    const isRec = ds.rec && ds.rec.id === id;
+    return `
+      <div class="acard ${isRec ? "rec" : "elig"}">
+        <div class="acard-top">
+          <span class="glyph" aria-hidden="true">${c.glyph}</span>
+          <h3>${c.name}</h3>
+          <span class="spacer"></span>
+          ${isRec ? '<span class="badge rec">★ Recommended</span>' : '<span class="badge ok">✓ Eligible</span>'}
+        </div>
+        <p class="blurb">${c.blurb}</p>
+        ${isRec ? `<div class="fit-why"><span>★</span><span>${ds.rec.why}</span></div>` : ""}
+        <div class="meta-row"><span>${c.group}</span><span>·</span><span class="mono">${c.params}</span></div>
+        <div class="acard-actions">
+          <button class="btn sm ${isRec ? "primary" : ""}" type="button" onclick="showFrame('C')">${id === "freeform" ? "Open free-form canvas ›" : "Customize & build ›"}</button>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  document.getElementById("inelig-grid").innerHTML = inelig.map(id => {
+    const c = CATALOG[id];
+    return `
+      <div class="acard inelig">
+        <div class="acard-top">
+          <span class="glyph" aria-hidden="true">${c.glyph}</span>
+          <h3>${c.name}</h3>
+          <span class="spacer"></span>
+          <span class="badge">⊘ Not eligible</span>
+        </div>
+        <p class="blurb">${c.blurb}</p>
+        <div class="fit-why"><span>ⓘ</span><span>${ds.reasons[id]}</span></div>
+        <div class="meta-row"><span>${c.group}</span><span>·</span><span class="mono">${c.params}</span></div>
+        <div class="acard-actions">
+          <button class="btn sm" type="button" disabled>Cannot train on this split</button>
+          <span class="spacer"></span>
+          <button class="btn sm ghost" type="button" onclick="showFrame('C')">Design only →</button>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+document.querySelectorAll("#ds-tabs .tab").forEach(t => t.addEventListener("click", () => renderGate(t.dataset.ds)));
+renderGate("parallel_text");
+</script>
+</body>
+</html>
