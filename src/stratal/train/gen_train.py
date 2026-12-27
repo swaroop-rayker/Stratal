@@ -81,6 +81,7 @@ from stratal.train.gan_losses import (
 STAGE = "train"
 VRAM_FRACTION = 0.85
 MB = 2**20
+PROGRESS_EVERY_S = 2.0
 
 
 # ------------------------------------------------------------------ Helpers
@@ -537,7 +538,11 @@ def _train_gan(run: StageRun, config: TrainConfig, spec: GraphSpecV2) -> StageRe
             )
             g_mod.train()
             d_mod.train()
-            for real_imgs, real_lbls in loader:
+            win_start = time.monotonic()
+            win_steps = 0
+            win_samples = 0
+            n_batches = max(1, len(loader))
+            for batch_idx, (real_imgs, real_lbls) in enumerate(loader):
                 real_imgs = real_imgs.to(device)
                 bsz = real_imgs.shape[0]
                 lbl_t = real_lbls.to(device).view(bsz, 1) if cond == "class" else None
@@ -593,6 +598,7 @@ def _train_gan(run: StageRun, config: TrainConfig, spec: GraphSpecV2) -> StageRe
                     d_g_in["label"] = lbl_t
                 g_loss = generator_loss(d_mod(d_g_in)["score"], kind=loss_kind)
                 g_loss.backward()
+                g_gn = float(torch.nn.utils.clip_grad_norm_(g_mod.parameters(), 1e9).item())
                 opt_g.step()
                 for p in d_mod.parameters():
                     p.requires_grad_(True)
@@ -602,6 +608,35 @@ def _train_gan(run: StageRun, config: TrainConfig, spec: GraphSpecV2) -> StageRe
                     _update_ema(g_ema, g_mod, config.ema_decay)
 
                 global_step += 1
+                win_steps += 1
+                win_samples += bsz
+                now_t = time.monotonic()
+                if now_t - win_start >= PROGRESS_EVERY_S or batch_idx + 1 == n_batches:
+                    elapsed = max(now_t - win_start, 1e-9)
+                    ctx.emit(
+                        stage=STAGE,
+                        substage="train",
+                        message=(
+                            f"Epoch {epoch + 1}/{config.epochs} · step {batch_idx + 1}/{n_batches}"
+                            f" · G {last_g:.4f} · D {last_d:.4f} · lr {config.learning_rate:.1e}"
+                        ),
+                        step=global_step,
+                        total=total_steps,
+                        metrics={
+                            "epoch": epoch + 1,
+                            "loss": round(last_g, 5),
+                            "loss_g": round(last_g, 5),
+                            "loss_d": round(last_d, 5),
+                            "d_real": round(last_dr, 5),
+                            "d_fake": round(last_df, 5),
+                            "gp": round(last_gp, 5),
+                            "learning_rate": round(config.learning_rate, 8),
+                            "grad_norm": round(g_gn, 5),
+                            "step_ms": round(1000.0 * elapsed / win_steps, 2),
+                            "samples_per_s": round(win_samples / elapsed, 1),
+                        },
+                    )
+                    win_start, win_steps, win_samples = now_t, 0, 0
                 if ctx.stop_request() == "cancel":
                     ctx.raise_if_cancelled()
 
@@ -639,6 +674,12 @@ def _train_gan(run: StageRun, config: TrainConfig, spec: GraphSpecV2) -> StageRe
                 "gp": round(last_gp, 5),
             }
             history.append(row_hist)
+            ctx.emit(
+                stage=STAGE,
+                substage="validate",
+                message=f"Epoch {epoch + 1}/{config.epochs}: G {last_g:.4f} · D {last_d:.4f}",
+                metrics={"epoch": epoch + 1, "train_loss": round(last_g, 5)},
+            )
             ctx.emit(
                 stage=STAGE,
                 substage="epoch",
@@ -984,6 +1025,10 @@ def _train_diffusion_or_flow(
             model.train()
             ep_losses: list[float] = []
             opt.zero_grad(set_to_none=True)
+            win_start = time.monotonic()
+            win_steps = 0
+            win_samples = 0
+            n_micro = max(1, len(loader))
             for micro_idx, batch in enumerate(loader):
                 x0, lbl_t, txt_t = _unpack_batch(batch)
                 with torch.amp.autocast(
@@ -999,19 +1044,48 @@ def _train_diffusion_or_flow(
                     )
                     scaled = loss / max(1, config.grad_accum_steps)
                 scaled.backward()
-                ep_losses.append(float(loss.detach().item()))
+                step_loss = float(loss.detach().item())
+                ep_losses.append(step_loss)
+                win_samples += int(x0.shape[0])
 
                 is_step = (micro_idx + 1) % max(1, config.grad_accum_steps) == 0 or (
-                    micro_idx + 1 == len(loader)
+                    micro_idx + 1 == n_micro
                 )
                 if is_step:
-                    if config.grad_clip_norm > 0:
-                        torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip_norm)
+                    clip_max = config.grad_clip_norm if config.grad_clip_norm > 0 else 1e9
+                    gn = float(torch.nn.utils.clip_grad_norm_(model.parameters(), clip_max).item())
                     opt.step()
                     opt.zero_grad(set_to_none=True)
                     if ema_model is not None:
                         _update_ema(ema_model, model, config.ema_decay)
                     global_step += 1
+                    win_steps += 1
+                    now_t = time.monotonic()
+                    if now_t - win_start >= PROGRESS_EVERY_S or micro_idx + 1 == n_micro:
+                        elapsed = max(now_t - win_start, 1e-9)
+                        running_loss = sum(ep_losses) / len(ep_losses)
+                        prec_tag = "bf16" if use_bf16 else "fp32"
+                        ctx.emit(
+                            stage=STAGE,
+                            substage="train",
+                            message=(
+                                f"Epoch {epoch + 1}/{config.epochs} · step "
+                                f"{micro_idx + 1}/{n_micro} · {family.upper()} · "
+                                f"loss {running_loss:.4f} · bs={config.batch_size} · "
+                                f"lr {config.learning_rate:.1e} · {prec_tag}"
+                            ),
+                            step=global_step,
+                            total=total_steps,
+                            metrics={
+                                "epoch": epoch + 1,
+                                "loss": round(running_loss, 6),
+                                "learning_rate": round(config.learning_rate, 8),
+                                "grad_norm": round(gn, 5),
+                                "step_ms": round(1000.0 * elapsed / win_steps, 2),
+                                "samples_per_s": round(win_samples / elapsed, 1),
+                            },
+                        )
+                        win_start, win_steps, win_samples = now_t, 0, 0
 
                     if (
                         config.sample_every_steps > 0
@@ -1052,6 +1126,19 @@ def _train_diffusion_or_flow(
                 **{f"val_{k}": v for k, v in last_buckets.items()},
             }
             history.append(row_hist)
+            ctx.emit(
+                stage=STAGE,
+                substage="validate",
+                message=(
+                    f"Epoch {epoch + 1}/{config.epochs}: train {last_train:.4f} · "
+                    f"val {last_val:.4f}"
+                ),
+                metrics={
+                    "epoch": epoch + 1,
+                    "train_loss": round(last_train, 6),
+                    "val_loss": round(last_val, 6),
+                },
+            )
             ctx.emit(
                 stage=STAGE,
                 substage="epoch",
