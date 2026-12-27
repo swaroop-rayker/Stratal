@@ -300,6 +300,15 @@ function ModelRunScreen() {
     }
     const training = settings.data?.sections.find((s) => s.name === "training")?.values as { checkpoint_interval_min?: number } | undefined;
     if (training?.checkpoint_interval_min) defaults.checkpoint_every_s = 60 * training.checkpoint_interval_min;
+    const tplId = (graph as { template?: { id?: string } | null } | null)?.template?.id;
+    if (tplId === "dit" || tplId === "unet") {
+      defaults.batch_size = 16;
+      defaults.learning_rate = 1e-4;
+      defaults.precision = "bf16";
+    } else if (tplId === "gan") {
+      defaults.batch_size = 64;
+      defaults.learning_rate = 2e-4;
+    }
     const fromConfig = Object.fromEntries(Object.entries(jobConfig ?? {}).filter(([k]) => !HIDDEN.has(k)));
     const next = { ...defaults, ...fromConfig };
     const was: Record<string, unknown> = {};
@@ -308,7 +317,7 @@ function ModelRunScreen() {
       next.batch_size = Number(overrideBatch);
     }
     return { values: next, was };
-  }, [schema.data, settings.data, jobConfig, fromJob, job.data, fromStudy, bestConfig.data, bestConfig.isError, overrideBatch, initParam, fromParent.data, fromParent.isError]);
+  }, [schema.data, settings.data, graph, jobConfig, fromJob, job.data, fromStudy, bestConfig.data, bestConfig.isError, overrideBatch, initParam, fromParent.data, fromParent.isError]);
   const [edits, setValues] = useState<Values | null>(null);
   const values = edits ?? initial?.values ?? null;
   const [deviceChoice, setDevice] = useState<Device | null>(null);
