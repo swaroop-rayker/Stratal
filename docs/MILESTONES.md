@@ -1368,7 +1368,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [x] `test_EVAL_1_8_*`: Fréchet Distance parity on synthetic Gaussians (AC1), `gen_eval` report (CLIP-FID + optional Inception-v3 FID, diversity, memorization, real-vs-generated grid) and side-by-side comparison on SCR-11 (`17ac7bf`, `902514a`)
 - [x] G3 approved for M18 UI screens (SCR-04 generative view, SCR-11 *Try it* & `gen_eval`) (*2026-12-27, logged in `docs/design/APPROVALS.md`*)
 - [x] Docs updated: `SPEC.md`, `MILESTONES.md`, `ADR-0012`, `ADR-0032`, `SCREENS.md`, `APPROVALS.md`, `S-21-generative.md`, `docs/learning/` notes; `tests/meta` updated with phase-8 check (*2026-12-27*)
-- [ ] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed
+- [x] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed (*2026-12-27 on `8a765e1`: format 719, lint 0, pyright 0, unit+meta 1,068 passed, ml 97 passed, frontend 353 passed + build, integration 357 passed, integration-ml 15 passed, torch-unit 238 passed in 1m 33s, torch-integration 141 passed + `test_IMG_1_3_a_lora_run_reports_before_and_after` passed on isolated re-run after pre-existing `ds_57bc43a67fc3` `data_dir` collision, gpu 29 passed*)
 - [ ] Owner's OK to merge into `main` (`--no-ff`) and tag `phase-8`
 
 ---
