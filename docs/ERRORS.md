@@ -35,6 +35,16 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-044 — `train_tokenizer` OOM-killed (`host_oom_killed`, 1,921 MB > 1,900 MB) on a large corpus
+
+- **Date:** 2026-12-27
+- **Seen:** Running `train_tokenizer` on a large `text_corpus` split failed with `host_oom_killed` (`signal SIGKILL · limit mb 1900 · peak rss mb 1921.31`).
+- **Where:** M17, `src/stratal/data/tokenizer_stage.py` (`run_train_tokenizer`); `DATA-4.9`, `NFR-2`.
+- **Cause:** `run_train_tokenizer` materialized every document of `train`, `val`, and `test` into Python lists in memory (`by_split`), then encoded every document into two full Python `list[int]` copies (`packed` and `stats_pairs`, ~56 bytes/token) and held the full packed `bytes` blob in RAM before calling `blobs.put_bytes(...)`.
+- **Fix:** Stream `train` texts directly from `iter_rows(parent_manifest)` into Rust `tokenizers.train_from_iterator(...)` in bounded batches (512 docs), then encode `train`/`val`/`test` in 512-doc batches via `encode_batch`, writing little-endian `uint32` token arrays directly to temp files stored via streaming `BlobStore.put_file(...)`, while accumulating diagnostics in `StreamingTokenizerDiagnostics` (4 bytes/doc + 1 byte/vocab-entry).
+- **Guard:** `test_E044_streaming_diagnostics_matches_batch_and_writes_via_put_file` in `tests/unit/test_DATA_4_9_tokenizer.py`.
+- **Status:** verified
+
 ### E-043 — Inspecting pulled models failed with `model_not_pulled`
 
 - **Date:** 2026-12-26

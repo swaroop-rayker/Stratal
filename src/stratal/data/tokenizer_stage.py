@@ -20,8 +20,9 @@ import importlib
 import json
 import math
 import sys
+import tempfile
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -36,7 +37,7 @@ from stratal.data.records import (
     canonical_json,
     inherited_metadata,
 )
-from stratal.data.tokenizer_stats import compute_tokenizer_diagnostics
+from stratal.data.tokenizer_stats import StreamingTokenizerDiagnostics
 from stratal.data.versioning import VersionDeriver
 from stratal.mon.events import MetricValue
 from stratal.mon.sink import EventSink
@@ -374,19 +375,30 @@ class SampleTokenizer:
 # ------------------------------------------------------------------ Rust tokenizers stage
 
 
-def _pack_uint32(token_ids: Sequence[int]) -> bytes:
-    """Pack token IDs as little-endian uint32 bytes (ADR-0031 §1)."""
-    arr = array.array("I", token_ids)
-    if sys.byteorder != "little":
-        arr.byteswap()
-    return arr.tobytes()
+ENCODE_BATCH_DOCS = 512
+
+
+def _iter_train_batches(
+    parent_manifest: Path, *, batch_size: int = ENCODE_BATCH_DOCS
+) -> Iterator[list[str]]:
+    """Yield bounded batches of accepted ``train`` document texts (E-044, NFR-2)."""
+    buf: list[str] = []
+    for row in iter_rows(parent_manifest, columns=["status", "split", "text"]):
+        if row["status"] != STATUS_ACCEPTED or row["split"] != "train":
+            continue
+        buf.append(str(row["text"] or ""))
+        if len(buf) >= batch_size:
+            yield buf
+            buf = []
+    if buf:
+        yield buf
 
 
 def _train_hf_tokenizer(
-    train_texts: Sequence[str],
+    train_batches: Iterable[list[str]],
     config: TrainTokenizerConfig,
 ) -> Any:
-    """Train a Rust HuggingFace ``tokenizers.Tokenizer`` strictly on ``train_texts``."""
+    """Train a Rust HuggingFace ``tokenizers.Tokenizer`` from a streaming iterator."""
     try:
         hf_tok: Any = importlib.import_module("tokenizers")
     except ImportError as exc:
@@ -406,7 +418,7 @@ def _train_hf_tokenizer(
             special_tokens=specials,
             initial_alphabet=hf_tok.pre_tokenizers.ByteLevel.alphabet(),
         )
-        tok.train_from_iterator(train_texts, trainer=trainer)
+        tok.train_from_iterator(train_batches, trainer=trainer)
     else:
         tok = hf_tok.Tokenizer(hf_tok.models.Unigram())
         tok.pre_tokenizer = hf_tok.pre_tokenizers.Metaspace()
@@ -416,8 +428,15 @@ def _train_hf_tokenizer(
             special_tokens=specials,
             unk_token=specials[UNK_ID],
         )
-        tok.train_from_iterator(train_texts, trainer=trainer)
+        tok.train_from_iterator(train_batches, trainer=trainer)
     return tok
+
+
+def _write_u32_chunk(handle: Any, token_ids: Sequence[int]) -> None:
+    arr = array.array("I", token_ids)
+    if sys.byteorder != "little":
+        arr.byteswap()
+    arr.tofile(handle)
 
 
 def run_train_tokenizer(
@@ -430,7 +449,11 @@ def run_train_tokenizer(
     sink: EventSink,
     checkpoint: Callable[[], None] = lambda: None,
 ) -> TrainTokenizerResult:
-    """Train a BPE/Unigram tokenizer on a ``text_corpus`` split and pack token blobs (DATA-4.9)."""
+    """Train a BPE/Unigram tokenizer on a ``text_corpus`` split and pack token blobs (DATA-4.9).
+
+    Streams documents in bounded batches and writes packed ``uint32`` blobs via
+    ``BlobStore.put_file`` so large corpora stay well within ``worker-cpu``'s RAM cap (E-044).
+    """
     started = time.monotonic()
     parent_meta = read_metadata(parent_manifest)
     made_by = parent_meta.get("stratal.stage")
@@ -440,21 +463,13 @@ def run_train_tokenizer(
             suggested_action="Run the text_corpus LM pipeline through split first.",
         )
 
-    # Read accepted documents in deterministic row_key order grouped by split
-    by_split: dict[str, list[tuple[str, str]]] = {"train": [], "val": [], "test": []}
-    for row in iter_rows(parent_manifest, columns=["row_key", "status", "split", "text"]):
-        if row["status"] != STATUS_ACCEPTED:
-            continue
-        split_name = str(row["split"] or "")
-        if split_name not in by_split:
-            continue
-        by_split[split_name].append((str(row["row_key"]), str(row["text"] or "")))
+    # Lightweight count pass (reads only status + split, zero text in memory)
+    train_doc_count = 0
+    for row in iter_rows(parent_manifest, columns=["status", "split"]):
+        if row["status"] == STATUS_ACCEPTED and row["split"] == "train":
+            train_doc_count += 1
 
-    for split_name in by_split:
-        by_split[split_name].sort(key=lambda item: item[0])
-
-    train_texts = [text for _, text in by_split["train"]]
-    if not train_texts:
+    if train_doc_count == 0:
         raise StratalError(
             "Cannot train a tokenizer: the train split has zero accepted documents.",
             suggested_action="Check the corpus folder and split ratios.",
@@ -464,12 +479,12 @@ def run_train_tokenizer(
         stage=STAGE,
         substage="fit",
         message=f"Fitting {config.kind} tokenizer (target vocab {config.vocab_size:,}) on "
-        f"{len(train_texts):,} train documents",
-        metrics={"train_docs": len(train_texts), "vocab_size": config.vocab_size},
+        f"{train_doc_count:,} train documents",
+        metrics={"train_docs": train_doc_count, "vocab_size": config.vocab_size},
     )
     checkpoint()
 
-    tok = _train_hf_tokenizer(train_texts, config)
+    tok = _train_hf_tokenizer(_iter_train_batches(parent_manifest), config)
     raw_json = tok.to_str()
     # Canonicalize JSON so identical training yields byte-identical blob sha256
     canonical_tok_json = canonical_json(json.loads(raw_json))
@@ -492,33 +507,64 @@ def run_train_tokenizer(
     )
     checkpoint()
 
-    split_docs_for_stats: dict[str, list[tuple[str, list[int]]]] = {}
-    split_blobs: dict[str, str] = {}
-    split_token_counts: dict[str, int] = {}
-    split_byte_counts: dict[str, int] = {}
-
-    for split_name in ("train", "val", "test"):
-        packed: list[int] = []
-        stats_pairs: list[tuple[str, list[int]]] = []
-        total_bytes = 0
-        for _, text in by_split[split_name]:
-            enc = tok.encode(text)
-            ids = [int(i) for i in enc.ids]
-            stats_pairs.append((text, ids))
-            total_bytes += len(text.encode("utf-8"))
-            packed.extend(ids)
-            packed.append(eos_id)
-        split_docs_for_stats[split_name] = stats_pairs
-        split_token_counts[split_name] = len(packed)
-        split_byte_counts[split_name] = total_bytes
-        split_blobs[split_name] = blobs.put_bytes(_pack_uint32(packed)).sha256
-
-    diagnostics = compute_tokenizer_diagnostics(
-        split_docs_for_stats,
+    diag_acc = StreamingTokenizerDiagnostics(
         vocab_size=config.vocab_size,
         actual_vocab_size=actual_vocab_size,
         unk_id=unk_id,
     )
+    split_blobs: dict[str, str] = {}
+    split_token_counts: dict[str, int] = {"train": 0, "val": 0, "test": 0}
+    split_byte_counts: dict[str, int] = {"train": 0, "val": 0, "test": 0}
+
+    tmp_root = data_dir / "tmp"
+    tmp_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=tmp_root, prefix="tok-") as tmp_dir_str:
+        tmp_dir = Path(tmp_dir_str)
+        tmp_paths = {s: tmp_dir / f"{s}.u32" for s in ("train", "val", "test")}
+        buffers: dict[str, list[str]] = {"train": [], "val": [], "test": []}
+
+        with (
+            tmp_paths["train"].open("wb") as f_train,
+            tmp_paths["val"].open("wb") as f_val,
+            tmp_paths["test"].open("wb") as f_test,
+        ):
+            handles = {"train": f_train, "val": f_val, "test": f_test}
+
+            def _flush(split_name: str) -> None:
+                batch = buffers[split_name]
+                if not batch:
+                    return
+                encoded = tok.encode_batch(batch)
+                out_handle = handles[split_name]
+                chunk_ids: list[int] = []
+                for text, enc in zip(batch, encoded, strict=True):
+                    ids = [int(i) for i in enc.ids]
+                    diag_acc.update(split_name, text, ids)
+                    split_byte_counts[split_name] += len(text.encode("utf-8"))
+                    chunk_ids.extend(ids)
+                    chunk_ids.append(eos_id)
+                _write_u32_chunk(out_handle, chunk_ids)
+                split_token_counts[split_name] += len(chunk_ids)
+                batch.clear()
+
+            for row in iter_rows(parent_manifest, columns=["status", "split", "text"]):
+                if row["status"] != STATUS_ACCEPTED:
+                    continue
+                split_name = str(row["split"] or "")
+                if split_name not in buffers:
+                    continue
+                buffers[split_name].append(str(row["text"] or ""))
+                if len(buffers[split_name]) >= ENCODE_BATCH_DOCS:
+                    _flush(split_name)
+                    checkpoint()
+
+            for split_name in ("train", "val", "test"):
+                _flush(split_name)
+
+        for split_name in ("train", "val", "test"):
+            split_blobs[split_name] = blobs.put_file(tmp_paths[split_name]).sha256
+
+    diagnostics = diag_acc.finalize()
 
     tok_meta: dict[str, Any] = {
         "sha256": tok_blob.sha256,

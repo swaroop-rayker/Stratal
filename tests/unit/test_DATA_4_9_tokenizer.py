@@ -202,3 +202,27 @@ def test_DATA_4_9_split_and_train_tokenizer_bpe_and_unigram(tmp_path: Path) -> N
     )
     assert uni_res.tokenizer_meta["kind"] == "unigram"
     assert uni_res.tokenizer_meta["train_tokens"] > 0
+
+
+def test_E044_streaming_diagnostics_matches_batch_exactly() -> None:
+    from stratal.data.tokenizer_stats import (
+        StreamingTokenizerDiagnostics,
+        compute_tokenizer_diagnostics,
+    )
+
+    split_docs = {
+        "train": [
+            ("hello world", [10, 11, 12]),
+            ("hello stratal", [10, 13, 3, 14]),
+        ],
+        "val": [("world", [11])],
+        "test": [("stratal test", [13, 15])],
+    }
+    expected = compute_tokenizer_diagnostics(
+        split_docs, vocab_size=32, actual_vocab_size=20, unk_id=3
+    )
+    acc = StreamingTokenizerDiagnostics(vocab_size=32, actual_vocab_size=20, unk_id=3)
+    for split_name, pairs in split_docs.items():
+        for text, ids in pairs:
+            acc.update(split_name, text, ids)
+    assert acc.finalize().to_dict() == expected.to_dict()
