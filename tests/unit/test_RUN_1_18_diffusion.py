@@ -48,7 +48,11 @@ def test_RUN_1_18_diffusion_and_flow_training_losses() -> None:
     for pred in ("epsilon", "v", "flow"):
         gen = torch.Generator().manual_seed(123)
         loss, buckets = diffusion_training_loss(
-            zero_model, x0, pred=pred, schedule=sched, generator=gen  # type: ignore[arg-type]
+            zero_model,
+            x0,
+            pred=pred,
+            schedule=sched,
+            generator=gen,  # type: ignore[arg-type]
         )
         assert loss.ndim == 0 and torch.isfinite(loss)
         assert len(buckets) >= 1
@@ -76,9 +80,17 @@ def test_IMG_1_5_samplers_are_deterministic_with_seed() -> None:
         g5 = torch.Generator().manual_seed(42)
         g6 = torch.Generator().manual_seed(42)
         a_flow = sample_flow_ode(
-            tiny_model, (2, 3, 8, 8), steps=8, method=method, generator=g5  # type: ignore[arg-type]
+            tiny_model,
+            (2, 3, 8, 8),
+            steps=8,
+            method=method,
+            generator=g5,  # type: ignore[arg-type]
         )
         b_flow = sample_flow_ode(
-            tiny_model, (2, 3, 8, 8), steps=8, method=method, generator=g6  # type: ignore[arg-type]
+            tiny_model,
+            (2, 3, 8, 8),
+            steps=8,
+            method=method,
+            generator=g6,  # type: ignore[arg-type]
         )
         assert torch.equal(a_flow, b_flow)

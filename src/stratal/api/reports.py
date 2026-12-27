@@ -259,9 +259,7 @@ def build_img_compare(
         if _is_gen_version(session, version_id):
             n_samp = body.num_samples if isinstance(body, GenEvalRequest) else 500
             others = (
-                body.others
-                if isinstance(body, (GenEvalRequest, TranslateCompareRequest))
-                else None
+                body.others if isinstance(body, (GenEvalRequest, TranslateCompareRequest)) else None
             )
             job, first = job_service.create_gen_eval_job(
                 session, version_id, num_samples=n_samp, others=others
