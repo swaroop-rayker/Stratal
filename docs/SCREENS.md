@@ -1112,6 +1112,19 @@ On IIT Bombay English–Hindi (`sources/iitb-en-hi-raw`), opus-mt-en-hi pulled.
     - **(d) Gate 2 mockup.**
       - **(1) *Recommended:*** Straight to one hi-fi HTML sheet (`docs/design/screens/M17-language_v1.html`) showing all 4 areas (*Start pipeline* LM branch, SCR-03 *Tokenizer* tab + sample tester, SCR-04 LM/MoE router health + sample slider, SCR-11 *Try it* + LM BPB report) and all states in dark and light themes.
       - **(2)** Low-fi wireframe first, then hi-fi.
+17. **SCR-02 datasets run-grouping readability (v15, open for Gate 1).**
+    - **(a) Run separation & stage hierarchy.**
+      - **(1) *Recommended:*** Each run renders as a distinct **run card** separated by vertical spacing, with a state-coloured left accent bar, a clear run header (`job_XXXX`, status icon + badge, pipeline stage chain, timestamp, total size, *Delete run…*), and **indented stage rows** connected by a vertical **stage rail** (`●` nodes joined by a 2 px connector line) so every stage clearly belongs to its run. Toggling *Group by run* off switches back to the flat table.
+      - **(2)** Single continuous table with blank spacer rows and left-padded stage cells (no separate run cards).
+    - **(b) Stage order inside each run.**
+      - **(1) *Recommended:*** Pipeline order **top → bottom** (`ingest` → `clean_text` → `split` → `train_tokenizer`), with the final output stage badged `output` — reads naturally along the vertical rail while keeping runs themselves newest-first.
+      - **(2)** Keep newest-first inside each run (final stage at the top, `ingest` at the bottom).
+    - **(c) Collapsible runs.**
+      - **(1) *Recommended:*** Each run card can collapse/expand (newest 3 runs expanded by default; collapsed header still shows the stage chain, status, and final version ID), with *Expand all / Collapse all* beside *Group by run*.
+      - **(2)** Always expanded (no collapse toggle).
+    - **(d) Gate 2 mockup.**
+      - **(1) *Recommended:*** Straight to one hi-fi HTML mockup (`docs/design/screens/SCR-02runs_v1.html`) showing multi-run cards (completed, failed/partial, CLI/no-job), collapsed/expanded states, selection cascade, flat-table mode, and empty/loading/error states in dark and light themes.
+      - **(2)** Low-fi wireframe first, then hi-fi.
 
 ## Revision history
 
@@ -1129,3 +1142,4 @@ On IIT Bombay English–Hindi (`sources/iitb-en-hi-raw`), opus-mt-en-hi pulled.
 | v9 | 2026-12-11 | Phase 5, M15 (TRANS-1.1, TRANS-1.2, DATA-5.4, EVAL-1.4, UI-1.1, REG-1.3; ADR-0028 and Addendum A, ADR-0025 Addendum A; kickoff K10, K12, K13): §3f with SCR-12's *Translate* (Fast and Better engines, detection, Hindi↔Kannada, adapters) and *Caption*, *Auto*'s translator hand-off and asking back; *Parallel text* in the drawer and on SCR-02 and SCR-03; the drawer's two seq2seq kinds and SCR-09's forms; SCR-04's seq2seq run, NLLB job and report job; SCR-11's translation versions, the comparison report and the downloaded translators; the polish (charts, wide tables, contrast); the inventory rows; Flows 10 and 11; open point 12 (a)–(f). Approved by the owner the same day ("Approved"), with the recommended option in each of point 12's choices |
 | v13 | 2026-12-26 | Architecture eligibility gate between choosing a dataset and selecting/editing a model architecture; moves *Seq2seq from scratch* into the *Network* builder path with recommended architecture, dataset-specific ineligible reasons, full Encoder–Decoder structure diagram + parameter editing + *Open in free-form*; open point 15 (a)–(d). Approved by the owner the same day ("approved"), with the recommended option in each of point 15's choices |
 | v14 | 2026-12-26 | M17 language modeling from scratch (`DATA-4.9`, `RUN-1.16`, `RUN-1.21`, `LLM-6.1`, `EVAL-1.7`; ADR-0031): *Start pipeline* LM branch on `text_corpus`, SCR-03 *Tokenizer* tab + sample tester, SCR-04 LM/MoE perplexity + expert-load chart + sample slider, SCR-11 *Try it (Generate)* + BPB/PPL evaluation report, SCR-12 *Trained here* manual entry; open point 16 (a)–(d). Approved by the owner the same day ("approved"), with the recommended option in each of open point 16's choices |
+| v15 | 2026-12-27 | *Proposed (Gate 1):* SCR-02 datasets run-grouping readability: distinct run cards with state-coloured left rail, indented stage rows with vertical connector rail, chronological stage order top → bottom inside each run, collapsible run cards, and flat-table toggle; open point 17 (a)–(d) |
