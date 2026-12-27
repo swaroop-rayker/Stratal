@@ -1,0 +1,346 @@
+// SCR-11 Generative Model Try it (Sample) & Evaluation Report (IMG-1.5, EVAL-1.8, M18-generative_v1 Frame D).
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { ApiError } from "../../api/client";
+import { ErrorState } from "../../components/states";
+import { Badge, Button, Skeleton } from "../../components/ui";
+
+interface SampleAccepted {
+  generation_id: string;
+  job_id: string;
+  state: string;
+  seed: number;
+  images: number;
+  sampler: string;
+  model_version_id: string;
+}
+
+interface GenerationDetail {
+  id: string;
+  job_state: string | null;
+  images: { n: number; seed: number; url: string }[];
+  seconds: number | null;
+  peak_vram_reserved_mb: number | null;
+}
+
+interface GenSystem {
+  version_id: string;
+  gen_family: string | null;
+  sampler: string;
+  num_samples: number;
+  clip_fid: number;
+  inception_fid: number | null;
+  diversity: number;
+  memorization: {
+    mean_nn_sim: number;
+    p95_nn_sim: number;
+    max_nn_sim: number;
+  };
+}
+
+interface GenReportBody {
+  gen_family: string | null;
+  sampler: string;
+  num_samples: number;
+  clip_fid: number;
+  inception_fid: number | null;
+  diversity: number;
+  memorization: {
+    mean_nn_sim: number;
+    p95_nn_sim: number;
+    max_nn_sim: number;
+  };
+  systems: GenSystem[];
+}
+
+interface ReportListResponse {
+  items: { id: number; kind: string; report: Record<string, unknown>; created_at: string }[];
+  building: { id: string; state: string } | null;
+}
+
+async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  if (!res.ok) {
+    let problem: Record<string, unknown> = { title: res.statusText, status: res.status };
+    try {
+      problem = (await res.json()) as Record<string, unknown>;
+    } catch {
+      // ignore
+    }
+    throw new ApiError(problem as never);
+  }
+  return (await res.json()) as T;
+}
+
+export function GenPanel({ versionId }: { versionId: string | null }) {
+  const client = useQueryClient();
+  const [sampler, setSampler] = useState<"gan" | "euler" | "heun" | "ddim" | "ddpm">("euler");
+  const [count, setCount] = useState(4);
+  const [steps, setSteps] = useState(25);
+  const [guidance, setGuidance] = useState(3.5);
+  const [prompt, setPrompt] = useState("");
+  const [seed, setSeed] = useState("");
+  const [useEma, setUseEma] = useState(true);
+  const [lastGenId, setLastGenId] = useState<string | null>(null);
+
+  const sample = useMutation<SampleAccepted>({
+    mutationFn: () => {
+      if (!versionId) throw new Error("No version selected");
+      const body: Record<string, unknown> = {
+        count,
+        sampler,
+        steps,
+        guidance_scale: guidance,
+        prompt,
+        use_ema: useEma,
+      };
+      if (seed.trim() !== "") body.seed = Number(seed);
+      return fetchJson<SampleAccepted>(`/api/v1/models/${encodeURIComponent(versionId)}/sample`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    },
+    onSuccess: (accepted) => {
+      setLastGenId(accepted.generation_id);
+    },
+  });
+
+  const genView = useQuery<GenerationDetail>({
+    queryKey: ["generation-detail", lastGenId],
+    queryFn: () => fetchJson<GenerationDetail>(`/api/v1/generations/${encodeURIComponent(lastGenId ?? "")}`),
+    enabled: Boolean(lastGenId),
+    refetchInterval: (query) => {
+      const imgs = query.state.data?.images;
+      return imgs && imgs.length > 0 ? false : 1500;
+    },
+  });
+
+  const reports = useQuery<ReportListResponse>({
+    queryKey: ["model-reports", versionId],
+    queryFn: () =>
+      fetchJson<ReportListResponse>(
+        `/api/v1/model-versions/${encodeURIComponent(versionId ?? "")}/reports`,
+      ),
+    enabled: Boolean(versionId),
+  });
+
+  const runEval = useMutation({
+    mutationFn: () =>
+      fetchJson(`/api/v1/model-versions/${encodeURIComponent(versionId ?? "")}/reports`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ num_samples: 500 }),
+      }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["model-reports", versionId] });
+    },
+  });
+
+  const latestReport = reports.data?.items.find((r) => r.kind === "gen_eval");
+  const evalBody = latestReport ? (latestReport.report as unknown as GenReportBody) : null;
+
+  return (
+    <div style={{ display: "grid", gap: "var(--sp-4)" }}>
+      <section className="card" aria-label="Try it (Sample)">
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)" }}>
+          <h2 style={{ margin: 0 }}>Try it (Sample)</h2>
+          {versionId ? <span className="mono sub">{versionId}</span> : null}
+        </div>
+        {!versionId ? (
+          <p className="sub">Select a trained generative version with weights on disk to sample images.</p>
+        ) : (
+          <div style={{ display: "grid", gap: "var(--sp-3)" }}>
+            <label style={{ display: "grid", gap: 4 }}>
+              <span className="sub">Prompt or class label (optional)</span>
+              <input
+                aria-label="Sampling prompt"
+                value={prompt}
+                onChange={(e) => { setPrompt(e.target.value); }}
+                placeholder="e.g. a red bus on a city street"
+              />
+            </label>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
+              <label style={{ display: "grid", gap: 4 }}>
+                <span className="sub">Sampler</span>
+                <select
+                  aria-label="Sampler"
+                  value={sampler}
+                  onChange={(e) => { setSampler(e.target.value as typeof sampler); }}
+                >
+                  <option value="euler">euler (Flow ODE)</option>
+                  <option value="heun">heun (Flow ODE 2nd-order)</option>
+                  <option value="ddim">ddim</option>
+                  <option value="ddpm">ddpm</option>
+                  <option value="gan">gan (single pass)</option>
+                </select>
+              </label>
+              <label style={{ display: "grid", gap: 4 }}>
+                <span className="sub">Images (1–16)</span>
+                <input
+                  aria-label="Image count"
+                  type="number"
+                  min={1}
+                  max={16}
+                  value={count}
+                  onChange={(e) => { setCount(Number(e.target.value)); }}
+                />
+              </label>
+              <label style={{ display: "grid", gap: 4 }}>
+                <span className="sub">Steps</span>
+                <input
+                  aria-label="Sampling steps"
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={steps}
+                  onChange={(e) => { setSteps(Number(e.target.value)); }}
+                />
+              </label>
+              <label style={{ display: "grid", gap: 4 }}>
+                <span className="sub">CFG guidance</span>
+                <input
+                  aria-label="CFG guidance scale"
+                  type="number"
+                  min={1}
+                  max={15}
+                  step={0.5}
+                  value={guidance}
+                  onChange={(e) => { setGuidance(Number(e.target.value)); }}
+                />
+              </label>
+              <label style={{ display: "grid", gap: 4 }}>
+                <span className="sub">Seed (optional)</span>
+                <input
+                  aria-label="Sampling seed"
+                  value={seed}
+                  onChange={(e) => { setSeed(e.target.value); }}
+                  placeholder="random"
+                />
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", marginTop: 18 }}>
+                <input
+                  type="checkbox"
+                  checked={useEma}
+                  onChange={(e) => { setUseEma(e.target.checked); }}
+                />
+                <span className="sub">Use EMA weights</span>
+              </label>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+              <Button variant="primary" onClick={() => { sample.mutate(); }} disabled={sample.isPending}>
+                {sample.isPending ? "Queueing…" : `Generate ${String(count)} sample${count === 1 ? "" : "s"}`}
+              </Button>
+              {genView.data?.seconds != null ? (
+                <span className="mono sub">
+                  {genView.data.seconds.toFixed(1)} s · {genView.data.peak_vram_reserved_mb ?? 0} MiB VRAM
+                </span>
+              ) : null}
+            </div>
+            {sample.isError ? (
+              <ErrorState error={sample.error} title="Sampling failed" onRetry={() => { sample.mutate(); }} />
+            ) : null}
+            {genView.data && genView.data.images.length > 0 ? (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
+                {genView.data.images.map((im) => (
+                  <figure
+                    key={im.n}
+                    style={{
+                      margin: 0,
+                      border: "var(--bw) solid var(--border)",
+                      borderRadius: "var(--r-md)",
+                      overflow: "hidden",
+                      background: "var(--surface-sunken)",
+                    }}
+                  >
+                    <img src={im.url} alt={`Sample seed ${String(im.seed)}`} style={{ width: "100%", display: "block" }} />
+                    <figcaption className="mono sub" style={{ padding: "4px 8px" }}>
+                      seed {im.seed}
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
+            ) : lastGenId ? (
+              <div aria-busy="true" className="sub">Sampling job <span className="mono">{lastGenId}</span> running…</div>
+            ) : null}
+          </div>
+        )}
+      </section>
+
+      <section className="card" aria-label="Generative evaluation">
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)" }}>
+          <h2 style={{ margin: 0 }}>Generative evaluation (FID)</h2>
+          {versionId ? (
+            <Button
+              size="sm"
+              onClick={() => { runEval.mutate(); }}
+              disabled={runEval.isPending || Boolean(reports.data?.building)}
+            >
+              {reports.data?.building ? "Evaluating…" : "Run evaluation"}
+            </Button>
+          ) : null}
+        </div>
+        {reports.isLoading ? (
+          <Skeleton width={260} height={80} />
+        ) : evalBody ? (
+          <div style={{ display: "grid", gap: "var(--sp-3)" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
+              <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+                <div className="sub">CLIP-FID ↓</div>
+                <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>{evalBody.clip_fid.toFixed(2)}</div>
+              </div>
+              <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+                <div className="sub">Inception-v3 FID ↓</div>
+                <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>
+                  {evalBody.inception_fid !== null ? evalBody.inception_fid.toFixed(2) : "—"}
+                </div>
+              </div>
+              <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+                <div className="sub">Diversity ↑</div>
+                <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>{evalBody.diversity.toFixed(3)}</div>
+              </div>
+              <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+                <div className="sub">Memorization p95 ↓</div>
+                <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>{evalBody.memorization.p95_nn_sim.toFixed(3)}</div>
+              </div>
+            </div>
+            {latestReport ? (
+              <img
+                src={`/api/v1/reports/${String(latestReport.id)}/grid.jpg`}
+                alt="Real test images above generated samples"
+                style={{ width: "100%", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}
+              />
+            ) : null}
+            {evalBody.systems.length > 0 ? (
+              <table className="dense">
+                <thead>
+                  <tr>
+                    <th>Version</th>
+                    <th>Family</th>
+                    <th className="num">CLIP-FID ↓</th>
+                    <th className="num">Diversity ↑</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {evalBody.systems.map((s) => (
+                    <tr key={s.version_id}>
+                      <td className="mono">
+                        {s.version_id} {s.version_id === versionId ? <Badge>this</Badge> : null}
+                      </td>
+                      <td>{s.gen_family ?? "gen"}</td>
+                      <td className="num mono">{s.clip_fid.toFixed(2)}</td>
+                      <td className="num mono">{s.diversity.toFixed(3)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : null}
+          </div>
+        ) : (
+          <p className="sub">No generative evaluation report yet. Run evaluation to compute CLIP-FID, diversity, and memorization.</p>
+        )}
+      </section>
+    </div>
+  );
+}

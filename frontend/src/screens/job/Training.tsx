@@ -104,6 +104,17 @@ export interface TrainingData {
   router: { entropy: number; maxLoad: number; deadExperts: number; loads: number[] } | null;
   /** Periodic greedy sample completions during LM training (RUN-1.16, open point 16b). */
   samples: { step: number; text: string }[];
+  /** Latest generative training metrics (RUN-1.17 GAN / RUN-1.18 DiT & UNet). */
+  gen: {
+    lossG: number | null;
+    lossD: number | null;
+    dReal: number | null;
+    dFake: number | null;
+    gp: number | null;
+    emaValLoss: number | null;
+    quartiles: Record<string, number>;
+    sampleSteps: number[];
+  } | null;
 }
 
 function prefixedNums(m: Metrics, prefix: string): Record<string, number> {
@@ -133,6 +144,7 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
     lm: null,
     router: null,
     samples: [],
+    gen: null,
   };
   const lossNameSet = new Set<string>();
   let heatSinceResume: number | null = null;
@@ -237,6 +249,45 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
       const step = num(m.sample_step) ?? e.step;
       if (step !== null) {
         data.samples.push({ step, text: e.message.replace(/^Sample at step \d+:\s*/, "") });
+      }
+    } else if (e.substage === "epoch") {
+      const lg = num(m.loss_g);
+      const ld = num(m.loss_d);
+      const emaV = num(m.ema_val_loss);
+      const qs: Record<string, number> = {};
+      for (const q of ["q1", "q2", "q3", "q4"]) {
+        const v = num(m[`val_${q}`]);
+        if (v !== null) qs[q] = v;
+      }
+      if (lg !== null || ld !== null || emaV !== null || Object.keys(qs).length > 0) {
+        data.gen = {
+          lossG: lg ?? data.gen?.lossG ?? null,
+          lossD: ld ?? data.gen?.lossD ?? null,
+          dReal: num(m.d_real) ?? data.gen?.dReal ?? null,
+          dFake: num(m.d_fake) ?? data.gen?.dFake ?? null,
+          gp: num(m.gp) ?? data.gen?.gp ?? null,
+          emaValLoss: emaV ?? data.gen?.emaValLoss ?? null,
+          quartiles: Object.keys(qs).length > 0 ? qs : (data.gen?.quartiles ?? {}),
+          sampleSteps: data.gen?.sampleSteps ?? [],
+        };
+      }
+    } else if (e.substage === "samples") {
+      const sStep = num(m.sample_step);
+      if (sStep !== null) {
+        const prev = data.gen ?? {
+          lossG: null,
+          lossD: null,
+          dReal: null,
+          dFake: null,
+          gp: null,
+          emaValLoss: null,
+          quartiles: {},
+          sampleSteps: [],
+        };
+        if (!prev.sampleSteps.includes(sStep)) {
+          prev.sampleSteps = [...prev.sampleSteps, sStep].sort((a, b) => a - b);
+        }
+        data.gen = prev;
       }
     } else if (e.substage === "device") {
       const bench = data.bench ?? { gpu: null, cpu: null, choice: null, cached: false };
@@ -619,7 +670,142 @@ export function TrainingCharts({ job, data }: { job: Job; data: TrainingData }) 
         </div>
       ) : null}
       <LmMoEPanels data={data} />
+      <GenTrainingPanels jobId={job.id} data={data} />
     </>
+  );
+}
+
+function GenTrainingPanels({ jobId, data }: { jobId: string; data: TrainingData }) {
+  const [stepIdx, setStepIdx] = useState<number | null>(null);
+  if (!data.gen) return null;
+  const g = data.gen;
+  const isGan = g.lossG !== null || g.lossD !== null;
+  const qEntries = Object.entries(g.quartiles);
+  const maxQ = Math.max(0.001, ...qEntries.map(([, v]) => v));
+  const activeStepIdx =
+    stepIdx === null ? g.sampleSteps.length - 1 : Math.min(stepIdx, g.sampleSteps.length - 1);
+  const activeStep = activeStepIdx >= 0 ? g.sampleSteps[activeStepIdx] : null;
+
+  return (
+    <div style={{ display: "grid", gap: "var(--sp-4)", marginTop: "var(--sp-4)" }}>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+          gap: "var(--sp-3)",
+        }}
+      >
+        {isGan ? (
+          <>
+            <div className="card" style={{ padding: "var(--sp-3)" }}>
+              <div className="sub">Generator loss</div>
+              <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>
+                {g.lossG !== null ? g.lossG.toFixed(4) : "—"}
+              </div>
+            </div>
+            <div className="card" style={{ padding: "var(--sp-3)" }}>
+              <div className="sub">Discriminator loss</div>
+              <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>
+                {g.lossD !== null ? g.lossD.toFixed(4) : "—"}
+              </div>
+            </div>
+            <div className="card" style={{ padding: "var(--sp-3)" }}>
+              <div className="sub">D(real) / D(fake)</div>
+              <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>
+                {g.dReal !== null ? g.dReal.toFixed(2) : "—"} / {g.dFake !== null ? g.dFake.toFixed(2) : "—"}
+              </div>
+            </div>
+            {g.gp !== null && g.gp > 0 ? (
+              <div className="card" style={{ padding: "var(--sp-3)" }}>
+                <div className="sub">Gradient penalty</div>
+                <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>
+                  {g.gp.toFixed(4)}
+                </div>
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <div className="card" style={{ padding: "var(--sp-3)" }}>
+            <div className="sub">EMA validation MSE</div>
+            <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>
+              {g.emaValLoss !== null ? g.emaValLoss.toFixed(4) : "—"}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {qEntries.length > 0 ? (
+        <div className="card" style={{ padding: "var(--sp-4)" }}>
+          <h3 style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-14)" }}>
+            Validation MSE by timestep quartile
+          </h3>
+          <div style={{ display: "grid", gap: "var(--sp-1)" }}>
+            {qEntries.map(([q, val]) => (
+              <div
+                key={q}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "48px 1fr 64px",
+                  alignItems: "center",
+                  gap: "var(--sp-2)",
+                  fontSize: "var(--fs-12)",
+                }}
+              >
+                <span className="mono">{q}</span>
+                <div
+                  style={{
+                    height: 10,
+                    background: "var(--surface-sunken)",
+                    border: "var(--bw) solid var(--border)",
+                    borderRadius: "var(--r-pill)",
+                    overflow: "hidden",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${String(Math.min(100, (val / maxQ) * 100))}%`,
+                      height: "100%",
+                      background: "var(--accent)",
+                    }}
+                  />
+                </div>
+                <span className="mono">{val.toFixed(4)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {activeStep !== null ? (
+        <div className="card" style={{ padding: "var(--sp-4)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "var(--sp-2)" }}>
+            <h3 style={{ margin: 0, fontSize: "var(--fs-14)" }}>Fixed-seed sample grid</h3>
+            <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+              <input
+                type="range"
+                aria-label="Generative sample step"
+                min={0}
+                max={Math.max(0, g.sampleSteps.length - 1)}
+                step={1}
+                value={activeStepIdx}
+                onChange={(e) => { setStepIdx(Number(e.target.value)); }}
+              />
+              <span className="mono sub">step {activeStep}</span>
+            </div>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
+            {[0, 1, 2, 3].map((idx) => (
+              <img
+                key={idx}
+                src={`/api/v1/jobs/${encodeURIComponent(jobId)}/samples/${String(activeStep)}/${String(idx)}`}
+                alt={`Step ${String(activeStep)} sample ${String(idx)}`}
+                style={{ width: "100%", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
