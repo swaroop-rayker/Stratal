@@ -1316,6 +1316,63 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 
 ---
 
+## Phase 8 in detail (M18)
+
+| | |
+|---|---|
+| Status | **Approved by the owner on 2026-12-27** ("Approved, you write the owner units fully"): K1 to K10 as below, zero new dependencies. Draft: `docs/drafts/M18-kickoff-plan-v1.md` (not in git). Runs on `m18-generative`, from `main` `c89ae1c` |
+| Done when | GAN, DiT, and UNet generative models built in SCR-08 train from scratch on the RTX 4050 (pixel or pre-encoded frozen SD 1.5 VAE latent space) with live loss/diagnostic charts and fixed-seed sample grids on SCR-04 (`RUN-1.17`, `RUN-1.18`); trained versions sample deterministically via short GPU jobs (`IMG-1.5`, GAN / DDPM / DDIM / Flow Euler & Heun ODE) from SCR-11 and SCR-12; held-out `gen_eval` reports compute CLIP-FID (+ optional Inception-v3 FID), diversity, memorization, and side-by-side comparison (`EVAL-1.8`) |
+| Requirements | RUN-1.17, RUN-1.18, IMG-1.5, EVAL-1.8 (all P1, phase 8) — approved 2026-12-27 in SPEC |
+| Owner units 👤 | `gan_losses` (`RUN-1.17`), `diffusion_schedule_and_samplers` (`RUN-1.18`, `IMG-1.5`), `frechet_distance_and_gen_metrics` (`EVAL-1.8`). All three handed to the agent on 2026-12-27 (recorded in ADR-0012). Stubs, contracts, strict expected-failure tests and fakes still come first |
+
+### Decisions (approved 2026-12-27)
+
+| # | Decision |
+|---|---|
+| K1 | Add all 4 phase-8 requirements (`RUN-1.17`, `RUN-1.18`, `IMG-1.5`, `EVAL-1.8`) to `SPEC.md` (152 → 156) |
+| K2 | Split compiled `gan` v2 graph into `G` and `D` at `g_tanh`; separate Adam optimizers, real `spectral_norm`, `non-saturating` / `hinge` / `wgan-gp` (refusing `wgan-gp` + `dnorm="batch"`), `dsteps`, optional `G` EMA |
+| K3 | Train on existing `image_caption` (`coco10k`, `coco1k`) and `labelled_images` splits; add memoized `gen_encode` stage using pulled frozen `sd-1.5` VAE and `clip-vit-b-32-laion2b` so encoders never co-reside with DiT/UNet during training |
+| K4 | Support `epsilon`, `v`, and `flow` (Rectified Flow / Flow Matching) on both DiT and UNet (keeping M16 defaults intact), with `bf16` autocast, `cfg_drop_prob=0.1`, optional gradient checkpointing, and EMA weights (`ema.safetensors`) |
+| K5 | Serve `IMG-1.5` via short GPU job (`sample_gen`) through `POST /models/{id}/sample`, reusing `generations` table (nullable `model_version_id`, `sampler`, `class_label`) so process exit frees VRAM and `inference` stays at `1,800 MiB` |
+| K6 | Reuse M14's `jobs/<id>/samples/step-<step:07d>/` & `GET /jobs/{id}/samples` for live fixed-seed sample grids + step slider on SCR-04, alongside GAN (`loss_g`, `loss_d`, `d_real`, `d_fake`, `gp`) and Diffusion/Flow (`loss`, `val_loss`, timestep-quartile MSE) charts |
+| K7 | Add SCR-11 *Try it (Sample)* panel and SCR-12 *Generate* → *Trained here (scratch)* selector group alongside SD 1.5 + LoRAs |
+| K8 | Auto-queued / on-demand `gen_eval` report (`eval_reports.kind = 'gen_eval'`): CLIP-FID (zero download), diversity, memorization, CLIP prompt score, real-vs-generated grid + comparison; optional safetensors Inception-v3 FID (~95 MB, exact hash confirmed before download) |
+| K9 | Zero new Python or npm dependencies; container memory limits (`NFR-2`) unchanged |
+| K10 | Full UI/UX gate (G1 `SCREENS.md` v16 → G2 `M18-generative_v1.html` → G3) and 4-part delivery on `m18-generative` |
+
+### Spike
+
+- **S-21 — Generative VRAM, throughput, and convergence on RTX 4050 (before Part 2).** Measure VRAM, `RssAnon`, ms/step, and convergence on `coco1k` for GAN (`non-saturating`, `hinge`+spectral, `wgan-gp`), `gen_encode` cache, DiT (`bf16`, `epsilon` vs `flow`), UNet (`bf16`, text-conditioned, with/without grad checkpointing), and pixel-space sanity check. Report in `docs/spikes/S-21-generative.md`.
+
+### Architecture to settle first
+
+| ADR | Covers |
+|---|---|
+| ADR-0032 Generative training, diffusion/flow-matching sampling, and generative evaluation | K2–K8: GAN `G`/`D` split & losses; `gen_encode` cache; DiT/UNet `epsilon`/`v`/`flow` training, CFG & EMA; `sample_gen` short GPU job & `generations` migration; `gen_eval` report & optional Inception-v3 catalog entry |
+
+---
+
+## M18 — Generative (GAN, DiT, UNet)
+
+**Size** L · **Branch** `m18-generative` (from `main` `c89ae1c`) · **Serves** RUN-1.17, RUN-1.18, IMG-1.5, EVAL-1.8
+
+**Done when**
+
+- [x] ADR-0032 accepted by the owner before code that depends on it (*2026-12-27*)
+- [x] G1 (`SCREENS.md` v16) and G2 (`docs/design/screens/M18-generative_v1.html`) approved before frontend code (*2026-12-27, logged in `docs/design/APPROVALS.md`*)
+- [ ] S-21 reported (`docs/spikes/S-21-generative.md`), stop rules checked
+- [ ] Owner units 👤: stubs, contracts, strict expected-failure tests and fakes delivered first; then all 3 units implemented (`gan_losses.py`, `diffusion.py`, `gen_metrics.py`) and explained in `docs/learning/`
+- [ ] `test_RUN_1_17_*`: GAN training (`non-saturating`, `hinge`, `wgan-gp`), spectral norm, EMA, fixed-noise sample grids on SCR-04, exact pause/resume (AC1)
+- [ ] `test_RUN_1_18_*`: DiT & UNet training (`epsilon`, `v`, `flow`), `gen_encode` latent/text cache & pixel mode, CFG dropout, EMA, decoded sample grids on SCR-04, exact pause/resume (AC1)
+- [ ] `test_IMG_1_5_*`: deterministic GAN/DDPM/DDIM/Euler/Heun sampling via `sample_gen` & `POST /models/{id}/sample` (AC1), VRAM returns to baseline, `409 weights_deleted`, SCR-11 *Try it* & SCR-12 *Trained here*
+- [ ] `test_EVAL_1_8_*`: Fréchet Distance parity on synthetic Gaussians (AC1), `gen_eval` report (CLIP-FID + optional Inception-v3 FID, diversity, memorization, real-vs-generated grid) and side-by-side comparison on SCR-11
+- [ ] G3 approved for M18 UI screens (SCR-04 generative view, SCR-08/SCR-09 generative controls, SCR-11 *Try it* & `gen_eval`, SCR-12 *Trained here*)
+- [ ] Docs updated: `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `README.md`, `docs/learning/` notes; `tests/meta` updated with phase-8 check
+- [ ] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed
+- [ ] Owner's OK to merge into `main` (`--no-ff`) and tag `phase-8`
+
+---
+
 ## Later phases (outline)
 
 Every numbered requirement is assigned to exactly one milestone. Scope and checklists are written at each phase kickoff. M8–M17 are detailed above, replacing their outline rows.
@@ -1330,7 +1387,7 @@ Every numbered requirement is assigned to exactly one milestone. Scope and check
 | M15 | Translation serving and fine-tuning, parallel-text type, scratch vs pretrained, chat UI in manual and auto mode | TRANS-1.1, 1.2; DATA-5.4; EVAL-1.4; UI-1.1 |
 | M16 | *Detailed above (merged 2026-12-26, tag `phase-6`):* free-form model builder, ten architecture templates and model inspector | BUILD-2.1–2.10; REG-1.9–1.11 |
 | M17 | *Detailed above (approved 2026-12-26):* language: trained tokenizer, decoder-only and MoE training, generation and BPB evaluation | DATA-4.9; RUN-1.16, 1.21; LLM-6.1; EVAL-1.7 |
-| M18 | *Planned (T-E), kickoff to come:* generative: GAN, DiT and UNet training and sampling; FID if its download is approved | to be specified (draft: RUN-1.17, 1.18; IMG-1.5; EVAL-1.8) |
+| M18 | *Detailed above (approved 2026-12-27):* generative: GAN, DiT and UNet training (diffusion + flow matching), sampling and generative evaluation (CLIP-FID + optional Inception-v3 FID) | RUN-1.17, 1.18; IMG-1.5; EVAL-1.8 |
 | M19 | *Planned (T-E), kickoff to come:* dense prediction and multimodal: a boxes and masks dataset type (a download to ask for), detection and segmentation, CLIP-style and captioner models | to be specified (draft: DATA-5.7; RUN-1.19, 1.20; EVAL-1.8) |
 | M20 | *Proposed, not approved:* adapters for every pretrained model type and adding external models (the earlier M16 draft's part (a), `docs/drafts/M15-finetuning-proposal-v1.md` §2–§5) | to be proposed (draft: RUN-1.12, 1.13; ML-1.6; REG-1.6, 1.7; EVAL-1.5) |
 | M21 | *Proposed, not approved:* remote compute for training, evaluation and batch inference (the same draft's §6) | to be proposed (draft: RUN-1.14, 1.15; EVAL-1.6; REG-1.8; DATA-1.6) |
