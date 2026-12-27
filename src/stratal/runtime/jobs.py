@@ -544,19 +544,45 @@ def _create_network_job(
     kind: str,
     spec: dict[str, Any],
 ) -> tuple[Job, Enqueue]:
+    from stratal.build.spec_v2 import GraphSpecV2
+    from stratal.train.config import GenEncodeConfig
+
     dataset = session.get(Dataset, version.dataset_id)
     config = resolved.model_dump(mode="json")
+    stages_map: dict[str, dict[str, Any]] = {"train": config}
+    plan: list[tuple[str, dict[str, Any]]] = [("train", config)]
+
+    graph = resolved.model.graph
+    if (
+        isinstance(graph, GraphSpecV2)
+        and graph.template is not None
+        and graph.template.id in ("dit", "unet")
+    ):
+        params = dict(graph.template.params or {})
+        space = str(params.get("space", "latent"))
+        cond = str(params.get("cond", "none"))
+        if space == "latent" or cond == "text":
+            enc_cfg = GenEncodeConfig(
+                split_version_id=version.version_id,
+                image_size=int(params.get("image", 256)),
+                space="latent" if space == "latent" else "pixel",
+                cond=cond if cond in ("none", "class", "text") else "none",  # type: ignore[arg-type]
+                xdim=int(params.get("xdim", 512)),
+            ).model_dump(mode="json")
+            stages_map = {"gen_encode": enc_cfg, "train": config}
+            plan = [("gen_encode", enc_cfg), ("train", config)]
+
     full: dict[str, Any] = {
         **spec,
         "dataset": dataset.slug if dataset is not None else None,
         "dataset_version": version.version_id,
-        "stages": {"train": config},
+        "stages": stages_map,
     }
     return create_job_from_plan(
         session,
         kind=kind,
         spec=full,
-        plan=[("train", config)],
+        plan=plan,
         dataset_id=version.dataset_id,
         input_version_id=version.version_id,
         queues={"train": "cpu" if resolved.device == "cpu" else "gpu"},

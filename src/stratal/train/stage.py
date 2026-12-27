@@ -2153,6 +2153,13 @@ def _lm_split_metrics(mean_loss: float, dataset: Any, *, prefix: str) -> dict[st
 def run_train(run: StageRun, units: TrainUnits = OWNER_UNITS) -> StageResult:
     """Run one training stage (RUN-1.1). ``units`` are the owner's; tests pass fakes."""
     config = TrainConfig.model_validate(run.config)
+    if isinstance(config.model.graph, GraphSpecV2):
+        from stratal.build.compile_v2 import is_generative_spec
+
+        if is_generative_spec(config.model.graph) is not None:
+            from stratal.train.gen_train import run_generative_train
+
+            return run_generative_train(run, config)
     training = _Run(run, config, units)
     finished = training.already_registered()
     if finished is not None:
