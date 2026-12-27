@@ -44,6 +44,7 @@ from stratal.build.spec_v2 import GraphSpecV2
 from stratal.core.errors import GpuOom, StratalError
 from stratal.data import registry
 from stratal.db.models import Dataset as DatasetRow
+from stratal.db.models import Job as JobRow
 from stratal.image.gen_encode_stage import (
     VAE_SCALE,
     gen_cache_key,
@@ -156,6 +157,30 @@ def _save_sample_grid(
     os.replace(mtmp, meta_p)
 
 
+def _resolve_input_version_id(run: StageRun) -> str:
+    """Resolve the split dataset version ID even when chained after ``gen_encode``."""
+    if run.input_version_id is not None:
+        return run.input_version_id
+    with Session(run.engine) as session:
+        job = session.get(JobRow, run.ctx.job_id)
+        if job is not None and job.input_version_id is not None:
+            return job.input_version_id
+    raise StratalError(
+        f"Job {run.ctx.job_id} has no input dataset version for generative training.",
+        suggested_action="Start training from a dataset split version.",
+    )
+
+
+def _class_embedding_info(spec: GraphSpecV2, default_classes: int) -> tuple[int, bool]:
+    """Return ``(num_classes, has_null_class)`` from the spec's ``class_embedding`` node."""
+    for n in spec.nodes:
+        if n.layer is not None and getattr(n.layer, "type", None) == "class_embedding":
+            nc = int(getattr(n.layer, "num_classes", default_classes))
+            has_null = bool(getattr(n.layer, "null_class", False))
+            return max(1, nc), has_null
+    return max(1, default_classes), False
+
+
 def _decode_latents_with_vae(data_dir: Path, latents: torch.Tensor, device: str) -> torch.Tensor:
     """Temporarily load frozen SD 1.5 fp16 VAE decoder, decode latents, and immediately free it."""
     from diffusers import AutoencoderKL
@@ -166,7 +191,7 @@ def _decode_latents_with_vae(data_dir: Path, latents: torch.Tensor, device: str)
     vae = AutoencoderKL.from_pretrained(
         sd_dir / "vae",
         torch_dtype=dtype,
-        variant="fp16" if device == "cuda" else None,
+        variant="fp16",
         use_safetensors=True,
         local_files_only=True,
     ).to(device)
@@ -304,6 +329,7 @@ def _register_generative_version(
     run: StageRun,
     config: TrainConfig,
     *,
+    dataset_version_id: str,
     dataset_id: int,
     dataset_slug: str,
     model: nn.Module,
@@ -355,7 +381,7 @@ def _register_generative_version(
                 lineage=lineage,
                 version_id=base_id,
                 job_id=run.ctx.job_id,
-                dataset_version_id=run.input_version_id,
+                dataset_version_id=dataset_version_id,
                 config=config_json,
                 config_hash=cfg_hash,
                 weights_bytes=base_bytes,
@@ -395,7 +421,7 @@ def _register_generative_version(
             job_id=run.ctx.job_id,
             state="trained",
             parent_version_id=parent_id,
-            dataset_version_id=run.input_version_id,
+            dataset_version_id=dataset_version_id,
             config=config_json,
             config_hash=cfg_hash,
             history=history,
@@ -418,8 +444,7 @@ def _eval_d_score(d_mod: Any, lbl_t: Any, x_in: Any) -> Any:
 
 
 def _train_gan(run: StageRun, config: TrainConfig, spec: GraphSpecV2) -> StageResult:
-    version_id = run.input_version_id
-    assert version_id is not None
+    version_id = _resolve_input_version_id(run)
     ctx = run.ctx
     t_cfg = dict((spec.template.params if spec.template else None) or {})
     size = int(t_cfg.get("size", 64))
@@ -667,6 +692,7 @@ def _train_gan(run: StageRun, config: TrainConfig, spec: GraphSpecV2) -> StageRe
         mv_id = _register_generative_version(
             run,
             config,
+            dataset_version_id=version_id,
             dataset_id=dataset_id,
             dataset_slug=dataset_slug,
             model=pair,
@@ -702,8 +728,7 @@ def _train_gan(run: StageRun, config: TrainConfig, spec: GraphSpecV2) -> StageRe
 def _train_diffusion_or_flow(
     run: StageRun, config: TrainConfig, spec: GraphSpecV2, family: str
 ) -> StageResult:
-    version_id = run.input_version_id
-    assert version_id is not None
+    version_id = _resolve_input_version_id(run)
     ctx = run.ctx
     t_cfg = dict((spec.template.params if spec.template else None) or {})
     space = str(t_cfg.get("space", "latent"))
@@ -789,7 +814,8 @@ def _train_diffusion_or_flow(
     ckpt_dir = run.data_dir / "jobs" / ctx.job_id / "checkpoints"
     samples_dir = run.data_dir / "jobs" / ctx.job_id / "samples"
     sample_shape = (4, *input_shapes[x_input_name].dims)
-    null_class_id = len(classes) if classes else num_classes
+    emb_num_classes, has_null_class = _class_embedding_info(train_spec, num_classes)
+    null_class_id = emb_num_classes
 
     start_epoch = 0
     global_step = 0
@@ -825,10 +851,10 @@ def _train_diffusion_or_flow(
         def _fn(xt: torch.Tensor, t_in: torch.Tensor) -> torch.Tensor:
             inp: dict[str, torch.Tensor] = {x_input_name: xt, "timestep": t_in}
             if cond == "class" and lbl_t is not None:
-                lbl_use = lbl_t
-                if apply_cfg_drop and config.cfg_drop_prob > 0.0:
+                lbl_use = lbl_t.clamp(0, emb_num_classes - 1)
+                if apply_cfg_drop and has_null_class and config.cfg_drop_prob > 0.0:
                     drop = torch.rand(lbl_t.shape[0], 1, device=device) < config.cfg_drop_prob
-                    lbl_use = torch.where(drop, torch.full_like(lbl_t, null_class_id), lbl_t)
+                    lbl_use = torch.where(drop, torch.full_like(lbl_use, null_class_id), lbl_use)
                 inp["label"] = lbl_use
             elif cond == "text" and txt_t is not None:
                 txt_use = txt_t
@@ -875,7 +901,7 @@ def _train_diffusion_or_flow(
         s_gen = torch.Generator(device=device).manual_seed(config.seed + 555)
         n_s = sample_shape[0]
         lbl_s = (
-            (torch.arange(n_s, device=device) % max(1, len(classes) or num_classes)).view(n_s, 1)
+            (torch.arange(n_s, device=device) % emb_num_classes).view(n_s, 1)
             if cond == "class"
             else None
         )
@@ -891,7 +917,7 @@ def _train_diffusion_or_flow(
             txt_s = t_slice
 
         uncond_fn = None
-        if cond == "class":
+        if cond == "class" and has_null_class:
             null_lbl = torch.full((n_s, 1), null_class_id, device=device, dtype=torch.long)
             uncond_fn = _make_model_fn(net, null_lbl, None, apply_cfg_drop=False)
         elif cond == "text" and uncond_text is not None:
@@ -1056,6 +1082,7 @@ def _train_diffusion_or_flow(
         mv_id = _register_generative_version(
             run,
             config,
+            dataset_version_id=version_id,
             dataset_id=dataset_id,
             dataset_slug=dataset_slug,
             model=model,

@@ -100,7 +100,7 @@ def _encode_single_prompt(data_dir: Path, prompt: str, xdim: int, device: str) -
         txt = CLIPTextModel.from_pretrained(
             str(sd_dir / "text_encoder"),
             torch_dtype=dtype,
-            variant="fp16" if device == "cuda" else None,
+            variant="fp16",
             use_safetensors=True,
             local_files_only=True,
         ).to(device)
@@ -201,7 +201,13 @@ def sample_images_from_version(
         sched_kind: ScheduleKind = str(gen_cfg.get("schedule", "linear"))  # type: ignore[assignment]
         num_steps = int(gen_cfg.get("steps", 1000))
         num_classes = int(gen_cfg.get("classes", 10))
-        null_class_id = len(classes) if classes else num_classes
+        has_null_class = False
+        for n in spec.nodes:
+            if n.layer is not None and getattr(n.layer, "type", None) == "class_embedding":
+                num_classes = max(1, int(getattr(n.layer, "num_classes", num_classes)))
+                has_null_class = bool(getattr(n.layer, "null_class", False))
+                break
+        null_class_id = num_classes
 
         # Encode prompt before loading denoiser so CLIP & denoiser never co-reside
         cond_txt: torch.Tensor | None = None
@@ -230,9 +236,10 @@ def sample_images_from_version(
         lbl_t: torch.Tensor | None = None
         null_lbl: torch.Tensor | None = None
         if cond == "class":
-            cls_idx = classes.index(class_label) if (class_label in classes) else 0
+            cls_idx = (classes.index(class_label) if (class_label in classes) else 0) % num_classes
             lbl_t = torch.full((1, 1), cls_idx, dtype=torch.long, device=dev)
-            null_lbl = torch.full((1, 1), null_class_id, dtype=torch.long, device=dev)
+            if has_null_class:
+                null_lbl = torch.full((1, 1), null_class_id, dtype=torch.long, device=dev)
 
         def _make_fn(lbl_arg: torch.Tensor | None, txt_arg: torch.Tensor | None) -> Any:
             def _fn(xt: torch.Tensor, t_in: torch.Tensor) -> torch.Tensor:
@@ -246,7 +253,10 @@ def sample_images_from_version(
             return _fn
 
         cond_fn = _make_fn(lbl_t, cond_txt)
-        uncond_fn = _make_fn(null_lbl, uncond_txt) if cond != "none" else None
+        can_cfg = (cond == "text" and uncond_txt is not None) or (
+            cond == "class" and null_lbl is not None
+        )
+        uncond_fn = _make_fn(null_lbl, uncond_txt) if can_cfg else None
         eff_cfg = guidance_scale if uncond_fn is not None else 1.0
 
         for i in range(count):
