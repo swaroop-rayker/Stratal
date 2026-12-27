@@ -535,37 +535,55 @@ export function StartPipelineDrawer({ open, onOpenChange, from }: {
           >
             <button
               type="button"
-              className="kc"
               aria-pressed={effectiveTarget === "rag"}
               style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: "var(--sp-1)",
+                padding: "var(--sp-3)",
                 textAlign: "left",
-                borderColor: effectiveTarget === "rag" ? "var(--accent)" : undefined,
-                background: effectiveTarget === "rag" ? "var(--accent-soft)" : undefined,
+                borderRadius: "var(--r-md)",
+                border: `var(--bw) solid ${effectiveTarget === "rag" ? "var(--accent)" : "var(--border)"}`,
+                background: effectiveTarget === "rag" ? "var(--accent-soft)" : "var(--surface-raised)",
+                color: "var(--text-primary)",
+                cursor: "pointer",
               }}
               onClick={() => {
                 setCorpusTarget("rag");
                 setStop(null);
               }}
             >
-              <b>RAG index</b>
-              <span className="what">Chunk &amp; embed for retrieval in Chat.</span>
+              <b style={{ fontSize: "var(--fs-13)", fontWeight: 600 }}>RAG index</b>
+              <span style={{ fontSize: "var(--fs-12)", color: "var(--text-secondary)", lineHeight: "var(--lh-normal)" }}>
+                Chunk &amp; embed for retrieval in Chat.
+              </span>
             </button>
             <button
               type="button"
-              className="kc"
               aria-pressed={effectiveTarget === "lm"}
               style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: "var(--sp-1)",
+                padding: "var(--sp-3)",
                 textAlign: "left",
-                borderColor: effectiveTarget === "lm" ? "var(--accent)" : undefined,
-                background: effectiveTarget === "lm" ? "var(--accent-soft)" : undefined,
+                borderRadius: "var(--r-md)",
+                border: `var(--bw) solid ${effectiveTarget === "lm" ? "var(--accent)" : "var(--border)"}`,
+                background: effectiveTarget === "lm" ? "var(--accent-soft)" : "var(--surface-raised)",
+                color: "var(--text-primary)",
+                cursor: "pointer",
               }}
               onClick={() => {
                 setCorpusTarget("lm");
                 setStop(null);
               }}
             >
-              <b>Language modeling</b>
-              <span className="what">Document split &amp; subword tokenizer for Decoder / MoE.</span>
+              <b style={{ fontSize: "var(--fs-13)", fontWeight: 600 }}>Language modeling</b>
+              <span style={{ fontSize: "var(--fs-12)", color: "var(--text-secondary)", lineHeight: "var(--lh-normal)" }}>
+                Document split &amp; subword tokenizer for Decoder / MoE.
+              </span>
             </button>
           </div>
         </div>
