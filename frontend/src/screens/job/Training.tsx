@@ -676,15 +676,28 @@ export function TrainingCharts({ job, data }: { job: Job; data: TrainingData }) 
 }
 
 function GenTrainingPanels({ jobId, data }: { jobId: string; data: TrainingData }) {
-  const [stepIdx, setStepIdx] = useState<number | null>(null);
   if (!data.gen) return null;
-  const g = data.gen;
+  return <GenTrainingPanelsBody jobId={jobId} g={data.gen} />;
+}
+
+function GenTrainingPanelsBody({ jobId, g }: { jobId: string; g: NonNullable<TrainingData["gen"]> }) {
+  const [stepIdx, setStepIdx] = useState<number | null>(null);
+  const diskSamples = useQuery({
+    queryKey: ["jobs", jobId, "gen-samples", g.sampleSteps.length],
+    queryFn: () =>
+      call(() => api.GET("/api/v1/jobs/{job_id}/samples", { params: { path: { job_id: jobId } } })),
+  });
   const isGan = g.lossG !== null || g.lossD !== null;
   const qEntries = Object.entries(g.quartiles);
   const maxQ = Math.max(0.001, ...qEntries.map(([, v]) => v));
+  const diskItems = diskSamples.data?.items ?? [];
+  const allSteps = Array.from(new Set([...g.sampleSteps, ...diskItems.map((s) => s.step)])).sort(
+    (a, b) => a - b,
+  );
   const activeStepIdx =
-    stepIdx === null ? g.sampleSteps.length - 1 : Math.min(stepIdx, g.sampleSteps.length - 1);
-  const activeStep = activeStepIdx >= 0 ? g.sampleSteps[activeStepIdx] : null;
+    stepIdx === null ? allSteps.length - 1 : Math.min(stepIdx, allSteps.length - 1);
+  const activeStep = activeStepIdx >= 0 ? allSteps[activeStepIdx] ?? null : null;
+  const activePrompts = diskItems.find((s) => s.step === activeStep)?.prompts ?? [];
 
   return (
     <div style={{ display: "grid", gap: "var(--sp-4)", marginTop: "var(--sp-4)" }}>
@@ -779,13 +792,15 @@ function GenTrainingPanels({ jobId, data }: { jobId: string; data: TrainingData 
       {activeStep !== null ? (
         <div className="card" style={{ padding: "var(--sp-4)" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "var(--sp-2)" }}>
-            <h3 style={{ margin: 0, fontSize: "var(--fs-14)" }}>Fixed-seed sample grid</h3>
+            <h3 style={{ margin: 0, fontSize: "var(--fs-14)" }}>
+              Fixed-seed sample grid ({allSteps.length} {allSteps.length === 1 ? "snapshot" : "snapshots"})
+            </h3>
             <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
               <input
                 type="range"
                 aria-label="Generative sample step"
                 min={0}
-                max={Math.max(0, g.sampleSteps.length - 1)}
+                max={Math.max(0, allSteps.length - 1)}
                 step={1}
                 value={activeStepIdx}
                 onChange={(e) => { setStepIdx(Number(e.target.value)); }}
@@ -795,12 +810,27 @@ function GenTrainingPanels({ jobId, data }: { jobId: string; data: TrainingData 
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
             {[0, 1, 2, 3].map((idx) => (
-              <img
+              <figure
                 key={idx}
-                src={`/api/v1/jobs/${encodeURIComponent(jobId)}/samples/${String(activeStep)}/${String(idx)}`}
-                alt={`Step ${String(activeStep)} sample ${String(idx)}`}
-                style={{ width: "100%", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}
-              />
+                style={{
+                  margin: 0,
+                  borderRadius: "var(--r-md)",
+                  border: "var(--bw) solid var(--border)",
+                  overflow: "hidden",
+                  background: "var(--surface-sunken)",
+                }}
+              >
+                <img
+                  src={`/api/v1/jobs/${encodeURIComponent(jobId)}/samples/${String(activeStep)}/${String(idx)}.png`}
+                  alt={`Step ${String(activeStep)} sample ${String(idx)}`}
+                  style={{ width: "100%", display: "block" }}
+                />
+                {activePrompts[idx] ? (
+                  <figcaption className="mono sub" style={{ padding: "4px 6px", fontSize: "var(--fs-11)" }}>
+                    {activePrompts[idx]}
+                  </figcaption>
+                ) : null}
+              </figure>
             ))}
           </div>
         </div>

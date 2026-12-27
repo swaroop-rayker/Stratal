@@ -619,6 +619,12 @@ def is_generative_spec(spec: GraphSpecV2) -> str | None:
         return spec.template.id
     if "generated" in spec.outputs and "score" in spec.outputs:
         return "gan"
+    if "timestep" in spec.inputs and "noise" in spec.outputs:
+        has_dit = any(
+            n.layer is not None and getattr(n.layer, "type", None) == "dit_block"
+            for n in spec.nodes
+        ) or any("dit" in name.lower() for name in spec.blocks)
+        return "dit" if has_dit else "unet"
     return None
 
 

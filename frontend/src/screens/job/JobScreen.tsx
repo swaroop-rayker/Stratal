@@ -10,7 +10,7 @@ import { useJobFeed } from "../../api/stream";
 import { Modal, ModalClose } from "../../components/Modal";
 import { copy, ErrorState } from "../../components/states";
 import { Badge, Button, Icon, Progress, Skeleton, StatePill } from "../../components/ui";
-import { clock, count, duration, errorDetail, gb } from "../../lib/format";
+import { bytes, clock, count, duration, errorDetail, gb } from "../../lib/format";
 import { useNow } from "../../lib/useNow";
 import { useCrumbs } from "../../shell/hooks";
 import { useActiveJobs } from "../../shell/JobIndicator";
@@ -386,6 +386,101 @@ function LoraProgress({ job, data, step, total }: { job: Job; data: LoraData; st
   );
 }
 
+interface JobGenerationFile {
+  n: number;
+  seed: number;
+  bytes: number;
+  url: string;
+}
+
+interface JobGenerationItem {
+  id: string;
+  job_id: string | null;
+  job_state: string | null;
+  prompt: string;
+  seed: number;
+  images: number;
+  steps: number;
+  guidance: number;
+  scheduler: string;
+  sampler: string | null;
+  size: number;
+  model_version_id: string | null;
+  files: JobGenerationFile[];
+  seconds: number | null;
+  peak_vram_reserved_mb: number | null;
+}
+
+function GenerationResult({ job }: { job: Job }) {
+  const gen = useQuery<{ items: JobGenerationItem[] }>({
+    queryKey: ["jobs", job.id, "generations", job.state],
+    queryFn: async () => {
+      const res = await fetch(`/api/v1/generations?job_id=${encodeURIComponent(job.id)}&limit=1`);
+      if (!res.ok) throw new Error(`HTTP ${String(res.status)}`);
+      return (await res.json()) as { items: JobGenerationItem[] };
+    },
+    refetchInterval: job.state === "queued" || job.state === "running" ? 1500 : false,
+  });
+  const item = gen.data?.items[0] ?? null;
+  if (!item) return null;
+  return (
+    <section className="card" style={{ padding: "var(--sp-4)", display: "grid", gap: "var(--sp-3)" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "var(--sp-2)" }}>
+        <h2 style={{ margin: 0, fontSize: "var(--fs-14)" }}>Generated samples</h2>
+        <div className="mono sub" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", fontSize: "var(--fs-12)" }}>
+          <Badge>{item.sampler ?? item.scheduler}</Badge>
+          <span>{item.files.length}/{item.images} img</span>
+          <span>{item.size}×{item.size}</span>
+          <span>{item.steps} steps</span>
+          <span>CFG {item.guidance}</span>
+          <span>seed {item.seed}</span>
+          {item.seconds !== null ? <span>{item.seconds.toFixed(1)} s</span> : null}
+          {item.peak_vram_reserved_mb !== null ? <span>{Math.round(item.peak_vram_reserved_mb)} MiB VRAM</span> : null}
+          {item.model_version_id ? <span className="mono">{item.model_version_id}</span> : null}
+        </div>
+      </div>
+      {item.prompt ? (
+        <div className="sub" style={{ fontSize: "var(--fs-12)" }}>
+          Prompt: <strong style={{ color: "var(--text-primary)" }}>{item.prompt}</strong>
+        </div>
+      ) : null}
+      {item.files.length > 0 ? (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "var(--sp-3)" }}>
+          {item.files.map((im) => (
+            <figure
+              key={im.n}
+              style={{
+                margin: 0,
+                border: "var(--bw) solid var(--border)",
+                borderRadius: "var(--r-md)",
+                overflow: "hidden",
+                background: "var(--surface-sunken)",
+              }}
+            >
+              <img src={im.url} alt={`Generated image ${String(im.n + 1)}, seed ${String(im.seed)}`} style={{ width: "100%", display: "block" }} />
+              <figcaption
+                className="mono sub"
+                style={{
+                  padding: "4px 8px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  fontSize: "var(--fs-11)",
+                }}
+              >
+                <span>seed {im.seed} · {bytes(im.bytes)}</span>
+                <a href={im.url} download={`seed-${String(im.seed)}.png`}>PNG</a>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      ) : (
+        <div className="sub">Waiting for generated images…</div>
+      )}
+    </section>
+  );
+}
+
 /** Region 3 for training: "epoch 7/20 · step 140/312 · 10,640 samples/s". */
 function TrainingProgress({ job, data }: { job: Job; data: TrainingData }) {
   const stage = runningStage(job);
@@ -620,6 +715,7 @@ export function JobScreen() {
       ) : null}
 
       {lora && j.state === "completed" ? <LoraResult job={j} data={loraData} /> : null}
+      {j.kind === "sample_gen" || j.kind === "generate" ? <GenerationResult job={j} /> : null}
       {j.kind === "export" ? <ExportResult job={j} /> : null}
       {j.kind === "import" ? <ImportView job={j} events={trainingEvents} /> : null}
       {lora ? (

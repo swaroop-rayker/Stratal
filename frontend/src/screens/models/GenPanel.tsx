@@ -1,10 +1,12 @@
 // SCR-11 Generative Model Try it (Sample) & Evaluation Report (IMG-1.5, EVAL-1.8, M18-generative_v1 Frame D).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router";
 
 import { ApiError } from "../../api/client";
 import { ErrorState } from "../../components/states";
 import { Badge, Button, Skeleton } from "../../components/ui";
+import { bytes } from "../../lib/format";
 
 interface SampleAccepted {
   generation_id: string;
@@ -16,12 +18,36 @@ interface SampleAccepted {
   model_version_id: string;
 }
 
+interface GeneratedFile {
+  n: number;
+  seed: number;
+  bytes: number;
+  sha256: string;
+  url: string;
+}
+
 interface GenerationDetail {
   id: string;
+  job_id: string | null;
   job_state: string | null;
-  images: { n: number; seed: number; url: string }[];
+  prompt: string;
+  seed: number;
+  images: number;
+  steps: number;
+  guidance: number;
+  scheduler: string;
+  sampler: string | null;
+  class_label: string | null;
+  size: number;
+  model_version_id: string | null;
+  files: GeneratedFile[];
   seconds: number | null;
   peak_vram_reserved_mb: number | null;
+  created_at: string;
+}
+
+interface GenerationListResponse {
+  items: GenerationDetail[];
 }
 
 interface GenSystem {
@@ -104,16 +130,33 @@ export function GenPanel({ versionId }: { versionId: string | null }) {
     },
     onSuccess: (accepted) => {
       setLastGenId(accepted.generation_id);
+      void client.invalidateQueries({ queryKey: ["model-generations", versionId] });
     },
   });
 
+  const recentGens = useQuery<GenerationListResponse>({
+    queryKey: ["model-generations", versionId],
+    queryFn: () =>
+      fetchJson<GenerationListResponse>(
+        `/api/v1/generations?model_version_id=${encodeURIComponent(versionId ?? "")}&limit=5`,
+      ),
+    enabled: Boolean(versionId),
+  });
+
+  const activeGenId = lastGenId ?? recentGens.data?.items[0]?.id ?? null;
+
   const genView = useQuery<GenerationDetail>({
-    queryKey: ["generation-detail", lastGenId],
-    queryFn: () => fetchJson<GenerationDetail>(`/api/v1/generations/${encodeURIComponent(lastGenId ?? "")}`),
-    enabled: Boolean(lastGenId),
+    queryKey: ["generation-detail", activeGenId],
+    queryFn: () => fetchJson<GenerationDetail>(`/api/v1/generations/${encodeURIComponent(activeGenId ?? "")}`),
+    enabled: Boolean(activeGenId),
     refetchInterval: (query) => {
-      const imgs = query.state.data?.images;
-      return imgs && imgs.length > 0 ? false : 1500;
+      const d = query.state.data;
+      if (!d) return 1500;
+      if (d.files.length > 0) return false;
+      if (d.job_state === "completed" || d.job_state === "failed" || d.job_state === "cancelled") {
+        return false;
+      }
+      return 1500;
     },
   });
 
@@ -228,41 +271,121 @@ export function GenPanel({ versionId }: { versionId: string | null }) {
                 <span className="sub">Use EMA weights</span>
               </label>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
               <Button variant="primary" onClick={() => { sample.mutate(); }} disabled={sample.isPending}>
                 {sample.isPending ? "Queueing…" : `Generate ${String(count)} sample${count === 1 ? "" : "s"}`}
               </Button>
               {genView.data?.seconds != null ? (
                 <span className="mono sub">
-                  {genView.data.seconds.toFixed(1)} s · {genView.data.peak_vram_reserved_mb ?? 0} MiB VRAM
+                  {genView.data.seconds.toFixed(1)} s · {Math.round(genView.data.peak_vram_reserved_mb ?? 0)} MiB VRAM
                 </span>
               ) : null}
             </div>
             {sample.isError ? (
               <ErrorState error={sample.error} title="Sampling failed" onRetry={() => { sample.mutate(); }} />
             ) : null}
-            {genView.data && genView.data.images.length > 0 ? (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
-                {genView.data.images.map((im) => (
-                  <figure
-                    key={im.n}
-                    style={{
-                      margin: 0,
-                      border: "var(--bw) solid var(--border)",
-                      borderRadius: "var(--r-md)",
-                      overflow: "hidden",
-                      background: "var(--surface-sunken)",
-                    }}
-                  >
-                    <img src={im.url} alt={`Sample seed ${String(im.seed)}`} style={{ width: "100%", display: "block" }} />
-                    <figcaption className="mono sub" style={{ padding: "4px 8px" }}>
-                      seed {im.seed}
-                    </figcaption>
-                  </figure>
-                ))}
+            {genView.isError ? (
+              <ErrorState error={genView.error} title="Could not load generated samples" />
+            ) : null}
+            {genView.data && genView.data.files.length > 0 ? (
+              <div style={{ display: "grid", gap: "var(--sp-2)" }}>
+                <div
+                  className="mono sub"
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: "var(--sp-2)",
+                    padding: "var(--sp-2)",
+                    borderRadius: "var(--r-sm)",
+                    background: "var(--surface-sunken)",
+                    border: "var(--bw) solid var(--border)",
+                    fontSize: "var(--fs-11)",
+                  }}
+                >
+                  <Badge>{genView.data.sampler ?? genView.data.scheduler}</Badge>
+                  <span>{genView.data.files.length} img</span>
+                  <span>{genView.data.size}×{genView.data.size}</span>
+                  <span>{genView.data.steps} steps</span>
+                  <span>CFG {genView.data.guidance}</span>
+                  <span>seed {genView.data.seed}</span>
+                  {genView.data.seconds !== null ? <span>{genView.data.seconds.toFixed(1)} s</span> : null}
+                  {genView.data.peak_vram_reserved_mb !== null ? (
+                    <span>{Math.round(genView.data.peak_vram_reserved_mb)} MiB VRAM</span>
+                  ) : null}
+                  {genView.data.job_id ? (
+                    <Link to={`/jobs/${genView.data.job_id}`} style={{ marginLeft: "auto" }}>
+                      {genView.data.job_id}
+                    </Link>
+                  ) : null}
+                </div>
+                {genView.data.prompt ? (
+                  <div className="sub" style={{ fontSize: "var(--fs-12)" }}>
+                    Prompt: <strong style={{ color: "var(--text-primary)" }}>{genView.data.prompt}</strong>
+                  </div>
+                ) : null}
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
+                  {genView.data.files.map((im) => (
+                    <figure
+                      key={im.n}
+                      style={{
+                        margin: 0,
+                        border: "var(--bw) solid var(--border)",
+                        borderRadius: "var(--r-md)",
+                        overflow: "hidden",
+                        background: "var(--surface-sunken)",
+                      }}
+                    >
+                      <img src={im.url} alt={`Sample seed ${String(im.seed)}`} style={{ width: "100%", display: "block" }} />
+                      <figcaption
+                        className="mono sub"
+                        style={{
+                          padding: "4px 8px",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "var(--sp-2)",
+                          fontSize: "var(--fs-11)",
+                        }}
+                      >
+                        <span>
+                          seed {im.seed} · {bytes(im.bytes)}
+                        </span>
+                        <a href={im.url} download={`seed-${String(im.seed)}.png`}>
+                          PNG
+                        </a>
+                      </figcaption>
+                    </figure>
+                  ))}
+                </div>
               </div>
-            ) : lastGenId ? (
-              <div aria-busy="true" className="sub">Sampling job <span className="mono">{lastGenId}</span> running…</div>
+            ) : genView.data?.job_state === "failed" || genView.data?.job_state === "cancelled" ? (
+              <div className="callout err" role="alert">
+                <span>
+                  Sampling job{" "}
+                  {genView.data.job_id ? (
+                    <Link className="mono" to={`/jobs/${genView.data.job_id}`}>
+                      {genView.data.job_id}
+                    </Link>
+                  ) : (
+                    <span className="mono">{genView.data.id}</span>
+                  )}{" "}
+                  {genView.data.job_state}. Open the job to inspect the log.
+                </span>
+              </div>
+            ) : activeGenId ? (
+              <div aria-busy="true" className="sub">
+                Sampling <span className="mono">{activeGenId}</span>
+                {genView.data?.job_state ? ` (${genView.data.job_state})` : "…"}
+                {genView.data?.job_id ? (
+                  <>
+                    {" · "}
+                    <Link className="mono" to={`/jobs/${genView.data.job_id}`}>
+                      {genView.data.job_id}
+                    </Link>
+                  </>
+                ) : null}
+              </div>
             ) : null}
           </div>
         )}

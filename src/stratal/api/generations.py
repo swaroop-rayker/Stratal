@@ -55,6 +55,9 @@ class GenerationView(BaseModel):
     adapter_version_id: str | None
     adapter: str | None
     """The adapter's lineage name, kept when its version is deleted (rule 27)."""
+    model_version_id: str | None = None
+    sampler: str | None = None
+    class_label: str | None = None
     files: list[GeneratedFile]
     seconds: float | None
     load_s: float | None
@@ -99,6 +102,9 @@ def _view(row: Generation, job_state: str | None) -> Json:
         "base_model": row.base_model,
         "adapter_version_id": row.adapter_version_id,
         "adapter": details.get("adapter"),
+        "model_version_id": row.model_version_id,
+        "sampler": row.sampler,
+        "class_label": row.class_label,
         "files": files,
         "seconds": row.seconds,
         "load_s": details.get("load_s"),
@@ -130,10 +136,16 @@ def list_generations(
     session: Db,
     limit: Limit = 50,
     session_id: Annotated[str | None, Query(description="One conversation's.")] = None,
+    model_version_id: Annotated[str | None, Query(description="One model version's.")] = None,
+    job_id: Annotated[str | None, Query(description="One job's.")] = None,
 ) -> Json:
     query = select(Generation).order_by(Generation.created_at.desc()).limit(limit)
     if session_id is not None:
         query = query.where(Generation.session_id == session_id)
+    if model_version_id is not None:
+        query = query.where(Generation.model_version_id == model_version_id)
+    if job_id is not None:
+        query = query.where(Generation.job_id == job_id)
     rows = list(session.scalars(query))
     states = {
         job.id: job.state
