@@ -128,7 +128,8 @@ def _save_gen_encoded(path: Path, tensors: dict[str, Any], meta: dict[str, Any])
 
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.part")
-    save_file(tensors, str(tmp), metadata={k: json.dumps(v) for k, v in meta.items()})
+    packed = {k: v.detach().cpu().contiguous() for k, v in tensors.items()}
+    save_file(packed, str(tmp), metadata={k: json.dumps(v) for k, v in meta.items()})
     os.replace(tmp, path)
 
 
@@ -152,10 +153,10 @@ def _encode_images_vae(
         batch = torch.stack(imgs, dim=0).to(device="cuda", dtype=torch.float16)
         with torch.no_grad():
             lat = vae.encode(batch).latent_dist.mean * VAE_SCALE
-        latents.append(lat.cpu().to(torch.float16))
+        latents.append(lat.cpu().to(torch.float16).contiguous())
         done += len(chunk)
         on_progress(done)
-    return torch.cat(latents, dim=0)
+    return torch.cat(latents, dim=0).contiguous()
 
 
 def _encode_captions(
@@ -171,8 +172,8 @@ def _encode_captions(
         )
         with torch.no_grad():
             emb = text_encoder(input_ids=toks["input_ids"].to("cuda")).last_hidden_state
-        out.append(emb.cpu().to(torch.float16))
-    return torch.cat(out, dim=0)
+        out.append(emb.cpu().to(torch.float16).contiguous())
+    return torch.cat(out, dim=0).contiguous()
 
 
 def run_gen_encode(run: StageRun) -> StageResult:

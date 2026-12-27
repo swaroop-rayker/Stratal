@@ -1,6 +1,8 @@
 # pyright: basic, reportMissingImports=false
 """End-to-end torch tests for GAN (RUN-1.17) and DiT/UNet (RUN-1.18) training engines."""
 
+from pathlib import Path
+
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -60,3 +62,23 @@ def test_RUN_1_18_strip_frozen_vae_compiles_latent_dit_directly() -> None:
     t = torch.tensor([[250.0], [750.0]])
     out = mod({"x": x, "timestep": t})["noise"]
     assert out.shape == (2, 4, 8, 8)
+
+
+def test_RUN_1_18_gen_encode_saves_non_contiguous_latents(tmp_path: Path) -> None:
+    from stratal.image.gen_encode_stage import _save_gen_encoded, load_gen_encoded
+
+    # Simulate VAE moments.chunk(2, dim=1)[0] -> non-contiguous strided slice
+    moments = torch.randn(4, 8, 8, 8, dtype=torch.float16)
+    non_contig = moments[:, :4, :, :]
+    assert not non_contig.is_contiguous()
+
+    cache_file = tmp_path / "gen_cache.safetensors"
+    _save_gen_encoded(
+        cache_file,
+        {"train_latents": non_contig, "val_latents": non_contig.transpose(2, 3)},
+        {"train_keys": ["a", "b", "c", "d"], "val_keys": ["v1"]},
+    )
+    loaded, meta = load_gen_encoded(cache_file)
+    assert torch.equal(loaded["train_latents"], non_contig.contiguous())
+    assert torch.equal(loaded["val_latents"], non_contig.transpose(2, 3).contiguous())
+    assert meta["train_keys"] == ["a", "b", "c", "d"]
