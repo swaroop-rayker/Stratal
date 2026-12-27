@@ -382,6 +382,7 @@ REPORT_KINDS = (
     "img_compare",
     "translate_compare",
     "lm_eval",
+    "gen_eval",
 )
 
 
@@ -812,6 +813,12 @@ class Generation(Base):
     adapter_version_id: Mapped[str | None] = mapped_column(
         Text, ForeignKey("model_versions.id", ondelete="SET NULL")
     )
+    model_version_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("model_versions.id", ondelete="SET NULL")
+    )
+    """Scratch generative model version sampled by IMG-1.5 (ADR-0032 §4)."""
+    sampler: Mapped[str | None] = mapped_column(Text)
+    class_label: Mapped[str | None] = mapped_column(Text)
     files: Mapped[list[Any] | None] = mapped_column(JSONB)
     """Each ``{n, path, sha256, bytes, seed}``; null until the images exist."""
     details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

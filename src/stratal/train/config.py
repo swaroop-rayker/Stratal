@@ -180,6 +180,40 @@ class TrainConfig(BaseModel):
         max_length=512,
         description="Prompt for periodic LM sample completions; empty uses validation prefix.",
     )
+    ema_decay: float = Field(
+        default=0.999,
+        ge=0.0,
+        le=0.99999,
+        description="Exponential moving average decay for generative models (0 disables, M18).",
+    )
+    cfg_drop_prob: float = Field(
+        default=0.1,
+        ge=0.0,
+        le=0.5,
+        description="Conditioning dropout probability for classifier-free guidance (RUN-1.18).",
+    )
+    gan_lr_d: float | None = Field(
+        default=None,
+        gt=0,
+        le=1,
+        description="Optional separate discriminator learning rate for GANs (RUN-1.17).",
+    )
+    gan_beta1: float | None = Field(
+        default=None,
+        ge=0.0,
+        lt=1.0,
+        description="Optional Adam beta1 override for GAN training (default 0.5/0.0 by loss).",
+    )
+    gan_beta2: float | None = Field(
+        default=None,
+        ge=0.0,
+        lt=1.0,
+        description="Optional Adam beta2 override for GAN training (default 0.999/0.9 by loss).",
+    )
+    grad_checkpointing: bool = Field(
+        default=False,
+        description="Enable activation checkpointing on DiT/UNet blocks to save VRAM (RUN-1.18).",
+    )
 
     @field_validator("freeze")
     @classmethod
@@ -200,7 +234,23 @@ class TrainConfig(BaseModel):
         if data.get("init_from") is None:
             for name in ("init_from", "reset_head", "freeze"):
                 data.pop(name, None)
+        for opt_name in ("gan_lr_d", "gan_beta1", "gan_beta2"):
+            if data.get(opt_name) is None:
+                data.pop(opt_name, None)
         return data
+
+
+class GenEncodeConfig(BaseModel):
+    """Settings for the ``gen_encode`` pre-encoding stage (RUN-1.18, ADR-0032 §1)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    split_version_id: str
+    image_size: int = Field(default=256, ge=32, le=1024)
+    space: Literal["latent", "pixel"] = Field(default="latent")
+    cond: Literal["none", "class", "text"] = Field(default="none")
+    xdim: int = Field(default=512, ge=64, le=2048)
+    batch_size: int = Field(default=8, ge=1, le=64)
 
 
 QLORA_TARGETS = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")

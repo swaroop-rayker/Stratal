@@ -72,7 +72,7 @@ from stratal.mon.sink import EventSink
 from stratal.runtime.context import JobContext
 from stratal.runtime.gpu_lease import gpu_lease
 from stratal.storage.derivations import KIND_CLIP_IMAGE, PgDerivationCache
-from stratal.train.config import LoraStageConfig, QloraConfig, TrainConfig
+from stratal.train.config import GenEncodeConfig, LoraStageConfig, QloraConfig, TrainConfig
 from stratal.translate.compare_config import TranslateCompareConfig
 from stratal.translate.config import TranslateStageConfig
 from stratal.translate.seq2seq_config import Seq2SeqStageConfig
@@ -1087,8 +1087,16 @@ def _run_lora(run: StageRun) -> StageResult:
     return lora_stage.run_lora(run)
 
 
+def _run_gen_encode(run: StageRun) -> StageResult:
+    """Scratch DiT/UNet pre-encoded latent & text cache (RUN-1.18, ADR-0032 §1)."""
+    from stratal.image import gen_encode_stage
+
+    return gen_encode_stage.run_gen_encode(run)
+
+
 register(StageDef("encode", "gpu", LoraStageConfig, _run_encode))
 register(StageDef("lora", "gpu", LoraStageConfig, _run_lora))
+register(StageDef("gen_encode", "gpu", GenEncodeConfig, _run_gen_encode))
 
 
 def _run_seq2seq(run: StageRun) -> StageResult:
