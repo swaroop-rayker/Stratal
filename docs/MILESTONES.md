@@ -1308,8 +1308,8 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [x] `test_RUN_1_21_*`: MoE training with `aux_loss_weight` and live router-health telemetry (`expert_entropy`, `max_expert_load`, `dead_experts`, histogram) keeping all experts active (AC1) (`14de52c`, `c125913`)
 - [x] `test_LLM_6_1_*`: autoregressive generation (`temperature`, `top_k`, `top_p`, `repetition_penalty`, `seed`, KV-cache) deterministic (AC1), served under GPU lease via `POST /models/{id}/generate`, SCR-11 *Try it* (`f95e83b`)
 - [x] `test_EVAL_1_7_*`: held-out `lm_eval` test report with NLL, perplexity, BPB verified against independent formula (AC1), fixed-prefix continuations, and side-by-side LM comparison on SCR-11 (`f95e83b`)
-- [ ] G3 approved for M17 UI screens (SCR-03 tokenizer, SCR-04 LM/MoE, SCR-11 Try it & LM report, *Start pipeline* LM branch)
-- [ ] Docs updated: `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `README.md`, `docs/learning/` notes; `tests/meta` updated with phase-7 check
+- [x] G3 approved for M17 UI screens (SCR-03 tokenizer, SCR-04 LM/MoE, SCR-11 Try it & LM report, *Start pipeline* LM branch) (*2026-12-27, logged in `docs/design/APPROVALS.md`*)
+- [x] Docs updated: `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `README.md`, `docs/learning/` notes; `tests/meta` updated with phase-7 check (*2026-12-27*)
 - [ ] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed
 - [ ] Owner's OK to merge into `main` (`--no-ff`) and tag `phase-7`
 
