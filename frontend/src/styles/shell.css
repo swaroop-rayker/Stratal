@@ -36,9 +36,11 @@
 .stale { opacity: .5; }
 .banner { position: absolute; left: 216px; right: 0; top: 48px; display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; padding: var(--sp-2) var(--sp-4); background: var(--danger-soft); border-bottom: var(--bw) solid color-mix(in srgb, var(--danger) 50%, transparent); }
 .banner > svg.i { color: var(--danger); width: 16px; height: 16px; } .banner .why { color: var(--text-secondary); font-size: var(--fs-12); }
-.toasts { position: absolute; right: var(--sp-4); bottom: calc(28px + var(--sp-4)); display: flex; flex-direction: column; gap: var(--sp-2); width: 400px; z-index: var(--z-toast); }
+.toasts { position: absolute; right: var(--sp-4); bottom: calc(28px + var(--sp-4)); display: flex; flex-direction: column; gap: var(--sp-2); width: 400px; z-index: var(--z-toast); pointer-events: none; }
+.toasts .toast { pointer-events: auto; }
 .toast .acts { display: flex; gap: var(--sp-2); margin-top: var(--sp-2); }
-.toast .x { margin-left: auto; color: var(--text-muted); }
+.toast .acts .btn { margin-left: 0; }
+.toast .x { margin-left: auto; color: var(--text-muted); flex: none; }
 .pop { position: absolute; right: var(--sp-4); top: 44px; width: 460px; padding: var(--sp-1); background: var(--surface-raised); border: var(--bw) solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-2); z-index: var(--z-drawer); }
 .pop .row { display: grid; grid-template-columns: auto 1fr 80px 40px; gap: var(--sp-2); align-items: center; height: 36px; padding: 0 var(--sp-2); border-radius: var(--r-sm); white-space: nowrap; }
 .pop .row:hover, .pop .row.is-hover { background: var(--accent-soft); }

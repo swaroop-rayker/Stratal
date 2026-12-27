@@ -1,5 +1,5 @@
-// DATA-3.6 (M12c): a purge's toasts.
-import { act, render, screen } from "@testing-library/react";
+// DATA-3.6 (M12c): a purge's toasts, and failed job dismissal.
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -19,7 +19,10 @@ const job = (state: Job["state"], metrics: Record<string, number> | null = null)
   }],
 });
 
-beforeEach(() => { FakeSource.install(); });
+beforeEach(() => {
+  window.sessionStorage.clear();
+  FakeSource.install();
+});
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("purge toasts", () => {
@@ -30,5 +33,39 @@ describe("purge toasts", () => {
     act(() => { globalFeed.dispatch("job", job("completed", { datasets_deleted: 1, versions_deleted: 6, bytes_freed: 1_789_681_120 })); });
     expect(screen.getByText("Deleted 1 dataset, 6 versions · freed 1.7 GB")).toBeInTheDocument();
     expect(screen.queryByText("Deleting…")).not.toBeInTheDocument();
+  });
+
+  test("test_UI_2_1_failed_job_toast_dismisses_via_dismiss_and_close_buttons", () => {
+    render(<MemoryRouter><Toasts /></MemoryRouter>);
+    const failed1: Job = {
+      ...job("failed"),
+      id: "job_0355",
+      kind: "train",
+      current_stage: "train",
+      error: { code: "gpu_oom", reason: "Out of VRAM", suggested_action: "Reduce batch_size" },
+    };
+    const failed2: Job = { ...failed1, id: "job_0356" };
+
+    act(() => {
+      globalFeed.dispatch("job", failed1);
+      globalFeed.dispatch("job", failed2);
+    });
+    expect(screen.getByText("job_0355")).toBeInTheDocument();
+    expect(screen.getByText("job_0356")).toBeInTheDocument();
+
+    // Dismiss first toast via the Dismiss text button
+    const [firstDismiss] = screen.getAllByRole("button", { name: "Dismiss" });
+    expect(firstDismiss).toBeDefined();
+    if (firstDismiss) fireEvent.click(firstDismiss);
+    expect(screen.queryByText("job_0355")).not.toBeInTheDocument();
+    expect(screen.getByText("job_0356")).toBeInTheDocument();
+
+    // Dismiss second toast via the top-right × button
+    fireEvent.click(screen.getByRole("button", { name: "Close notification" }));
+    expect(screen.queryByText("job_0356")).not.toBeInTheDocument();
+
+    // Replaying the same failed job event does not re-open it
+    act(() => { globalFeed.dispatch("job", failed1); });
+    expect(screen.queryByText("job_0355")).not.toBeInTheDocument();
   });
 });
