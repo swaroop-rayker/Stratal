@@ -72,7 +72,7 @@ from stratal.mon.sink import EventSink
 from stratal.runtime.context import JobContext
 from stratal.runtime.gpu_lease import gpu_lease
 from stratal.storage.derivations import KIND_CLIP_IMAGE, PgDerivationCache
-from stratal.train.config import LoraStageConfig, QloraConfig, TrainConfig
+from stratal.train.config import GenEncodeConfig, LoraStageConfig, QloraConfig, TrainConfig
 from stratal.translate.compare_config import TranslateCompareConfig
 from stratal.translate.config import TranslateStageConfig
 from stratal.translate.seq2seq_config import Seq2SeqStageConfig
@@ -1087,8 +1087,16 @@ def _run_lora(run: StageRun) -> StageResult:
     return lora_stage.run_lora(run)
 
 
+def _run_gen_encode(run: StageRun) -> StageResult:
+    """Scratch DiT/UNet pre-encoded latent & text cache (RUN-1.18, ADR-0032 §1)."""
+    from stratal.image import gen_encode_stage
+
+    return gen_encode_stage.run_gen_encode(run)
+
+
 register(StageDef("encode", "gpu", LoraStageConfig, _run_encode))
 register(StageDef("lora", "gpu", LoraStageConfig, _run_lora))
+register(StageDef("gen_encode", "gpu", GenEncodeConfig, _run_gen_encode))
 
 
 def _run_seq2seq(run: StageRun) -> StageResult:
@@ -1152,9 +1160,26 @@ def _run_lm_eval(run: StageRun) -> StageResult:
     return run_lm_eval(run)
 
 
+from stratal.eval.gen_eval import GenEvalConfig  # noqa: E402
 from stratal.eval.lm_eval import LmEvalConfig  # noqa: E402
+from stratal.image.sample_gen_stage import SampleGenStageConfig  # noqa: E402
+
+
+def _run_sample_gen(run: StageRun) -> StageResult:
+    from stratal.image.sample_gen_stage import run_sample_gen
+
+    return run_sample_gen(run)
+
+
+def _run_gen_eval(run: StageRun) -> StageResult:
+    from stratal.eval.gen_eval import run_gen_eval
+
+    return run_gen_eval(run)
+
 
 register(StageDef("lm_eval", "gpu", LmEvalConfig, _run_lm_eval))
+register(StageDef("sample_gen", "gpu", SampleGenStageConfig, _run_sample_gen))
+register(StageDef("gen_eval", "gpu", GenEvalConfig, _run_gen_eval))
 
 
 def _run_train_classical(run: StageRun) -> StageResult:

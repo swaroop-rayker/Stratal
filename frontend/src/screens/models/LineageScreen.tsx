@@ -23,6 +23,7 @@ import { Button, Icon, Skeleton } from "../../components/ui";
 import { bytes, clock } from "../../lib/format";
 import { useCrumbs } from "../../shell/hooks";
 import { DiskCard } from "./DiskCard";
+import { GenPanel } from "./GenPanel";
 import { LmPanel } from "./LmPanel";
 import { metric, PinButton, VersionLabel } from "./parts";
 import { RetentionCard } from "./RetentionCard";
@@ -120,6 +121,7 @@ export function LineageScreen() {
   const baseModel = all.find((v) => v.weights_kind === "pulled")?.base_model ?? all.find((v) => v.base_model)?.base_model ?? null;
   const translation = data.task === "translation";
   const languageModeling = data.task === "language_modeling";
+  const generative = data.task === "generation";
   const translationLora = translation && all.some((v) => v.weights_kind === "adapter");
   const rank = imageLora ? latestRank : null;
   const shown = filterVersions(all, state, weights);
@@ -336,6 +338,8 @@ export function LineageScreen() {
             </section>
           ) : languageModeling ? (
             <LmPanel key={tryVersion ?? "none"} versionId={tryVersion} />
+          ) : generative ? (
+            <GenPanel key={tryVersion ?? "none"} versionId={tryVersion} />
           ) : <TryIt key={tryVersion ?? "none"} versionId={tryVersion} datasetVersion={tryDataset} />}
         </div>
       </div>

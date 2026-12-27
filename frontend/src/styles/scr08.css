@@ -1,8 +1,8 @@
 /* SCR-08 copied from docs/design/screens/SCR-08_v1.html (G2 approved), scoped under .scr08. Tokens only. Changes for a live page: "live:". */
 .content:has(> .scr08) { padding: var(--sp-4) var(--sp-5); overflow: hidden; display: flex; flex-direction: column; }
 .scr08 { display: flex; flex-direction: column; gap: var(--sp-3); flex: 1; min-height: 0; }
-.scr08 .phead { display: flex; align-items: center; gap: var(--sp-3); }
-.scr08 .phead h1 { margin: 0; font-size: var(--fs-20); font-weight: var(--fw-semibold); }
+.scr08 .phead { display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); flex-wrap: wrap; min-width: 0; }
+.scr08 .phead h1 { margin: 0; font-size: var(--fs-20); font-weight: var(--fw-semibold); line-height: 1.2; }
 .scr08 .btn[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--text-primary); position: relative; z-index: 1; }
 .scr08 .group-btns { display: inline-flex; }
 .scr08 .group-btns .btn { border-radius: 0; margin-left: -1px; }
@@ -86,7 +86,7 @@
   .scr08 .bgrid { grid-template-columns: 1fr; }
   .scr08 .bgrid > .panel.side-panel { display: none; }
 }
-.scr08 .select { width: auto; flex: none; }
+.scr08 .select { width: auto; flex: none; max-width: 100%; }
 /* live: SchemaForm's field, as SCR-14 and the Start pipeline drawer show it. */
 .scr08 .field > label { display: flex; align-items: center; gap: var(--sp-2); }
 .scr08 .field .type { font: var(--fs-11) var(--font-mono); color: var(--text-muted); padding: 0 4px; border: var(--bw) solid var(--border); border-radius: var(--r-xs); }
@@ -176,7 +176,7 @@
 .scr08 .ft-secs .btn[aria-selected=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--text-primary); }
 .scr08 .ft-tog { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-primary); cursor: pointer; }
 .scr08 .ft-tog input { accent-color: var(--accent); width: 14px; height: 14px; }
-.scr08 .ft-l { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); }
+.scr08 .ft-l { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-secondary); white-space: nowrap; }
 .scr08 .ft-blurb { padding: var(--sp-2) var(--sp-3); border: var(--bw) solid var(--accent); border-radius: var(--r-md); background: var(--surface-raised); display: flex; flex-direction: column; gap: var(--sp-1); }
 .scr08 .ft-blurb p { margin: 0; font-size: var(--fs-12); color: var(--text-secondary); }
 .scr08 .ft-canvas-scroll { overflow: auto; flex: 1; background-color: var(--surface-sunken); background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 16px 16px; }

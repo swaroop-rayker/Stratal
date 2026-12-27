@@ -88,7 +88,8 @@ export function isTraining(job: Pick<Job, "kind">): boolean {
 export function trainingModel(job: Job): string | null {
   if (!isTraining(job)) return null;
   if (job.stages.some((s) => s.name === "lora")) return "Image LoRA";
-  const model = (job.stages[0]?.config as { model?: { name?: unknown } } | undefined)?.model;
+  const st = job.stages.find((s) => s.name === "train" || s.name === "train_classical") ?? job.stages[0];
+  const model = (st?.config as { model?: { name?: unknown } } | undefined)?.model;
   return typeof model?.name === "string" ? model.name : null;
 }
 
@@ -111,7 +112,8 @@ export function trainingPosition(stage: JobStage | null): TrainingPosition {
 
 /** A training run's final validation accuracy, when it has one. */
 export function valAccuracy(job: Job): number | null {
-  return num(job.stages[0]?.metrics?.val_accuracy);
+  const st = job.stages.find((s) => s.name === "train" || s.name === "train_classical") ?? job.stages[0];
+  return num(st?.metrics?.val_accuracy);
 }
 
 /** The batch a training run that ran out of GPU memory suggests (RUN-1.5), read from its
@@ -120,7 +122,8 @@ export function suggestedBatch(job: Job): number | null {
   if (!isTraining(job)) return null;
   const error = job.error ?? failedStage(job)?.error ?? null;
   if (error?.code !== "gpu_oom") return null;
-  const found = /reduce batch size from \d+ → (\d+)/.exec(error.reason ?? "");
+  const text = `${error.reason ?? ""} ${error.suggested_action ?? ""}`;
+  const found = /reduce batch[_ ]size from \d+ → (\d+)/i.exec(text);
   return found ? Number(found[1]) : null;
 }
 

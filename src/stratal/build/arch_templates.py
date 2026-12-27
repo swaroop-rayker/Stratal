@@ -1133,6 +1133,16 @@ TEMPLATES: dict[str, TemplateDefinition] = {
                 help="Noise schedule; no parameters.",
                 section="global",
             ),
+            TemplateField(
+                key="pred",
+                type="enum",
+                options=["epsilon", "v", "flow"],
+                help=(
+                    "Training objective: DDPM noise (epsilon), velocity (v), or "
+                    "Rectified Flow (flow)."
+                ),
+                section="global",
+            ),
         ),
         defaults={
             "space": "latent",
@@ -1147,6 +1157,7 @@ TEMPLATES: dict[str, TemplateDefinition] = {
             "sigma": True,
             "steps": 1000,
             "schedule": "linear",
+            "pred": "epsilon",
         },
         presets={
             "DiT-XL/2": {
@@ -1265,8 +1276,11 @@ TEMPLATES: dict[str, TemplateDefinition] = {
             TemplateField(
                 key="pred",
                 type="enum",
-                options=["epsilon", "v"],
-                help="What the network predicts; no parameters.",
+                options=["epsilon", "v", "flow"],
+                help=(
+                    "What the network predicts: noise (epsilon), velocity (v), or "
+                    "Rectified Flow (flow)."
+                ),
                 section="global",
             ),
         ),
@@ -1642,6 +1656,19 @@ def check_template_config(template_id: str, config: Mapping[str, Any]) -> list[T
                     message=(
                         f"A {config['patch']}-pixel patch does not divide a "
                         f"{config['image']}-pixel image."
+                    ),
+                )
+            )
+    elif template_id == "gan":
+        if config.get("loss") == "wgan-gp" and config.get("dnorm") == "batch":
+            probs.append(
+                TemplateProblem(
+                    section="disc",
+                    field="dnorm",
+                    code="wgan_gp_batch_norm",
+                    message=(
+                        "WGAN-GP gradient penalty is incompatible with BatchNorm in the "
+                        "discriminator: choose 'none' or 'spectral' for dnorm."
                     ),
                 )
             )

@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M18 Generative models from scratch — hi-fi v1 (Gate 2)</title>
+<style>
+:root {
+  --bg: #0e1116; --surface: #161a22; --surface-raised: #1d222c; --surface-sunken: #0a0d11;
+  --border: #2a313d; --border-strong: #66728a;
+  --text-primary: #e6e9ef; --text-secondary: #a9b1bf; --text-muted: #8a93a3;
+  --accent: #a596ff; --accent-hover: #b9adff; --accent-soft: #a596ff24; --on-accent: #14102e;
+  --success: #3fb97f; --warning: #e0a23a; --danger: #f4737b; --info: #58a6f0; --on-danger: #2b0b0e;
+  --success-soft: #3fb97f22; --warning-soft: #e0a23a22; --danger-soft: #f4737b22; --info-soft: #58a6f022;
+  --state-queued: #98a2b3; --state-running: #58a6f0; --state-paused: #e0a23a;
+  --state-completed: #3fb97f; --state-failed: #f4737b; --state-cancelled: #8a93a3;
+  --res-cpu: #5aa9f5; --res-ram: #3cc4b4; --res-gpu: #a3d35c; --res-vram: #f29e4c; --res-temp: #f4737b;
+  --cat-1: #5aa9f5; --cat-2: #f29e4c; --cat-3: #3cc4b4; --cat-4: #e58ad6;
+  --cat-5: #a3d35c; --cat-6: #b79cff; --cat-7: #f0d264; --cat-8: #f4737b;
+  --shadow-1: 0 1px 2px #00000066; --shadow-2: 0 4px 12px #00000080;
+  --focus: #a596ff;
+  --font-ui: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px; --fs-24: 24px;
+  --lh-tight: 1.25; --lh-normal: 1.5;
+  --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px;
+  --r-sm: 4px; --r-md: 6px; --r-lg: 10px; --r-pill: 999px;
+  --bw: 1px; --focus-width: 2px;
+  --h-sm: 24px; --h-md: 32px;
+}
+[data-theme="light"] {
+  --bg: #f5f6f8; --surface: #ffffff; --surface-raised: #ffffff; --surface-sunken: #eceef2;
+  --border: #d9dde4; --border-strong: #79828f;
+  --text-primary: #171b22; --text-secondary: #4a5361; --text-muted: #5f6877;
+  --accent: #5a45d6; --accent-hover: #4a36c2; --accent-soft: #5a45d61a; --on-accent: #ffffff;
+  --success: #177a4b; --warning: #8a5800; --danger: #c22f3d; --info: #1c69bd; --on-danger: #ffffff;
+  --success-soft: #177a4b1a; --warning-soft: #8a58001a; --danger-soft: #c22f3d1a; --info-soft: #1c69bd1a;
+  --state-queued: #566070; --state-running: #1c69bd; --state-paused: #8a5800;
+  --state-completed: #177a4b; --state-failed: #c22f3d; --state-cancelled: #5f6877;
+  --res-cpu: #1f6fc4; --res-ram: #0b7d70; --res-gpu: #4d7a12; --res-vram: #b0560a; --res-temp: #c2364a;
+  --cat-1: #1f6fc4; --cat-2: #b0560a; --cat-3: #0b7d70; --cat-4: #a8348f;
+  --cat-5: #4d7a12; --cat-6: #6a4fd8; --cat-7: #7d6300; --cat-8: #c2364a;
+  --shadow-1: 0 1px 2px #171b221f; --shadow-2: 0 4px 12px #171b2224;
+  --focus: #5a45d6;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); color-scheme: dark; }
+[data-theme="light"] { color-scheme: light; }
+body { margin: 0; background: var(--bg); color: var(--text-primary); font: var(--fw-regular) var(--fs-13)/var(--lh-normal) var(--font-ui); }
+.mono, code { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+
+.mbar {
+  position: sticky; top: 0; z-index: 60;
+  display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-5);
+  background: var(--surface-sunken); border-bottom: var(--bw) solid var(--border);
+}
+.mbar .title { font-weight: var(--fw-semibold); font-size: var(--fs-13); }
+.mbar .meta { font-size: var(--fs-12); color: var(--text-secondary); }
+.spacer { flex: 1; }
+.tabs { display: inline-flex; gap: var(--sp-1); background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: 2px; }
+.tab {
+  border: 0; background: transparent; color: var(--text-secondary);
+  padding: 5px var(--sp-3); border-radius: var(--r-sm); cursor: pointer;
+  font: var(--fw-medium) var(--fs-12)/1.2 var(--font-ui);
+}
+.tab:hover { color: var(--text-primary); }
+.tab[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+
+.wrap { max-width: 1280px; margin: 0 auto; padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-5); }
+.frame { display: none; flex-direction: column; gap: var(--sp-4); }
+.frame.active { display: flex; }
+
+.card { background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-lg); padding: var(--sp-4); box-shadow: var(--shadow-1); }
+.card-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-3); flex-wrap: wrap; }
+.card-h h2, .card-h h3 { margin: 0; font-size: var(--fs-14); font-weight: var(--fw-semibold); }
+.sub { font-size: var(--fs-12); color: var(--text-secondary); }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
+.grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); }
+@media (max-width: 980px) { .grid2, .grid3, .grid4 { grid-template-columns: 1fr; } }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2);
+  height: var(--h-md); padding: 0 var(--sp-3); border: var(--bw) solid var(--border-strong);
+  border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text-primary);
+  font: var(--fw-medium) var(--fs-13)/1 var(--font-ui); cursor: pointer; white-space: nowrap;
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.sm { height: var(--h-sm); padding: 0 var(--sp-2); font-size: var(--fs-12); }
+
+.badge {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--r-pill);
+  font: var(--fw-medium) var(--fs-11)/1.4 var(--font-ui);
+  border: var(--bw) solid var(--border); background: var(--surface-sunken); color: var(--text-secondary);
+}
+.badge.rec { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.badge.ok { background: var(--success-soft); border-color: var(--success); color: var(--success); }
+.badge.warn { background: var(--warning-soft); border-color: var(--warning); color: var(--warning); }
+.badge.err { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+.badge.info { background: var(--info-soft); border-color: var(--info); color: var(--info); }
+
+.callout {
+  display: flex; align-items: flex-start; gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md);
+  border: var(--bw) solid var(--border); background: var(--surface-sunken); font-size: var(--fs-12);
+}
+.callout.info { border-color: var(--info); background: var(--info-soft); }
+.callout.warn { border-color: var(--warning); background: var(--warning-soft); }
+.callout.err { border-color: var(--danger); background: var(--danger-soft); }
+
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { font-size: var(--fs-12); color: var(--text-secondary); font-weight: var(--fw-medium); }
+.input, .select {
+  height: var(--h-md); padding: 0 var(--sp-2); border: var(--bw) solid var(--border-strong);
+  border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--text-primary);
+  font: var(--fw-regular) var(--fs-13)/1 var(--font-ui);
+}
+
+.kpi { background: var(--surface-sunken); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: var(--sp-3); }
+.kpi .k { font-size: var(--fs-11); color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.kpi .v { font-size: var(--fs-20); font-weight: var(--fw-semibold); margin-top: 2px; }
+.kpi .d { font-size: var(--fs-11); color: var(--text-secondary); margin-top: 2px; }
+
+.chart-box {
+  background: var(--surface-sunken); border: var(--bw) solid var(--border);
+  border-radius: var(--r-md); padding: var(--sp-3); min-height: 150px;
+  display: flex; flex-direction: column; justify-content: space-between; gap: var(--sp-2);
+}
+.svg-chart { width: 100%; height: 112px; display: block; }
+
+.img-grid { display: grid; gap: var(--sp-2); }
+.img-grid.g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.img-grid.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tile {
+  aspect-ratio: 1 / 1; border-radius: var(--r-md); border: var(--bw) solid var(--border);
+  position: relative; overflow: hidden; display: flex; align-items: flex-end; padding: 6px;
+  font-size: var(--fs-11); font-family: var(--font-mono); color: var(--text-primary);
+}
+.tile span { background: var(--surface-sunken); opacity: .88; padding: 1px 5px; border-radius: var(--r-sm); }
+
+table { width: 100%; border-collapse: collapse; font-size: var(--fs-12); }
+th, td { text-align: left; padding: var(--sp-2) var(--sp-3); border-bottom: var(--bw) solid var(--border); }
+th { color: var(--text-muted); font-weight: var(--fw-medium); font-size: var(--fs-11); text-transform: uppercase; letter-spacing: .03em; }
+
+.bar-row { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); }
+.bar-track { flex: 1; height: 10px; background: var(--surface); border-radius: var(--r-pill); overflow: hidden; border: var(--bw) solid var(--border); }
+.bar-fill { height: 100%; background: var(--accent); border-radius: var(--r-pill); }
+
+.skel { height: 14px; border-radius: var(--r-sm); background: var(--surface-raised); opacity: .7; }
+.anno { font-size: var(--fs-11); color: var(--text-muted); font-family: var(--font-mono); }
+</style>
+</head>
+<body>
+<div class="mbar">
+  <span class="title">M18 Generative models — hi-fi v1 (Gate 2)</span>
+  <span class="meta">RUN-1.17 · RUN-1.18 · IMG-1.5 · EVAL-1.8 · ADR-0032</span>
+  <div class="spacer"></div>
+  <div class="tabs" role="tablist" aria-label="Mockup frames">
+    <button class="tab" role="tab" aria-selected="true" data-frame="f1">A · SCR-08/09 Setup</button>
+    <button class="tab" role="tab" aria-selected="false" data-frame="f2">B · SCR-04 GAN</button>
+    <button class="tab" role="tab" aria-selected="false" data-frame="f3">C · SCR-04 DiT/UNet</button>
+    <button class="tab" role="tab" aria-selected="false" data-frame="f4">D · SCR-11 Sample &amp; FID</button>
+    <button class="tab" role="tab" aria-selected="false" data-frame="f5">E · SCR-12 Chat</button>
+    <button class="tab" role="tab" aria-selected="false" data-frame="f6">F · States</button>
+  </div>
+  <button class="btn sm" id="themeBtn" type="button">Light theme</button>
+</div>
+
+<main class="wrap">
+  <!-- FRAME A: SCR-08 / SCR-09 Generative Setup -->
+  <section class="frame active" id="f1" aria-label="SCR-08 and SCR-09 generative setup">
+    <div class="card">
+      <div class="card-h">
+        <div>
+          <h2>SCR-08 / SCR-09 · Generative model configuration</h2>
+          <div class="sub">Dataset split: <span class="mono">coco10k · ds_3f6fcc420a27 (image_caption · 7,870 train)</span> · auto-defaults applied</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="badge ok">Trainable · 32.5 M params</span>
+          <span class="badge info">Frozen · 83.7 M (SD 1.5 VAE)</span>
+          <span class="badge">Est. 2.4 / 5.1 GB VRAM</span>
+        </div>
+      </div>
+      <div class="callout info" style="margin-bottom:16px">
+        <strong>Two-stage latent pipeline (ADR-0032):</strong> Because <span class="mono">space = latent</span>, this job runs <span class="mono">gen_encode</span> first (caches 4×32×32 SD 1.5 VAE latents once, then exits to free VRAM) followed by <span class="mono">train</span> with only the denoiser on the GPU.
+      </div>
+      <div class="grid2">
+        <div class="card" style="background:var(--surface-sunken)">
+          <div class="card-h"><h3>Diffusion / Flow-Matching settings (DiT &amp; UNet)</h3><span class="anno">POST /api/v1/jobs (train)</span></div>
+          <div class="grid2">
+            <div class="field"><label>Objective (<span class="mono">pred</span>)</label><select class="select"><option selected>flow (Rectified Flow velocity)</option><option>epsilon (DDPM noise)</option><option>v (velocity)</option></select></div>
+            <div class="field"><label>Precision</label><select class="select"><option selected>bf16 (RTX 4050 native)</option><option>fp32</option></select></div>
+            <div class="field"><label>EMA decay</label><input class="input mono" value="0.999"></div>
+            <div class="field"><label>CFG drop probability</label><input class="input mono" value="0.10"></div>
+            <div class="field"><label>Sample grid every N steps</label><input class="input mono" value="500"></div>
+            <div class="field"><label>Gradient checkpointing</label><select class="select"><option selected>On (saves ~35% VRAM)</option><option>Off</option></select></div>
+          </div>
+        </div>
+        <div class="card" style="background:var(--surface-sunken)">
+          <div class="card-h"><h3>GAN settings (when template = gan)</h3><span class="anno">RUN-1.17</span></div>
+          <div class="grid2">
+            <div class="field"><label>Adversarial loss</label><select class="select"><option selected>hinge (spectral norm)</option><option>non-saturating</option><option>wgan-gp (λ=10)</option></select></div>
+            <div class="field"><label>D steps per G step</label><input class="input mono" value="1"></div>
+            <div class="field"><label>Generator LR</label><input class="input mono" value="0.0002"></div>
+            <div class="field"><label>Discriminator LR</label><input class="input mono" value="0.0002"></div>
+            <div class="field"><label>Adam β₁ / β₂</label><input class="input mono" value="0.0 / 0.9"></div>
+            <div class="field"><label>Generator EMA decay</label><input class="input mono" value="0.999"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FRAME B: SCR-04 Live Job View — GAN -->
+  <section class="frame" id="f2" aria-label="SCR-04 GAN live job view">
+    <div class="card">
+      <div class="card-h">
+        <div>
+          <h2>SCR-04 · <span class="mono">job_0412</span> · GAN (64 px · hinge + spectral norm)</h2>
+          <div class="sub">Epoch 14 / 30 · step 1,720 / 3,690 · 14.2 ms/step · ETA 4m 18s</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="badge info">● Running</span>
+          <span class="badge">VRAM 0.62 / 5.10 GB</span>
+          <button class="btn sm" type="button">Pause</button>
+          <button class="btn sm" type="button">Cancel</button>
+        </div>
+      </div>
+      <div class="grid4" style="margin-bottom:16px">
+        <div class="kpi"><div class="k">G loss</div><div class="v mono" style="color:var(--cat-1)">1.184</div><div class="d">EMA decay 0.999</div></div>
+        <div class="kpi"><div class="k">D loss</div><div class="v mono" style="color:var(--cat-2)">0.912</div><div class="d">dsteps = 1</div></div>
+        <div class="kpi"><div class="k">D(real) / D(fake)</div><div class="v mono">0.48 / -0.41</div><div class="d">Healthy margin (no collapse)</div></div>
+        <div class="kpi"><div class="k">Gradient penalty</div><div class="v mono">—</div><div class="d">Active for wgan-gp</div></div>
+      </div>
+      <div class="grid2">
+        <div class="chart-box">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong>Generator &amp; Discriminator losses</strong>
+            <span class="anno">SSE · GET /jobs/job_0412/events</span>
+          </div>
+          <svg class="svg-chart" viewBox="0 0 400 110" aria-label="G and D loss chart">
+            <polyline fill="none" stroke="var(--cat-1)" stroke-width="2" points="10,92 50,74 90,62 130,68 170,58 210,52 250,55 290,48 330,45 390,42"/>
+            <polyline fill="none" stroke="var(--cat-2)" stroke-width="2" points="10,25 50,42 90,54 130,50 170,56 210,60 250,58 290,62 330,63 390,64"/>
+          </svg>
+          <div class="sub">Blue: <span class="mono">loss_g</span> · Orange: <span class="mono">loss_d</span></div>
+        </div>
+        <div class="card" style="background:var(--surface-sunken)">
+          <div class="card-h">
+            <h3>Fixed-noise sample grid (4×4 · 64 px)</h3>
+            <span class="anno">GET /jobs/job_0412/samples</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+            <span class="sub mono">Step 1,500</span>
+            <input type="range" min="0" max="3" value="3" style="flex:1" aria-label="Sample step slider">
+            <span class="badge ok">EMA</span>
+          </div>
+          <div class="img-grid g4">
+            <div class="tile" style="background:linear-gradient(135deg,var(--cat-1),var(--cat-3))"><span>z₀</span></div>
+            <div class="tile" style="background:linear-gradient(135deg,var(--cat-2),var(--cat-7))"><span>z₁</span></div>
+            <div class="tile" style="background:linear-gradient(135deg,var(--cat-4),var(--cat-6))"><span>z₂</span></div>
+            <div class="tile" style="background:linear-gradient(135deg,var(--cat-5),var(--cat-3))"><span>z₃</span></div>
+            <div class="tile" style="background:linear-gradient(135deg,var(--cat-6),var(--cat-1))"><span>z₄</span></div>
+            <div class="tile" style="background:linear-gradient(135deg,var(--cat-8),var(--cat-2))"><span>z₅</span></div>
+            <div class="tile" style="background:linear-gradient(135deg,var(--cat-3),var(--cat-5))"><span>z₆</span></div>
+            <div class="tile" style="background:linear-gradient(135deg,var(--cat-7),var(--cat-4))"><span>z₇</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FRAME C: SCR-04 Live Job View — DiT / UNet -->
+  <section class="frame" id="f3" aria-label="SCR-04 DiT and UNet live job view">
+    <div class="card">
+      <div class="card-h">
+        <div>
+          <h2>SCR-04 · <span class="mono">job_0415</span> · UNet Latent Flow Matching (256 px · text-conditioned)</h2>
+          <div class="sub">Stage 1: <span class="mono">gen_encode ✔ (cache hit, 482 MB)</span> → Stage 2: <span class="mono">train ▶ step 2,000 / 5,000 · bf16</span></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="badge info">● Running</span>
+          <span class="badge">VRAM 2.84 / 5.10 GB</span>
+        </div>
+      </div>
+      <div class="grid4" style="margin-bottom:16px">
+        <div class="kpi"><div class="k">Train MSE</div><div class="v mono">0.241</div><div class="d">Rectified Flow velocity</div></div>
+        <div class="kpi"><div class="k">Val MSE (raw)</div><div class="v mono">0.258</div><div class="d">Epoch 1 was 0.412</div></div>
+        <div class="kpi"><div class="k">Val MSE (EMA)</div><div class="v mono" style="color:var(--success)">0.239</div><div class="d">−0.019 vs raw</div></div>
+        <div class="kpi"><div class="k">Throughput</div><div class="v mono">118 img/s</div><div class="d">bs=16 · grad_accum=2</div></div>
+      </div>
+      <div class="grid2">
+        <div class="chart-box">
+          <div style="display:flex;justify-content:space-between">
+            <strong>Validation MSE by timestep quartile</strong>
+            <span class="anno">q1 (low noise) → q4 (high noise)</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+            <div class="bar-row"><span class="mono" style="width:92px">q1 [0.00–0.25]</span><div class="bar-track"><div class="bar-fill" style="width:36%;background:var(--cat-3)"></div></div><span class="mono" style="width:44px">0.142</span></div>
+            <div class="bar-row"><span class="mono" style="width:92px">q2 [0.25–0.50]</span><div class="bar-track"><div class="bar-fill" style="width:54%;background:var(--cat-1)"></div></div><span class="mono" style="width:44px">0.218</span></div>
+            <div class="bar-row"><span class="mono" style="width:92px">q3 [0.50–0.75]</span><div class="bar-track"><div class="bar-fill" style="width:72%;background:var(--cat-6)"></div></div><span class="mono" style="width:44px">0.289</span></div>
+            <div class="bar-row"><span class="mono" style="width:92px">q4 [0.75–1.00]</span><div class="bar-track"><div class="bar-fill" style="width:78%;background:var(--cat-2)"></div></div><span class="mono" style="width:44px">0.307</span></div>
+          </div>
+        </div>
+        <div class="card" style="background:var(--surface-sunken)">
+          <div class="card-h"><h3>Decoded latent previews (2×2 · 256 px · Euler 25 steps)</h3><span class="badge ok">SD 1.5 VAE decoded</span></div>
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+            <span class="sub mono">Step 2,000</span>
+            <input type="range" min="0" max="4" value="4" style="flex:1" aria-label="Diffusion sample step slider">
+            <span class="sub mono">CFG 3.5</span>
+          </div>
+          <div class="img-grid g2">
+            <div class="tile" style="background:linear-gradient(135deg,var(--cat-1),var(--cat-6))"><span>"a red bus on a street"</span></div>
+            <div class="tile" style="background:linear-gradient(135deg,var(--cat-5),var(--cat-3))"><span>"a dog sitting on grass"</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FRAME D: SCR-11 Try it (Sample) & Generative Eval Report -->
+  <section class="frame" id="f4" aria-label="SCR-11 sampling and FID evaluation report">
+    <div class="grid2">
+      <div class="card">
+        <div class="card-h">
+          <div>
+            <h2>SCR-11 · Try it (Sample)</h2>
+            <div class="sub mono">mv_8c21e0f94a11 · UNet Latent Flow · 256 px · EMA weights</div>
+          </div>
+          <span class="anno">POST /models/{id}/sample</span>
+        </div>
+        <div class="grid2" style="margin-bottom:12px">
+          <div class="field" style="grid-column:1 / -1"><label>Prompt (or Class for class-conditional DiT/GAN)</label><input class="input" value="a yellow train beside trees at dusk"></div>
+          <div class="field"><label>Sampler</label><select class="select"><option selected>euler (Flow ODE)</option><option>heun (Flow ODE 2nd-order)</option><option>ddim</option><option>ddpm</option></select></div>
+          <div class="field"><label>Steps</label><input class="input mono" value="25"></div>
+          <div class="field"><label>CFG guidance scale</label><input class="input mono" value="3.5"></div>
+          <div class="field"><label>Count / Seed</label><input class="input mono" value="4 · seed 42"></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+          <button class="btn primary" type="button">Generate 4 samples</button>
+          <label class="sub"><input type="checkbox" checked> Use EMA weights</label>
+          <span class="spacer"></span>
+          <span class="sub mono">Last run: 3.8 s · 2.1 GB VRAM</span>
+        </div>
+        <div class="img-grid g4">
+          <div class="tile" style="background:linear-gradient(135deg,var(--cat-7),var(--cat-5))"><span>seed 42</span></div>
+          <div class="tile" style="background:linear-gradient(135deg,var(--cat-2),var(--cat-1))"><span>seed 43</span></div>
+          <div class="tile" style="background:linear-gradient(135deg,var(--cat-3),var(--cat-6))"><span>seed 44</span></div>
+          <div class="tile" style="background:linear-gradient(135deg,var(--cat-4),var(--cat-1))"><span>seed 45</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h">
+          <div>
+            <h2>Generative evaluation (<span class="mono">gen_eval</span>)</h2>
+            <div class="sub">500 generated vs 984 held-out test images · <span class="mono">coco10k</span></div>
+          </div>
+          <button class="btn sm" type="button">Compare models…</button>
+        </div>
+        <div class="grid2" style="margin-bottom:12px">
+          <div class="kpi"><div class="k">CLIP-FID ↓</div><div class="v mono" style="color:var(--success)">18.42</div><div class="d">CLIP ViT-B/32 (512-d)</div></div>
+          <div class="kpi"><div class="k">Inception-v3 FID ↓</div><div class="v mono">74.15</div><div class="d">inception-v3-tv (2048-d)</div></div>
+          <div class="kpi"><div class="k">Diversity ↑</div><div class="v mono">0.412</div><div class="d">Mean pairwise cosine dist.</div></div>
+          <div class="kpi"><div class="k">Memorization p95 ↓</div><div class="v mono">0.718</div><div class="d">Max cosine to train split</div></div>
+        </div>
+        <table>
+          <thead><tr><th>Model version</th><th>Family</th><th>CLIP-FID ↓</th><th>Inc-FID ↓</th><th>CLIP Prompt ↑</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">mv_8c21e0f94a11</td><td>UNet Flow (256 px)</td><td class="mono"><strong>18.42</strong></td><td class="mono">74.15</td><td class="mono">0.241</td></tr>
+            <tr><td class="mono">mv_3a91c0b2e104</td><td>DiT Flow (256 px)</td><td class="mono">21.08</td><td class="mono">81.60</td><td class="mono">—</td></tr>
+            <tr><td class="mono">mv_1f77a8c90021</td><td>GAN Hinge (64 px)</td><td class="mono">34.55</td><td class="mono">112.40</td><td class="mono">—</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- FRAME E: SCR-12 Chat Generate — Trained here (scratch) -->
+  <section class="frame" id="f5" aria-label="SCR-12 Chat Generate with trained scratch models">
+    <div class="card">
+      <div class="card-h">
+        <div>
+          <h2>SCR-12 · Chat → Generate · <span class="badge rec">Trained here (scratch)</span></h2>
+          <div class="sub">Scratch generative models appear in manual Generate mode alongside SD 1.5 + LoRAs (never chosen by Auto)</div>
+        </div>
+        <span class="anno">POST /models/{id}/sample (session_id)</span>
+      </div>
+      <div class="grid2">
+        <div class="field">
+          <label>Image generator</label>
+          <select class="select">
+            <optgroup label="Pretrained (SD 1.5)">
+              <option>Stable Diffusion 1.5 (512 px)</option>
+              <option>SD 1.5 + LoRA coco10k (mv_801689365f40)</option>
+            </optgroup>
+            <optgroup label="Trained here (scratch)">
+              <option selected>UNet Flow · coco10k (256 px · text · mv_8c21e0f94a11)</option>
+              <option>DiT Flow · coco10k (256 px · uncond · mv_3a91c0b2e104)</option>
+              <option>GAN Hinge · coco10k (64 px · uncond · mv_1f77a8c90021)</option>
+            </optgroup>
+          </select>
+        </div>
+        <div class="callout warn">
+          <strong>Scratch model:</strong> Trained locally on 7,870 images (41.6 M params). Expect lower visual fidelity than SD 1.5.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FRAME F: All states (Empty, Loading, Error) -->
+  <section class="frame" id="f6" aria-label="Empty, loading, and error states">
+    <div class="grid3">
+      <div class="card">
+        <div class="card-h"><h3>Empty state</h3><span class="badge">SCR-11 · gen_eval</span></div>
+        <p class="sub">No generative evaluation report has been run for <span class="mono">mv_8c21e0f94a11</span> yet.</p>
+        <button class="btn primary sm" type="button">Run generative evaluation (500 samples)</button>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Loading state</h3><span class="badge info">Sampling · 14/25</span></div>
+        <div class="skel" style="width:85%;margin-bottom:8px"></div>
+        <div class="skel" style="width:60%;margin-bottom:12px"></div>
+        <div class="img-grid g2">
+          <div class="tile" style="background:var(--surface-sunken)"><span>Denoising…</span></div>
+          <div class="tile" style="background:var(--surface-sunken)"><span>Denoising…</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Error state</h3><span class="badge err">409 weights_deleted</span></div>
+        <div class="callout err">
+          <div>
+            <strong>Weights removed by retention.</strong><br>
+            <span class="mono">mv_1f77a8c90021</span> has metadata only. Re-train from its config or choose a version with present weights.
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const tabs = [...document.querySelectorAll('.tab')];
+const frames = [...document.querySelectorAll('.frame')];
+tabs.forEach(t => t.addEventListener('click', () => {
+  tabs.forEach(x => x.setAttribute('aria-selected', String(x === t)));
+  frames.forEach(f => f.classList.toggle('active', f.id === t.dataset.frame));
+}));
+const btn = document.getElementById('themeBtn');
+btn.addEventListener('click', () => {
+  const light = document.documentElement.dataset.theme === 'light';
+  document.documentElement.dataset.theme = light ? 'dark' : 'light';
+  btn.textContent = light ? 'Light theme' : 'Dark theme';
+});
+</script>
+</body>
+</html>

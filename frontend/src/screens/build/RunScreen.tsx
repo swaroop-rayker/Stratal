@@ -22,6 +22,7 @@ import { EmptyState, ErrorState } from "../../components/states";
 import { Badge, Button, Icon, Skeleton } from "../../components/ui";
 import { bytes, count } from "../../lib/format";
 import { emptyGraph, type Graph, loadDraft } from "../../lib/graph";
+import { loadDraftV2 } from "../../lib/graph_v2";
 import { useCrumbs } from "../../shell/hooks";
 import { inputVersion } from "../job/jobs";
 import { layerTypes } from "./layers";
@@ -53,10 +54,15 @@ export const OBJECTIVES: Record<Mode, Record<Task, Record<string, "maximize" | "
   },
 };
 
-/** The train schema without the fields this page handles itself; momentum only for SGD. */
+/** The train schema without the fields this page handles itself; momentum only for SGD.
+ * Nullable fields (anyOf with null) are unwrapped just like estimator params so rjsf renders
+ * a plain optional input instead of an anyOf selector. */
 export function trainForm(schema: RJSFSchema, optimizer: unknown): RJSFSchema {
+  const unwrapped = paramsForm(schema);
   const properties = Object.fromEntries(
-    Object.entries(schema.properties ?? {}).filter(([name]) => !HIDDEN.has(name) && (name !== "momentum" || optimizer === "sgd")),
+    Object.entries(unwrapped.properties ?? {}).filter(
+      ([name]) => !HIDDEN.has(name) && (name !== "momentum" || optimizer === "sgd"),
+    ),
   );
   return { type: "object", properties };
 }
@@ -99,7 +105,9 @@ function splitRows(counts: Record<string, unknown> | undefined): Record<string, 
 /** The graph with each tuned layer field at its largest value: the VRAM check's worst case. */
 export function worstGraph(graph: Graph, tuned: Record<string, TuneSpec>): Graph {
   const nodes = graph.nodes.map((n) => {
-    let layer = n.layer;
+    const rawLayer = (n as { layer?: Graph["nodes"][number]["layer"] | null }).layer;
+    if (!rawLayer) return n;
+    let layer = rawLayer;
     for (const [path, spec] of Object.entries(tuned)) {
       const prefix = paths.layer(n.id, "");
       if (!path.startsWith(prefix)) continue;
@@ -216,13 +224,16 @@ function ModelRunScreen() {
     queryFn: () => call(() => api.GET("/api/v1/studies/{study_id}/best-config", { params: { path: { study_id: fromStudy ?? "" } } })) as Promise<{ config?: Values; classical?: { model: { estimator: string; params?: Values }; seed?: number } }>,
     enabled: fromStudy !== null,
   });
-  const classicalSeed = bestConfig.data?.classical ?? (job.data?.kind === "train" && job.data.stages[0]?.name === "train_classical" ? (job.data.stages[0].config as { model: { estimator: string; params?: Values }; seed?: number }) : null);
+  const trainStage =
+    job.data?.stages.find((s) => s.name === "train" || s.name === "train_classical") ??
+    job.data?.stages[0];
+  const classicalSeed = bestConfig.data?.classical ?? (job.data?.kind === "train" && trainStage?.name === "train_classical" ? (trainStage.config as { model: { estimator: string; params?: Values }; seed?: number }) : null);
   // Fine-tuning (RUN-1.10): ?init_from= names the parent; a run or study that fine-tuned keeps
   // its parent, head reset and freeze list.
   const initParam = params.get("init_from");
   const fromParent = useVersionDetail(initParam);
   const parentConfig: Values | null = fromParent.data?.config ?? null;
-  const jobConfig: Values | null = bestConfig.data?.config ?? (classicalSeed ? null : (job.data?.stages[0]?.config ?? (initParam ? parentConfig : null)));
+  const jobConfig: Values | null = bestConfig.data?.config ?? (classicalSeed ? null : (trainStage?.config ?? (initParam ? parentConfig : null)));
   const inherited = !initParam && typeof jobConfig?.init_from === "string" ? jobConfig.init_from : null;
   const inheritedParent = useVersionDetail(inherited);
   const parentId = initParam ?? inherited;
@@ -258,7 +269,7 @@ function ModelRunScreen() {
       const template = templates.data?.find((t) => t.name === REFERENCE_TEMPLATE[reference]);
       return template ? (template.spec as unknown as Graph) : null;
     }
-    return version ? loadDraft(version) : null;
+    return version ? (loadDraft(version) ?? (loadDraftV2(version) as unknown as Graph | null)) : null;
   }, [jobConfig, reference, templates.data, version]);
   // The model kind arrives chosen (SCREENS.md v3): ?kind=, or the kind of the job or study it
   // starts from. Without one, the Train a model drawer opens (step 2 with a version).
@@ -297,6 +308,15 @@ function ModelRunScreen() {
     }
     const training = settings.data?.sections.find((s) => s.name === "training")?.values as { checkpoint_interval_min?: number } | undefined;
     if (training?.checkpoint_interval_min) defaults.checkpoint_every_s = 60 * training.checkpoint_interval_min;
+    const tplId = (graph as { template?: { id?: string } | null } | null)?.template?.id;
+    if (tplId === "dit" || tplId === "unet") {
+      defaults.batch_size = 16;
+      defaults.learning_rate = 1e-4;
+      defaults.precision = "bf16";
+    } else if (tplId === "gan") {
+      defaults.batch_size = 64;
+      defaults.learning_rate = 2e-4;
+    }
     const fromConfig = Object.fromEntries(Object.entries(jobConfig ?? {}).filter(([k]) => !HIDDEN.has(k)));
     const next = { ...defaults, ...fromConfig };
     const was: Record<string, unknown> = {};
@@ -305,7 +325,7 @@ function ModelRunScreen() {
       next.batch_size = Number(overrideBatch);
     }
     return { values: next, was };
-  }, [schema.data, settings.data, jobConfig, fromJob, job.data, fromStudy, bestConfig.data, bestConfig.isError, overrideBatch, initParam, fromParent.data, fromParent.isError]);
+  }, [schema.data, settings.data, graph, jobConfig, fromJob, job.data, fromStudy, bestConfig.data, bestConfig.isError, overrideBatch, initParam, fromParent.data, fromParent.isError]);
   const [edits, setValues] = useState<Values | null>(null);
   const values = edits ?? initial?.values ?? null;
   const [deviceChoice, setDevice] = useState<Device | null>(null);
@@ -387,11 +407,13 @@ function ModelRunScreen() {
     if (!graph || !specSchema.data) return [];
     const types = new Map(layerTypes(specSchema.data.layer).map((t) => [t.type, t]));
     return graph.nodes.flatMap((n) => {
-      const type = types.get(n.layer.type);
+      const layer = (n as { layer?: Graph["nodes"][number]["layer"] | null }).layer;
+      if (!layer) return [];
+      const type = types.get(layer.type);
       if (!type) return [];
       return Object.entries((type.form.properties ?? {}) as Record<string, RJSFSchema>)
         .filter(([name, s]) => !type.inferred.includes(name) && isTunable(s) && s.type !== "boolean")
-        .map(([field, s]) => ({ node: n.id, layer: n.layer.type, field, value: n.layer[field] ?? s.default, schema: s }));
+        .map(([field, s]) => ({ node: n.id, layer: layer.type, field, value: layer[field] ?? s.default, schema: s }));
     });
   }, [graph, specSchema.data]);
   const schemaOf = (path: string): RJSFSchema | undefined => {
@@ -450,9 +472,12 @@ function ModelRunScreen() {
     setServerErrors({});
     setSpaceProblems(new Map());
     setFailure(null);
+    const cleanValues = Object.fromEntries(
+      Object.entries(values ?? {}).filter(([, v]) => v !== undefined && v !== ""),
+    );
     const base = mode === "classical"
       ? { classical: { model: { kind: "sklearn", estimator, params: paramValues }, seed: classicalSeedValue ?? classicalSeed?.seed ?? 0 } }
-      : { config: { ...values, model, device, ...fineTuneFields } };
+      : { config: { ...cleanValues, model, device, ...fineTuneFields } };
     const body = studyOn && markers.length
       ? { kind: "hpo_study", dataset_version: version, ...base, space: markers, objective, n_trials: limitsNow.n_trials, timeout_s: Math.round(limitsNow.minutes * 60), pruning: limitsNow.pruning, seed: limitsNow.seed, ...(mode === "classical" ? { cv_folds: limitsNow.cv_folds } : {}) }
       : { kind: "train", dataset_version: version, ...base };
@@ -465,8 +490,9 @@ function ModelRunScreen() {
       if (error instanceof ApiError) {
         const fields: Record<string, string> = {};
         for (const e of error.problem.errors) {
-          const at = e.loc[1];
-          if ((e.loc[0] === "config" || e.loc[0] === "classical") && typeof at === "string" && at !== "model") fields[at] = e.msg;
+          const cfgIdx = e.loc.findIndex((seg) => seg === "config" || seg === "classical");
+          const at = cfgIdx >= 0 ? e.loc[cfgIdx + 1] : e.loc[1];
+          if (cfgIdx >= 0 && typeof at === "string" && at !== "model") fields[at] = e.msg;
         }
         const rowErrors = spaceErrors(error.problem.errors);
         setSpaceProblems(new Map([...rowErrors].flatMap(([i, msg]) => (markers[i] ? [[markers[i].path, msg] as [string, string]] : []))));

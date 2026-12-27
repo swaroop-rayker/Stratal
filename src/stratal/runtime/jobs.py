@@ -544,19 +544,45 @@ def _create_network_job(
     kind: str,
     spec: dict[str, Any],
 ) -> tuple[Job, Enqueue]:
+    from stratal.build.spec_v2 import GraphSpecV2
+    from stratal.train.config import GenEncodeConfig
+
     dataset = session.get(Dataset, version.dataset_id)
     config = resolved.model_dump(mode="json")
+    stages_map: dict[str, dict[str, Any]] = {"train": config}
+    plan: list[tuple[str, dict[str, Any]]] = [("train", config)]
+
+    graph = resolved.model.graph
+    if (
+        isinstance(graph, GraphSpecV2)
+        and graph.template is not None
+        and graph.template.id in ("dit", "unet")
+    ):
+        params = dict(graph.template.params or {})
+        space = str(params.get("space", "latent"))
+        cond = str(params.get("cond", "none"))
+        if space == "latent" or cond == "text":
+            enc_cfg = GenEncodeConfig(
+                split_version_id=version.version_id,
+                image_size=int(params.get("image", 256)),
+                space="latent" if space == "latent" else "pixel",
+                cond=cond if cond in ("none", "class", "text") else "none",  # type: ignore[arg-type]
+                xdim=int(params.get("xdim", 512)),
+            ).model_dump(mode="json")
+            stages_map = {"gen_encode": enc_cfg, "train": config}
+            plan = [("gen_encode", enc_cfg), ("train", config)]
+
     full: dict[str, Any] = {
         **spec,
         "dataset": dataset.slug if dataset is not None else None,
         "dataset_version": version.version_id,
-        "stages": {"train": config},
+        "stages": stages_map,
     }
     return create_job_from_plan(
         session,
         kind=kind,
         spec=full,
-        plan=[("train", config)],
+        plan=plan,
         dataset_id=version.dataset_id,
         input_version_id=version.version_id,
         queues={"train": "cpu" if resolved.device == "cpu" else "gpu"},
@@ -2111,6 +2137,134 @@ def create_lm_eval_job(
         kind="report",
         spec={"kind": "report", "report": "lm_eval", **cfg},
         plan=[("lm_eval", cfg)],
+        dataset_id=ds_ver.dataset_id,
+        input_version_id=version.dataset_version_id,
+    )
+
+
+def create_sample_gen_job(
+    session: Session, model_version_id: str, request: Any
+) -> tuple[Any, Job, Enqueue]:
+    """Queue a short ``sample_gen`` GPU job for a trained GAN/DiT/UNet version (IMG-1.5)."""
+    from stratal.core.errors import WeightsDeleted
+    from stratal.db.models import ChatSession, Generation, ModelLineage
+    from stratal.image.config import draw_seed, new_generation_id
+    from stratal.image.sample_gen_stage import GenSampler, SampleGenRequest, SampleGenStageConfig
+
+    body = (
+        request
+        if isinstance(request, SampleGenRequest)
+        else SampleGenRequest.model_validate(request)
+    )
+    version = session.get(ModelVersion, model_version_id)
+    if version is None:
+        raise NotFound(f"No model version {model_version_id}.")
+    if version.weights_status != "present":
+        raise WeightsDeleted(
+            f"Weights of {model_version_id} were deleted ({version.weights_status}).",
+            suggested_action="Choose a version with present weights or re-train it.",
+        )
+    if version.state != "trained":
+        raise ValidationFailed(
+            f"{model_version_id} is {version.state}; sampling needs a trained version.",
+            suggested_action="Wait for training to finish or pick a trained version.",
+        )
+    metrics = version.metrics or {}
+    family = str(metrics.get("gen_family") or "")
+    lineage = session.get(ModelLineage, version.lineage_id)
+    if not family and lineage is not None and lineage.task == "generation":
+        family = "gan"
+    if family not in ("gan", "dit", "unet"):
+        raise ValidationFailed(
+            f"{model_version_id} is not a trained generative model (GAN, DiT, or UNet).",
+            suggested_action="Use /predict for classifiers/regressors or /generate for LMs.",
+        )
+    if body.session_id is not None and session.get(ChatSession, body.session_id) is None:
+        raise NotFound(f"No chat session {body.session_id}.")
+
+    pred = str(metrics.get("pred") or "epsilon")
+    sampler: GenSampler = (
+        body.sampler
+        if body.sampler is not None
+        else ("gan" if family == "gan" else ("euler" if pred == "flow" else "ddim"))
+    )
+    seed = body.seed if body.seed is not None else draw_seed()
+    gen_id = new_generation_id()
+    cfg = SampleGenStageConfig(
+        generation_id=gen_id,
+        model_version_id=model_version_id,
+        count=body.count,
+        seed=seed,
+        sampler=sampler,
+        steps=1 if family == "gan" else body.steps,
+        guidance_scale=body.guidance_scale,
+        class_label=body.class_label,
+        prompt=body.prompt,
+        use_ema=body.use_ema,
+    ).model_dump(mode="json")
+
+    job, first = create_job_from_plan(
+        session,
+        kind="generate",
+        spec={"kind": "generate", "stage": "sample_gen", **cfg},
+        plan=[("sample_gen", cfg)],
+        dataset_id=lineage.dataset_id if lineage else None,
+        input_version_id=version.dataset_version_id,
+    )
+    img_sz = int(lineage.input_shape[1] if lineage and len(lineage.input_shape) >= 2 else 64)
+    row = Generation(
+        id=gen_id,
+        job_id=job.id,
+        session_id=body.session_id,
+        prompt=body.prompt or (body.class_label or f"{family} sample"),
+        negative_prompt="",
+        seed=seed,
+        images=body.count,
+        steps=cfg["steps"],
+        guidance=body.guidance_scale,
+        scheduler=sampler,
+        size=img_sz,
+        base_model=f"scratch:{family}",
+        model_version_id=model_version_id,
+        sampler=sampler,
+        class_label=body.class_label,
+        details={"lineage_name": lineage.name if lineage else None, "gen_family": family},
+    )
+    session.add(row)
+    session.flush()
+    return row, job, first
+
+
+def create_gen_eval_job(
+    session: Session,
+    model_version_id: str,
+    *,
+    num_samples: int = 500,
+    others: list[str] | None = None,
+) -> tuple[Job, Enqueue]:
+    """Queue a held-out ``gen_eval`` report job for a trained generative version (EVAL-1.8)."""
+    from stratal.eval.gen_eval import GenEvalConfig
+
+    version = session.get(ModelVersion, model_version_id)
+    if version is None or version.state != "trained" or version.weights_status != "present":
+        raise ValidationFailed(
+            f"{model_version_id} is not a trained generative model with weights on disk.",
+            suggested_action="Run generative evaluation on a trained GAN, DiT, or UNet version.",
+        )
+    if version.dataset_version_id is None:
+        raise ValidationFailed(f"{model_version_id} has no dataset_version_id.")
+    ds_ver = registry.get_version(session, version.dataset_version_id)
+    resolved = GenEvalConfig(
+        model_version_id=model_version_id,
+        num_samples=num_samples,
+        others=list(others or []),
+    )
+    cfg = resolved.model_dump(mode="json")
+    return create_job_from_plan(
+        session,
+        kind="report",
+        spec={"kind": "report", "report": "gen_eval", **cfg},
+        plan=[("gen_eval", cfg)],
         dataset_id=ds_ver.dataset_id,
         input_version_id=version.dataset_version_id,
     )

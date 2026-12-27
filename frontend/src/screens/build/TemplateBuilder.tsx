@@ -15,6 +15,7 @@ import { Modal } from "../../components/Modal";
 import { ErrorState } from "../../components/states";
 import { Badge, Button, Icon, Skeleton } from "../../components/ui";
 import { bytes, count } from "../../lib/format";
+import { saveDraft } from "../../lib/graph";
 import { type GraphV2, saveDraftV2 } from "../../lib/graph_v2";
 import { langName } from "../../lib/languages";
 import { TemplateDiagramView, TemplateListView } from "./TemplateDiagramView";
@@ -532,6 +533,8 @@ export function TemplateBuilder({
   function continueToTraining() {
     if (!version || !built.data?.spec) return;
     saveDraftV2(version, built.data.spec);
+    // Also mirror into SCR-09's draft slot so RunScreen loads this v2 spec directly.
+    saveDraft(version, built.data.spec as unknown as Parameters<typeof saveDraft>[1]);
     void navigate(`/runs/new?version=${encodeURIComponent(version)}&kind=network`);
   }
 

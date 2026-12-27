@@ -16,6 +16,26 @@ interface Toast {
 const LOUD = new Set(["failed", "stalled"]);
 const SHOWN = new Set(["completed", "failed", "stalled"]);
 const AUTO_CLOSE_MS = 6000;
+const DISMISSED_KEY = "stratal:dismissed_toasts";
+
+function loadDismissed(): Set<string> {
+  try {
+    const raw = window.sessionStorage.getItem(DISMISSED_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? new Set(parsed.filter((x): x is string => typeof x === "string")) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveDismissed(keys: Set<string>): void {
+  try {
+    window.sessionStorage.setItem(DISMISSED_KEY, JSON.stringify([...keys].slice(-200)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function seconds(job: Job): number | null {
   if (!job.started_at || !job.finished_at) return null;
@@ -46,10 +66,12 @@ function failedStage(job: Job): string | null {
 
 export function Toasts() {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const seen = useRef(new Set<string>());
+  const seen = useRef<Set<string>>(loadDismissed());
   const navigate = useNavigate();
 
   const dismiss = useCallback((key: string) => {
+    seen.current.add(key);
+    saveDismissed(seen.current);
     setToasts((list) => list.filter((t) => t.key !== key));
   }, []);
 
@@ -119,8 +141,8 @@ export function Toasts() {
         const stage = failedStage(job) ?? job.current_stage;
         return (
           <div key={key} className="toast" role="alert" style={style}>
-            <Icon name={job.state === "stalled" ? "hourglass" : "x"} />
-            <div style={{ flex: 1 }}>
+            <Icon name={job.state === "stalled" ? "hourglass" : "alert"} />
+            <div style={{ flex: 1, minWidth: 0 }}>
               <b>
                 <span className="mono">{job.id}</span> {job.state}
                 {stage ? ` in ${stage}` : ""}
@@ -156,6 +178,14 @@ export function Toasts() {
                 </Button>
               </div>
             </div>
+            <button
+              type="button"
+              className="btn ghost sm x"
+              aria-label="Close notification"
+              onClick={() => { dismiss(key); }}
+            >
+              <Icon name="x" />
+            </button>
           </div>
         );
       })}

@@ -611,3 +611,161 @@ class GraphModuleV2(nn.Module):
 
 def compile_graph_v2(spec: GraphSpecV2, input_shapes: Mapping[str, Shape]) -> GraphModuleV2:
     return GraphModuleV2(spec, input_shapes)
+
+
+def is_generative_spec(spec: GraphSpecV2) -> str | None:
+    """Return ``'gan'``, ``'dit'``, or ``'unet'`` for generative v2 specs, else ``None``."""
+    if spec.template is not None and spec.template.id in ("gan", "dit", "unet"):
+        return spec.template.id
+    if "generated" in spec.outputs and "score" in spec.outputs:
+        return "gan"
+    if "timestep" in spec.inputs and "noise" in spec.outputs:
+        has_dit = any(
+            n.layer is not None and getattr(n.layer, "type", None) == "dit_block"
+            for n in spec.nodes
+        ) or any("dit" in name.lower() for name in spec.blocks)
+        return "dit" if has_dit else "unet"
+    return None
+
+
+class GanPairModule(nn.Module):
+    """Wraps split Generator ``g`` and Discriminator ``d`` for unified weight persistence."""
+
+    def __init__(self, g: GraphModuleV2, d: GraphModuleV2) -> None:
+        super().__init__()
+        self.g = g
+        self.d = d
+
+    def forward(self, inputs: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+        gen = self.g(inputs)["generated"]
+        d_in: dict[str, torch.Tensor] = {"image": gen}
+        if "label" in inputs and "label" in self.d.input_names:
+            d_in["label"] = inputs["label"]
+        score = self.d(d_in)["score"]
+        return {"generated": gen, "score": score}
+
+
+def _ancestors(target: str, edges: list[EdgeV2]) -> set[str]:
+    parents: dict[str, list[str]] = defaultdict(list)
+    for e in edges:
+        parents[e.dst].append(e.src)
+    seen: set[str] = {target}
+    stack = [target]
+    while stack:
+        cur = stack.pop()
+        for p in parents.get(cur, ()):
+            if p not in seen:
+                seen.add(p)
+                stack.append(p)
+    return seen
+
+
+def compile_gan_pair(
+    spec: GraphSpecV2, input_shapes: Mapping[str, Shape]
+) -> tuple[GraphModuleV2, GraphModuleV2]:
+    """Split a ``gan`` v2 graph into Generator and Discriminator sub-modules (ADR-0032 §2).
+
+    Preserves exact M16 parameter counts and applies real ``spectral_norm`` on all
+    Discriminator ``Conv2d`` layers when ``dnorm == 'spectral'``.
+    """
+    form = canonical_v2(spec)
+    gen_out = form.outputs["generated"].source
+    g_keep = _ancestors(gen_out, list(form.edges))
+    g_node_ids = {n.id for n in form.nodes if n.id in g_keep}
+    g_nodes = [n for n in form.nodes if n.id in g_node_ids]
+    g_edges = [e for e in form.edges if e.dst in g_node_ids]
+    g_inputs = {k: v for k, v in form.inputs.items() if k in g_keep}
+    g_spec = GraphSpecV2(
+        label=f"{form.label}_g",
+        inputs=g_inputs,
+        outputs={"generated": form.outputs["generated"]},
+        blocks=form.blocks,
+        nodes=g_nodes,
+        edges=g_edges,
+    )
+    g_shapes = {k: input_shapes[k] for k in g_inputs}
+    g_mod = GraphModuleV2(g_spec, g_shapes)
+
+    # Infer generated image shape for D's image input
+    g_report = validate_graph_v2(g_spec, input_shapes=g_shapes)
+    gen_shape_json = next(r.shapes["out"] for r in g_report.nodes if r.id == gen_out)
+    gen_shape = Shape.from_json(gen_shape_json)
+
+    d_nodes = [n for n in form.nodes if n.id not in g_node_ids]
+    d_node_ids = {n.id for n in d_nodes}
+    d_edges: list[EdgeV2] = []
+    uses_label = False
+    for e in form.edges:
+        if e.dst not in d_node_ids:
+            continue
+        if e.src == gen_out:
+            d_edges.append(EdgeV2(src="image", src_port="out", dst=e.dst, dst_port=e.dst_port))
+        else:
+            if e.src == "label":
+                uses_label = True
+            d_edges.append(e)
+
+    d_inputs: dict[str, InputSpec] = {
+        "image": InputSpec(kind=gen_shape.kind, dims=gen_shape.dims, source="image")
+    }
+    d_shapes: dict[str, Shape] = {"image": gen_shape}
+    if uses_label and "label" in form.inputs:
+        d_inputs["label"] = form.inputs["label"]
+        d_shapes["label"] = input_shapes["label"]
+
+    d_spec = GraphSpecV2(
+        label=f"{form.label}_d",
+        inputs=d_inputs,
+        outputs={"score": form.outputs["score"]},
+        blocks=form.blocks,
+        nodes=d_nodes,
+        edges=d_edges,
+    )
+    d_mod = GraphModuleV2(d_spec, d_shapes)
+
+    # Apply real PyTorch spectral_norm to D convs when template specifies dnorm='spectral'
+    dnorm = str((spec.template.params or {}).get("dnorm", "")) if spec.template else ""
+    if dnorm == "spectral":
+        for nid, mod in list(d_mod.nodes.items()):
+            if isinstance(mod, nn.Conv2d):
+                d_mod.nodes[nid] = nn.utils.parametrizations.spectral_norm(mod)
+
+    return g_mod, d_mod
+
+
+def strip_frozen_vae_for_latent_training(spec: GraphSpecV2) -> GraphSpecV2:
+    """Return a latent-input copy of a latent-space DiT spec (ADR-0032 §3 rule 5).
+
+    Skips the frozen ``venc``/``vdec`` stub nodes so DiT trains directly on ``(4, H/8, W/8)``
+    latents from ``gen_encode``, keeping all trainable parameter names identical.
+    """
+    if not any(n.id == "venc" for n in spec.nodes):
+        return spec
+    img_inp = spec.inputs.get("image")
+    if img_inp is None or img_inp.dims is None or len(img_inp.dims) != 3:
+        return spec
+    _, h, w = img_inp.dims
+    skip_ids = {"venc", "vdec", "vdec_slice"}
+    nodes = [n for n in spec.nodes if n.id not in skip_ids]
+    edges = [
+        EdgeV2(
+            src="x" if e.src == "venc" else e.src,
+            src_port=e.src_port,
+            dst=e.dst,
+            dst_port=e.dst_port,
+        )
+        for e in spec.edges
+        if e.dst not in skip_ids and e.src not in {"vdec", "vdec_slice"}
+    ]
+    inputs = {k: v for k, v in spec.inputs.items() if k != "image"}
+    inputs["x"] = InputSpec(kind="image", dims=(4, h // 8, w // 8), source="x")
+    outputs = {k: v for k, v in spec.outputs.items() if k != "decoded"}
+    return GraphSpecV2(
+        label=spec.label,
+        inputs=inputs,
+        outputs=outputs,
+        blocks=spec.blocks,
+        nodes=nodes,
+        edges=edges,
+        template=spec.template,
+    )

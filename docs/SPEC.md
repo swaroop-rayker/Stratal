@@ -224,6 +224,10 @@ This document is the source of truth for what Stratal must do. It restates every
   - `RUN-1.16.AC1` validation loss and perplexity decrease on a real corpus within NFR-1 and NFR-2 budgets; pause + resume matches an uninterrupted run; OOM fails cleanly with a smaller batch suggestion.
 - **RUN-1.21** `[P1][7]` 👤 The system shall train Mixture-of-Experts (MoE) language models built in SCR-08 with configurable load-balancing auxiliary loss weight and live router-health telemetry (expert utilization distribution, normalized entropy, max load, dead-expert count, auxiliary loss) on SCR-04. Approved 2026-12-26 (M17 kickoff).
   - `RUN-1.21.AC1` training an MoE model with `aux_loss_weight > 0` logs per-step routing balance metrics to SCR-04 and keeps all experts active (zero dead experts).
+- **RUN-1.17** `[P1][8]` 👤 The system shall train GAN models built in SCR-08 (unconditional or class-conditional) with alternating discriminator and generator updates, supporting non-saturating, hinge, and WGAN-GP losses, optional spectral normalization and generator EMA, exact checkpoint pause/resume, and a fixed-noise sample grid logged to SCR-04. Approved 2026-12-27 (M18 kickoff).
+  - `RUN-1.17.AC1` each loss mode (`non-saturating`, `hinge`, `wgan-gp`) trains within NFR-1 and NFR-2 budgets, emits `loss_g`, `loss_d`, `d_real`, `d_fake` (and `gp` for WGAN-GP) plus fixed-noise sample grids to SCR-04, and a paused + resumed run matches an uninterrupted run (`NFR-4`).
+- **RUN-1.18** `[P1][8]` 👤 The system shall train DiT and UNet diffusion / flow-matching models built in SCR-08 under noise (`epsilon`), velocity (`v`), or rectified-flow (`flow`) objectives with linear or cosine schedules, in latent space (using pre-encoded latents from the frozen allow-listed SD 1.5 VAE) or pixel space, with optional class or text conditioning (classifier-free guidance dropout), EMA weights, exact checkpoint pause/resume, and periodic sample grids on SCR-04. Approved 2026-12-27 (M18 kickoff).
+  - `RUN-1.18.AC1` both DiT and UNet reduce held-out validation denoising/flow loss below epoch 1 within NFR-1 and NFR-2 budgets, log per-step loss and periodic decoded sample grids to SCR-04, and pause + resume reproduces the training trajectory (`NFR-4`).
 
 > **Added at the owner's request on 2026-11-19** ("add it as a requirement"), for M11: fine-tuning models built in the builder, which the plan otherwise covers only for SD 1.5, the LLM and MarianMT (IMG-1.2, LLM-5.1, TRANS-1.2). Full-weight continuation, not adapters; REG-1.3's adapters stay with those three.
 
@@ -384,6 +388,8 @@ retention:
   - `EVAL-1.4.AC1` tiny seq2seq vs MarianMT, both BLEU scores shown.
 - **EVAL-1.7** `[P1][7]` 👤 The system shall evaluate a trained language model once on its held-out test split, reporting token cross-entropy loss, perplexity, tokenizer-independent bits-per-byte (BPB), throughput (tokens/s), and fixed held-out prefix continuations, with side-by-side comparison against other LMs trained on the same split. Approved 2026-12-26 (M17 kickoff).
   - `EVAL-1.7.AC1` test evaluation runs without leaking into training; BPB matches an independent reference formula (`NLL_total / (utf8_bytes * ln(2))`); comparing models with different tokenizers ranks them fairly by BPB.
+- **EVAL-1.8** `[P1][8]` 👤 The system shall evaluate a trained generative model against its split's held-out test images, computing Fréchet Distance (CLIP-FID on the pulled CLIP ViT-B/32 image encoder, plus Inception-v3 FID if approved and pulled), intra-sample diversity, nearest-neighbor train-memorization check, CLIP prompt alignment (when text-conditioned), and a real-vs-generated visual grid, with side-by-side comparison across generative models on the same split. Approved 2026-12-27 (M18 kickoff).
+  - `EVAL-1.8.AC1` Fréchet Distance matches an independent reference implementation on synthetic Gaussians (0 for identical distributions, monotonic increase with mean/covariance shift); the `gen_eval` report persists per model version and renders comparison metrics on SCR-11.
 
 ### Module LLM — Language Model, RAG, Router
 
@@ -421,6 +427,8 @@ retention:
 - **IMG-1.4** `[P1][4]` Remote offload: export a job + dataset bundle for Kaggle/Colab, and import the resulting LoRA back.
   - `IMG-1.4.AC1` round trip works end to end.
   - `⚑ CL-21` `IMG-1.4.AC2` `[P2]` For Colab, a bundle comes with a notebook that runs every step after *Run all*, and a result saved into the drop folder is imported without the upload dialog; Stratal holds no credential.
+- **IMG-1.5** `[P1][8]` 👤 Any trained GAN, DiT, or UNet version in the registry shall support reproducible image sampling (GAN single-pass; DiT/UNet DDPM, DDIM, and Flow-Matching Euler/Heun ODE samplers with configurable step count, CFG guidance scale, optional class label or text prompt, image count, and seed) as a short GPU job under the GPU lease, accessible from SCR-11 and SCR-12. Approved 2026-12-27 (M18 kickoff).
+  - `IMG-1.5.AC1` repeating a request with the same model version, sampler, steps, conditioning, and seed produces byte-identical PNGs (`NFR-4`); VRAM returns to baseline after the job exits (`RUN-1.4`); deleted weights return `409 weights_deleted`.
 
 ### Module TRANS — Translation
 
