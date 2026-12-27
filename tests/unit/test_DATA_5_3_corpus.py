@@ -86,7 +86,7 @@ def test_DATA_5_3_pairs_ingest_rejects_bad_rows_with_reasons(tmp_path: Path) -> 
     ]
     text = "\n".join(json.dumps(x) for x in lines) + "\nnot json\n"
     (tmp_path / "pairs.jsonl").write_text(text, encoding="utf-8")
-    rows = pairs_rows(tmp_path, ["pairs.jsonl"], PairsIngest(), stage="ingest")
+    rows = list(pairs_rows(tmp_path, ["pairs.jsonl"], PairsIngest(), stage="ingest"))
     assert [r.get("reason_code") for r in rows] == [
         None,
         None,

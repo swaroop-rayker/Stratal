@@ -21,7 +21,7 @@ from stratal.build.spec_v2 import AnyGraphSpec, GraphSpecV2, SpecReportV2, valid
 from stratal.core.errors import FieldProblem, StratalError, ValidationFailed
 from stratal.data import registry
 from stratal.data.dataset_types import TYPE_INFO, TypeInfo
-from stratal.data.records import LABELLED_TEXT, TABULAR
+from stratal.data.records import LABELLED_TEXT, TABULAR, TEXT_CORPUS
 from stratal.storage.manifest import STATUS_ACCEPTED, Row
 
 if TYPE_CHECKING:
@@ -33,6 +33,7 @@ TRAINS_ON: dict[str, str] = {
     "labelled_images": "split",
     TABULAR: "split",
     LABELLED_TEXT: "tokenize",
+    TEXT_CORPUS: "train_tokenizer",
 }
 """The stage whose versions a network trains on, per type: texts need their tokens."""
 
@@ -110,6 +111,9 @@ def _cached(engine: Engine, data_dir: str, version_id: str) -> VersionIo:
                 registry.load_version(session, Path(data_dir), version_id, columns=TEXT_COLUMNS)
             )
             return _text_ends(version_id, dataset_type, info, manifest, rows)
+        if dataset_type == TEXT_CORPUS:
+            _, manifest = registry.manifest_for(session, Path(data_dir), version_id)
+            return _corpus_tokenizer_ends(version_id, dataset_type, info, manifest)
         rows = list(
             registry.load_version(session, Path(data_dir), version_id, columns=IMAGE_COLUMNS)
         )
@@ -219,6 +223,44 @@ def _text_ends(
         )
     shape = Shape("tokens", (int(vocab["max_length"]),), vocab=int(vocab["size"]))
     return VersionIo(version_id, dataset_type, info, shape, len(classes), classes, None)
+
+
+def _corpus_tokenizer_ends(
+    version_id: str,
+    dataset_type: str,
+    info: TypeInfo,
+    manifest: Path,
+) -> VersionIo:
+    """A ``text_corpus`` ``train_tokenizer`` version's locked ends (DATA-4.9, RUN-1.16)."""
+    from stratal.data.tokenizer_stage import tokenizer_metadata
+
+    meta = tokenizer_metadata(manifest)
+    if meta is None:
+        return VersionIo(
+            version_id,
+            dataset_type,
+            info,
+            None,
+            None,
+            (),
+            f"{version_id} has no stratal.tokenizer metadata.",
+        )
+    vocab = int(meta["actual_vocab_size"])
+    ctx = int(meta["max_length"])
+    shape = Shape("tokens", (ctx,), vocab=vocab)
+    return VersionIo(version_id, dataset_type, info, shape, vocab, (), None)
+
+
+def corpus_tokenizer_info(engine: Engine, data_dir: Path, version_id: str) -> dict[str, Any] | None:
+    """Return ``stratal.tokenizer`` metadata for ``version_id``, or ``None``."""
+    from stratal.data.tokenizer_stage import tokenizer_metadata
+
+    try:
+        with Session(engine) as session:
+            _, manifest = registry.manifest_for(session, data_dir, version_id)
+    except Exception:
+        return None
+    return tokenizer_metadata(manifest)
 
 
 def graph_report(

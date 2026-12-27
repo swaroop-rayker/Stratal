@@ -64,20 +64,19 @@ describe("SCR-02", () => {
       "/api/v1/jobs": emptyList,
     });
     renderAt("/datasets/coco10k");
-    const table = await screen.findByRole("table", { name: "Versions of coco10k" });
-    // Grouped by run (DATA-3.7): the group headers are rows of their own; the ID is the
-    // second cell, after the checkbox (DATA-3.6).
-    const rows = within(table).getAllByRole("row").slice(1).filter((r) => !r.classList.contains("k-grp"));
-    expect(rows.map((r) => within(r).getAllByRole("cell")[1]?.textContent)).toEqual([
-      "ds_c8e21d0f6a3b",
-      "ds_0b1f9e77a3c4",
-    ]);
-    const first = rows[0] as HTMLElement;
-    expect(within(first).getByLabelText("9,512 accepted, 148 rejected, 340 duplicate, 0 filtered")).toBeInTheDocument();
-    expect(first).toHaveTextContent("+1.1 GB"); // only new files count (DATA-3.4)
-    expect(first).toHaveTextContent("job_0142");
-    expect(within(rows[1] as HTMLElement).getByText("raw")).toBeInTheDocument();
-    expect(within(rows[1] as HTMLElement).getByText("failed")).toBeInTheDocument(); // never colour alone
+    const table = await screen.findByRole("table", { name: "Stages of job_0142" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    // Chronological pipeline order top -> bottom inside a run card (SCREENS.md v15, 17b)
+    expect(rows[0]).toHaveTextContent("ds_0b1f9e77a3c4");
+    expect(rows[1]).toHaveTextContent("ds_c8e21d0f6a3b");
+    expect(rows[1]).toHaveTextContent("output");
+    const rawRow = rows[0] as HTMLElement;
+    const latestRow = rows[1] as HTMLElement;
+    expect(within(latestRow).getByLabelText("9,512 accepted, 148 rejected, 340 duplicate, 0 filtered")).toBeInTheDocument();
+    expect(latestRow).toHaveTextContent("+1.1 GB"); // only new files count (DATA-3.4)
+    expect(latestRow).toHaveTextContent("job_0142");
+    expect(within(rawRow).getByText("raw")).toBeInTheDocument();
+    expect(within(rawRow).getByText("failed")).toBeInTheDocument(); // never colour alone
     expect(screen.getByText("6.1 GB")).toBeInTheDocument(); // stored, all versions
   });
 
@@ -189,10 +188,17 @@ describe("SCR-02", () => {
       "/api/v1/jobs": emptyList,
     });
     renderAt("/datasets/coco10k");
-    const table = await screen.findByRole("table", { name: "Versions of coco10k" });
-    expect(within(table).getAllByRole("row").filter((r) => r.classList.contains("k-grp"))).toHaveLength(1);
+    // Grouped by default: renders a collapsible run card with its own stages table
+    expect(await screen.findByRole("table", { name: "Stages of job_0142" })).toBeInTheDocument();
+    const toggleBtn = screen.getByRole("button", { name: "Collapse job_0142" });
+    fireEvent.click(toggleBtn);
+    expect(screen.queryByRole("table", { name: "Stages of job_0142" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Expand job_0142" }));
+    expect(screen.getByRole("table", { name: "Stages of job_0142" })).toBeInTheDocument();
+    // Unchecking Group by run switches to the flat newest-first table
     fireEvent.click(screen.getByRole("checkbox", { name: "Group by run" }));
-    expect(within(table).getAllByRole("row").filter((r) => r.classList.contains("k-grp"))).toHaveLength(0);
+    expect(await screen.findByRole("table", { name: "Versions of coco10k" })).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Stages of job_0142" })).not.toBeInTheDocument();
   });
 });
 

@@ -98,6 +98,12 @@ export interface TrainingData {
   score: Score | null;
   /** Sorted names of per-output losses emitted by a multi-output v2 run (BUILD-2.9.AC1). */
   lossNames: string[];
+  /** Latest LM metrics (RUN-1.16). */
+  lm: { perplexity: number | null; bpb: number | null; tokensPerS: number | null } | null;
+  /** Latest MoE router health telemetry (RUN-1.21). */
+  router: { entropy: number; maxLoad: number; deadExperts: number; loads: number[] } | null;
+  /** Periodic greedy sample completions during LM training (RUN-1.16, open point 16b). */
+  samples: { step: number; text: string }[];
 }
 
 function prefixedNums(m: Metrics, prefix: string): Record<string, number> {
@@ -124,6 +130,9 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
     baseline: null,
     score: null,
     lossNames: [],
+    lm: null,
+    router: null,
+    samples: [],
   };
   const lossNameSet = new Set<string>();
   let heatSinceResume: number | null = null;
@@ -148,6 +157,27 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
     if (e.type === "stage_progress" && e.substage === "train" && e.step !== null) {
       const stepLosses = prefixedNums(m, "loss_");
       for (const name of Object.keys(stepLosses)) lossNameSet.add(name);
+      const ppl = num(m.perplexity);
+      const tps = num(m.tokens_per_s);
+      if (ppl !== null || tps !== null) {
+        data.lm = {
+          perplexity: ppl ?? data.lm?.perplexity ?? null,
+          bpb: num(m.bpb) ?? data.lm?.bpb ?? null,
+          tokensPerS: tps ?? data.lm?.tokensPerS ?? null,
+        };
+      }
+      const entropy = num(m.router_entropy);
+      const maxLoad = num(m.max_expert_load);
+      const dead = num(m.dead_experts);
+      if (entropy !== null && maxLoad !== null && dead !== null) {
+        const loads: number[] = [];
+        for (let i = 0; i < 64; i += 1) {
+          const lv = num(m[`expert_load_${String(i)}`]);
+          if (lv === null) break;
+          loads.push(lv);
+        }
+        data.router = { entropy, maxLoad, deadExperts: dead, loads };
+      }
       data.steps.push({
         step: e.step,
         loss: num(m.loss),
@@ -167,6 +197,15 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
       const key = data.score?.key;
       const trainLosses = prefixedNums(m, "train_loss_");
       const valLosses = prefixedNums(m, "val_loss_");
+      const valPpl = num(m.val_perplexity);
+      const valBpb = num(m.val_bpb);
+      if (valPpl !== null || valBpb !== null) {
+        data.lm = {
+          perplexity: valPpl ?? data.lm?.perplexity ?? null,
+          bpb: valBpb ?? data.lm?.bpb ?? null,
+          tokensPerS: data.lm?.tokensPerS ?? null,
+        };
+      }
       for (const name of [...Object.keys(trainLosses), ...Object.keys(valLosses)]) {
         lossNameSet.add(name);
       }
@@ -193,6 +232,11 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
       const within = CHECKPOINT_IN.exec(e.message);
       if (step !== null && (end || within)) {
         data.checkpoints.push({ step, epoch: Number((end ?? within)?.[1]), atEpochEnd: end !== null });
+      }
+    } else if (e.substage === "sample") {
+      const step = num(m.sample_step) ?? e.step;
+      if (step !== null) {
+        data.samples.push({ step, text: e.message.replace(/^Sample at step \d+:\s*/, "") });
       }
     } else if (e.substage === "device") {
       const bench = data.bench ?? { gpu: null, cpu: null, choice: null, cached: false };
@@ -574,7 +618,163 @@ export function TrainingCharts({ job, data }: { job: Job; data: TrainingData }) 
           </table>
         </div>
       ) : null}
+      <LmMoEPanels data={data} />
     </>
+  );
+}
+
+function LmMoEPanels({ data }: { data: TrainingData }) {
+  const [sampleIdx, setSampleIdx] = useState<number | null>(null);
+  if (!data.lm && !data.router && data.samples.length === 0) return null;
+  const activeIdx = sampleIdx === null ? data.samples.length - 1 : Math.min(sampleIdx, data.samples.length - 1);
+  const currentSample = activeIdx >= 0 ? data.samples[activeIdx] : null;
+  const uniformPct = data.router && data.router.loads.length > 0 ? 100 / data.router.loads.length : 25;
+  const collapsed = data.router !== null && (data.router.deadExperts > 0 || data.router.entropy < 0.75);
+
+  return (
+    <div style={{ display: "grid", gap: "var(--sp-4)", marginTop: "var(--sp-4)" }}>
+      {data.lm ? (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+            gap: "var(--sp-3)",
+          }}
+        >
+          <div className="card" style={{ padding: "var(--sp-3)" }}>
+            <div className="sub">Perplexity</div>
+            <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>
+              {data.lm.perplexity !== null ? data.lm.perplexity.toFixed(2) : "—"}
+            </div>
+          </div>
+          <div className="card" style={{ padding: "var(--sp-3)" }}>
+            <div className="sub">Bits per byte (BPB)</div>
+            <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>
+              {data.lm.bpb !== null ? data.lm.bpb.toFixed(3) : "—"}
+            </div>
+          </div>
+          <div className="card" style={{ padding: "var(--sp-3)" }}>
+            <div className="sub">Throughput</div>
+            <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>
+              {data.lm.tokensPerS !== null ? `${Math.round(data.lm.tokensPerS).toLocaleString()} tok/s` : "—"}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {data.router ? (
+        <div className="card" style={{ padding: "var(--sp-4)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "var(--sp-2)" }}>
+            <h3 style={{ margin: 0, fontSize: "var(--fs-14)" }}>
+              MoE Router Health ({data.router.loads.length} experts)
+            </h3>
+            <span className="mono sub">
+              entropy {data.router.entropy.toFixed(3)} · max {(data.router.maxLoad * 100).toFixed(1)}% ·{" "}
+              {data.router.deadExperts} dead
+            </span>
+          </div>
+          {collapsed ? (
+            <div className="notice" role="status" style={{ marginBottom: "var(--sp-3)" }}>
+              <Icon name="alert" />
+              <span>
+                <b>Expert imbalance detected:</b> {data.router.deadExperts} dead expert(s), max load{" "}
+                {(data.router.maxLoad * 100).toFixed(1)}%. Consider raising <code>aux_loss_weight</code>.
+              </span>
+            </div>
+          ) : null}
+          <div style={{ display: "grid", gap: "var(--sp-1)" }}>
+            {data.router.loads.map((load, idx) => {
+              const pct = load * 100;
+              const isDead = load < 0.01 / Math.max(1, data.router?.loads.length ?? 1);
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "72px 1fr 56px",
+                    alignItems: "center",
+                    gap: "var(--sp-2)",
+                    fontSize: "var(--fs-12)",
+                  }}
+                >
+                  <span className="mono">Expert {idx}</span>
+                  <div
+                    style={{
+                      position: "relative",
+                      height: 12,
+                      background: "var(--surface-sunken)",
+                      border: "var(--bw) solid var(--border)",
+                      borderRadius: "var(--r-xs)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: "100%",
+                        width: `${String(Math.max(1, Math.min(100, pct)))}%`,
+                        background: isDead ? "var(--danger)" : pct > uniformPct * 2 ? "var(--warning)" : "var(--cat-1)",
+                        borderRadius: "var(--r-xs)",
+                      }}
+                    />
+                    <div
+                      title={`Uniform target ${uniformPct.toFixed(1)}%`}
+                      style={{
+                        position: "absolute",
+                        top: 0,
+                        bottom: 0,
+                        left: `${String(uniformPct)}%`,
+                        borderLeft: "1.5px dashed var(--text-secondary)",
+                      }}
+                    />
+                  </div>
+                  <span className="mono" style={{ textAlign: "right" }}>
+                    {pct.toFixed(1)}%
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {currentSample ? (
+        <div className="card" style={{ padding: "var(--sp-4)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "var(--sp-2)", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+            <h3 style={{ margin: 0, fontSize: "var(--fs-14)" }}>Sample completions during training</h3>
+            <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+              <label htmlFor="lm-sample-slider" className="sub">
+                Step:
+              </label>
+              <input
+                id="lm-sample-slider"
+                type="range"
+                min={0}
+                max={Math.max(0, data.samples.length - 1)}
+                step={1}
+                value={activeIdx}
+                onChange={(e) => {
+                  setSampleIdx(Number(e.target.value));
+                }}
+              />
+              <span className="mono sub">step {currentSample.step}</span>
+            </div>
+          </div>
+          <pre
+            className="mono"
+            style={{
+              margin: 0,
+              padding: "var(--sp-3)",
+              background: "var(--surface-sunken)",
+              border: "var(--bw) solid var(--border)",
+              borderRadius: "var(--r-md)",
+              whiteSpace: "pre-wrap",
+              fontSize: "var(--fs-12)",
+            }}
+          >
+            {currentSample.text}
+          </pre>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

@@ -381,6 +381,7 @@ REPORT_KINDS = (
     "caption_compare",
     "img_compare",
     "translate_compare",
+    "lm_eval",
 )
 
 

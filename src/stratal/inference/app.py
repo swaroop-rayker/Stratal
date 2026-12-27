@@ -33,6 +33,18 @@ class Predictor(Protocol):
     def predict_values(
         self, version_id: str, *, record: dict[str, Any] | None = None, text: str | None = None
     ) -> dict[str, Any]: ...
+    def generate(
+        self,
+        version_id: str,
+        *,
+        prompt: str,
+        max_new_tokens: int = 128,
+        temperature: float = 0.8,
+        top_k: int = 40,
+        top_p: float = 0.95,
+        repetition_penalty: float = 1.1,
+        seed: int | None = None,
+    ) -> dict[str, Any]: ...
     def translate(
         self,
         text: str,
@@ -57,6 +69,21 @@ class Chatter(Protocol):
     ) -> Any: ...
     def status(self) -> dict[str, Any]: ...
     def release(self, name: str) -> bool: ...
+
+
+class GenerateBody(BaseModel):
+    """Autoregressive LM completion request forwarded from the API (LLM-6.1, ADR-0031 §3)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version_id: str = Field(pattern=r"^mv_[0-9a-f]{12}$")
+    prompt: str = Field(min_length=1, max_length=8_000)
+    max_new_tokens: int = Field(default=128, ge=1, le=512)
+    temperature: float = Field(default=0.8, ge=0.0, le=2.0)
+    top_k: int = Field(default=40, ge=0, le=200)
+    top_p: float = Field(default=0.95, ge=0.05, le=1.0)
+    repetition_penalty: float = Field(default=1.1, ge=1.0, le=2.0)
+    seed: int | None = Field(default=None, ge=0)
 
 
 class ChatMessage(BaseModel):
@@ -270,6 +297,20 @@ def create_inference_app(
         holder.check_input(body.version_id, "image")  # before reading an image it would refuse
         image = decode(image_b64=body.image_b64, blob=body.blob)
         return holder.predict(body.version_id, image)
+
+    @app.post("/generate")
+    def generate(body: GenerateBody) -> dict[str, Any]:
+        """Autoregressive completion from a from-scratch LM/MoE model (LLM-6.1, ADR-0031 §3)."""
+        return holder.generate(
+            body.version_id,
+            prompt=body.prompt,
+            max_new_tokens=body.max_new_tokens,
+            temperature=body.temperature,
+            top_k=body.top_k,
+            top_p=body.top_p,
+            repetition_penalty=body.repetition_penalty,
+            seed=body.seed,
+        )
 
     @app.post("/translate")
     def translate(body: TranslateBody) -> dict[str, Any]:

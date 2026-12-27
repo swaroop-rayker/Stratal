@@ -10,7 +10,7 @@ import type { Job, JobState, Schemas } from "../../api/client";
 import { keys, useDataset, useDatasets, useVersions } from "../../api/queries";
 import { useFeedMessage } from "../../api/stream";
 import { requestOf, type PurgeRequest } from "../../api/purge";
-import { BulkBar, Check, GroupRow, PurgeDialog, type Selection, usePurgeJob, useSelection } from "../../components/purge";
+import { BulkBar, Check, PurgeDialog, type Selection, usePurgeJob, useSelection } from "../../components/purge";
 import { copy, EmptyState, ErrorState } from "../../components/states";
 import { Button, Icon, type IconName, Kbd, Progress, Skeleton, StatePill } from "../../components/ui";
 import { bytes, count, stagePercent } from "../../lib/format";
@@ -172,40 +172,6 @@ function PendingRow({ job }: { job: Job }) {
   );
 }
 
-function RunHeader({ run, goesWith, selection, onDelete }: {
-  run: Run;
-  goesWith: Map<string, string>;
-  selection: Selection;
-  onDelete: (run: Run) => void;
-}) {
-  const navigate = useNavigate();
-  const members = run.versions.map((v) => v.version_id).filter((id) => !goesWith.has(id));
-  const label = run.jobId ? `the versions ${run.jobId} made` : "the versions with no run recorded";
-  return (
-    <GroupRow
-      colSpan={8}
-      label={label}
-      members={members}
-      selection={selection}
-      comesWith={members.length === 0}
-      onDeleteAll={() => { onDelete(run); }}
-    >
-      {run.jobId ? (
-        <button type="button" className="k-link" onClick={() => void navigate(`/jobs/${run.jobId ?? ""}`)}>{run.jobId}</button>
-      ) : (
-        <span className="lbl">No run recorded</span>
-      )}
-      {run.state ? <StatePill state={run.state} /> : null}
-      <span className="chain">{run.chain.join(" → ")}</span>
-      <span className="count">{run.versions.length}</span>
-      <span className="sz">
-        {bytes(run.manifestBytes)}
-        {run.newBytes ? ` · new files ${bytes(run.newBytes)}` : ""} · {when(run.startedAt, new Date(), false)}
-      </span>
-    </GroupRow>
-  );
-}
-
 function VersionsTable({ dataset, onContinue, selection, grouped, onDeleteRun }: {
   dataset: Dataset;
   onContinue: (v: Version) => void;
@@ -217,12 +183,19 @@ function VersionsTable({ dataset, onContinue, selection, grouped, onDeleteRun }:
   const versions = useVersions(dataset.slug);
   const active = useActiveJobs();
   const [selected, setSelected] = useState(0);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const rows = useRef<(HTMLTableRowElement | null)[]>([]);
   const pending = (active.data?.items ?? []).filter((j) => j.dataset === dataset.slug);
   const listed = useMemo(() => versions.data?.items ?? [], [versions.data]);
   const runs = useMemo(() => (grouped ? groupByRun(listed) : null), [grouped, listed]);
-  const items = runs ? runs.flatMap((r) => r.versions) : listed;
+  const items = useMemo(
+    () => (runs ? runs.flatMap((r) => [...r.versions].reverse()) : listed),
+    [runs, listed],
+  );
   const goesWith = useMemo(() => laterVersions(selection.ids, listed), [selection.ids, listed]);
+
+  const isCollapsed = (runKey: string, runIndex: number) =>
+    runKey in collapsed ? Boolean(collapsed[runKey]) : runIndex >= 3;
 
   const move = useCallback(
     (delta: number) => {
@@ -273,99 +246,273 @@ function VersionsTable({ dataset, onContinue, selection, grouped, onDeleteRun }:
   if (items.length === 0 && pending.length === 0) {
     return <EmptyState icon="db" title="No versions yet">A version appears when a stage of a job on this dataset commits.</EmptyState>;
   }
+
+  const renderVersionRow = (
+    v: Version,
+    flatIndex: number,
+    rail?: { first: boolean; last: boolean; only: boolean; isOutput: boolean },
+  ) => {
+    const root = goesWith.get(v.version_id);
+    const chosen = selection.has(v.version_id);
+    const stageCls = rail
+      ? [
+          rail.only ? "only-stage" : "",
+          rail.first ? "first-stage" : "",
+          rail.last ? "last-stage" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : "";
+    const rowCls = [chosen ? "is-checked" : root ? "k-with" : "", stageCls].filter(Boolean).join(" ") || undefined;
+    return (
+      <tr
+        key={v.version_id}
+        className={rowCls}
+        ref={(el) => {
+          rows.current[flatIndex] = el;
+        }}
+        tabIndex={flatIndex === selected ? 0 : -1}
+        aria-selected={flatIndex === selected}
+        onFocus={() => {
+          setSelected(flatIndex);
+        }}
+        onClick={() => void navigate(`/versions/${v.version_id}`)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") void navigate(`/versions/${v.version_id}`);
+        }}
+      >
+        <td className="k-c">
+          <Check
+            checked={chosen || root !== undefined}
+            disabled={root !== undefined}
+            label={`Select ${v.version_id}`}
+            reason={root ? `${v.version_id} goes with ${root}` : undefined}
+            onChange={(on) => { selection.toggle(v.version_id, on); }}
+          />
+        </td>
+        <td className={rail ? "id rail-cell" : "id"}>
+          {rail ? (
+            <span className="rail-wrap">
+              <span className="rail-node" aria-hidden="true" />
+              <span>{v.version_id}</span>
+              {rail.isOutput ? <span className="output-tag">output</span> : null}
+              {root ? <span className="k-with-note">goes with {root.slice(0, 8)}…</span> : null}
+            </span>
+          ) : (
+            <>
+              {v.version_id}
+              {root ? <span className="k-with-note">goes with {root.slice(0, 8)}…</span> : null}
+            </>
+          )}
+        </td>
+        <td>
+          <span className="stage-tag">{v.stage}</span>
+          {v.languages ? <> <LangPill languages={v.languages} /></> : null}
+        </td>
+        <td className={v.parent_version_id ? "parent col-parent" : "parent raw col-parent"} title={v.parent_version_id ?? undefined}>
+          {v.parent_version_id ?? "raw"}
+        </td>
+        <td>
+          <Counts version={v} />
+        </td>
+        <td className="r">{v.new_blob_bytes ? `+${bytes(v.new_blob_bytes)}` : "0 B"}</td>
+        <td className={runs ? "made-cell in-run" : v.created_by_job_id ? "made-cell has-job" : "made-cell"}>
+          <MadeBy version={v} />
+        </td>
+        <td className="menu">
+          <RowMenu version={v} onContinue={() => { onContinue(v); }} />
+        </td>
+      </tr>
+    );
+  };
+
   return (
     <>
-      <div className="keyrow" aria-hidden="true">
-        <span>Rows by status, in this order:</span>
-        {[["success", "accepted"], ["danger", "rejected"], ["text-muted", "duplicate"], ["warning", "filtered"]].map(([c, w]) => (
-          <span key={w}>
-            <i style={{ "--c": `var(--${c ?? ""})` } as CSSProperties} />
-            {w}
-          </span>
-        ))}
+      <div className="run-controls">
+        <div className="keyrow" aria-hidden="true">
+          <span>Rows by status, in this order:</span>
+          {[["success", "accepted"], ["danger", "rejected"], ["text-muted", "duplicate"], ["warning", "filtered"]].map(([c, w]) => (
+            <span key={w}>
+              <i style={{ "--c": `var(--${c ?? ""})` } as CSSProperties} />
+              {w}
+            </span>
+          ))}
+        </div>
+        {runs && runs.length > 1 ? (
+          <>
+            <span className="spacer" />
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                const next: Record<string, boolean> = {};
+                for (const r of runs) next[r.jobId ?? "__cli"] = false;
+                setCollapsed(next);
+              }}
+            >
+              Expand all
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                const next: Record<string, boolean> = {};
+                for (const r of runs) next[r.jobId ?? "__cli"] = true;
+                setCollapsed(next);
+              }}
+            >
+              Collapse all
+            </Button>
+          </>
+        ) : null}
       </div>
-      <div className="table-wrap">
-        <table className="t" aria-label={`Versions of ${dataset.slug}`}>
-          <thead>
-            <tr>
-              <th className="k-c">
-                <span className="sr-only">Select</span>
-              </th>
-              <th aria-sort="descending">
-                Version <Icon name="sort" style={{ width: 10, height: 10 }} />
-              </th>
-              <th>Stage</th>
-              <th className="col-parent">Parent</th>
-              <th>Rows by status</th>
-              <th className="r">New files</th>
-              <th>Made</th>
-              <th>
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {pending.map((job) => (
-              <PendingRow key={job.id} job={job} />
-            ))}
-            {items.map((v, i) => {
-              const root = goesWith.get(v.version_id);
-              const chosen = selection.has(v.version_id);
-              const head = runs?.find((r) => r.versions[0]?.version_id === v.version_id);
-              return [
-                head ? <RunHeader key={`run:${head.jobId ?? ""}`} run={head} goesWith={goesWith} selection={selection} onDelete={onDeleteRun} /> : null,
-              <tr
-                key={v.version_id}
-                className={chosen ? "is-checked" : root ? "k-with" : undefined}
-                ref={(el) => {
-                  rows.current[i] = el;
-                }}
-                tabIndex={i === selected ? 0 : -1}
-                aria-selected={i === selected}
-                onFocus={() => {
-                  setSelected(i);
-                }}
-                onClick={() => void navigate(`/versions/${v.version_id}`)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void navigate(`/versions/${v.version_id}`);
-                }}
-              >
-                <td className="k-c">
-                  <Check
-                    checked={chosen || root !== undefined}
-                    disabled={root !== undefined}
-                    label={`Select ${v.version_id}`}
-                    reason={root ? `${v.version_id} goes with ${root}` : undefined}
-                    onChange={(on) => { selection.toggle(v.version_id, on); }}
-                  />
-                </td>
-                <td className="id">
-                  {v.version_id}
-                  {root ? <span className="k-with-note">goes with {root.slice(0, 8)}…</span> : null}
-                </td>
-                <td>
-                  <span className="stage-tag">{v.stage}</span>
-                  {v.languages ? <> <LangPill languages={v.languages} /></> : null}
-                </td>
-                <td className={v.parent_version_id ? "parent col-parent" : "parent raw col-parent"} title={v.parent_version_id ?? undefined}>
-                  {v.parent_version_id ?? "raw"}
-                </td>
-                <td>
-                  <Counts version={v} />
-                </td>
-                <td className="r">{v.new_blob_bytes ? `+${bytes(v.new_blob_bytes)}` : "0 B"}</td>
-                <td className={runs ? "made-cell in-run" : v.created_by_job_id ? "made-cell has-job" : "made-cell"}>
-                  <MadeBy version={v} />
-                </td>
-                <td className="menu">
-                  <RowMenu version={v} onContinue={() => { onContinue(v); }} />
-                </td>
-              </tr>,
-              ];
-            })}
-          </tbody>
-        </table>
-      </div>
+
+      {runs ? (
+        <div className="run-list" aria-label={`Versions of ${dataset.slug} grouped by run`}>
+          {pending.length > 0 ? (
+            <div className="run-card state-running">
+              <table className="t">
+                <tbody>
+                  {pending.map((job) => (
+                    <PendingRow key={job.id} job={job} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+          {(() => {
+            let flatCursor = 0;
+            return runs.map((run, runIdx) => {
+              const runKey = run.jobId ?? "__cli";
+              const closed = isCollapsed(runKey, runIdx);
+              const ordered = [...run.versions].reverse();
+              const startIdx = flatCursor;
+              flatCursor += ordered.length;
+              const members = run.versions.map((v) => v.version_id).filter((id) => !goesWith.has(id));
+              const allChecked = members.length > 0 && members.every((id) => selection.has(id));
+              const someChecked = members.some((id) => selection.has(id));
+              const latestOut = ordered[ordered.length - 1];
+              const cardCls = [
+                "run-card",
+                run.jobId === null ? "is-cli" : run.state ? `state-${run.state}` : "",
+                closed ? "is-collapsed" : "",
+              ]
+                .filter(Boolean)
+                .join(" ");
+              const label = run.jobId ? `the versions ${run.jobId} made` : "the versions with no run recorded";
+              return (
+                <article key={runKey} className={cardCls}>
+                  <div className="run-head">
+                    <button
+                      type="button"
+                      className="run-toggle"
+                      aria-expanded={!closed}
+                      aria-label={`${closed ? "Expand" : "Collapse"} ${run.jobId ?? "versions with no run recorded"}`}
+                      onClick={() => {
+                        setCollapsed((prev) => ({ ...prev, [runKey]: !closed }));
+                      }}
+                    >
+                      {closed ? "▸" : "▾"}
+                    </button>
+                    <Check
+                      checked={members.length === 0 ? true : allChecked}
+                      mixed={members.length > 0 && someChecked && !allChecked}
+                      disabled={members.length === 0}
+                      label={`Select every one of ${label}`}
+                      onChange={(on) => {
+                        for (const id of members) selection.toggle(id, on);
+                      }}
+                    />
+                    {run.jobId ? (
+                      <button
+                        type="button"
+                        className="k-link"
+                        onClick={() => void navigate(`/jobs/${run.jobId ?? ""}`)}
+                      >
+                        {run.jobId}
+                      </button>
+                    ) : (
+                      <span className="lbl">No run recorded</span>
+                    )}
+                    {run.state ? <StatePill state={run.state} /> : null}
+                    <span className="chain">{run.chain.join(" → ")}</span>
+                    <span className="spacer" />
+                    <span className="run-meta">
+                      {latestOut ? `${latestOut.version_id} · ` : ""}
+                      {run.versions.length} {run.versions.length === 1 ? "stage" : "stages"} · {bytes(run.manifestBytes)}
+                      {run.newBytes ? ` · +${bytes(run.newBytes)}` : ""} · {when(run.startedAt, new Date(), false)}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        onDeleteRun(run);
+                      }}
+                    >
+                      Delete all
+                    </Button>
+                  </div>
+                  {!closed ? (
+                    <table className="t" aria-label={`Stages of ${run.jobId ?? "no run recorded"}`}>
+                      <thead>
+                        <tr>
+                          <th className="k-c"><span className="sr-only">Select</span></th>
+                          <th>Version</th>
+                          <th>Stage</th>
+                          <th className="col-parent">Parent</th>
+                          <th>Rows by status</th>
+                          <th className="r">New files</th>
+                          <th>Made</th>
+                          <th><span className="sr-only">Actions</span></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {ordered.map((v, idx) =>
+                          renderVersionRow(v, startIdx + idx, {
+                            first: idx === 0,
+                            last: idx === ordered.length - 1,
+                            only: ordered.length === 1,
+                            isOutput: run.jobId !== null && idx === ordered.length - 1,
+                          }),
+                        )}
+                      </tbody>
+                    </table>
+                  ) : null}
+                </article>
+              );
+            });
+          })()}
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table className="t" aria-label={`Versions of ${dataset.slug}`}>
+            <thead>
+              <tr>
+                <th className="k-c">
+                  <span className="sr-only">Select</span>
+                </th>
+                <th aria-sort="descending">
+                  Version <Icon name="sort" style={{ width: 10, height: 10 }} />
+                </th>
+                <th>Stage</th>
+                <th className="col-parent">Parent</th>
+                <th>Rows by status</th>
+                <th className="r">New files</th>
+                <th>Made</th>
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {pending.map((job) => (
+                <PendingRow key={job.id} job={job} />
+              ))}
+              {items.map((v, i) => renderVersionRow(v, i))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </>
   );
 }

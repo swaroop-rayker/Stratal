@@ -31,6 +31,11 @@ from stratal.data.corpus import META_RAG_INDEX, chat_messages, qwen_chat_format
 from stratal.data.delimited import DELIMITED_SUFFIXES, sniff
 from stratal.data.records import PARALLEL_TEXT
 from stratal.data.tables import TABLE_FORMATS, table_columns
+from stratal.data.tokenizer_stage import (
+    SAMPLE_MAX_CHARS,
+    SampleTokenizer,
+    tokenizer_metadata,
+)
 from stratal.db.models import Dataset, Derivation
 from stratal.label.semantic import cosine, unpack_vector
 from stratal.registry import store as model_store
@@ -631,3 +636,69 @@ def _vectors(session: Db, shas: list[str]) -> dict[str, list[float]]:
     ):
         found.setdefault(row.input_hash, unpack_vector(str(row.value)))
     return found
+
+
+class TokenizeSampleIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(description="Text to tokenize (max 4,096 characters).")
+
+
+@router.get("/versions/{version_id}/tokenizer")
+def version_tokenizer(version_id: str, session: Db) -> Json:
+    """Tokenizer metadata and corpus diagnostics for a ``train_tokenizer`` version (DATA-4.9)."""
+    version, manifest = registry.manifest_for(session, get_settings().data_dir, version_id)
+    meta = tokenizer_metadata(manifest)
+    if meta is None:
+        raise Conflict(
+            f"Version {version_id} does not have a trained subword tokenizer.",
+            suggested_action="Open a train_tokenizer version of a text_corpus dataset.",
+        )
+    return {
+        "version_id": version_id,
+        "tokenizer": meta,
+        "diagnostics": version.counts.get("tokenizer"),
+    }
+
+
+@router.post("/versions/{version_id}/tokenize-sample")
+def tokenize_sample(version_id: str, body: TokenizeSampleIn, session: Db) -> Json:
+    """Interactively tokenize a text sample using the version's ``tokenizer.json`` (DATA-4.9).
+
+    Runs pure Python in ``api`` with zero ML library imports (ADR-0031 §1).
+    """
+    if len(body.text) > SAMPLE_MAX_CHARS:
+        raise ValidationFailed(
+            f"Sample text is {len(body.text):,} characters; maximum is {SAMPLE_MAX_CHARS:,}.",
+            suggested_action=f"Shorten the input to at most {SAMPLE_MAX_CHARS:,} characters.",
+        )
+    data_dir = get_settings().data_dir
+    _, manifest = registry.manifest_for(session, data_dir, version_id)
+    meta = tokenizer_metadata(manifest)
+    if meta is None or not meta.get("sha256"):
+        raise Conflict(
+            f"Version {version_id} does not have a trained subword tokenizer.",
+            suggested_action="Open a train_tokenizer version of a text_corpus dataset.",
+        )
+    blob_path = BlobStore(data_dir).path_for(str(meta["sha256"]))
+    if not blob_path.is_file():
+        raise NotFound(
+            f"Tokenizer blob {meta['sha256'][:12]} is missing from disk.",
+            suggested_action="Re-run train_tokenizer to regenerate the tokenizer blob.",
+        )
+    tok = SampleTokenizer.from_json(blob_path.read_text(encoding="utf-8"))
+    pieces = tok.encode_pieces(body.text)
+    utf8_bytes = len(body.text.encode("utf-8"))
+    words = len(body.text.split())
+    n_tok = len(pieces)
+    return {
+        "version_id": version_id,
+        "kind": meta.get("kind"),
+        "vocab_size": meta.get("actual_vocab_size"),
+        "tokens": [{"id": p.id, "text": p.text, "bytes": p.bytes} for p in pieces],
+        "token_count": n_tok,
+        "utf8_bytes": utf8_bytes,
+        "words": words,
+        "bytes_per_token": round(utf8_bytes / n_tok, 4) if n_tok > 0 else 0.0,
+        "tokens_per_word": round(n_tok / words, 4) if words > 0 else 0.0,
+    }

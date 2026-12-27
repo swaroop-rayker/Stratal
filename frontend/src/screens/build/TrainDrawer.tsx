@@ -51,7 +51,11 @@ const MARIAN: Record<string, string> = {
 };
 
 export function trainable(v: Pick<Version, "stage" | "dtype">): boolean {
-  return v.stage === "tokenize" || (v.stage === "split" && v.dtype !== "labelled_text");
+  return (
+    v.stage === "tokenize" ||
+    v.stage === "train_tokenizer" ||
+    (v.stage === "split" && v.dtype !== "labelled_text" && v.dtype !== "text_corpus")
+  );
 }
 
 /** Classification or regression, as SCR-09 reads it from the version's ends. */
@@ -151,7 +155,7 @@ function Steps({ version: fixed, change, onClose, onPipeline }: {
     scratch: null,
     finetune: null,
     network:
-      pairSplit || captionedSplit
+      pairSplit || captionedSplit || info.data?.stage === "train_tokenizer"
         ? null
         : problem
           ? ends?.trainable === false

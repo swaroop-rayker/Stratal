@@ -398,6 +398,11 @@ One row per exported bundle and what came back from it; written by the `bundle` 
 | `refusal` | jsonb | yes | the last refused import: `{reason, detail, suggested_action}` |
 | `created_at`, `imported_at` | timestamptz | | |
 
+### 4.19 Language modeling metadata & `lm_eval` reports (M17, DATA-4.9, EVAL-1.7, [ADR-0031](decisions/ADR-0031-language-modeling-from-scratch.md))
+
+- **`stratal.tokenizer` manifest metadata:** Written by `train_tokenizer` on `text_corpus` LM versions, naming four content-addressed blobs (all protected automatically by `purge/sweep.py`): `sha256` (canonical `tokenizer.json`), `train_tokens_sha256`, `val_tokens_sha256`, `test_tokens_sha256` (packed little-endian `uint32` token streams), plus exact UTF-8 byte counts (`train_bytes`, `val_bytes`, `test_bytes`) and special token IDs (`pad_id`, `bos_id`, `eos_id`, `unk_id`). Owner-unit diagnostics (`bytes_per_token`, `tokens_per_word`, `unk_rate`, `vocab_utilization`, `doc_len_p50/p95/max`) are recorded under `counts["tokenizer"]`.
+- **`eval_reports.kind`:** Migration `9a4b7c81e3f0` (2026-12-26) adds `'lm_eval'` to `ck_eval_reports_kind`. Each `lm_eval` report stores `systems` (ranked by tokenizer-independent `bpb`, with `test_loss`, `perplexity`, `tokens_per_s`, `peak_vram_reserved_mb`, and MoE `router_health`) and `samples` (5 deterministic held-out test prefix continuations).
+
 Index: `(created_at desc)`. `model_versions` gains `remote_run_id` (text, nullable, FK → `remote_runs`, set null on delete): an adapter imported from a bundle.
 
 ## 5. Manifest schema

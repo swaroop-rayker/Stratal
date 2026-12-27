@@ -758,3 +758,4 @@ Listed so the phase-1 design leaves room. Each is specified at its phase kickoff
 | 4 | Image generation; LoRA jobs; export and import of remote bundles |
 | 5 | Built in M15: parallel text (§3.2, §3.3), translation runs and their report (§3.3, §3.6), chat's *Translate* and *Caption* and *Auto* over every model type (§3.14) |
 | 6 | Built in M16: free-form v2 builder, 112-entry layer library, reusable blocks, multi-loss training, code view & JSON import, 10 architecture templates (§3.11), and pure-Python header-only model inspector (§3.15) |
+| 7 | Built in M17 (ADR-0031): `POST /jobs` `target: "lm"` on `text_corpus`, `GET /versions/{id}/tokenizer`, `POST /versions/{id}/tokenize-sample` (pure Python in `api`), `POST /models/{id}/generate` (KV-cached autoregressive completion in `inference`), and `POST /model-versions/{id}/reports` for `lm_eval` (held-out BPB/PPL comparison) |

@@ -17,12 +17,13 @@ Token counts come from a function given in (the embedding model's tokenizer in t
 worker), so this module needs no ML library.
 """
 
+import importlib
 import json
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -30,7 +31,23 @@ from stratal.data.records import canonical_json, content_hash
 from stratal.pretrained.catalog import get_model
 from stratal.storage.manifest import STATUS_ACCEPTED, STATUS_REJECTED, Row
 
-CORPUS_FORMATS = {".md": "MD", ".markdown": "MD", ".txt": "TXT"}
+CORPUS_FORMATS = {
+    ".md": "MD",
+    ".markdown": "MD",
+    ".txt": "TXT",
+    ".parquet": "PARQUET",
+    ".jsonl": "JSONL",
+}
+TEXT_COLUMN_CANDIDATES: tuple[str, ...] = (
+    "text",
+    "content",
+    "document",
+    "body",
+    "article",
+    "passage",
+    "story",
+)
+PARQUET_BATCH_ROWS = 8_192
 SECTION_SEPARATOR = " › "
 TokenCounter = Callable[[str], int]
 
@@ -45,13 +62,20 @@ _WORD = re.compile(r"\S+")
 
 
 class CorpusIngest(BaseModel):
-    """How a text corpus is read (DATA-5.3). Part of the ingest config, so of the version."""
+    """How a text corpus is read (DATA-5.3, DATA-4.10). Part of the ingest config."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     extensions: tuple[str, ...] = Field(
-        default=(".md", ".markdown", ".txt"),
+        default=(".md", ".markdown", ".txt", ".parquet", ".jsonl"),
         description="The files that are documents; any other file is rejected.",
+    )
+    text_field: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Optional text column/key name for .parquet and .jsonl files. "
+        "When omitted, auto-detects text/content/document/body/article/passage/story "
+        "or the single string column (DATA-4.10).",
     )
 
 
@@ -84,53 +108,233 @@ def document_title(text: str, path: str) -> str:
     return Path(path).stem
 
 
-def corpus_rows(
-    source: Path, relpaths: list[str], config: CorpusIngest, *, stage: str
-) -> list[Row]:
-    """One row per document, sorted by path."""
-    rows: list[Row] = []
-    for relpath in sorted(relpaths):
-        suffix = Path(relpath).suffix.lower()
-        if suffix not in config.extensions or suffix not in CORPUS_FORMATS:
-            rows.append(
-                _reject(
-                    {"row_key": relpath},
-                    "unsupported_format",
-                    f"not a document ({', '.join(config.extensions)})",
-                    stage,
-                )
+def _pick_text_column(
+    all_fields: list[str],
+    string_fields: list[str],
+    *,
+    preferred: str | None = None,
+) -> tuple[str | None, str]:
+    """Select the text column from a Parquet schema or JSONL object (DATA-4.10)."""
+    if preferred is not None:
+        if preferred in all_fields:
+            return preferred, ""
+        avail = ", ".join(all_fields) if all_fields else "none"
+        return None, f"configured text_field {preferred!r} not found (columns: {avail})"
+
+    by_lower = {name.lower(): name for name in string_fields}
+    for candidate in TEXT_COLUMN_CANDIDATES:
+        if candidate in by_lower:
+            return by_lower[candidate], ""
+
+    if len(string_fields) == 1:
+        return string_fields[0], ""
+
+    if not string_fields:
+        avail = ", ".join(all_fields) if all_fields else "none"
+        return None, f"no string column found (columns: {avail})"
+
+    return (
+        None,
+        f"no standard text column ({', '.join(TEXT_COLUMN_CANDIDATES[:3])}, …) found and "
+        f"multiple string columns exist: {', '.join(string_fields)}; set text_field to choose one",
+    )
+
+
+def _stream_parquet_corpus(
+    path: Path, relpath: str, config: CorpusIngest, *, stage: str
+) -> Iterator[Row]:
+    """Stream text rows from a ``.parquet`` file without loading it in memory (DATA-4.10)."""
+    pa: Any = importlib.import_module("pyarrow")
+    pq: Any = importlib.import_module("pyarrow.parquet")
+
+    try:
+        pf: Any = pq.ParquetFile(path, pre_buffer=False)
+    except Exception as exc:
+        yield _reject(
+            {"row_key": relpath, "format": "PARQUET"},
+            "invalid_parquet",
+            f"could not open Parquet file: {exc}",
+            stage,
+        )
+        return
+
+    try:
+        schema: Any = pf.schema_arrow
+        all_fields: list[str] = [str(f.name) for f in schema]
+        string_fields: list[str] = [
+            str(f.name)
+            for f in schema
+            if pa.types.is_string(f.type) or pa.types.is_large_string(f.type)
+        ]
+        text_col, reason = _pick_text_column(all_fields, string_fields, preferred=config.text_field)
+        if text_col is None:
+            yield _reject(
+                {"row_key": relpath, "format": "PARQUET"},
+                "missing_text_column",
+                reason,
+                stage,
             )
-            continue
-        try:
-            raw = (source / relpath).read_bytes()
-        except OSError as exc:
-            rows.append(_reject({"row_key": relpath}, "unreadable", type(exc).__name__, stage))
-            continue
-        try:
-            text = raw.decode("utf-8-sig")
-        except UnicodeDecodeError as exc:
-            rows.append(
-                _reject(
-                    {"row_key": relpath, "size_bytes": len(raw)},
+            return
+
+        row_num = 0
+        for batch in pf.iter_batches(
+            batch_size=PARQUET_BATCH_ROWS, columns=[text_col], use_threads=False
+        ):
+            values: list[Any] = batch.column(0).to_pylist()
+            for val in values:
+                row_num += 1
+                key = f"{relpath}#{row_num:07d}"
+                if not isinstance(val, str):
+                    yield _reject(
+                        {"row_key": key, "format": "PARQUET", "document": relpath},
+                        "missing_text",
+                        f"column {text_col!r} is null or not a string",
+                        stage,
+                    )
+                    continue
+                yield {
+                    "row_key": key,
+                    "sha256": content_hash(val),
+                    "size_bytes": len(val.encode("utf-8")),
+                    "format": "PARQUET",
+                    "text": val,
+                    "title": document_title(val, key),
+                    "document": relpath,
+                    "status": STATUS_ACCEPTED,
+                }
+    finally:
+        pf.close()
+
+
+def _stream_jsonl_corpus(
+    path: Path, relpath: str, config: CorpusIngest, *, stage: str
+) -> Iterator[Row]:
+    """Stream text rows from a ``.jsonl`` file line by line (DATA-4.10)."""
+    try:
+        handle = path.open("r", encoding="utf-8-sig")
+    except OSError as exc:
+        yield _reject(
+            {"row_key": relpath, "format": "JSONL"}, "unreadable", type(exc).__name__, stage
+        )
+        return
+
+    with handle:
+        number = 0
+        while True:
+            try:
+                line = handle.readline()
+            except UnicodeDecodeError as exc:
+                yield _reject(
+                    {"row_key": relpath, "format": "JSONL"},
                     "not_utf8",
                     f"byte {exc.start} is not UTF-8",
                     stage,
                 )
+                return
+            if not line:
+                break
+            number += 1
+            if not line.strip():
+                continue
+            key = f"{relpath}#{number:07d}"
+            try:
+                obj: Any = json.loads(line)
+            except json.JSONDecodeError as exc:
+                yield _reject(
+                    {"row_key": key, "format": "JSONL", "document": relpath},
+                    "invalid_json",
+                    f"line {number}: {exc.msg}",
+                    stage,
+                )
+                continue
+            if not isinstance(obj, dict):
+                yield _reject(
+                    {"row_key": key, "format": "JSONL", "document": relpath},
+                    "invalid_json",
+                    f"line {number} is not a JSON object",
+                    stage,
+                )
+                continue
+            obj_dict = cast(dict[str, Any], obj)
+            all_fields = [str(k) for k in obj_dict]
+            string_fields = [str(k) for k, v in obj_dict.items() if isinstance(v, str)]
+            text_col, reason = _pick_text_column(
+                all_fields, string_fields, preferred=config.text_field
             )
-            continue
-        rows.append(
-            {
-                "row_key": relpath,
-                "sha256": content_hash(text),
-                "size_bytes": len(raw),
-                "format": CORPUS_FORMATS[suffix],
-                "text": text,
-                "title": document_title(text, relpath),
+            if text_col is None:
+                yield _reject(
+                    {"row_key": key, "format": "JSONL", "document": relpath},
+                    "missing_text_column",
+                    reason,
+                    stage,
+                )
+                continue
+            val = obj_dict.get(text_col)
+            if not isinstance(val, str):
+                yield _reject(
+                    {"row_key": key, "format": "JSONL", "document": relpath},
+                    "missing_text",
+                    f"field {text_col!r} is null or not a string",
+                    stage,
+                )
+                continue
+            yield {
+                "row_key": key,
+                "sha256": content_hash(val),
+                "size_bytes": len(val.encode("utf-8")),
+                "format": "JSONL",
+                "text": val,
+                "title": document_title(val, key),
                 "document": relpath,
                 "status": STATUS_ACCEPTED,
             }
-        )
-    return rows
+
+
+def corpus_rows(
+    source: Path, relpaths: list[str], config: CorpusIngest, *, stage: str
+) -> Iterator[Row]:
+    """Stream corpus rows sorted by file path (and row number within Parquet/JSONL)."""
+    for relpath in sorted(relpaths):
+        suffix = Path(relpath).suffix.lower()
+        if suffix not in config.extensions or suffix not in CORPUS_FORMATS:
+            yield _reject(
+                {"row_key": relpath},
+                "unsupported_format",
+                f"not a document ({', '.join(config.extensions)})",
+                stage,
+            )
+            continue
+        if suffix == ".parquet":
+            yield from _stream_parquet_corpus(source / relpath, relpath, config, stage=stage)
+            continue
+        if suffix == ".jsonl":
+            yield from _stream_jsonl_corpus(source / relpath, relpath, config, stage=stage)
+            continue
+        try:
+            raw = (source / relpath).read_bytes()
+        except OSError as exc:
+            yield _reject({"row_key": relpath}, "unreadable", type(exc).__name__, stage)
+            continue
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            yield _reject(
+                {"row_key": relpath, "size_bytes": len(raw)},
+                "not_utf8",
+                f"byte {exc.start} is not UTF-8",
+                stage,
+            )
+            continue
+        yield {
+            "row_key": relpath,
+            "sha256": content_hash(text),
+            "size_bytes": len(raw),
+            "format": CORPUS_FORMATS[suffix],
+            "text": text,
+            "title": document_title(text, relpath),
+            "document": relpath,
+            "status": STATUS_ACCEPTED,
+        }
 
 
 def pair_text(instruction: str, given: str, output: str) -> str:
@@ -138,20 +342,24 @@ def pair_text(instruction: str, given: str, output: str) -> str:
     return "\n\n".join(part for part in (instruction, given, output) if part)
 
 
-def pairs_rows(source: Path, relpaths: list[str], config: PairsIngest, *, stage: str) -> list[Row]:
-    rows: list[Row] = []
-    for relpath in sorted(relpaths):
+def pairs_rows(
+    source: Path, relpaths: list[str], config: PairsIngest, *, stage: str
+) -> Iterator[Row]:
+    """Stream instruction-pair rows in deterministic ``row_key`` order (NFR-2)."""
+    ordered = sorted(
+        relpaths,
+        key=lambda p: f"{p}#" if Path(p).suffix.lower() == ".jsonl" else p,
+    )
+    for relpath in ordered:
         if Path(relpath).suffix.lower() != ".jsonl":
-            rows.append(_reject({"row_key": relpath}, "unsupported_format", "not .jsonl", stage))
+            yield _reject({"row_key": relpath}, "unsupported_format", "not .jsonl", stage)
             continue
         with (source / relpath).open(encoding="utf-8", errors="replace") as handle:
             for number, line in enumerate(handle, start=1):
                 if not line.strip():
                     continue
                 key = f"{relpath}#{number:07d}"
-                rows.append(_pair_row(key, number, line, config, stage))
-    rows.sort(key=lambda row: str(row["row_key"]))
-    return rows
+                yield _pair_row(key, number, line, config, stage)
 
 
 def _pair_row(key: str, number: int, line: str, config: PairsIngest, stage: str) -> Row:

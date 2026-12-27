@@ -51,6 +51,7 @@ from stratal.data.records import (
     PARALLEL_TEXT,
     RECORD_TYPES,
     TABULAR,
+    TEXT_CORPUS,
     inherited_metadata,
     table_schema_of,
     table_task,
@@ -86,6 +87,7 @@ PARENT_STAGES: dict[str, str] = {
     "labelled_images": "preprocess",
     TABULAR: "clean_table",
     LABELLED_TEXT: "clean_text",
+    TEXT_CORPUS: "clean_text",
     INSTRUCTION_PAIRS: "clean_text",
     PARALLEL_TEXT: "clean_text",
 }
@@ -589,7 +591,7 @@ def run_split(
             suggested_action="Leave continues_version_id unset; the stage fills it in.",
         )
 
-    if dtype in RECORD_TYPES:
+    if dtype in (*RECORD_TYPES, TEXT_CORPUS):
         return _run_records(
             parent_manifest=parent_manifest,
             parent_version_id=parent_version_id,

@@ -28,6 +28,7 @@ import { RefineTiles } from "./Refined";
 import { RowDrawer } from "./RowDrawer";
 import { count as versionCount, type Row, STATUS_COLOR, type Status, type Version } from "./rows";
 import { RowsPanel, RowStatus, STATUSES } from "./RowsPanel";
+import { TokenizerTab } from "./TokenizerTab";
 
 type Stats = Schemas["Stats"];
 type Lineage = Schemas["Lineage"];
@@ -741,6 +742,11 @@ export function VersionScreen() {
               Columns
             </Tabs.Trigger>
           ) : null}
+          {v.stage === "train_tokenizer" ? (
+            <Tabs.Trigger className="tab" value="tokenizer">
+              Tokenizer
+            </Tabs.Trigger>
+          ) : null}
           <Tabs.Trigger className="tab" value="reasons">
             Reasons <span className="count">{stats.data ? stats.data.reasons.length : "…"}</span>
           </Tabs.Trigger>
@@ -796,6 +802,11 @@ export function VersionScreen() {
               onShowRows={(reason) => { set({ reason: reason || null, status: reason ? null : "rejected", tab: null }); }}
               onEditTransform={(raw, from) => void navigate(`/versions/${raw}/transform?from=${from}`)}
             />
+          </Tabs.Content>
+        ) : null}
+        {v.stage === "train_tokenizer" ? (
+          <Tabs.Content value="tokenizer" className="panel scroll">
+            <TokenizerTab versionId={v.version_id} active={tab === "tokenizer"} />
           </Tabs.Content>
         ) : null}
         <Tabs.Content value="reasons" className="panel">

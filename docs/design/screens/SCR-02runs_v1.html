@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SCR-02 Datasets run-grouping readability — Gate 2 hi-fi v1</title>
+<style>
+:root {
+  --bg: #0e1116; --surface: #161a22; --surface-raised: #1d222c; --surface-sunken: #0a0d11;
+  --border: #2a313d; --border-strong: #66728a;
+  --text-primary: #e6e9ef; --text-secondary: #a9b1bf; --text-muted: #8a93a3;
+  --accent: #a596ff; --accent-hover: #b9adff; --accent-soft: #a596ff24; --on-accent: #14102e;
+  --success: #3fb97f; --warning: #e0a23a; --danger: #f4737b; --info: #58a6f0;
+  --success-soft: #3fb97f22; --warning-soft: #e0a23a22; --danger-soft: #f4737b22; --info-soft: #58a6f022;
+  --state-completed: #3fb97f; --state-failed: #f4737b; --state-running: #58a6f0; --state-cancelled: #8a93a3;
+  --shadow-1: 0 1px 2px #00000066; --shadow-2: 0 4px 12px #00000080;
+  --focus: #a596ff;
+  --font-ui: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px;
+  --lh-tight: 1.25; --lh-normal: 1.5;
+  --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px;
+  --r-xs: 2px; --r-sm: 4px; --r-md: 6px; --r-lg: 10px; --r-pill: 999px;
+  --bw: 1px; --focus-width: 2px;
+  --h-sm: 24px; --h-md: 32px;
+}
+[data-theme="light"] {
+  --bg: #f5f6f8; --surface: #ffffff; --surface-raised: #ffffff; --surface-sunken: #eceef2;
+  --border: #d9dde4; --border-strong: #79828f;
+  --text-primary: #171b22; --text-secondary: #4a5361; --text-muted: #5f6877;
+  --accent: #5a45d6; --accent-hover: #4a36c2; --accent-soft: #5a45d61a; --on-accent: #ffffff;
+  --success: #177a4b; --warning: #8a5800; --danger: #c22f3d; --info: #1c69bd;
+  --success-soft: #177a4b1a; --warning-soft: #8a58001a; --danger-soft: #c22f3d1a; --info-soft: #1c69bd1a;
+  --state-completed: #177a4b; --state-failed: #c22f3d; --state-running: #1c69bd; --state-cancelled: #5f6877;
+  --shadow-1: 0 1px 2px #171b221f; --shadow-2: 0 4px 12px #171b2224;
+  --focus: #5a45d6;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); color-scheme: dark; }
+[data-theme="light"] { color-scheme: light; }
+body { margin: 0; background: var(--bg); color: var(--text-primary); font: var(--fw-regular) var(--fs-13)/var(--lh-normal) var(--font-ui); }
+.mono, code { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+
+.mbar {
+  position: sticky; top: 0; z-index: 50;
+  display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-5);
+  background: var(--surface-sunken); border-bottom: var(--bw) solid var(--border);
+}
+.mbar .title { font-weight: var(--fw-semibold); }
+.mbar .meta { font-size: var(--fs-12); color: var(--text-secondary); }
+.spacer { flex: 1; }
+.tabs { display: inline-flex; gap: var(--sp-1); background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: 2px; }
+.tab {
+  border: 0; background: transparent; color: var(--text-secondary);
+  padding: 5px var(--sp-3); border-radius: var(--r-sm); cursor: pointer;
+  font: var(--fw-medium) var(--fs-12)/1.2 var(--font-ui);
+}
+.tab[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: var(--h-md); padding: 0 var(--sp-3); border: var(--bw) solid var(--border-strong);
+  border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text-primary);
+  font: var(--fw-medium) var(--fs-12)/1 var(--font-ui); cursor: pointer; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: var(--text-secondary); background: var(--surface); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
+.btn.ghost:hover { background: var(--accent-soft); color: var(--text-primary); }
+.btn.sm { height: var(--h-sm); padding: 0 var(--sp-2); font-size: var(--fs-11); }
+
+.badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border-radius: var(--r-pill);
+  font: var(--fw-medium) var(--fs-11)/1.4 var(--font-ui);
+  border: var(--bw) solid var(--border); background: var(--surface-sunken); color: var(--text-secondary);
+  white-space: nowrap;
+}
+.badge.ok { background: var(--success-soft); border-color: var(--success); color: var(--success); }
+[data-theme="light"] .badge.ok { color: color-mix(in srgb, var(--success) 80%, var(--text-primary)); }
+.badge.err { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+[data-theme="light"] .badge.err { color: color-mix(in srgb, var(--danger) 80%, var(--text-primary)); }
+.badge.rec { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+[data-theme="light"] .badge.rec { color: color-mix(in srgb, var(--accent) 82%, var(--text-primary)); }
+
+.stage { max-width: 1180px; margin: 0 auto; padding: var(--sp-5); }
+.frame { display: none; }
+.frame.active { display: block; }
+.frame-note {
+  margin-bottom: var(--sp-4); padding: var(--sp-2) var(--sp-3);
+  border-left: 3px solid var(--accent); background: var(--surface);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0; font-size: var(--fs-12); color: var(--text-secondary);
+}
+
+/* Toolbar */
+.ds-head {
+  display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap;
+  margin-bottom: var(--sp-3);
+}
+.ds-head h2 { margin: 0; font-size: var(--fs-20); font-weight: var(--fw-semibold); }
+.toolbar {
+  display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3);
+  background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md);
+  font-size: var(--fs-12);
+}
+.check-lbl { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text-primary); }
+.keyrow { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-11); color: var(--text-secondary); margin-bottom: var(--sp-3); }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 99px; margin-right: 4px; }
+
+/* Run cards */
+.run-list { display: flex; flex-direction: column; gap: var(--sp-3); }
+.run-card {
+  background: var(--surface);
+  border: var(--bw) solid var(--border);
+  border-left: 3px solid var(--state-completed);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  box-shadow: var(--shadow-1);
+}
+.run-card.failed { border-left-color: var(--state-failed); }
+.run-card.cli { border-left-color: var(--border-strong); border-left-style: dashed; }
+
+.run-head {
+  display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface-raised);
+  border-bottom: var(--bw) solid var(--border);
+  font-size: var(--fs-12);
+}
+.run-card.collapsed .run-head { border-bottom: 0; }
+.run-toggle {
+  border: 0; background: transparent; color: var(--text-secondary);
+  width: 22px; height: 22px; border-radius: var(--r-sm); cursor: pointer;
+  display: inline-grid; place-items: center; font-size: 12px;
+}
+.run-toggle:hover { background: var(--accent-soft); color: var(--text-primary); }
+.chain { display: inline-flex; align-items: center; gap: 4px; color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--fs-11); }
+.chain .sep { color: var(--text-muted); }
+.run-meta { font-size: var(--fs-11); color: var(--text-secondary); }
+
+/* Stage rows inside a run card with indented vertical connector rail */
+.run-body { padding: var(--sp-1) 0; }
+.run-card.collapsed .run-body { display: none; }
+
+table.run-tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-12); }
+table.run-tbl th {
+  padding: 5px var(--sp-2); text-align: left; font-size: var(--fs-11);
+  color: var(--text-muted); font-weight: var(--fw-medium);
+  border-bottom: var(--bw) solid var(--border); background: var(--surface-sunken);
+}
+table.run-tbl td {
+  padding: 7px var(--sp-2); border-bottom: var(--bw) solid var(--border); vertical-align: middle;
+}
+table.run-tbl tr:last-child td { border-bottom: 0; }
+table.run-tbl tr:hover td { background: var(--surface-raised); }
+table.run-tbl tr.sel td { background: var(--accent-soft); }
+table.run-tbl tr.child-sel td { background: color-mix(in srgb, var(--accent-soft) 55%, transparent); }
+table.run-tbl td.num, table.run-tbl th.num { text-align: right; font-family: var(--font-mono); }
+
+/* Connector rail cell (indented tree hierarchy) */
+.rail-cell { padding-left: var(--sp-4) !important; position: relative; }
+.rail-wrap { display: inline-flex; align-items: center; gap: var(--sp-2); position: relative; padding-left: 20px; }
+.rail-wrap::before {
+  content: ""; position: absolute; left: 5px; top: -15px; bottom: -15px;
+  width: 2px; background: var(--border-strong);
+}
+tr.first-stage .rail-wrap::before { top: 50%; }
+tr.last-stage .rail-wrap::before { bottom: 50%; }
+tr.only-stage .rail-wrap::before { display: none; }
+.rail-node {
+  position: absolute; left: 1px; top: 50%; transform: translateY(-50%);
+  width: 10px; height: 10px; border-radius: 99px;
+  background: var(--surface); border: 2px solid var(--border-strong);
+}
+tr.last-stage .rail-node {
+  background: var(--accent); border-color: var(--accent);
+}
+.stage-pill {
+  display: inline-block; padding: 1px 7px; border-radius: var(--r-sm);
+  background: var(--surface-sunken); border: var(--bw) solid var(--border);
+  font-family: var(--font-mono); font-size: var(--fs-11);
+}
+.counts { font-family: var(--font-mono); font-size: var(--fs-11); display: inline-flex; gap: 8px; }
+
+.skel { height: 14px; border-radius: var(--r-xs); background: var(--border); opacity: .5; }
+.callout {
+  padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md);
+  border: var(--bw) solid var(--border); background: var(--surface); font-size: var(--fs-12);
+}
+.callout.err { border-color: var(--danger); background: var(--danger-soft); }
+</style>
+</head>
+<body>
+
+<header class="mbar">
+  <span class="title">SCR-02 Datasets run-grouping readability — Gate 2 hi-fi v1</span>
+  <span class="meta">SCREENS.md v15 · Open Point 17a–17d</span>
+  <span class="spacer"></span>
+  <div class="tabs" role="tablist" aria-label="Mockup frames">
+    <button class="tab" role="tab" aria-selected="true" data-frame="A">A · Grouped run cards</button>
+    <button class="tab" role="tab" aria-selected="false" data-frame="B">B · Flat table mode</button>
+    <button class="tab" role="tab" aria-selected="false" data-frame="C">C · Empty / Loading / Error</button>
+  </div>
+  <button class="btn sm" id="themeBtn" type="button">Light theme</button>
+</header>
+
+<main class="stage">
+
+  <!-- ==================== FRAME A ==================== -->
+  <section class="frame active" id="frame-A">
+    <div class="frame-note">
+      <strong>Frame A — Distinct run cards with indented stage connector rail (17a–17c).</strong>
+      Runs are separated into individual cards (newest first) with a state-tinted left border. Inside each card, stages flow chronologically <strong>top → bottom</strong> along a vertical connector rail, with the final output stage highlighted. Try collapsing/expanding a run or ticking an earlier stage checkbox to see downstream cascade!
+    </div>
+
+    <div class="ds-head">
+      <h2>wikitext2 <span class="badge">text_corpus</span></h2>
+      <span class="run-meta">11 versions across 3 runs · 68.4 MB total</span>
+      <span class="spacer"></span>
+      <button class="btn primary" type="button">Start pipeline</button>
+    </div>
+
+    <div class="toolbar">
+      <label class="check-lbl"><input type="checkbox" checked id="groupToggle"> Group by run</label>
+      <button class="btn sm ghost" type="button" id="expandAllBtn">Expand all</button>
+      <button class="btn sm ghost" type="button" id="collapseAllBtn">Collapse all</button>
+      <span class="spacer"></span>
+      <span class="run-meta" id="selNote">Tip: selecting an earlier stage automatically includes its downstream versions (INV-03).</span>
+    </div>
+
+    <div class="keyrow" aria-hidden="true">
+      <span>Rows by status:</span>
+      <span><i class="dot" style="background:var(--success)"></i>accepted</span>
+      <span><i class="dot" style="background:var(--danger)"></i>rejected</span>
+      <span><i class="dot" style="background:var(--text-muted)"></i>duplicate</span>
+      <span><i class="dot" style="background:var(--warning)"></i>filtered</span>
+    </div>
+
+    <div class="run-list">
+      <!-- Run 1: Completed LM run -->
+      <article class="run-card" id="run-1">
+        <div class="run-head">
+          <button class="run-toggle" type="button" aria-expanded="true" aria-label="Collapse run job_0418" data-toggle="run-1">▾</button>
+          <strong class="mono">job_0418</strong>
+          <span class="badge ok">completed</span>
+          <span class="chain">ingest <span class="sep">→</span> clean_text <span class="sep">→</span> split <span class="sep">→</span> train_tokenizer</span>
+          <span class="spacer"></span>
+          <span class="run-meta mono">output ds_a8f4c19e02b1 · 4 stages · 38.2 MB · 09:14</span>
+          <button class="btn sm ghost" type="button">Delete run…</button>
+        </div>
+        <div class="run-body">
+          <table class="run-tbl" aria-label="Stages of job_0418">
+            <thead>
+              <tr>
+                <th style="width:32px"></th>
+                <th>Version</th>
+                <th>Stage</th>
+                <th>Parent</th>
+                <th>Rows by status</th>
+                <th class="num">New files</th>
+                <th>Made</th>
+                <th style="width:120px"></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="first-stage" data-stage-idx="0">
+                <td><input type="checkbox" class="r1-chk" data-idx="0" aria-label="Select ds_10c9a00112ab"></td>
+                <td class="rail-cell"><span class="rail-wrap"><span class="rail-node"></span><span class="mono">ds_10c9a00112ab</span></span></td>
+                <td><span class="stage-pill">ingest</span></td>
+                <td class="mono run-meta">raw</td>
+                <td><span class="counts"><span style="color:var(--success)">3,156</span> <span style="color:var(--danger)">0</span> <span style="color:var(--text-muted)">0</span> <span style="color:var(--warning)">0</span></span></td>
+                <td class="num">11.4 MB</td>
+                <td class="run-meta">09:14</td>
+                <td style="text-align:right"><button class="btn sm ghost" type="button">Continue…</button></td>
+              </tr>
+              <tr data-stage-idx="1">
+                <td><input type="checkbox" class="r1-chk" data-idx="1" aria-label="Select ds_3f81b92004cd"></td>
+                <td class="rail-cell"><span class="rail-wrap"><span class="rail-node"></span><span class="mono">ds_3f81b92004cd</span></span></td>
+                <td><span class="stage-pill">clean_text</span></td>
+                <td class="mono run-meta">ds_10c9…</td>
+                <td><span class="counts"><span style="color:var(--success)">3,156</span> <span style="color:var(--danger)">0</span> <span style="color:var(--text-muted)">0</span> <span style="color:var(--warning)">0</span></span></td>
+                <td class="num">0 B</td>
+                <td class="run-meta">09:14</td>
+                <td style="text-align:right"><button class="btn sm ghost" type="button">Continue…</button></td>
+              </tr>
+              <tr data-stage-idx="2">
+                <td><input type="checkbox" class="r1-chk" data-idx="2" aria-label="Select ds_7b20e44a88ef"></td>
+                <td class="rail-cell"><span class="rail-wrap"><span class="rail-node"></span><span class="mono">ds_7b20e44a88ef</span></span></td>
+                <td><span class="stage-pill">split</span></td>
+                <td class="mono run-meta">ds_3f81…</td>
+                <td><span class="counts"><span style="color:var(--success)">3,156</span> <span style="color:var(--danger)">0</span> <span style="color:var(--text-muted)">0</span> <span style="color:var(--warning)">0</span></span></td>
+                <td class="num">0 B</td>
+                <td class="run-meta">09:15</td>
+                <td style="text-align:right"><button class="btn sm ghost" type="button">Continue…</button></td>
+              </tr>
+              <tr class="last-stage" data-stage-idx="3">
+                <td><input type="checkbox" class="r1-chk" data-idx="3" aria-label="Select ds_a8f4c19e02b1"></td>
+                <td class="rail-cell"><span class="rail-wrap"><span class="rail-node"></span><strong class="mono">ds_a8f4c19e02b1</strong> <span class="badge rec">output</span></span></td>
+                <td><span class="stage-pill">train_tokenizer</span></td>
+                <td class="mono run-meta">ds_7b20…</td>
+                <td><span class="counts"><span style="color:var(--success)">3,156</span> <span style="color:var(--danger)">0</span> <span style="color:var(--text-muted)">0</span> <span style="color:var(--warning)">0</span></span></td>
+                <td class="num">26.8 MB</td>
+                <td class="run-meta">09:16</td>
+                <td style="text-align:right"><button class="btn sm" type="button">Open</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <!-- Run 2: Failed/partial run -->
+      <article class="run-card failed" id="run-2">
+        <div class="run-head">
+          <button class="run-toggle" type="button" aria-expanded="true" aria-label="Collapse run job_0416" data-toggle="run-2">▾</button>
+          <strong class="mono">job_0416</strong>
+          <span class="badge err">failed</span>
+          <span class="chain">ingest <span class="sep">→</span> clean_text <span class="sep">→</span> split</span>
+          <span class="spacer"></span>
+          <span class="run-meta mono">3 stages kept · 11.4 MB · 09:08</span>
+          <button class="btn sm ghost" type="button">Delete run…</button>
+        </div>
+        <div class="run-body">
+          <table class="run-tbl" aria-label="Stages of job_0416">
+            <tbody>
+              <tr class="first-stage">
+                <td style="width:32px"><input type="checkbox" aria-label="Select ds_09a1"></td>
+                <td class="rail-cell"><span class="rail-wrap"><span class="rail-node"></span><span class="mono">ds_09a1c30091fe</span></span></td>
+                <td><span class="stage-pill">ingest</span></td>
+                <td class="mono run-meta">raw</td>
+                <td><span class="counts"><span style="color:var(--success)">3,156</span> <span style="color:var(--danger)">0</span> <span style="color:var(--text-muted)">0</span> <span style="color:var(--warning)">0</span></span></td>
+                <td class="num">11.4 MB</td>
+                <td class="run-meta">09:08</td>
+                <td style="width:120px;text-align:right"><button class="btn sm ghost" type="button">Continue…</button></td>
+              </tr>
+              <tr class="last-stage">
+                <td><input type="checkbox" aria-label="Select ds_09a2"></td>
+                <td class="rail-cell"><span class="rail-wrap"><span class="rail-node"></span><span class="mono">ds_09a2e81234bc</span> <span class="badge">last kept</span></span></td>
+                <td><span class="stage-pill">split</span></td>
+                <td class="mono run-meta">ds_09a1…</td>
+                <td><span class="counts"><span style="color:var(--success)">3,156</span> <span style="color:var(--danger)">0</span> <span style="color:var(--text-muted)">0</span> <span style="color:var(--warning)">0</span></span></td>
+                <td class="num">0 B</td>
+                <td class="run-meta">09:09</td>
+                <td style="text-align:right"><button class="btn sm" type="button">Continue…</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <!-- Run 3: Collapsed older RAG run -->
+      <article class="run-card collapsed" id="run-3">
+        <div class="run-head">
+          <button class="run-toggle" type="button" aria-expanded="false" aria-label="Expand run job_0410" data-toggle="run-3">▸</button>
+          <strong class="mono">job_0410</strong>
+          <span class="badge ok">completed</span>
+          <span class="chain">ingest <span class="sep">→</span> clean_text <span class="sep">→</span> chunk <span class="sep">→</span> index</span>
+          <span class="spacer"></span>
+          <span class="run-meta mono">output ds_4d1a90cc11ab · 4 stages · 18.8 MB · Dec 26</span>
+          <button class="btn sm ghost" type="button">Delete run…</button>
+        </div>
+        <div class="run-body">
+          <table class="run-tbl">
+            <tbody>
+              <tr class="first-stage">
+                <td style="width:32px"><input type="checkbox" aria-label="Select ds_4d10"></td>
+                <td class="rail-cell"><span class="rail-wrap"><span class="rail-node"></span><span class="mono">ds_4d10…</span></span></td>
+                <td><span class="stage-pill">ingest</span></td>
+                <td class="mono run-meta">raw</td>
+                <td><span class="counts"><span style="color:var(--success)">3,156</span></span></td>
+                <td class="num">11.4 MB</td>
+                <td class="run-meta">Dec 26</td>
+                <td style="width:120px;text-align:right"><button class="btn sm ghost" type="button">Continue…</button></td>
+              </tr>
+              <tr class="last-stage">
+                <td><input type="checkbox" aria-label="Select ds_4d1a"></td>
+                <td class="rail-cell"><span class="rail-wrap"><span class="rail-node"></span><strong class="mono">ds_4d1a90cc11ab</strong> <span class="badge rec">output</span></span></td>
+                <td><span class="stage-pill">index</span></td>
+                <td class="mono run-meta">ds_4d18…</td>
+                <td><span class="counts"><span style="color:var(--success)">12,480</span></span></td>
+                <td class="num">7.4 MB</td>
+                <td class="run-meta">Dec 26</td>
+                <td style="text-align:right"><button class="btn sm" type="button">Open</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <!-- CLI / no-job versions -->
+      <article class="run-card cli collapsed" id="run-cli">
+        <div class="run-head">
+          <button class="run-toggle" type="button" aria-expanded="false" aria-label="Expand versions with no job" data-toggle="run-cli">▸</button>
+          <strong>No job recorded (CLI)</strong>
+          <span class="badge">1 version</span>
+          <span class="spacer"></span>
+          <span class="run-meta mono">11.4 MB · Dec 24</span>
+        </div>
+        <div class="run-body">
+          <table class="run-tbl">
+            <tbody>
+              <tr class="only-stage">
+                <td style="width:32px"><input type="checkbox" aria-label="Select ds_00aa"></td>
+                <td class="rail-cell"><span class="rail-wrap"><span class="rail-node"></span><span class="mono">ds_00aa11bb22cc</span></span></td>
+                <td><span class="stage-pill">ingest</span></td>
+                <td class="mono run-meta">raw</td>
+                <td><span class="counts"><span style="color:var(--success)">3,156</span></span></td>
+                <td class="num">11.4 MB</td>
+                <td class="run-meta">Dec 24</td>
+                <td style="width:120px;text-align:right"><button class="btn sm ghost" type="button">Continue…</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ==================== FRAME B ==================== -->
+  <section class="frame" id="frame-B">
+    <div class="frame-note">
+      <strong>Frame B — Flat table mode (when <em>Group by run</em> is unchecked).</strong>
+      Unchanged flat newest-first table for users who prefer sorting across all versions at once.
+    </div>
+    <div class="run-card" style="border-left-color:var(--border);">
+      <table class="run-tbl" aria-label="Flat versions table">
+        <thead>
+          <tr>
+            <th style="width:32px"></th>
+            <th>Version</th>
+            <th>Stage</th>
+            <th>Parent</th>
+            <th>Rows by status</th>
+            <th class="num">New files</th>
+            <th>Made</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><input type="checkbox"></td><td class="mono">ds_a8f4c19e02b1</td><td><span class="stage-pill">train_tokenizer</span></td><td class="mono run-meta">ds_7b20…</td><td><span class="counts"><span style="color:var(--success)">3,156</span></span></td><td class="num">26.8 MB</td><td class="run-meta">09:16</td></tr>
+          <tr><td><input type="checkbox"></td><td class="mono">ds_7b20e44a88ef</td><td><span class="stage-pill">split</span></td><td class="mono run-meta">ds_3f81…</td><td><span class="counts"><span style="color:var(--success)">3,156</span></span></td><td class="num">0 B</td><td class="run-meta">09:15</td></tr>
+          <tr><td><input type="checkbox"></td><td class="mono">ds_3f81b92004cd</td><td><span class="stage-pill">clean_text</span></td><td class="mono run-meta">ds_10c9…</td><td><span class="counts"><span style="color:var(--success)">3,156</span></span></td><td class="num">0 B</td><td class="run-meta">09:14</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ==================== FRAME C ==================== -->
+  <section class="frame" id="frame-C">
+    <div class="frame-note">
+      <strong>Frame C — Empty, loading, and error states.</strong>
+    </div>
+    <div style="display:grid;gap:var(--sp-4);">
+      <div class="callout"><strong>No versions yet:</strong> A version appears when a stage of a job on this dataset commits.</div>
+      <div class="run-card" style="border-left-color:var(--border);padding:var(--sp-4);display:grid;gap:10px;">
+        <div class="skel" style="width:45%"></div>
+        <div class="skel" style="width:85%"></div>
+        <div class="skel" style="width:70%"></div>
+      </div>
+      <div class="callout err"><strong>Versions of wikitext2 could not be loaded.</strong> Connection refused. <button class="btn sm" type="button" style="margin-left:8px;">Retry</button></div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+const tabs = document.querySelectorAll('.mbar .tab');
+const frames = document.querySelectorAll('.frame');
+function showFrame(id) {
+  tabs.forEach(x => x.setAttribute('aria-selected', String(x.dataset.frame === id)));
+  frames.forEach(f => f.classList.toggle('active', f.id === 'frame-' + id));
+}
+tabs.forEach(t => t.addEventListener('click', () => showFrame(t.dataset.frame)));
+
+const themeBtn = document.getElementById('themeBtn');
+themeBtn.addEventListener('click', () => {
+  const root = document.documentElement;
+  const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  root.setAttribute('data-theme', next);
+  themeBtn.textContent = next === 'dark' ? 'Light theme' : 'Dark theme';
+});
+
+document.querySelectorAll('[data-toggle]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const card = document.getElementById(btn.dataset.toggle);
+    const collapsed = card.classList.toggle('collapsed');
+    btn.setAttribute('aria-expanded', String(!collapsed));
+    btn.textContent = collapsed ? '▸' : '▾';
+  });
+});
+
+document.getElementById('expandAllBtn').addEventListener('click', () => {
+  document.querySelectorAll('#frame-A .run-card').forEach(c => {
+    c.classList.remove('collapsed');
+    const b = c.querySelector('.run-toggle');
+    if (b) { b.setAttribute('aria-expanded', 'true'); b.textContent = '▾'; }
+  });
+});
+document.getElementById('collapseAllBtn').addEventListener('click', () => {
+  document.querySelectorAll('#frame-A .run-card').forEach(c => {
+    c.classList.add('collapsed');
+    const b = c.querySelector('.run-toggle');
+    if (b) { b.setAttribute('aria-expanded', 'false'); b.textContent = '▸'; }
+  });
+});
+
+// Selection cascade demo on Run 1
+const chks = [...document.querySelectorAll('.r1-chk')];
+const selNote = document.getElementById('selNote');
+function syncCascade() {
+  let firstSel = -1;
+  chks.forEach((c, idx) => {
+    if (c.checked && !c.disabled && firstSel === -1) firstSel = idx;
+  });
+  chks.forEach((c, idx) => {
+    const tr = c.closest('tr');
+    if (firstSel !== -1 && idx > firstSel) {
+      c.checked = true;
+      c.disabled = true;
+      tr.classList.remove('sel');
+      tr.classList.add('child-sel');
+    } else {
+      c.disabled = false;
+      tr.classList.remove('child-sel');
+      tr.classList.toggle('sel', c.checked);
+    }
+  });
+  selNote.textContent = firstSel !== -1
+    ? `Selected stage ${firstSel + 1} + ${chks.length - 1 - firstSel} downstream stage(s) automatically (INV-03).`
+    : 'Tip: selecting an earlier stage automatically includes its downstream versions (INV-03).';
+}
+chks.forEach(c => c.addEventListener('change', syncCascade));
+</script>
+</body>
+</html>

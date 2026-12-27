@@ -41,6 +41,7 @@ const WHAT: Record<string, string> = {
   clean_table: "marks exact duplicate records",
   clean_text: "normalises texts; marks duplicates",
   tokenize: "words to IDs, the vocabulary from train",
+  train_tokenizer: "subword BPE / Unigram tokenizer + packed uint32 streams (train only)",
   chunk: "at headings, then by size",
   index: "embed, build the index",
 };
@@ -68,6 +69,7 @@ const KEY_FIELD: Record<string, [string, string]> = {
   evaluate: ["confidence", "confidence"],
   clean_text: ["max_chars", "max_chars"],
   tokenize: ["vocab_size", "vocab_size"],
+  train_tokenizer: ["vocab_size", "vocab_size"],
   chunk: ["chunk_tokens", "chunk_tokens"],
 };
 /** Optional stages with a switch in this drawer (transform has its own editor, SCR-15). */
@@ -94,7 +96,7 @@ function changed(values: Values, defaults: Values): Values {
 /** The POST /jobs body: a folder or a version, its dataset type, only the settings that
  * differ from the defaults, and `until_stage` only when the run stops before the last
  * stage (SCREENS.md open point 7a). */
-export function pipelineBody({ from, dtype, chain, stop, values, defaults }: {
+export function pipelineBody({ from, dtype, chain, stop, values, defaults, target }: {
   from: { dataset: string; path: string } | { versionId: string };
   dtype: string;
   /** The stages this request runs, in order, optional ones left out. */
@@ -102,6 +104,7 @@ export function pipelineBody({ from, dtype, chain, stop, values, defaults }: {
   stop: string;
   values: Record<string, Values>;
   defaults: Record<string, Values | null>;
+  target?: "rag" | "lm";
 }) {
   const ran = chain.slice(0, chain.indexOf(stop) + 1);
   const stages: Record<string, Values> = {};
@@ -116,6 +119,7 @@ export function pipelineBody({ from, dtype, chain, stop, values, defaults }: {
       ? { from_version: from.versionId }
       : { dataset: from.dataset, source: { kind: "folder" as const, path: from.path } }),
     dataset_type: dtype,
+    ...(dtype === "text_corpus" && target === "lm" ? { target: "lm" as const } : {}),
     stages,
     until_stage: stop === chain[chain.length - 1] ? null : stop,
   };
@@ -231,6 +235,7 @@ export function StartPipelineDrawer({ open, onOpenChange, from }: {
   const [slugTouched, setSlugTouched] = useState(false);
   const [versionId, setVersionId] = useState(from.versionId ?? "");
   const [chosenType, setChosenType] = useState<string | null>(null);
+  const [corpusTarget, setCorpusTarget] = useState<"rag" | "lm">("rag");
   const [typeFolded, setTypeFolded] = useState(false);
   const [stop, setStop] = useState<string | null>(null);
   const [on, setOn] = useState<Set<string>>(new Set());
@@ -249,7 +254,25 @@ export function StartPipelineDrawer({ open, onOpenChange, from }: {
   // The type's own defaults (a corpus's max_chars), as the job will resolve them.
   const defaults = useStageDefaults(open, dtype);
   const typeInfo = types.data?.find((t) => t.name === dtype);
-  const stages = useMemo(() => typeInfo?.stages ?? [], [typeInfo]);
+  const effectiveTarget: "rag" | "lm" =
+    dtype === "text_corpus" && mode === "version" && version?.stage === "split"
+      ? "lm"
+      : corpusTarget;
+  const lmStages = (typeInfo as { lm_stages?: { name: string; optional: boolean }[] | null } | undefined)
+    ?.lm_stages;
+  const stages = useMemo(() => {
+    if (dtype === "text_corpus" && effectiveTarget === "lm") {
+      return (
+        lmStages ?? [
+          { name: "ingest", optional: false },
+          { name: "clean_text", optional: false },
+          { name: "split", optional: false },
+          { name: "train_tokenizer", optional: false },
+        ]
+      );
+    }
+    return typeInfo?.stages ?? [];
+  }, [dtype, effectiveTarget, lmStages, typeInfo]);
   const after = mode === "version" && version ? stages.slice(stages.findIndex((s) => s.name === version.stage) + 1) : stages;
   const chain = after.filter((s) => !s.optional || on.has(s.name)).map((s) => s.name);
   const last = stop !== null && chain.includes(stop) ? stop : chain[chain.length - 1];
@@ -265,6 +288,7 @@ export function StartPipelineDrawer({ open, onOpenChange, from }: {
         stop: last ?? "",
         values,
         defaults: allDefaults,
+        target: dtype === "text_corpus" ? effectiveTarget : undefined,
       });
       return call(() => api.POST("/api/v1/jobs", { body: body as never }));
     },
@@ -497,6 +521,71 @@ export function StartPipelineDrawer({ open, onOpenChange, from }: {
             {cleared.kept.length ? <> {cleared.kept.join(", ")}&apos;s were kept.</> : null}
           </span>
           <Button size="sm" variant="ghost" onClick={() => { setValues(cleared.before); setChosenType(cleared.type); setCleared(null); }}>Undo</Button>
+        </div>
+      ) : null}
+
+      {dtype === "text_corpus" &&
+      (mode === "folder" || version?.stage === "ingest" || version?.stage === "clean_text") ? (
+        <div className="field">
+          <label>Pipeline target</label>
+          <div
+            role="group"
+            aria-label="Text corpus pipeline target"
+            style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-2)" }}
+          >
+            <button
+              type="button"
+              aria-pressed={effectiveTarget === "rag"}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: "var(--sp-1)",
+                padding: "var(--sp-3)",
+                textAlign: "left",
+                borderRadius: "var(--r-md)",
+                border: `var(--bw) solid ${effectiveTarget === "rag" ? "var(--accent)" : "var(--border)"}`,
+                background: effectiveTarget === "rag" ? "var(--accent-soft)" : "var(--surface-raised)",
+                color: "var(--text-primary)",
+                cursor: "pointer",
+              }}
+              onClick={() => {
+                setCorpusTarget("rag");
+                setStop(null);
+              }}
+            >
+              <b style={{ fontSize: "var(--fs-13)", fontWeight: 600 }}>RAG index</b>
+              <span style={{ fontSize: "var(--fs-12)", color: "var(--text-secondary)", lineHeight: "var(--lh-normal)" }}>
+                Chunk &amp; embed for retrieval in Chat.
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={effectiveTarget === "lm"}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: "var(--sp-1)",
+                padding: "var(--sp-3)",
+                textAlign: "left",
+                borderRadius: "var(--r-md)",
+                border: `var(--bw) solid ${effectiveTarget === "lm" ? "var(--accent)" : "var(--border)"}`,
+                background: effectiveTarget === "lm" ? "var(--accent-soft)" : "var(--surface-raised)",
+                color: "var(--text-primary)",
+                cursor: "pointer",
+              }}
+              onClick={() => {
+                setCorpusTarget("lm");
+                setStop(null);
+              }}
+            >
+              <b style={{ fontSize: "var(--fs-13)", fontWeight: 600 }}>Language modeling</b>
+              <span style={{ fontSize: "var(--fs-12)", color: "var(--text-secondary)", lineHeight: "var(--lh-normal)" }}>
+                Document split &amp; subword tokenizer for Decoder / MoE.
+              </span>
+            </button>
+          </div>
         </div>
       ) : null}
 

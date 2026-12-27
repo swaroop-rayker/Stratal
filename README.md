@@ -2,7 +2,7 @@
 
 A local, end-to-end ML lifecycle platform that runs on consumer hardware. It turns raw data into versioned datasets, trains and fine-tunes models, evaluates them, and serves them through a chat UI and an engineer dashboard.
 
-**Status:** phases 1 to 6 (milestones M0 to M16) are finished; phase 6 (free-form model builder, 10 architecture templates, and model inspector, milestone M16) was merged on 2026-12-26. Progress is tracked in [docs/MILESTONES.md](docs/MILESTONES.md).
+**Status:** phases 1 to 7 (milestones M0 to M17) are built; phase 7 (from-scratch language modeling: subword tokenizers, Decoder & MoE training, KV-cached generation, and BPB evaluation, milestone M17) is ready on `m17-language-lm`. Progress is tracked in [docs/MILESTONES.md](docs/MILESTONES.md).
 
 ## Target machine
 
@@ -78,7 +78,13 @@ You need Docker Desktop (WSL2 backend) and git. Python runs only inside containe
 
 - **Build → Architecture templates**: 10 parameterised templates (Decoder, Encoder, Encoder–Decoder, MoE, ViT, CNN, UNet, DiT, GAN, Multimodal) with 12 known-model presets (from DCGAN 6.34 M up to Mixtral 8×7B 46.7 B) that compile through the same v2 graph engine and match `sum(p.numel())` exactly.
 - **Build → Free-form**: multi-input / multi-output DAG canvas with 112 layer entries across 13 groups, reusable blocks (`×N` repeats with own or shared weights), one-click shape/route fixes, weighted multi-loss training, and a read-only PyTorch code view + safe JSON import/export.
-- **Models → Inspect**: drop any `.safetensors`, `.gguf`, or `config.json` folder into **`.\inspect\`** (mounted read-only at `/inspect`) or inspect any pulled allow-list model. Reads headers only (refusing pickle/ZIP files and symlink escapes), shows exact tensor/parameter breakdowns, and maps matching architectures to *Open in the builder*.
+- **Models → Inspect**: drop any `.safetensors`, `.gguf`, or `config.json` folder into **`.\inspect\`** (mounted read-only at `/inspect`) or inspect any pulled allow-list model. Reads headers only (refusing pickle/ZIP files and symlink escapes), shows exact tensor/parameter breakdowns, generates universal structural diagrams for any architecture (`REG-1.11`), and maps matching architectures to *Open in the builder*.
+
+### Language modeling from scratch (M17: DATA-4.9, RUN-1.16, RUN-1.21, LLM-6.1, EVAL-1.7)
+
+- **Tokenizer pipeline:** In *Start pipeline* on a *Text corpus*, switch target to **Language modeling** (`ingest → clean_text → split → train_tokenizer`) to train a deterministic Byte-level BPE or Unigram tokenizer strictly on `train`, pack `uint32` token streams, and test subword splits live on SCR-03's *Tokenizer* tab.
+- **Decoder & MoE training:** Select a `train_tokenizer` version in *Train a model → Network* to auto-fill `vocab` and `ctx` on the `decoder` or `moe` template, train with `bf16` mixed precision, linear warmup + cosine decay, gradient accumulation, live perplexity/BPB, MoE router-health bars, and periodic sample completions on SCR-04.
+- **Generation & BPB evaluation:** Generate completions with `temperature`, `top_k`, `top_p`, `repetition_penalty`, `seed`, and incremental KV-cache on SCR-11 (*Try it — Generate*), and compare models fairly across tokenizers by held-out **bits-per-byte (BPB)** in `lm_eval`.
 
 ### Template sizing & VRAM benchmark (Spike S-19, 2026-12-26)
 

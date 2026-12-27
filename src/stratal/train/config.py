@@ -139,6 +139,47 @@ class TrainConfig(BaseModel):
         description="With init_from: graph node IDs (or 'head') whose weights stay as the "
         "parent's; they are held in eval mode, so BatchNorm statistics stay too (RUN-1.10.AC2).",
     )
+    precision: Literal["fp32", "bf16", "fp16"] = Field(
+        default="fp32",
+        description="Mixed-precision autocast for training (RUN-1.16, ADR-0031 §2). "
+        "Falls back to fp32 on CPU or GPUs without bf16.",
+    )
+    grad_accum_steps: int = Field(
+        default=1,
+        ge=1,
+        le=64,
+        description="Gradient accumulation micro-steps before each optimizer step (RUN-1.16).",
+    )
+    warmup_steps: int = Field(
+        default=0,
+        ge=0,
+        le=10_000,
+        description="Linear learning-rate warmup steps before cosine/constant schedule (RUN-1.16).",
+    )
+    grad_clip_norm: float = Field(
+        default=1.0,
+        ge=0.0,
+        le=10.0,
+        description="Max gradient L2 norm (0 disables clipping, RUN-1.16).",
+    )
+    aux_loss_weight: float = Field(
+        default=0.01,
+        ge=0.0,
+        le=1.0,
+        description="Multiplier on MoE router load-balancing auxiliary loss (RUN-1.21).",
+    )
+    sample_every_steps: int = Field(
+        default=0,
+        ge=0,
+        le=10_000,
+        description="Generate a greedy sample completion every N steps during LM training "
+        "(0 disables, RUN-1.16).",
+    )
+    sample_prompt: str = Field(
+        default="",
+        max_length=512,
+        description="Prompt for periodic LM sample completions; empty uses validation prefix.",
+    )
 
     @field_validator("freeze")
     @classmethod
