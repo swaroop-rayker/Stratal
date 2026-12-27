@@ -208,6 +208,27 @@ def _translation_base(session: Db, version_id: str) -> str | None:
     return None
 
 
+class GenEvalRequest(BaseModel):
+    """``POST /model-versions/{id}/reports`` for a generative model (EVAL-1.8)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    num_samples: int = Field(default=500, ge=8, le=2048)
+    others: list[str] = Field(default_factory=list, max_length=6)
+
+
+def _is_gen_version(session: Db, version_id: str) -> bool:
+    from stratal.db.models import ModelLineage, ModelVersion
+
+    ver = session.get(ModelVersion, version_id)
+    if ver is None:
+        return False
+    if (ver.metrics or {}).get("gen_family") in ("gan", "dit", "unet"):
+        return True
+    lineage = session.get(ModelLineage, ver.lineage_id)
+    return lineage is not None and lineage.task == "generation"
+
+
 def _is_lm_version(session: Db, version_id: str) -> bool:
     from stratal.db.models import DatasetVersion, ModelVersion
 
@@ -229,12 +250,23 @@ def build_img_compare(
     session: Db,
     enqueue: Queue,
     bus: Redis,
-    body: ImgCompareRequest | TranslateCompareRequest | None = None,
+    body: ImgCompareRequest | TranslateCompareRequest | GenEvalRequest | None = None,
 ) -> Json:
     """Queue the before/after report of a trained SD 1.5 adapter (IMG-1.3), a translation
-    report (TRANS-1.2, EVAL-1.4), or a held-out LM BPB evaluation (EVAL-1.7)."""
+    report (TRANS-1.2, EVAL-1.4), an LM BPB evaluation (EVAL-1.7), or a generative
+    evaluation (EVAL-1.8)."""
     with session.begin():
-        if _is_lm_version(session, version_id):
+        if _is_gen_version(session, version_id):
+            n_samp = body.num_samples if isinstance(body, GenEvalRequest) else 500
+            others = (
+                body.others
+                if isinstance(body, (GenEvalRequest, TranslateCompareRequest))
+                else None
+            )
+            job, first = job_service.create_gen_eval_job(
+                session, version_id, num_samples=n_samp, others=others
+            )
+        elif _is_lm_version(session, version_id):
             others = body.others if isinstance(body, TranslateCompareRequest) else None
             job, first = job_service.create_lm_eval_job(session, version_id, others)
         elif _translation_base(session, version_id) is not None:  # ADR-0028 rule 30
@@ -325,6 +357,10 @@ def list_model_reports(version_id: str, session: Db) -> Json:
                 ),
                 and_(
                     JobStage.name == "lm_eval",
+                    JobStage.config["model_version_id"].as_string() == version_id,
+                ),
+                and_(
+                    JobStage.name == "gen_eval",
                     JobStage.config["model_version_id"].as_string() == version_id,
                 ),
             ),

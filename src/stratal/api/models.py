@@ -20,6 +20,7 @@ from stratal.api.problem import PROBLEM_JSON
 from stratal.core.bus import Bus
 from stratal.core.errors import AdapterNotServable, DependencyUnavailable
 from stratal.core.settings import get_settings
+from stratal.image.sample_gen_stage import SampleGenRequest
 from stratal.registry import retention, store
 from stratal.runtime import jobs as job_service
 
@@ -385,3 +386,28 @@ def generate_text(
     if status >= 400:
         return JSONResponse(status_code=status, content=payload, media_type=PROBLEM_JSON)
     return payload
+
+
+@router.post("/models/{version_id}/sample", status_code=202)
+def sample_generative_model(
+    version_id: str,
+    body: SampleGenRequest,
+    session: Db,
+    enqueue: Queue,
+    bus: Redis,
+) -> Json:
+    """Queue reproducible image sampling from a trained GAN/DiT/UNet version (IMG-1.5)."""
+    with session.begin():
+        row, job, first = job_service.create_sample_gen_job(session, version_id, body)
+        out: Json = {
+            "generation_id": row.id,
+            "job_id": job.id,
+            "state": job.state,
+            "seed": row.seed,
+            "images": row.images,
+            "sampler": row.sampler,
+            "model_version_id": version_id,
+        }
+    enqueue(first)
+    job_service.after_commit(bus, job.id)
+    return out
