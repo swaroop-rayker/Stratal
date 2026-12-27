@@ -270,6 +270,11 @@ def sample_ddim(
             eps_pred = out
             x0_pred = schedule.predict_x0_from_eps(x, t_batch, out)
 
+        # Bound x0_pred so early/unconverged models cannot explode geometrically across DDIM steps
+        # while leaving normal pixel [-1, 1] and scaled SD 1.5 latent [-4, 4] ranges untouched.
+        x0_pred = torch.nan_to_num(x0_pred, nan=0.0, posinf=10.0, neginf=-10.0).clamp(-10.0, 10.0)
+        eps_pred = torch.nan_to_num(eps_pred, nan=0.0, posinf=10.0, neginf=-10.0)
+
         ab_t = float(schedule.alphas_cumprod[t_int].item())
         ab_prev = float(schedule.alphas_cumprod[t_prev].item()) if t_prev >= 0 else 1.0
         sigma = (

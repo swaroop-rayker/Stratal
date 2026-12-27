@@ -54,6 +54,7 @@ export const SCORES: readonly { key: string; label: string; percent: boolean; hi
   { key: "mae", label: "MAE", percent: false, higherIsBetter: false },
   { key: "mse", label: "MSE", percent: false, higherIsBetter: false },
   { key: "r2", label: "R²", percent: false, higherIsBetter: true },
+  { key: "d_real", label: "D(real)", percent: false, higherIsBetter: true },
 ];
 
 export type Score = (typeof SCORES)[number];

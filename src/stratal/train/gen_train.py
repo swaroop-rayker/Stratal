@@ -108,17 +108,19 @@ def _select_device(requested: str) -> str:
     return "cpu"
 
 
-def _update_ema(ema_mod: nn.Module, src_mod: nn.Module, decay: float) -> None:
+def _update_ema(ema_mod: nn.Module, src_mod: nn.Module, decay: float, step: int = 0) -> None:
+    eff = min(decay, (1.0 + step) / (10.0 + step)) if step > 0 else decay
     with torch.no_grad():
         for p_ema, p_src in zip(ema_mod.parameters(), src_mod.parameters(), strict=True):
-            p_ema.data.mul_(decay).add_(p_src.data, alpha=1.0 - decay)
+            p_ema.data.mul_(eff).add_(p_src.data, alpha=1.0 - eff)
         for b_ema, b_src in zip(ema_mod.buffers(), src_mod.buffers(), strict=True):
             b_ema.data.copy_(b_src.data)
 
 
 def _tensor_to_pil_list(batch: torch.Tensor) -> list[Image.Image]:
     """Convert ``(N, 3, H, W)`` in ``[-1, 1]`` to RGB PIL images."""
-    arr = ((batch.detach().float().clamp(-1.0, 1.0) + 1.0) * 127.5).round().to(torch.uint8)
+    clean = torch.nan_to_num(batch.detach().float(), nan=0.0, posinf=1.0, neginf=-1.0)
+    arr = ((clean.clamp(-1.0, 1.0) + 1.0) * 127.5).round().to(torch.uint8)
     arr_np = arr.permute(0, 2, 3, 1).cpu().numpy()
     return [Image.fromarray(arr_np[i], mode="RGB") for i in range(arr_np.shape[0])]
 
@@ -183,12 +185,17 @@ def _class_embedding_info(spec: GraphSpecV2, default_classes: int) -> tuple[int,
 
 
 def _decode_latents_with_vae(data_dir: Path, latents: torch.Tensor, device: str) -> torch.Tensor:
-    """Temporarily load frozen SD 1.5 fp16 VAE decoder, decode latents, and immediately free it."""
+    """Temporarily load frozen SD 1.5 VAE decoder, decode latents safely, and free it.
+
+    Uses ``bfloat16`` on CUDA (same exponent range as fp32, avoiding SD 1.5 fp16 VAE NaN
+    blackouts) or ``float32`` on CPU/older GPUs.
+    """
     from diffusers import AutoencoderKL
 
     os.environ["HF_HUB_OFFLINE"] = "1"
     sd_dir = local_path(models_dir(data_dir), "sd-1.5")
-    dtype = torch.float16 if device == "cuda" else torch.float32
+    use_bf16 = device == "cuda" and torch.cuda.is_bf16_supported()
+    dtype = torch.bfloat16 if use_bf16 else torch.float32
     vae = AutoencoderKL.from_pretrained(
         sd_dir / "vae",
         torch_dtype=dtype,
@@ -198,9 +205,12 @@ def _decode_latents_with_vae(data_dir: Path, latents: torch.Tensor, device: str)
     ).to(device)
     vae.eval()
     try:
+        safe_lat = torch.nan_to_num(latents.float(), nan=0.0, posinf=10.0, neginf=-10.0).clamp(
+            -10.0, 10.0
+        )
         with torch.no_grad():
-            imgs = vae.decode(latents.to(device=device, dtype=dtype) / VAE_SCALE).sample
-        return imgs.float().cpu()
+            imgs = vae.decode(safe_lat.to(device=device, dtype=dtype) / VAE_SCALE).sample
+        return torch.nan_to_num(imgs.float().cpu(), nan=0.0, posinf=1.0, neginf=-1.0)
     finally:
         del vae
         gc.collect()
@@ -604,10 +614,9 @@ def _train_gan(run: StageRun, config: TrainConfig, spec: GraphSpecV2) -> StageRe
                     p.requires_grad_(True)
 
                 last_g = float(g_loss.detach().item())
-                if g_ema is not None:
-                    _update_ema(g_ema, g_mod, config.ema_decay)
-
                 global_step += 1
+                if g_ema is not None:
+                    _update_ema(g_ema, g_mod, config.ema_decay, step=global_step)
                 win_steps += 1
                 win_samples += bsz
                 now_t = time.monotonic()
@@ -678,7 +687,11 @@ def _train_gan(run: StageRun, config: TrainConfig, spec: GraphSpecV2) -> StageRe
                 stage=STAGE,
                 substage="validate",
                 message=f"Epoch {epoch + 1}/{config.epochs}: G {last_g:.4f} · D {last_d:.4f}",
-                metrics={"epoch": epoch + 1, "train_loss": round(last_g, 5)},
+                metrics={
+                    "epoch": epoch + 1,
+                    "train_loss": round(last_g, 5),
+                    "train_d_real": round(last_dr, 5),
+                },
             )
             ctx.emit(
                 stage=STAGE,
@@ -1056,9 +1069,9 @@ def _train_diffusion_or_flow(
                     gn = float(torch.nn.utils.clip_grad_norm_(model.parameters(), clip_max).item())
                     opt.step()
                     opt.zero_grad(set_to_none=True)
-                    if ema_model is not None:
-                        _update_ema(ema_model, model, config.ema_decay)
                     global_step += 1
+                    if ema_model is not None:
+                        _update_ema(ema_model, model, config.ema_decay, step=global_step)
                     win_steps += 1
                     now_t = time.monotonic()
                     if now_t - win_start >= PROGRESS_EVERY_S or micro_idx + 1 == n_micro:
@@ -1079,6 +1092,7 @@ def _train_diffusion_or_flow(
                             metrics={
                                 "epoch": epoch + 1,
                                 "loss": round(running_loss, 6),
+                                "rmse": round(math.sqrt(max(running_loss, 0.0)), 6),
                                 "learning_rate": round(config.learning_rate, 8),
                                 "grad_norm": round(gn, 5),
                                 "step_ms": round(1000.0 * elapsed / win_steps, 2),
@@ -1137,6 +1151,8 @@ def _train_diffusion_or_flow(
                     "epoch": epoch + 1,
                     "train_loss": round(last_train, 6),
                     "val_loss": round(last_val, 6),
+                    "train_rmse": round(math.sqrt(max(last_train, 0.0)), 6),
+                    "val_rmse": round(math.sqrt(max(last_val, 0.0)), 6),
                 },
             )
             ctx.emit(
