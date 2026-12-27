@@ -1263,7 +1263,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 |---|---|
 | Status | **Approved by the owner on 2026-12-26** ("Approved , as for owner units you write it fully"): K1 to K10 as below, zero new dependencies. Draft: `docs/drafts/M17-kickoff-plan-v1.md` (not in git). Runs on `m17-language-lm`, from `main` `1fdf8cf` |
 | Done when | Document-grouped `text_corpus` split + train-only subword tokenizer (`DATA-4.9`); Decoder-only LM and MoE training from SCR-08 with mixed precision, cosine warmup, grad accumulation, live perplexity, MoE router-health telemetry and sample completions (`RUN-1.16`, `RUN-1.21`); autoregressive text generation served under the GPU lease in SCR-11 and SCR-12 (`LLM-6.1`); held-out test BPB/PPL evaluation report with side-by-side LM comparison (`EVAL-1.7`) |
-| Requirements | DATA-4.9, RUN-1.16, RUN-1.21, LLM-6.1, EVAL-1.7 (all P1, phase 7) — approved 2026-12-26 in SPEC |
+| Requirements | DATA-4.9, DATA-4.10, RUN-1.16, RUN-1.21, LLM-6.1, EVAL-1.7 (all P1, phase 7) — approved 2026-12-26 / 2026-12-27 in SPEC |
 | Owner units 👤 | `tokenizer_diagnostics` (`DATA-4.9`), `lm_metrics_and_router_health` (`RUN-1.16`, `RUN-1.21`, `EVAL-1.7`), `sample_next_token` & `generate_tokens` (`LLM-6.1`). All three handed to the agent on 2026-12-26 (recorded in ADR-0012). Stubs, contracts, strict expected-failure tests and fakes still come first |
 
 ### Decisions (approved 2026-12-26)
@@ -1304,6 +1304,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [ ] S-20 reported (`docs/spikes/S-20-language-lm.md`), stop rules checked
 - [x] Owner units 👤: stubs, contracts, strict expected-failure tests and fakes delivered first (`cbf612d`); then all 3 units implemented (`c136585`: `tokenizer_stats.py`, `lm_metrics.py`, `generate.py`)
 - [x] `test_DATA_4_9_*`: document-grouped `text_corpus` split with zero leakage; train-only BPE/Unigram tokenizer deterministic (AC1); immutable blob + packed streams; SCR-03 tokenizer view & sample tester (`844d62a`, `a8e901c`)
+- [x] `test_DATA_4_10_*`: `text_corpus` ingest auto-detects `.parquet` and `.jsonl` alongside `.md`/`.txt`, inspects schema for a text column, streams rows directly without loading the file in memory, and rejects files with no text column (`missing_text_column`) (*2026-12-27*)
 - [x] `test_RUN_1_16_*`: Decoder-only LM training from SCR-08 with `bf16`, cosine warmup, grad accum, exact pause/resume, OOM suggestion, live perplexity & sample completions on SCR-04 (AC1) (`14de52c`, `c125913`)
 - [x] `test_RUN_1_21_*`: MoE training with `aux_loss_weight` and live router-health telemetry (`expert_entropy`, `max_expert_load`, `dead_experts`, histogram) keeping all experts active (AC1) (`14de52c`, `c125913`)
 - [x] `test_LLM_6_1_*`: autoregressive generation (`temperature`, `top_k`, `top_p`, `repetition_penalty`, `seed`, KV-cache) deterministic (AC1), served under GPU lease via `POST /models/{id}/generate`, SCR-11 *Try it* (`f95e83b`)

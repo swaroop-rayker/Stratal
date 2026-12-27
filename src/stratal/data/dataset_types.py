@@ -327,8 +327,8 @@ TYPE_INFO: dict[str, TypeInfo] = {
         (),
         (),
         False,
-        "Documents chunked and indexed for retrieval (RAG); not a training input (ADR-0022).",
-        ".md and .txt files, at any depth",
+        "Documents chunked/indexed for RAG or split/tokenized for LM (ADR-0022, ADR-0031).",
+        ".md, .txt, .parquet, and .jsonl files, at any depth",
     ),
     "instruction_pairs": TypeInfo(
         "instruction_pairs",

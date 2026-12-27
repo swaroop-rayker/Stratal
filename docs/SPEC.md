@@ -139,6 +139,8 @@ This document is the source of truth for what Stratal must do. It restates every
   - `DATA-4.8.AC1` two photos of one scene from different angles (far apart by pHash, close by CLIP embedding) land in the same split.
 - **DATA-4.9** `[P1][7]` 👤 The pipeline shall split a `text_corpus` by document (no document split across train/val/test) and train a subword tokenizer (Byte-level BPE or Unigram) on the train split only, storing the tokenizer as an immutable content-addressed artifact with compression and vocabulary diagnostics. Approved 2026-12-26 (M17 kickoff).
   - `DATA-4.9.AC1` two runs with the same corpus, config and seed produce identical tokenizer artifacts and packed token streams; zero documents leak across splits; test-only rare words never merge into the trained vocabulary.
+- **DATA-4.10** `[P1][7]` `text_corpus` ingest shall automatically detect `.parquet` and `.jsonl` files alongside `.md` and `.txt`, inspect each file's schema to find a text column (`text`, `content`, `document`, `body`, `article`, `passage`, `story`, or the single string column), stream rows directly into the corpus manifest without loading the whole file in memory, and reject files with no identifiable text column with a clear reason (`missing_text_column`). Approved 2026-12-27 (owner request).
+  - `DATA-4.10.AC1` `.parquet` and `.jsonl` files with a text column stream into accepted corpus rows with deterministic `row_key` and content hashes; files with no identifiable text column or corrupt data are rejected with explicit reason codes (`missing_text_column`, `invalid_parquet`, `invalid_json`).
 
 #### DATA-5 Dataset Types
 

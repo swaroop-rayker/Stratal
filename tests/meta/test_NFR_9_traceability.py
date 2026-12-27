@@ -42,7 +42,7 @@ def _test_names() -> set[str]:
 def test_NFR_9_spec_requirements_are_machine_readable() -> None:
     requirements = _requirements()
 
-    assert len(requirements) == 151, (
+    assert len(requirements) == 152, (
         "111 from the input, DATA-6.1, DATA-4.1 to DATA-4.8, DATA-1.5, RUN-1.10, "
         "DATA-7.1 to DATA-7.5; M12c (CL-19): DATA-3.6, DATA-3.7, RUN-1.11, REG-1.5, REG-3.1, "
         "LLM-1.2; 2026-12-23 (T-E, for M16): BUILD-2.1 to BUILD-2.10, REG-1.9, REG-1.10; "
@@ -235,5 +235,5 @@ def test_NFR_9_every_phase_7_requirement_has_a_named_test() -> None:
         )
     ]
 
-    assert phase_7 == ["DATA-4.9", "EVAL-1.7", "LLM-6.1", "RUN-1.16", "RUN-1.21"]
+    assert phase_7 == ["DATA-4.10", "DATA-4.9", "EVAL-1.7", "LLM-6.1", "RUN-1.16", "RUN-1.21"]
     assert not untested, f"phase-7 requirements with no named test: {untested}"
