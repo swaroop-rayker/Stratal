@@ -54,10 +54,15 @@ export const OBJECTIVES: Record<Mode, Record<Task, Record<string, "maximize" | "
   },
 };
 
-/** The train schema without the fields this page handles itself; momentum only for SGD. */
+/** The train schema without the fields this page handles itself; momentum only for SGD.
+ * Nullable fields (anyOf with null) are unwrapped just like estimator params so rjsf renders
+ * a plain optional input instead of an anyOf selector. */
 export function trainForm(schema: RJSFSchema, optimizer: unknown): RJSFSchema {
+  const unwrapped = paramsForm(schema);
   const properties = Object.fromEntries(
-    Object.entries(schema.properties ?? {}).filter(([name]) => !HIDDEN.has(name) && (name !== "momentum" || optimizer === "sgd")),
+    Object.entries(unwrapped.properties ?? {}).filter(
+      ([name]) => !HIDDEN.has(name) && (name !== "momentum" || optimizer === "sgd"),
+    ),
   );
   return { type: "object", properties };
 }
@@ -219,13 +224,16 @@ function ModelRunScreen() {
     queryFn: () => call(() => api.GET("/api/v1/studies/{study_id}/best-config", { params: { path: { study_id: fromStudy ?? "" } } })) as Promise<{ config?: Values; classical?: { model: { estimator: string; params?: Values }; seed?: number } }>,
     enabled: fromStudy !== null,
   });
-  const classicalSeed = bestConfig.data?.classical ?? (job.data?.kind === "train" && job.data.stages[0]?.name === "train_classical" ? (job.data.stages[0].config as { model: { estimator: string; params?: Values }; seed?: number }) : null);
+  const trainStage =
+    job.data?.stages.find((s) => s.name === "train" || s.name === "train_classical") ??
+    job.data?.stages[0];
+  const classicalSeed = bestConfig.data?.classical ?? (job.data?.kind === "train" && trainStage?.name === "train_classical" ? (trainStage.config as { model: { estimator: string; params?: Values }; seed?: number }) : null);
   // Fine-tuning (RUN-1.10): ?init_from= names the parent; a run or study that fine-tuned keeps
   // its parent, head reset and freeze list.
   const initParam = params.get("init_from");
   const fromParent = useVersionDetail(initParam);
   const parentConfig: Values | null = fromParent.data?.config ?? null;
-  const jobConfig: Values | null = bestConfig.data?.config ?? (classicalSeed ? null : (job.data?.stages[0]?.config ?? (initParam ? parentConfig : null)));
+  const jobConfig: Values | null = bestConfig.data?.config ?? (classicalSeed ? null : (trainStage?.config ?? (initParam ? parentConfig : null)));
   const inherited = !initParam && typeof jobConfig?.init_from === "string" ? jobConfig.init_from : null;
   const inheritedParent = useVersionDetail(inherited);
   const parentId = initParam ?? inherited;
@@ -464,9 +472,12 @@ function ModelRunScreen() {
     setServerErrors({});
     setSpaceProblems(new Map());
     setFailure(null);
+    const cleanValues = Object.fromEntries(
+      Object.entries(values ?? {}).filter(([, v]) => v !== undefined && v !== ""),
+    );
     const base = mode === "classical"
       ? { classical: { model: { kind: "sklearn", estimator, params: paramValues }, seed: classicalSeedValue ?? classicalSeed?.seed ?? 0 } }
-      : { config: { ...values, model, device, ...fineTuneFields } };
+      : { config: { ...cleanValues, model, device, ...fineTuneFields } };
     const body = studyOn && markers.length
       ? { kind: "hpo_study", dataset_version: version, ...base, space: markers, objective, n_trials: limitsNow.n_trials, timeout_s: Math.round(limitsNow.minutes * 60), pruning: limitsNow.pruning, seed: limitsNow.seed, ...(mode === "classical" ? { cv_folds: limitsNow.cv_folds } : {}) }
       : { kind: "train", dataset_version: version, ...base };
@@ -479,8 +490,9 @@ function ModelRunScreen() {
       if (error instanceof ApiError) {
         const fields: Record<string, string> = {};
         for (const e of error.problem.errors) {
-          const at = e.loc[1];
-          if ((e.loc[0] === "config" || e.loc[0] === "classical") && typeof at === "string" && at !== "model") fields[at] = e.msg;
+          const cfgIdx = e.loc.findIndex((seg) => seg === "config" || seg === "classical");
+          const at = cfgIdx >= 0 ? e.loc[cfgIdx + 1] : e.loc[1];
+          if (cfgIdx >= 0 && typeof at === "string" && at !== "model") fields[at] = e.msg;
         }
         const rowErrors = spaceErrors(error.problem.errors);
         setSpaceProblems(new Map([...rowErrors].flatMap(([i, msg]) => (markers[i] ? [[markers[i].path, msg] as [string, string]] : []))));

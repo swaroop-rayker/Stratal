@@ -348,8 +348,12 @@ export function useTrainingEvents(jobId: string, feed: Feed | null, enabled: boo
   }, [history.data, live]);
 }
 
+function trainStageOf(job: Job) {
+  return job.stages.find((s) => s.name === "train" || s.name === "train_classical") ?? job.stages[0] ?? null;
+}
+
 function configOf(job: Job): { epochs: number | null; lr: number | null; schedule: string | null } {
-  const config: Metrics = job.stages[0]?.config ?? {};
+  const config: Metrics = trainStageOf(job)?.config ?? {};
   return {
     epochs: num(config.epochs),
     lr: num(config.learning_rate),
@@ -529,7 +533,7 @@ const fixed = (v: number | null, digits: number) => (v === null ? "—" : v.toFi
 export function TrainingCharts({ job, data }: { job: Job; data: TrainingData }) {
   const [table, setTable] = useState(false);
   const { epochs, lr, schedule } = configOf(job);
-  const stage = job.stages[0] ?? null;
+  const stage = trainStageOf(job);
   const total = stage?.total ?? data.steps[data.steps.length - 1]?.step ?? 1;
   const perEpoch = epochs ? total / epochs : 1;
   const last = data.steps[data.steps.length - 1] ?? null;

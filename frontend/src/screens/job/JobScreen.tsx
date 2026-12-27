@@ -357,13 +357,15 @@ function deviceText(job: Job, data: TrainingData): string | null {
     return `${name}, auto: ${mine.toFixed(0)} ms/step against ${other.toFixed(0)} on the ${bench.choice === "gpu" ? "CPU" : "GPU"}`;
   }
   if (bench) return "device auto";
-  const device = job.stages[0]?.metrics?.device;
+  const st = job.stages.find((s) => s.name === "train" || s.name === "train_classical") ?? job.stages[0];
+  const device = st?.metrics?.device;
   return device === "gpu" ? "GPU" : device === "cpu" ? "CPU" : null;
 }
 
 /** The training run's loader workers, from its setup event's metrics. */
 function loaderWorkers(job: Job): number | null {
-  const value = job.stages[0]?.metrics?.loader_workers;
+  const st = job.stages.find((s) => s.name === "train" || s.name === "train_classical") ?? job.stages[0];
+  const value = st?.metrics?.loader_workers;
   return typeof value === "number" ? value : null;
 }
 
