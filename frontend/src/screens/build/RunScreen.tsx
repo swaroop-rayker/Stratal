@@ -22,6 +22,7 @@ import { EmptyState, ErrorState } from "../../components/states";
 import { Badge, Button, Icon, Skeleton } from "../../components/ui";
 import { bytes, count } from "../../lib/format";
 import { emptyGraph, type Graph, loadDraft } from "../../lib/graph";
+import { loadDraftV2 } from "../../lib/graph_v2";
 import { useCrumbs } from "../../shell/hooks";
 import { inputVersion } from "../job/jobs";
 import { layerTypes } from "./layers";
@@ -99,7 +100,9 @@ function splitRows(counts: Record<string, unknown> | undefined): Record<string, 
 /** The graph with each tuned layer field at its largest value: the VRAM check's worst case. */
 export function worstGraph(graph: Graph, tuned: Record<string, TuneSpec>): Graph {
   const nodes = graph.nodes.map((n) => {
-    let layer = n.layer;
+    const rawLayer = (n as { layer?: Graph["nodes"][number]["layer"] | null }).layer;
+    if (!rawLayer) return n;
+    let layer = rawLayer;
     for (const [path, spec] of Object.entries(tuned)) {
       const prefix = paths.layer(n.id, "");
       if (!path.startsWith(prefix)) continue;
@@ -258,7 +261,7 @@ function ModelRunScreen() {
       const template = templates.data?.find((t) => t.name === REFERENCE_TEMPLATE[reference]);
       return template ? (template.spec as unknown as Graph) : null;
     }
-    return version ? loadDraft(version) : null;
+    return version ? (loadDraft(version) ?? (loadDraftV2(version) as unknown as Graph | null)) : null;
   }, [jobConfig, reference, templates.data, version]);
   // The model kind arrives chosen (SCREENS.md v3): ?kind=, or the kind of the job or study it
   // starts from. Without one, the Train a model drawer opens (step 2 with a version).
@@ -387,11 +390,13 @@ function ModelRunScreen() {
     if (!graph || !specSchema.data) return [];
     const types = new Map(layerTypes(specSchema.data.layer).map((t) => [t.type, t]));
     return graph.nodes.flatMap((n) => {
-      const type = types.get(n.layer.type);
+      const layer = (n as { layer?: Graph["nodes"][number]["layer"] | null }).layer;
+      if (!layer) return [];
+      const type = types.get(layer.type);
       if (!type) return [];
       return Object.entries((type.form.properties ?? {}) as Record<string, RJSFSchema>)
         .filter(([name, s]) => !type.inferred.includes(name) && isTunable(s) && s.type !== "boolean")
-        .map(([field, s]) => ({ node: n.id, layer: n.layer.type, field, value: n.layer[field] ?? s.default, schema: s }));
+        .map(([field, s]) => ({ node: n.id, layer: layer.type, field, value: layer[field] ?? s.default, schema: s }));
     });
   }, [graph, specSchema.data]);
   const schemaOf = (path: string): RJSFSchema | undefined => {
