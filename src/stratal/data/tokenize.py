@@ -20,6 +20,7 @@ counts, so the builder can lock its input (ADR-0017 rule 5) and ``/predict``
 can tokenize the same way.
 """
 
+import array
 import dataclasses
 import json
 import math
@@ -209,11 +210,18 @@ def run_tokenize(
             f"{parent_version_id} was made by {made_by!r}.",
             suggested_action="Run the labelled-text pipeline through its split stage first.",
         )
-    train: list[str] = []
+    counts: Counter[str] = Counter()
+    lengths: array.array[int] = array.array("I")
+    train_count = 0
     for row in iter_rows(parent_manifest, columns=["status", "split", "text"]):
         if row["status"] == STATUS_ACCEPTED and row["split"] == "train":
-            train.append(str(row["text"] or ""))
-    if not train:
+            toks = words(str(row["text"] or ""))
+            counts.update(toks)
+            lengths.append(len(toks))
+            train_count += 1
+            if train_count % 10_000 == 0:
+                checkpoint()
+    if train_count == 0:
         raise StratalError(
             f"{parent_version_id} has no accepted train rows to fit a vocabulary on.",
             suggested_action="Check the split's proportions and the clean stage's rejections.",
@@ -221,11 +229,14 @@ def run_tokenize(
     sink.emit(
         stage=STAGE,
         substage="vocabulary",
-        message=f"Fitting the vocabulary on {len(train):,} train texts",
-        metrics={"train_rows": len(train)},
+        message=f"Fitting the vocabulary on {train_count:,} train texts",
+        metrics={"train_rows": train_count},
     )
-    vocab = fit_vocabulary(train, vocab_size=config.vocab_size, min_freq=config.min_freq)
-    lengths = [len(words(text)) for text in train]
+    kept = sorted(
+        (token for token, n in counts.items() if n >= config.min_freq),
+        key=lambda token: (-counts[token], token),
+    )
+    vocab = Vocabulary((PAD, UNK, *kept[: config.vocab_size - 2]))
     length = config.max_length or choose_max_length(lengths)
     summary = length_summary(lengths, length)
     report: dict[str, Any] = {
@@ -265,7 +276,7 @@ def run_tokenize(
     metrics: dict[str, MetricValue] = {
         "vocab_size": len(vocab.tokens),
         "max_length": length,
-        "train_rows": len(train),
+        "train_rows": train_count,
         "truncated_share": float(summary["truncated_share"]),
         "accepted": int(record.counts.get("accepted", 0)),
     }

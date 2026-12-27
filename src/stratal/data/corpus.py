@@ -342,20 +342,24 @@ def pair_text(instruction: str, given: str, output: str) -> str:
     return "\n\n".join(part for part in (instruction, given, output) if part)
 
 
-def pairs_rows(source: Path, relpaths: list[str], config: PairsIngest, *, stage: str) -> list[Row]:
-    rows: list[Row] = []
-    for relpath in sorted(relpaths):
+def pairs_rows(
+    source: Path, relpaths: list[str], config: PairsIngest, *, stage: str
+) -> Iterator[Row]:
+    """Stream instruction-pair rows in deterministic ``row_key`` order (NFR-2)."""
+    ordered = sorted(
+        relpaths,
+        key=lambda p: f"{p}#" if Path(p).suffix.lower() == ".jsonl" else p,
+    )
+    for relpath in ordered:
         if Path(relpath).suffix.lower() != ".jsonl":
-            rows.append(_reject({"row_key": relpath}, "unsupported_format", "not .jsonl", stage))
+            yield _reject({"row_key": relpath}, "unsupported_format", "not .jsonl", stage)
             continue
         with (source / relpath).open(encoding="utf-8", errors="replace") as handle:
             for number, line in enumerate(handle, start=1):
                 if not line.strip():
                     continue
                 key = f"{relpath}#{number:07d}"
-                rows.append(_pair_row(key, number, line, config, stage))
-    rows.sort(key=lambda row: str(row["row_key"]))
-    return rows
+                yield _pair_row(key, number, line, config, stage)
 
 
 def _pair_row(key: str, number: int, line: str, config: PairsIngest, stage: str) -> Row:

@@ -117,28 +117,29 @@ def _txt_rows(source: Path, relpath: str, stage: str) -> Iterator[Row]:
             yield row
 
 
-def text_rows(source: Path, relpaths: list[str], config: TextIngest, *, stage: str) -> list[Row]:
-    """Every record of every file, sorted by key (line keys need not sort like their paths)."""
-    rows: list[Row] = []
-    for relpath in relpaths:
+def text_rows(
+    source: Path, relpaths: list[str], config: TextIngest, *, stage: str
+) -> Iterator[Row]:
+    """Stream every record of every file in deterministic ``row_key`` order (NFR-2)."""
+    ordered = sorted(
+        relpaths,
+        key=lambda p: f"{p}#" if Path(p).suffix.lower() in TEXT_FORMATS else p,
+    )
+    for relpath in ordered:
         fmt = TEXT_FORMATS.get(Path(relpath).suffix.lower())
         try:
             if fmt == "JSONL":
-                rows.extend(_jsonl_rows(source, relpath, config, stage))
+                yield from _jsonl_rows(source, relpath, config, stage)
             elif fmt == "TXT":
-                rows.extend(_txt_rows(source, relpath, stage))
+                yield from _txt_rows(source, relpath, stage)
             else:
-                rows.append(
-                    _reject(
-                        {"row_key": relpath},
-                        "unsupported_format",
-                        "not a .jsonl or .txt file",
-                        stage,
-                    )
+                yield _reject(
+                    {"row_key": relpath},
+                    "unsupported_format",
+                    "not a .jsonl or .txt file",
+                    stage,
                 )
         except OSError as exc:
             # The detail is part of the version: no absolute path in it (E-010).
             detail = f"{type(exc).__name__}: {exc}".replace(str(source / relpath), relpath)
-            rows.append(_reject({"row_key": relpath}, "unreadable", detail, stage))
-    rows.sort(key=lambda row: str(row["row_key"]))
-    return rows
+            yield _reject({"row_key": relpath}, "unreadable", detail, stage)
