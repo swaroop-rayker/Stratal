@@ -9,7 +9,9 @@ import { Drawer } from "../../components/Drawer";
 import { ErrorState } from "../../components/states";
 import { Badge, Button, Icon, Skeleton } from "../../components/ui";
 import { bytes, clock, DASH } from "../../lib/format";
+import { GenEvalSection } from "./GenPanel";
 import { ImgReport } from "./ImgReport";
+import { LmEvalSection } from "./LmPanel";
 import { TranslateReport } from "./TranslateReport";
 import { VersionLabel } from "./parts";
 import { TaskMetrics } from "./TaskMetrics";
@@ -44,6 +46,11 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
   const scratch = (v?.config as { method?: unknown } | null | undefined)?.method === "scratch";
   const usable = v?.state === "trained" && v.weights_status === "present";
   const metrics = (v?.metrics ?? {}) as Record<string, unknown>;
+  const generative = typeof metrics.gen_family === "string";
+  const languageModeling =
+    typeof metrics.val_bpb === "number" ||
+    typeof metrics.bpb === "number" ||
+    typeof metrics.val_perplexity === "number";
   const loss = (k: string) => (typeof metrics[k] === "number" ? (metrics[k]).toFixed(4) : "—");
   return (
     <Drawer
@@ -164,6 +171,10 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
               <TranslateReport versionId={v.id} canBuild={usable} />
             ) : imageLora ? (
               <ImgReport versionId={v.id} canBuild={v.state === "trained" && v.weights_status === "present"} />
+            ) : generative ? (
+              <GenEvalSection versionId={v.id} />
+            ) : languageModeling ? (
+              <LmEvalSection versionId={v.id} />
             ) : <TaskMetrics
               version={v}
               onRetrain={v.weights_status === "weights_deleted" || v.state !== "trained" ? null : () => {

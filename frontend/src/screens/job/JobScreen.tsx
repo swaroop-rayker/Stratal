@@ -481,6 +481,163 @@ function GenerationResult({ job }: { job: Job }) {
   );
 }
 
+const MODEL_EVAL_STAGES = new Set(["gen_eval", "lm_eval", "img_compare", "translate_compare"]);
+
+interface ModelEvalReportItem {
+  id: number;
+  kind: string;
+  job_id: string | null;
+  model_version_id: string | null;
+  report: Record<string, unknown>;
+}
+
+function evalVersionId(job: Job): string | null {
+  const st = job.stages.find((s) => MODEL_EVAL_STAGES.has(s.name));
+  if (!st) return null;
+  const cfg = st.config as Record<string, unknown>;
+  if (typeof cfg.model_version_id === "string") return cfg.model_version_id;
+  if (typeof cfg.adapter_version_id === "string") return cfg.adapter_version_id;
+  if (Array.isArray(cfg.systems) && typeof cfg.systems[0] === "string") return cfg.systems[0];
+  return null;
+}
+
+function ModelEvalResult({ job }: { job: Job }) {
+  const stage = job.stages.find((s) => MODEL_EVAL_STAGES.has(s.name));
+  const versionId = evalVersionId(job);
+  const reports = useQuery<{ items: ModelEvalReportItem[] }>({
+    queryKey: ["jobs", job.id, "model-eval-report", versionId, job.state],
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/v1/model-versions/${encodeURIComponent(versionId ?? "")}/reports`,
+      );
+      if (!res.ok) throw new Error(`HTTP ${String(res.status)}`);
+      return (await res.json()) as { items: ModelEvalReportItem[] };
+    },
+    enabled: Boolean(stage && versionId && job.state === "completed"),
+  });
+  const versionDetail = useQuery<{ lineage_id: string; lineage_name: string }>({
+    queryKey: ["jobs", job.id, "model-version-link", versionId],
+    queryFn: async () => {
+      const res = await fetch(`/api/v1/model-versions/${encodeURIComponent(versionId ?? "")}`);
+      if (!res.ok) throw new Error(`HTTP ${String(res.status)}`);
+      return (await res.json()) as { lineage_id: string; lineage_name: string };
+    },
+    enabled: Boolean(stage && versionId),
+  });
+
+  if (!stage || !versionId) return null;
+  const matched =
+    reports.data?.items.find((r) => r.job_id === job.id) ??
+    reports.data?.items.find((r) => r.kind === stage.name) ??
+    null;
+  const body = matched?.report ?? null;
+  const modelHref = versionDetail.data
+    ? `/models/${versionDetail.data.lineage_id}?version=${encodeURIComponent(versionId)}`
+    : "/models";
+
+  return (
+    <section className="card" style={{ padding: "var(--sp-4)", display: "grid", gap: "var(--sp-3)" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "var(--sp-2)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+          <h2 style={{ margin: 0, fontSize: "var(--fs-14)" }}>Evaluation report</h2>
+          <Badge>{stage.name}</Badge>
+          <span className="mono sub">{versionId}</span>
+        </div>
+        <Link className="btn sm primary" to={modelHref}>
+          Open in Models
+        </Link>
+      </div>
+      {job.state !== "completed" ? (
+        <div className="sub">Report metrics will appear here once the evaluation completes.</div>
+      ) : reports.isLoading ? (
+        <Skeleton width={260} height={60} />
+      ) : matched && body ? (
+        <>
+          {stage.name === "gen_eval" ? (
+            <div style={{ display: "grid", gap: "var(--sp-3)" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "var(--sp-2)" }}>
+                <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+                  <div className="sub">CLIP-FID ↓</div>
+                  <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>
+                    {typeof body.clip_fid === "number" ? body.clip_fid.toFixed(2) : "—"}
+                  </div>
+                </div>
+                <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+                  <div className="sub">Inception-v3 FID ↓</div>
+                  <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>
+                    {typeof body.inception_fid === "number" ? body.inception_fid.toFixed(2) : "—"}
+                  </div>
+                </div>
+                <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+                  <div className="sub">Diversity ↑</div>
+                  <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>
+                    {typeof body.diversity === "number" ? body.diversity.toFixed(3) : "—"}
+                  </div>
+                </div>
+                <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+                  <div className="sub">Memorization p95 ↓</div>
+                  <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>
+                    {typeof (body.memorization as { p95_nn_sim?: unknown } | undefined)?.p95_nn_sim === "number"
+                      ? (body.memorization as { p95_nn_sim: number }).p95_nn_sim.toFixed(3)
+                      : "—"}
+                  </div>
+                </div>
+              </div>
+              {typeof body.grid === "string" ? (
+                <img
+                  src={`/api/v1/reports/${String(matched.id)}/grid.jpg`}
+                  alt="Real test images above generated samples"
+                  style={{ width: "100%", maxWidth: 720, borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}
+                />
+              ) : null}
+            </div>
+          ) : stage.name === "lm_eval" && Array.isArray(body.systems) ? (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "var(--sp-2)" }}>
+              {(() => {
+                const sys = (body.systems as Record<string, unknown>[]).find((s) => s.version_id === versionId)
+                  ?? (body.systems as Record<string, unknown>[])[0];
+                if (!sys) return null;
+                return (
+                  <>
+                    <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+                      <div className="sub">Test BPB ↓</div>
+                      <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>
+                        {typeof sys.bpb === "number" ? sys.bpb.toFixed(4) : "—"}
+                      </div>
+                    </div>
+                    <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+                      <div className="sub">Test Perplexity ↓</div>
+                      <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>
+                        {typeof sys.perplexity === "number" ? sys.perplexity.toFixed(2) : "—"}
+                      </div>
+                    </div>
+                    <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+                      <div className="sub">Throughput</div>
+                      <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>
+                        {typeof sys.tokens_per_s === "number" ? `${String(Math.round(sys.tokens_per_s))} tok/s` : "—"}
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+          ) : stage.name === "img_compare" && typeof body.grid === "string" ? (
+            <img
+              src={`/api/v1/reports/${String(matched.id)}/grid.jpg`}
+              alt="Base above, LoRA below"
+              style={{ width: "100%", maxWidth: 720, borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}
+            />
+          ) : (
+            <div className="sub">Report #{matched.id} stored. Open in Models to inspect the full comparison.</div>
+          )}
+        </>
+      ) : (
+        <div className="sub">Evaluation completed — open in Models to view the report.</div>
+      )}
+    </section>
+  );
+}
+
 /** Region 3 for training: "epoch 7/20 · step 140/312 · 10,640 samples/s". */
 function TrainingProgress({ job, data }: { job: Job; data: TrainingData }) {
   const stage = runningStage(job);
@@ -716,6 +873,7 @@ export function JobScreen() {
 
       {lora && j.state === "completed" ? <LoraResult job={j} data={loraData} /> : null}
       {j.kind === "sample_gen" || j.kind === "generate" ? <GenerationResult job={j} /> : null}
+      <ModelEvalResult job={j} />
       {j.kind === "export" ? <ExportResult job={j} /> : null}
       {j.kind === "import" ? <ImportView job={j} events={trainingEvents} /> : null}
       {lora ? (

@@ -160,30 +160,6 @@ export function GenPanel({ versionId }: { versionId: string | null }) {
     },
   });
 
-  const reports = useQuery<ReportListResponse>({
-    queryKey: ["model-reports", versionId],
-    queryFn: () =>
-      fetchJson<ReportListResponse>(
-        `/api/v1/model-versions/${encodeURIComponent(versionId ?? "")}/reports`,
-      ),
-    enabled: Boolean(versionId),
-  });
-
-  const runEval = useMutation({
-    mutationFn: () =>
-      fetchJson(`/api/v1/model-versions/${encodeURIComponent(versionId ?? "")}/reports`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ num_samples: 500 }),
-      }),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ["model-reports", versionId] });
-    },
-  });
-
-  const latestReport = reports.data?.items.find((r) => r.kind === "gen_eval");
-  const evalBody = latestReport ? (latestReport.report as unknown as GenReportBody) : null;
-
   return (
     <div style={{ display: "grid", gap: "var(--sp-4)" }}>
       <section className="card" aria-label="Try it (Sample)">
@@ -391,79 +367,119 @@ export function GenPanel({ versionId }: { versionId: string | null }) {
         )}
       </section>
 
-      <section className="card" aria-label="Generative evaluation">
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)" }}>
-          <h2 style={{ margin: 0 }}>Generative evaluation (FID)</h2>
-          {versionId ? (
+      <GenEvalSection versionId={versionId} />
+    </div>
+  );
+}
+
+export function GenEvalSection({ versionId }: { versionId: string | null }) {
+  const client = useQueryClient();
+  const reports = useQuery<ReportListResponse>({
+    queryKey: ["model-reports", versionId],
+    queryFn: () =>
+      fetchJson<ReportListResponse>(
+        `/api/v1/model-versions/${encodeURIComponent(versionId ?? "")}/reports`,
+      ),
+    enabled: Boolean(versionId),
+    refetchInterval: (q) => (q.state.data?.building ? 3000 : false),
+  });
+
+  const runEval = useMutation({
+    mutationFn: () =>
+      fetchJson(`/api/v1/model-versions/${encodeURIComponent(versionId ?? "")}/reports`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ num_samples: 500 }),
+      }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["model-reports", versionId] });
+    },
+  });
+
+  const latestReport = reports.data?.items.find((r) => r.kind === "gen_eval");
+  const evalBody = latestReport ? (latestReport.report as unknown as GenReportBody) : null;
+  const building = reports.data?.building ?? null;
+
+  return (
+    <section className="card" aria-label="Generative evaluation">
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <h2 style={{ margin: 0 }}>Generative evaluation (FID)</h2>
+        {versionId ? (
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+            {building ? (
+              <Link className="mono sub" to={`/jobs/${building.id}`}>
+                {building.id} ({building.state})
+              </Link>
+            ) : null}
             <Button
               size="sm"
               onClick={() => { runEval.mutate(); }}
-              disabled={runEval.isPending || Boolean(reports.data?.building)}
+              disabled={runEval.isPending || Boolean(building)}
             >
-              {reports.data?.building ? "Evaluating…" : "Run evaluation"}
+              {building ? "Evaluating…" : "Run evaluation"}
             </Button>
-          ) : null}
-        </div>
-        {reports.isLoading ? (
-          <Skeleton width={260} height={80} />
-        ) : evalBody ? (
-          <div style={{ display: "grid", gap: "var(--sp-3)" }}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
-              <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
-                <div className="sub">CLIP-FID ↓</div>
-                <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>{evalBody.clip_fid.toFixed(2)}</div>
-              </div>
-              <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
-                <div className="sub">Inception-v3 FID ↓</div>
-                <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>
-                  {evalBody.inception_fid !== null ? evalBody.inception_fid.toFixed(2) : "—"}
-                </div>
-              </div>
-              <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
-                <div className="sub">Diversity ↑</div>
-                <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>{evalBody.diversity.toFixed(3)}</div>
-              </div>
-              <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
-                <div className="sub">Memorization p95 ↓</div>
-                <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>{evalBody.memorization.p95_nn_sim.toFixed(3)}</div>
+          </div>
+        ) : null}
+      </div>
+      {reports.isLoading ? (
+        <Skeleton width={260} height={80} />
+      ) : evalBody ? (
+        <div style={{ display: "grid", gap: "var(--sp-3)" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
+            <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+              <div className="sub">CLIP-FID ↓</div>
+              <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>{evalBody.clip_fid.toFixed(2)}</div>
+            </div>
+            <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+              <div className="sub">Inception-v3 FID ↓</div>
+              <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>
+                {evalBody.inception_fid !== null ? evalBody.inception_fid.toFixed(2) : "—"}
               </div>
             </div>
-            {latestReport ? (
-              <img
-                src={`/api/v1/reports/${String(latestReport.id)}/grid.jpg`}
-                alt="Real test images above generated samples"
-                style={{ width: "100%", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}
-              />
-            ) : null}
-            {evalBody.systems.length > 0 ? (
-              <table className="dense">
-                <thead>
-                  <tr>
-                    <th>Version</th>
-                    <th>Family</th>
-                    <th className="num">CLIP-FID ↓</th>
-                    <th className="num">Diversity ↑</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {evalBody.systems.map((s) => (
-                    <tr key={s.version_id}>
-                      <td className="mono">
-                        {s.version_id} {s.version_id === versionId ? <Badge>this</Badge> : null}
-                      </td>
-                      <td>{s.gen_family ?? "gen"}</td>
-                      <td className="num mono">{s.clip_fid.toFixed(2)}</td>
-                      <td className="num mono">{s.diversity.toFixed(3)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : null}
+            <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+              <div className="sub">Diversity ↑</div>
+              <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>{evalBody.diversity.toFixed(3)}</div>
+            </div>
+            <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+              <div className="sub">Memorization p95 ↓</div>
+              <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>{evalBody.memorization.p95_nn_sim.toFixed(3)}</div>
+            </div>
           </div>
-        ) : (
-          <p className="sub">No generative evaluation report yet. Run evaluation to compute CLIP-FID, diversity, and memorization.</p>
-        )}
-      </section>
-    </div>
+          {latestReport ? (
+            <img
+              src={`/api/v1/reports/${String(latestReport.id)}/grid.jpg`}
+              alt="Real test images above generated samples"
+              style={{ width: "100%", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}
+            />
+          ) : null}
+          {evalBody.systems.length > 0 ? (
+            <table className="dense">
+              <thead>
+                <tr>
+                  <th>Version</th>
+                  <th>Family</th>
+                  <th className="num">CLIP-FID ↓</th>
+                  <th className="num">Diversity ↑</th>
+                </tr>
+              </thead>
+              <tbody>
+                {evalBody.systems.map((s) => (
+                  <tr key={s.version_id}>
+                    <td className="mono">
+                      {s.version_id} {s.version_id === versionId ? <Badge>this</Badge> : null}
+                    </td>
+                    <td>{s.gen_family ?? "gen"}</td>
+                    <td className="num mono">{s.clip_fid.toFixed(2)}</td>
+                    <td className="num mono">{s.diversity.toFixed(3)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : null}
+        </div>
+      ) : (
+        <p className="sub">No generative evaluation report yet. Run evaluation to compute CLIP-FID, diversity, and memorization.</p>
+      )}
+    </section>
   );
 }

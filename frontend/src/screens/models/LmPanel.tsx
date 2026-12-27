@@ -1,6 +1,7 @@
 // SCR-11 Language Model Try it (Generate) & Held-out BPB Evaluation (LLM-6.1, EVAL-1.7, M17-language_v1 Frame D).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router";
 
 import { ApiError } from "../../api/client";
 import { ErrorState } from "../../components/states";
@@ -73,7 +74,6 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export function LmPanel({ versionId }: { versionId: string | null }) {
-  const client = useQueryClient();
   const [prompt, setPrompt] = useState("In 1924, the observatory published a catalogue of");
   const [maxNewTokens, setMaxNewTokens] = useState(128);
   const [temperature, setTemperature] = useState(0.8);
@@ -101,31 +101,6 @@ export function LmPanel({ versionId }: { versionId: string | null }) {
       });
     },
   });
-
-  const reports = useQuery<ReportListResponse>({
-    queryKey: ["model-reports", versionId],
-    queryFn: () =>
-      fetchJson<ReportListResponse>(
-        `/api/v1/model-versions/${encodeURIComponent(versionId ?? "")}/reports`,
-      ),
-    enabled: Boolean(versionId),
-  });
-
-  const runEval = useMutation({
-    mutationFn: () =>
-      fetchJson(`/api/v1/model-versions/${encodeURIComponent(versionId ?? "")}/reports`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      }),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ["model-reports", versionId] });
-    },
-  });
-
-  const lmReport = reports.data?.items.find((r) => r.kind === "lm_eval")?.report as
-    | LmReportBody
-    | undefined;
 
   return (
     <div style={{ display: "grid", gap: "var(--sp-3)" }}>
@@ -291,105 +266,144 @@ export function LmPanel({ versionId }: { versionId: string | null }) {
         )}
       </section>
 
-      <section className="card" aria-label="Held-out LM evaluation">
-        <h2>
-          Held-out LM Evaluation (BPB)
-          <span className="spacer" />
-          {versionId ? (
-            <Button
-              size="sm"
-              disabled={runEval.isPending || Boolean(reports.data?.building)}
-              onClick={() => {
-                runEval.mutate();
-              }}
-            >
-              {reports.data?.building
-                ? "Evaluating…"
-                : runEval.isPending
-                  ? "Queueing…"
-                  : "Run LM evaluation"}
-            </Button>
-          ) : null}
-        </h2>
-        {reports.isPending ? (
-          <Skeleton width={260} />
-        ) : !lmReport ? (
-          <span className="note2">
-            No held-out <code>lm_eval</code> report yet. Click <b>Run LM evaluation</b> to score test NLL,
-            perplexity, and tokenizer-independent bits-per-byte (BPB).
-          </span>
-        ) : (
-          <div style={{ display: "grid", gap: "var(--sp-3)" }}>
-            <table className="t" aria-label="LM evaluation comparison">
-              <thead>
-                <tr>
-                  <th>Model</th>
-                  <th className="r">Test BPB ↓</th>
-                  <th className="r">Test PPL ↓</th>
-                  <th className="r">Tok/s</th>
-                  <th>MoE Router</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lmReport.systems.map((s) => (
-                  <tr key={s.version_id}>
-                    <td>
-                      <span className="mono">{s.version_id}</span>{" "}
-                      {s.version_id === lmReport.best_version_id ? <Badge tone="ok">best BPB</Badge> : null}
-                    </td>
-                    <td className="r mono">
-                      <b>{s.bpb.toFixed(4)}</b>
-                    </td>
-                    <td className="r mono">{s.perplexity.toFixed(2)}</td>
-                    <td className="r mono">{Math.round(s.tokens_per_s)}</td>
-                    <td>
-                      {s.router_health ? (
-                        <Badge tone={s.router_health.dead_experts > 0 ? "warn" : "ok"}>
-                          H={s.router_health.expert_entropy.toFixed(2)} · {s.router_health.dead_experts} dead
-                        </Badge>
-                      ) : (
-                        <span className="sub">dense</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            {lmReport.samples.length > 0 ? (
-              <div style={{ display: "grid", gap: "var(--sp-2)" }}>
-                <div className="sub">
-                  <b>Held-out test prefix completions (greedy, seed 0)</b>
-                </div>
-                {lmReport.samples.slice(0, 5).map((sample) => (
-                  <div
-                    key={sample.index}
-                    style={{
-                      padding: "var(--sp-2)",
-                      background: "var(--surface-sunken)",
-                      border: "var(--bw) solid var(--border)",
-                      borderRadius: "var(--r-sm)",
-                      fontSize: "var(--fs-12)",
-                    }}
-                  >
-                    <div className="mono" style={{ color: "var(--accent)" }}>
-                      {sample.prompt}
-                    </div>
-                    <div className="sub" style={{ marginTop: 2 }}>
-                      <b>Ref:</b> {sample.reference}
-                    </div>
-                    {Object.entries(sample.outputs).map(([vid, out]) => (
-                      <div key={vid} style={{ marginTop: 2 }}>
-                        <b className="mono">{vid}:</b> {out}
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        )}
-      </section>
+      <LmEvalSection versionId={versionId} />
     </div>
+  );
+}
+
+export function LmEvalSection({ versionId }: { versionId: string | null }) {
+  const client = useQueryClient();
+  const reports = useQuery<ReportListResponse>({
+    queryKey: ["model-reports", versionId],
+    queryFn: () =>
+      fetchJson<ReportListResponse>(
+        `/api/v1/model-versions/${encodeURIComponent(versionId ?? "")}/reports`,
+      ),
+    enabled: Boolean(versionId),
+    refetchInterval: (q) => (q.state.data?.building ? 3000 : false),
+  });
+
+  const runEval = useMutation({
+    mutationFn: () =>
+      fetchJson(`/api/v1/model-versions/${encodeURIComponent(versionId ?? "")}/reports`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["model-reports", versionId] });
+    },
+  });
+
+  const lmReport = reports.data?.items.find((r) => r.kind === "lm_eval")?.report as
+    | LmReportBody
+    | undefined;
+  const building = reports.data?.building ?? null;
+
+  return (
+    <section className="card" aria-label="Held-out LM evaluation">
+      <h2>
+        Held-out LM Evaluation (BPB)
+        <span className="spacer" />
+        {building ? (
+          <Link className="mono sub" style={{ fontWeight: 400, fontSize: "var(--fs-11)" }} to={`/jobs/${building.id}`}>
+            {building.id} ({building.state})
+          </Link>
+        ) : null}
+        {versionId ? (
+          <Button
+            size="sm"
+            disabled={runEval.isPending || Boolean(building)}
+            onClick={() => {
+              runEval.mutate();
+            }}
+          >
+            {building
+              ? "Evaluating…"
+              : runEval.isPending
+                ? "Queueing…"
+                : "Run LM evaluation"}
+          </Button>
+        ) : null}
+      </h2>
+      {reports.isPending ? (
+        <Skeleton width={260} />
+      ) : !lmReport ? (
+        <span className="note2">
+          No held-out <code>lm_eval</code> report yet. Click <b>Run LM evaluation</b> to score test NLL,
+          perplexity, and tokenizer-independent bits-per-byte (BPB).
+        </span>
+      ) : (
+        <div style={{ display: "grid", gap: "var(--sp-3)" }}>
+          <table className="t" aria-label="LM evaluation comparison">
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th className="r">Test BPB ↓</th>
+                <th className="r">Test PPL ↓</th>
+                <th className="r">Tok/s</th>
+                <th>MoE Router</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lmReport.systems.map((s) => (
+                <tr key={s.version_id}>
+                  <td>
+                    <span className="mono">{s.version_id}</span>{" "}
+                    {s.version_id === lmReport.best_version_id ? <Badge tone="ok">best BPB</Badge> : null}
+                  </td>
+                  <td className="r mono">
+                    <b>{s.bpb.toFixed(4)}</b>
+                  </td>
+                  <td className="r mono">{s.perplexity.toFixed(2)}</td>
+                  <td className="r mono">{Math.round(s.tokens_per_s)}</td>
+                  <td>
+                    {s.router_health ? (
+                      <Badge tone={s.router_health.dead_experts > 0 ? "warn" : "ok"}>
+                        H={s.router_health.expert_entropy.toFixed(2)} · {s.router_health.dead_experts} dead
+                      </Badge>
+                    ) : (
+                      <span className="sub">dense</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {lmReport.samples.length > 0 ? (
+            <div style={{ display: "grid", gap: "var(--sp-2)" }}>
+              <div className="sub">
+                <b>Held-out test prefix completions (greedy, seed 0)</b>
+              </div>
+              {lmReport.samples.slice(0, 5).map((sample) => (
+                <div
+                  key={sample.index}
+                  style={{
+                    padding: "var(--sp-2)",
+                    background: "var(--surface-sunken)",
+                    border: "var(--bw) solid var(--border)",
+                    borderRadius: "var(--r-sm)",
+                    fontSize: "var(--fs-12)",
+                  }}
+                >
+                  <div className="mono" style={{ color: "var(--accent)" }}>
+                    {sample.prompt}
+                  </div>
+                  <div className="sub" style={{ marginTop: 2 }}>
+                    <b>Ref:</b> {sample.reference}
+                  </div>
+                  {Object.entries(sample.outputs).map(([vid, out]) => (
+                    <div key={vid} style={{ marginTop: 2 }}>
+                      <b className="mono">{vid}:</b> {out}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      )}
+    </section>
   );
 }
