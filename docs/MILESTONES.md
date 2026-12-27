@@ -1360,7 +1360,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 
 - [x] ADR-0032 accepted by the owner before code that depends on it (*2026-12-27*)
 - [x] G1 (`SCREENS.md` v16) and G2 (`docs/design/screens/M18-generative_v1.html`) approved before frontend code (*2026-12-27, logged in `docs/design/APPROVALS.md`*)
-- [ ] S-21 reported (`docs/spikes/S-21-generative.md`), stop rules checked
+- [x] S-21 reported (`docs/spikes/S-21-generative.md`), stop rules checked (*2026-12-27: all 5 benchmarks passed well below 4.6 GB VRAM and 2,400 MiB RAM — GAN 322 MiB @ bs=64, gen_encode VAE 1,252 MiB @ 16.1 img/s, DiT bf16 1,910 MiB @ bs=16, UNet bf16 1,726 MiB @ bs=16, pixel DiT 316 MiB @ bs=32*)
 - [ ] Owner units 👤: stubs, contracts, strict expected-failure tests and fakes delivered first; then all 3 units implemented (`gan_losses.py`, `diffusion.py`, `gen_metrics.py`) and explained in `docs/learning/`
 - [ ] `test_RUN_1_17_*`: GAN training (`non-saturating`, `hinge`, `wgan-gp`), spectral norm, EMA, fixed-noise sample grids on SCR-04, exact pause/resume (AC1)
 - [ ] `test_RUN_1_18_*`: DiT & UNet training (`epsilon`, `v`, `flow`), `gen_encode` latent/text cache & pixel mode, CFG dropout, EMA, decoded sample grids on SCR-04, exact pause/resume (AC1)
