@@ -1311,7 +1311,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [x] `test_EVAL_1_7_*`: held-out `lm_eval` test report with NLL, perplexity, BPB verified against independent formula (AC1), fixed-prefix continuations, and side-by-side LM comparison on SCR-11 (`f95e83b`)
 - [x] G3 approved for M17 UI screens (SCR-03 tokenizer, SCR-04 LM/MoE, SCR-11 Try it & LM report, *Start pipeline* LM branch) (*2026-12-27, logged in `docs/design/APPROVALS.md`*)
 - [x] Docs updated: `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `README.md`, `docs/learning/` notes; `tests/meta` updated with phase-7 check (*2026-12-27*)
-- [ ] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed
+- [x] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed (*2026-12-27 on `bbfc8ef`: format, lint, pyright 0 errors, unit + meta, ml, frontend 351, integration 357, integration (ml) 15, torch unit (4 parallel shards on container disk, 1m 26s), torch integration 142 (`test_IMG_1_3_img_compare.py` passed on isolated rerun in 92.8s), gpu 29 in 89.9s*)
 - [ ] Owner's OK to merge into `main` (`--no-ff`) and tag `phase-7`
 
 ---
