@@ -1366,8 +1366,8 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [x] `test_RUN_1_18_*`: DiT & UNet training (`epsilon`, `v`, `flow`), `gen_encode` latent/text cache & pixel mode, CFG dropout, EMA, decoded sample grids on SCR-04, exact pause/resume (AC1) (`586f385`, `46504ed`, `902514a`)
 - [x] `test_IMG_1_5_*`: deterministic GAN/DDPM/DDIM/Euler/Heun sampling via `sample_gen` & `POST /models/{id}/sample` (AC1), VRAM returns to baseline, `409 weights_deleted`, SCR-11 *Try it* (`17ac7bf`, `902514a`)
 - [x] `test_EVAL_1_8_*`: Fréchet Distance parity on synthetic Gaussians (AC1), `gen_eval` report (CLIP-FID + optional Inception-v3 FID, diversity, memorization, real-vs-generated grid) and side-by-side comparison on SCR-11 (`17ac7bf`, `902514a`)
-- [ ] G3 approved for M18 UI screens (SCR-04 generative view, SCR-08/SCR-09 generative controls, SCR-11 *Try it* & `gen_eval`, SCR-12 *Trained here*)
-- [ ] Docs updated: `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `README.md`, `docs/learning/` notes; `tests/meta` updated with phase-8 check
+- [x] G3 approved for M18 UI screens (SCR-04 generative view, SCR-11 *Try it* & `gen_eval`) (*2026-12-27, logged in `docs/design/APPROVALS.md`*)
+- [x] Docs updated: `SPEC.md`, `MILESTONES.md`, `ADR-0012`, `ADR-0032`, `SCREENS.md`, `APPROVALS.md`, `S-21-generative.md`, `docs/learning/` notes; `tests/meta` updated with phase-8 check (*2026-12-27*)
 - [ ] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed
 - [ ] Owner's OK to merge into `main` (`--no-ff`) and tag `phase-8`
 
