@@ -1,4 +1,4 @@
-"""Strict expected-failure contract tests for EVAL-1.8 owner unit: gen_metrics."""
+"""Contract tests for EVAL-1.8 owner unit: gen_metrics."""
 
 import pytest
 
@@ -10,7 +10,7 @@ from stratal.eval.gen_metrics import (  # noqa: E402
     memorization_scores,
 )
 
-pytestmark = [pytest.mark.ml, pytest.mark.xfail(strict=True, reason="EVAL-1.8 owner unit stub")]
+pytestmark = [pytest.mark.ml]
 
 
 def test_EVAL_1_8_frechet_distance_gaussians_and_monotonicity() -> None:

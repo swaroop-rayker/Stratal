@@ -1,4 +1,4 @@
-"""Strict expected-failure contract tests for RUN-1.17 owner unit: gan_losses."""
+"""Contract tests for RUN-1.17 owner unit: gan_losses."""
 
 import pytest
 
@@ -11,7 +11,7 @@ from stratal.train.gan_losses import (  # noqa: E402
     gradient_penalty,
 )
 
-pytestmark = [pytest.mark.torch, pytest.mark.xfail(strict=True, reason="RUN-1.17 owner unit stub")]
+pytestmark = [pytest.mark.torch]
 
 
 def test_RUN_1_17_discriminator_and_generator_losses_all_modes() -> None:
