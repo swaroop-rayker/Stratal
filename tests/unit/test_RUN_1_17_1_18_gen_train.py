@@ -82,3 +82,18 @@ def test_RUN_1_18_gen_encode_saves_non_contiguous_latents(tmp_path: Path) -> Non
     assert torch.equal(loaded["train_latents"], non_contig.contiguous())
     assert torch.equal(loaded["val_latents"], non_contig.transpose(2, 3).contiguous())
     assert meta["train_keys"] == ["a", "b", "c", "d"]
+
+
+def test_M18_all_generative_modules_import_cleanly() -> None:
+    import stratal.eval.gen_eval
+    import stratal.eval.gen_metrics
+    import stratal.image.gen_encode_stage
+    import stratal.image.sample_gen_stage
+    import stratal.train.diffusion
+    import stratal.train.gan_losses
+    import stratal.train.gen_train
+
+    assert callable(stratal.train.gen_train.run_generative_train)
+    assert callable(stratal.image.gen_encode_stage.run_gen_encode)
+    assert callable(stratal.image.sample_gen_stage.run_sample_gen)
+    assert callable(stratal.eval.gen_eval.run_gen_eval)

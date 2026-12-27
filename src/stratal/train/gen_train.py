@@ -50,13 +50,13 @@ from stratal.image.gen_encode_stage import (
     gen_cache_path,
     load_gen_encoded,
 )
-from stratal.mon.events import MetricValue
+from stratal.mon.events import MetricValue, utc_now
 from stratal.pretrained.catalog import get_model, local_path
 from stratal.pretrained.status import models_dir
 from stratal.registry import store
+from stratal.runtime.context import JobPaused
 from stratal.runtime.gpu_lease import gpu_lease
 from stratal.runtime.stages import StageResult, StageRun
-from stratal.runtime.state import JobPaused, utc_now
 from stratal.storage.blobs import BlobStore
 from stratal.storage.manifest import STATUS_ACCEPTED
 from stratal.train import checkpoint as ckpt
