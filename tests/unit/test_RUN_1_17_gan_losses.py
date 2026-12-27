@@ -1,3 +1,4 @@
+# pyright: basic, reportMissingImports=false
 """Contract tests for RUN-1.17 owner unit: gan_losses."""
 
 import pytest

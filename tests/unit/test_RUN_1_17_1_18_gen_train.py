@@ -1,3 +1,4 @@
+# pyright: basic, reportMissingImports=false
 """End-to-end torch tests for GAN (RUN-1.17) and DiT/UNet (RUN-1.18) training engines."""
 
 import pytest

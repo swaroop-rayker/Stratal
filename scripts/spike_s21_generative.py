@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 
 from stratal.build.arch_templates import build_template, spec_input_shapes
@@ -150,7 +149,9 @@ def bench_gen_encode() -> dict[str, Any]:
     txt.eval()
     prompts = ["a red bus driving on a rainy city street"] * 64
     with torch.no_grad():
-        inp = tok(prompts, padding="max_length", truncation=True, max_length=77, return_tensors="pt")
+        inp = tok(
+            prompts, padding="max_length", truncation=True, max_length=77, return_tensors="pt"
+        )
         _ = txt(input_ids=inp["input_ids"].cuda()).last_hidden_state
     torch.cuda.synchronize()
     clip_s = time.perf_counter() - t1
@@ -198,7 +199,12 @@ def bench_dit() -> list[dict[str, Any]]:
 
     nodes = [n for n in built.spec.nodes if n.id not in ("venc", "vdec", "vdec_slice")]
     edges = [
-        EdgeV2(src="x" if e.src == "venc" else e.src, src_port=e.src_port, dst=e.dst, dst_port=e.dst_port)
+        EdgeV2(
+            src="x" if e.src == "venc" else e.src,
+            src_port=e.src_port,
+            dst=e.dst,
+            dst_port=e.dst_port,
+        )
         for e in built.spec.edges
         if e.dst not in ("venc", "vdec", "vdec_slice") and e.src not in ("vdec", "vdec_slice")
     ]

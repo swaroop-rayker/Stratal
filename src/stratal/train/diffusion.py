@@ -68,9 +68,7 @@ class NoiseSchedule:
             betas * (1.0 - alphas_cumprod_prev) / torch.clamp(1.0 - alphas_cumprod, min=1e-12)
         ).float()
 
-    def q_sample(
-        self, x0: torch.Tensor, t: torch.Tensor, noise: torch.Tensor
-    ) -> torch.Tensor:
+    def q_sample(self, x0: torch.Tensor, t: torch.Tensor, noise: torch.Tensor) -> torch.Tensor:
         s1 = _extract(self.sqrt_alphas_cumprod, t, x0.ndim).to(x0.dtype)
         s2 = _extract(self.sqrt_one_minus_alphas_cumprod, t, x0.ndim).to(x0.dtype)
         return s1 * x0 + s2 * noise
@@ -82,9 +80,7 @@ class NoiseSchedule:
         s2 = _extract(self.sqrt_one_minus_alphas_cumprod, t, xt.ndim).to(xt.dtype)
         return (xt - s2 * eps) / torch.clamp(s1, min=1e-6)
 
-    def predict_x0_from_v(
-        self, xt: torch.Tensor, t: torch.Tensor, v: torch.Tensor
-    ) -> torch.Tensor:
+    def predict_x0_from_v(self, xt: torch.Tensor, t: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
         s1 = _extract(self.sqrt_alphas_cumprod, t, xt.ndim).to(xt.dtype)
         s2 = _extract(self.sqrt_one_minus_alphas_cumprod, t, xt.ndim).to(xt.dtype)
         return s1 * xt - s2 * v

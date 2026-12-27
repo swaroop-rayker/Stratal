@@ -242,9 +242,7 @@ def run_gen_eval(run: StageRun) -> StageResult:
             train_feats=train_feats,
             device=dev,
         )
-        systems: list[dict[str, Any]] = [
-            {"version_id": config.model_version_id, **primary_metrics}
-        ]
+        systems: list[dict[str, Any]] = [{"version_id": config.model_version_id, **primary_metrics}]
         for oid, ofolder in other_folders:
             om, _ = _evaluate_one_model(
                 run.data_dir,

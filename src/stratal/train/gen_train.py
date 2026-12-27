@@ -581,9 +581,7 @@ def _train_gan(run: StageRun, config: TrainConfig, spec: GraphSpecV2) -> StageRe
                     ctx.raise_if_cancelled()
 
                 want_pause = ctx.stop_request() == "pause"
-                if want_pause or (
-                    time.monotonic() - last_ckpt_t >= config.checkpoint_every_s
-                ):
+                if want_pause or (time.monotonic() - last_ckpt_t >= config.checkpoint_every_s):
                     tensors_out = {
                         **{f"g.{k}": v for k, v in g_mod.state_dict().items()},
                         **{f"d.{k}": v for k, v in d_mod.state_dict().items()},
@@ -868,9 +866,7 @@ def _train_diffusion_or_flow(
                 for k, v in bkts.items():
                     bucket_lists[k].append(v)
         mean_loss = sum(losses) / max(len(losses), 1)
-        mean_buckets = {
-            k: round(sum(vs) / len(vs), 6) for k, vs in bucket_lists.items() if vs
-        }
+        mean_buckets = {k: round(sum(vs) / len(vs), 6) for k, vs in bucket_lists.items() if vs}
         return mean_loss, mean_buckets
 
     def _render_preview(step: int) -> None:
@@ -1001,9 +997,7 @@ def _train_diffusion_or_flow(
                 if ctx.stop_request() == "cancel":
                     ctx.raise_if_cancelled()
                 want_pause = ctx.stop_request() == "pause"
-                if want_pause or (
-                    time.monotonic() - last_ckpt_t >= config.checkpoint_every_s
-                ):
+                if want_pause or (time.monotonic() - last_ckpt_t >= config.checkpoint_every_s):
                     t_out = {f"m.{k}": v for k, v in model.state_dict().items()}
                     if ema_model is not None:
                         t_out.update({f"e.{k}": v for k, v in ema_model.state_dict().items()})

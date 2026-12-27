@@ -1,4 +1,7 @@
+# pyright: basic, reportMissingImports=false
 """Contract tests for RUN-1.18 & IMG-1.5 owner unit: diffusion."""
+
+from typing import Any
 
 import pytest
 
@@ -39,7 +42,7 @@ def test_RUN_1_18_diffusion_and_flow_training_losses() -> None:
     sched = NoiseSchedule(num_steps=50, kind="linear")
     x0 = torch.randn(4, 4, 8, 8)
 
-    def zero_model(xt: torch.Tensor, _t: torch.Tensor) -> torch.Tensor:
+    def zero_model(xt: Any, _t: Any) -> Any:
         return torch.zeros_like(xt)
 
     for pred in ("epsilon", "v", "flow"):
@@ -54,7 +57,7 @@ def test_RUN_1_18_diffusion_and_flow_training_losses() -> None:
 def test_IMG_1_5_samplers_are_deterministic_with_seed() -> None:
     sched = NoiseSchedule(num_steps=40, kind="cosine")
 
-    def tiny_model(xt: torch.Tensor, _t: torch.Tensor) -> torch.Tensor:
+    def tiny_model(xt: Any, _t: Any) -> Any:
         return 0.1 * xt
 
     g1 = torch.Generator().manual_seed(42)
