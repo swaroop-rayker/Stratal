@@ -3,12 +3,9 @@
 from __future__ import annotations
 
 import numpy as np
-import pytest
 
 from stratal.eval.multimodal_metrics import compute_retrieval_metrics
 from stratal.testing.fake_m19 import fake_compute_retrieval_metrics
-
-OWNER = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="M19 owner unit stub")
 
 
 def test_EVAL_1_9_multimodal_fake_matches_contract() -> None:
@@ -17,7 +14,6 @@ def test_EVAL_1_9_multimodal_fake_matches_contract() -> None:
     assert res.num_pairs == 4
 
 
-@OWNER
 def test_EVAL_1_9_perfect_retrieval_gives_recall_one_and_medr_one() -> None:
     rng = np.random.default_rng(7)
     emb = rng.normal(size=(12, 16)).astype(np.float32)
@@ -30,7 +26,6 @@ def test_EVAL_1_9_perfect_retrieval_gives_recall_one_and_medr_one() -> None:
     assert res.pos_sim_mean > 0.999
 
 
-@OWNER
 def test_EVAL_1_9_inverted_retrieval_ranks_correctly() -> None:
     # 6 orthogonal unit vectors; text embeddings are cyclically shifted by 1
     # Every query's true match is at cosine 0 while one wrong match is at cosine 1 -> R@1 == 0

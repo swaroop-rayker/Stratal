@@ -15,10 +15,7 @@ from stratal.eval.multimodal_metrics import (  # noqa: E402
     generate_caption,
 )
 
-OWNER = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="M19 owner unit stub")
 
-
-@OWNER
 def test_RUN_1_20_eos_token_indices_and_clamped_contrastive_loss() -> None:
     toks = torch.tensor([[2, 10, 11, 3, 0, 0], [2, 15, 16, 17, 18, 19]], dtype=torch.long)
     idx = eos_token_indices(toks, eos_id=3, pad_id=0)
@@ -33,7 +30,6 @@ def test_RUN_1_20_eos_token_indices_and_clamped_contrastive_loss() -> None:
     loss.backward()
 
 
-@OWNER
 def test_RUN_1_20_generate_caption_stops_at_eos() -> None:
     class _ToyCaptioner(torch.nn.Module):
         def forward(self, inputs: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:

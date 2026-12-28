@@ -21,10 +21,7 @@ from stratal.train.dense_losses import (  # noqa: E402
     sigmoid_focal_loss,
 )
 
-OWNER = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="M19 owner unit stub")
 
-
-@OWNER
 def test_RUN_1_19_box_iou_giou_and_nms() -> None:
     b1 = torch.tensor([[0.0, 0.0, 2.0, 2.0], [1.0, 1.0, 3.0, 3.0]])
     b2 = torch.tensor([[0.0, 0.0, 2.0, 2.0]])
@@ -44,7 +41,6 @@ def test_RUN_1_19_box_iou_giou_and_nms() -> None:
     assert kept.tolist() == [0, 2]
 
 
-@OWNER
 def test_RUN_1_19_fcos_assign_loss_and_decode() -> None:
     boxes = [torch.tensor([[0.25, 0.25, 0.50, 0.50]])]
     labels = [torch.tensor([1], dtype=torch.long)]
@@ -68,7 +64,6 @@ def test_RUN_1_19_fcos_assign_loss_and_decode() -> None:
     assert len(decoded) == 1
 
 
-@OWNER
 def test_RUN_1_19_centernet_and_segmentation_losses() -> None:
     boxes = [torch.tensor([[0.25, 0.25, 0.75, 0.75]])]
     labels = [torch.tensor([0], dtype=torch.long)]

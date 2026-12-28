@@ -3,12 +3,9 @@
 from __future__ import annotations
 
 import numpy as np
-import pytest
 
 from stratal.eval.dense_metrics import compute_map, compute_segmentation_metrics
 from stratal.testing.fake_m19 import fake_compute_map, fake_compute_segmentation_metrics
-
-OWNER = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="M19 owner unit stub")
 
 
 def test_EVAL_1_9_dense_fakes_match_contract() -> None:
@@ -26,7 +23,6 @@ def test_EVAL_1_9_dense_fakes_match_contract() -> None:
     assert sm.total_pixels == 16
 
 
-@OWNER
 def test_EVAL_1_9_perfect_detection_gives_map_one() -> None:
     gt = [
         {"boxes": np.array([[0.1, 0.1, 0.4, 0.4], [0.5, 0.5, 0.9, 0.9]]), "labels": np.array([0, 1])},
@@ -51,7 +47,6 @@ def test_EVAL_1_9_perfect_detection_gives_map_one() -> None:
     assert abs(res.ar_100 - 1.0) < 1e-5
 
 
-@OWNER
 def test_EVAL_1_9_partial_overlap_and_false_positive_ap() -> None:
     # Single GT box [0, 0, 1, 1]; one FP (score 0.9) and one TP at IoU=0.6 (score 0.8)
     # At IoU=0.5: ranked [FP, TP] -> precisions [0, 0.5], recalls [0, 1.0] -> AP@50 = 0.5
@@ -69,7 +64,6 @@ def test_EVAL_1_9_partial_overlap_and_false_positive_ap() -> None:
     assert abs(res.map_75 - 0.0) < 1e-5
 
 
-@OWNER
 def test_EVAL_1_9_segmentation_miou_and_ignore_index() -> None:
     # 2x2 mask: classes {0, 1} plus ignore=255
     # target: [[0, 1], [1, 255]]
