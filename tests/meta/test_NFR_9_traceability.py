@@ -42,12 +42,13 @@ def _test_names() -> set[str]:
 def test_NFR_9_spec_requirements_are_machine_readable() -> None:
     requirements = _requirements()
 
-    assert len(requirements) == 156, (
+    assert len(requirements) == 160, (
         "111 from the input, DATA-6.1, DATA-4.1 to DATA-4.8, DATA-1.5, RUN-1.10, "
         "DATA-7.1 to DATA-7.5; M12c (CL-19): DATA-3.6, DATA-3.7, RUN-1.11, REG-1.5, REG-3.1, "
         "LLM-1.2; 2026-12-23 (T-E, for M16): BUILD-2.1 to BUILD-2.10, REG-1.9, REG-1.10; "
         "2026-12-26: REG-1.11; M17 (phase 7): DATA-4.9, DATA-4.10, RUN-1.16, RUN-1.21, LLM-6.1, "
-        "EVAL-1.7; M18 (phase 8): RUN-1.17, RUN-1.18, IMG-1.5, EVAL-1.8"
+        "EVAL-1.7; M18 (phase 8): RUN-1.17, RUN-1.18, IMG-1.5, EVAL-1.8; "
+        "M19 (phase 9): DATA-5.7, RUN-1.19, RUN-1.20, EVAL-1.9"
     )
     assert requirements["DATA-3.6"] == ("P1", "2")
     assert requirements["LLM-1.2"] == ("P2", "3")
