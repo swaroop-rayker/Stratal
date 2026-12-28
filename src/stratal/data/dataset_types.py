@@ -132,9 +132,89 @@ def apply_report(
         yield out
 
 
+def validate_boxes_masks(
+    rows: Iterable[Mapping[str, Any]],
+    blob_exists: Callable[[str], bool],
+    *,
+    num_classes: int | None = None,
+    require_masks: bool = False,
+) -> ValidationReport:
+    """Check accepted rows against the ``boxes_masks`` schema (DATA-5.7, ADR-0033)."""
+    import json
+
+    report = ValidationReport(dtype="boxes_masks")
+    for row in rows:
+        if row.get("status") != STATUS_ACCEPTED:
+            continue
+        report.checked += 1
+        key = str(row["row_key"])
+        sha256 = row.get("sha256")
+        derived = row.get("derived_sha256")
+        mask_sha = row.get("mask_sha256")
+        derived_mask = row.get("derived_mask_sha256")
+        ann_raw = row.get("annotations")
+        if not isinstance(sha256, str) or not blob_exists(sha256):
+            report.problems.append(
+                RowProblem(key, "missing_file", "image file is not in the store")
+            )
+            continue
+        if isinstance(derived, str) and not blob_exists(derived):
+            report.problems.append(
+                RowProblem(key, "missing_file", "preprocessed copy is not in the store")
+            )
+            continue
+        if isinstance(mask_sha, str) and not blob_exists(mask_sha):
+            report.problems.append(
+                RowProblem(key, "missing_mask", "mask blob is not in the store")
+            )
+            continue
+        if isinstance(derived_mask, str) and not blob_exists(derived_mask):
+            report.problems.append(
+                RowProblem(key, "missing_mask", "preprocessed mask blob is not in the store")
+            )
+            continue
+        if require_masks and not isinstance(mask_sha, str):
+            report.problems.append(RowProblem(key, "missing_mask", "row has no segmentation mask"))
+            continue
+        if not isinstance(ann_raw, str):
+            report.problems.append(RowProblem(key, "invalid_box", "row has no annotations JSON"))
+            continue
+        try:
+            boxes = json.loads(ann_raw)
+        except json.JSONDecodeError:
+            report.problems.append(RowProblem(key, "invalid_box", "annotations JSON is malformed"))
+            continue
+        if not isinstance(boxes, list):
+            report.problems.append(RowProblem(key, "invalid_box", "annotations must be a JSON list"))
+            continue
+        bad_box: RowProblem | None = None
+        for b in boxes:
+            if not isinstance(b, dict):
+                bad_box = RowProblem(key, "invalid_box", "box entry must be an object")
+                break
+            try:
+                x1, y1, x2, y2 = float(b["x1"]), float(b["y1"]), float(b["x2"]), float(b["y2"])
+                cid = int(b["class_id"])
+            except (KeyError, TypeError, ValueError):
+                bad_box = RowProblem(key, "invalid_box", "box missing coordinates or class_id")
+                break
+            if not (0.0 <= x1 < x2 <= 1.0 and 0.0 <= y1 < y2 <= 1.0):
+                bad_box = RowProblem(key, "invalid_box", "box coordinates out of [0, 1] or empty")
+                break
+            if cid < 0 or (num_classes is not None and cid >= num_classes):
+                bad_box = RowProblem(key, "unknown_class", f"class_id {cid} out of range")
+                break
+        if bad_box is not None:
+            report.problems.append(bad_box)
+        else:
+            report.valid += 1
+    return report
+
+
 DATASET_TYPES: dict[str, Validator] = {
     "image_caption": validate_image_caption,
     "labelled_images": validate_labelled_images,
+    "boxes_masks": validate_boxes_masks,
 }
 
 
@@ -350,5 +430,16 @@ TYPE_INFO: dict[str, TypeInfo] = {
         "Sentence pairs in two languages, for translation (DATA-5.4): a MarianMT fine-tune "
         "or a seq2seq model from scratch (ADR-0028), not the builder.",
         "a TSV, CSV, JSONL or Parquet file per split, with a source and a target column",
+    ),
+    "boxes_masks": TypeInfo(
+        "boxes_masks",
+        "Boxes & masks",
+        "image",
+        ("cnn",),
+        ("map_50_95", "map_50", "miou"),
+        True,
+        "Images with bounding boxes and optional semantic masks, for detection and segmentation "
+        "(DATA-5.7, RUN-1.19).",
+        "images with COCO JSON (annotations.json) or YOLO .txt + classes.txt (optional masks/)",
     ),
 }

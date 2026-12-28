@@ -100,7 +100,11 @@ def _mark_manifest(path: Path, on_disk: Any, marked: set[str]) -> None:
         for value in metadata.values():
             for found in HASH.findall(value.decode("utf-8", errors="ignore")):
                 marked.add(found)
-        columns = [c for c in ("sha256", "derived_sha256") if c in parquet.schema_arrow.names]
+        columns = [
+            c
+            for c in ("sha256", "derived_sha256", "mask_sha256", "derived_mask_sha256")
+            if c in parquet.schema_arrow.names
+        ]
         if not columns:
             return
         for batch in parquet.iter_batches(batch_size=BATCH, columns=columns, use_threads=False):

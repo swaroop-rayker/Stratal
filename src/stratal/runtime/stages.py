@@ -30,6 +30,7 @@ from stratal.data.ingest import LABELLED_IMAGES, IngestConfig, config_dtype, run
 from stratal.data.preprocess import PreprocessConfig, run_preprocess
 from stratal.data.record_clean import CleanTableConfig, CleanTextConfig, run_clean_records
 from stratal.data.records import (
+    BOXES_MASKS,
     INSTRUCTION_PAIRS,
     LABELLED_TEXT,
     PARALLEL_TEXT,
@@ -96,6 +97,8 @@ PIPELINE_ORDERS: dict[str, tuple[str, ...]] = {
     IMAGE_CAPTION: PIPELINE_ORDER,
     # No captions or CLIP scores: the labels come from class folders (ADR-0014 rule 3).
     LABELLED_IMAGES: ("ingest", "clean", "preprocess", "split"),
+    # DATA-5.7, ADR-0033: images with bounding boxes & optional semantic masks.
+    BOXES_MASKS: ("ingest", "clean", "preprocess", "split"),
     # Records, not files (ADR-0019): their own clean stages; text is tokenized after the split,
     # so the vocabulary comes from train only.
     # transform runs only when the request gives it operations (ADR-0019 Addendum B rule 25).
@@ -150,6 +153,12 @@ TYPE_DEFAULTS: dict[str, dict[str, dict[str, Any]]] = {
         "ingest": {"pairs_text": {}},
         "clean_text": {"max_chars": 2_100, "pairs": {}},
         "split": {"stratum_keys": [], "leakage_distance": 0},
+    },
+    # DATA-5.7, ADR-0033: boxes & masks images resized to <= 512 px with nearest-neighbor masks.
+    BOXES_MASKS: {
+        "ingest": {"boxes": {}, "min_size": 32},
+        "preprocess": {"max_side": 512},
+        "split": {"stratum_keys": [], "leakage_distance": 12},
     },
 }
 """Stage settings a dataset type changes from the stage's own defaults. A request overrides them."""

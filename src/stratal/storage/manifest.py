@@ -99,6 +99,12 @@ _FIELDS: list[tuple[str, pa.DataType]] = [
     ("refine_model", pa.string()),
     ("refine_model_revision", pa.string()),
     ("refine_reason", pa.string()),
+    # M19 (DATA-5.7, ADR-0033): normalized bounding-box JSON, box count, and content-addressed
+    # 8-bit indexed PNG semantic masks. Nullable and appended so no existing ID changes.
+    ("annotations", pa.string()),
+    ("num_boxes", pa.int32()),
+    ("mask_sha256", pa.string()),
+    ("derived_mask_sha256", pa.string()),
 ]
 SCHEMA: pa.Schema = pa.schema(
     [pa.field(name, kind, nullable=name != "row_key") for name, kind in _FIELDS]

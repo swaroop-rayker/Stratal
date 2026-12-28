@@ -27,10 +27,12 @@ from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from stratal.core.errors import SourceNotFound, ValidationFailed
+from stratal.data.boxes_ingest import BoxesIngest, BoxesIngestStream
 from stratal.data.commit import VersionRecord, commit_version
 from stratal.data.corpus import CorpusIngest, PairsIngest, corpus_rows, pairs_rows
 from stratal.data.parallel import ParallelIngest, parallel_rows
 from stratal.data.records import (
+    BOXES_MASKS,
     INSTRUCTION_PAIRS,
     LABELLED_TEXT,
     META_LANGUAGES,
@@ -116,10 +118,15 @@ class IngestConfig(BaseModel):
         description="The source is sentence pairs in two languages (TSV, CSV, JSONL or "
         "Parquet): a parallel-text dataset (DATA-5.4, ADR-0028).",
     )
+    boxes: BoxesIngest | None = Field(
+        default=None,
+        description="The source is images with COCO JSON or YOLO bounding boxes and optional "
+        "semantic masks: a boxes_masks dataset (DATA-5.7, ADR-0033).",
+    )
 
     @model_validator(mode="after")
     def _one_kind(self) -> "IngestConfig":
-        names = ("label_from", "table", "text", "corpus", "pairs", "pairs_text")
+        names = ("label_from", "table", "text", "corpus", "pairs", "pairs_text", "boxes")
         kinds = [n for n in names if getattr(self, n) is not None]
         if len(kinds) > 1:
             raise ValueError(f"give at most one of {', '.join(names)}, not {kinds}")
@@ -149,6 +156,8 @@ def config_dtype(config: IngestConfig) -> str | None:
         return INSTRUCTION_PAIRS
     if config.pairs_text is not None:
         return PARALLEL_TEXT
+    if config.boxes is not None:
+        return BOXES_MASKS
     return LABELLED_IMAGES if config.label_from is not None else None
 
 
@@ -308,7 +317,41 @@ class _Ingest:
         blobs: BlobStore,
         config: IngestConfig,
         sink: EventSink,
-        labels: LabelMap | None = None,
+        if config.boxes is not None:
+        stream = BoxesIngestStream(
+            source=source,
+            relpaths=relpaths,
+            blobs=BlobStore(data_dir),
+            config=config.boxes,
+            min_size=config.min_size,
+            sink=sink,
+        )
+        record = commit_version(
+            data_dir=data_dir,
+            stage=STAGE,
+            parent_version_id=None,
+            rows=stream.rows(),
+            config=config.resolved(),
+            derive=derive,
+            sink=sink,
+            metadata=stream.metadata(),
+        )
+        record = replace(
+            record,
+            dtype=BOXES_MASKS,
+            counts={
+                **record.counts,
+                "boxes_masks": {
+                    "format": stream.fmt,
+                    "classes": len(stream.classes),
+                    "total_boxes": stream.total_boxes,
+                    "has_masks": stream.has_masks,
+                },
+            },
+        )
+        return IngestResult(record, stream.new_blob_bytes, round(time.monotonic() - started, 3))
+
+    labels: LabelMap | None = None,
     ):
         self.source = source
         self.blobs = blobs
@@ -396,6 +439,40 @@ def run_ingest(
     ):
         record = _ingest_records(source, relpaths, data_dir, config, derive, sink)
         return IngestResult(record, 0, round(time.monotonic() - started, 3))
+
+    if config.boxes is not None:
+        stream = BoxesIngestStream(
+            source=source,
+            relpaths=relpaths,
+            blobs=BlobStore(data_dir),
+            config=config.boxes,
+            min_size=config.min_size,
+            sink=sink,
+        )
+        record = commit_version(
+            data_dir=data_dir,
+            stage=STAGE,
+            parent_version_id=None,
+            rows=stream.rows(),
+            config=config.resolved(),
+            derive=derive,
+            sink=sink,
+            metadata=stream.metadata(),
+        )
+        record = replace(
+            record,
+            dtype=BOXES_MASKS,
+            counts={
+                **record.counts,
+                "boxes_masks": {
+                    "format": stream.fmt,
+                    "classes": len(stream.classes),
+                    "total_boxes": stream.total_boxes,
+                    "has_masks": stream.has_masks,
+                },
+            },
+        )
+        return IngestResult(record, stream.new_blob_bytes, round(time.monotonic() - started, 3))
 
     labels: LabelMap | None = None
     if isinstance(config.label_from, CsvLabels):

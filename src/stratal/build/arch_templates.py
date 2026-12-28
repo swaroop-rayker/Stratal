@@ -1322,8 +1322,8 @@ TEMPLATES: dict[str, TemplateDefinition] = {
             "A backbone, a feature pyramid and a head that predicts boxes, masks or a "
             "class per image."
         ),
-        data="boxes",
-        data_label="images with boxes or masks (a type Stratal does not have yet)",
+        data="boxes_masks",
+        data_label="images with boxes or masks",
         objective="box classification and regression, or per-pixel classes",
         fields=(
             TemplateField(
@@ -1416,6 +1416,7 @@ _DATASET_LABELS: dict[str, str] = {
     "parallel_text": "parallel text",
     "image_caption": "image–caption pairs",
     "labelled_images": "labelled images",
+    "boxes_masks": "boxes & masks",
     "tabular": "tabular data",
     "instruction_pairs": "instruction pairs",
 }
@@ -1459,6 +1460,11 @@ def recommended_template_for(
             "decoder",
             f"Causal Transformer decoder with RoPE, GQA and SwiGLU for {ds}'s text stream.",
         )
+    if dataset_type == "boxes_masks":
+        return (
+            "detect",
+            f"ResNet + FPN detection or semantic segmentation head matches {ds}'s boxes & masks.",
+        )
     return None, None
 
 
@@ -1491,8 +1497,10 @@ def template_fits_dataset(
         return True, None
     if t.data == "labelled_text" and dataset_type == "text_corpus" and template_id == "encoder":
         return True, None
-    if t.data == "boxes":
-        return False, f"Needs images with boxes or masks (not ingested yet); {ds_desc}."
+    if t.data == "boxes_masks":
+        if dataset_type == "boxes_masks":
+            return True, None
+        return False, f"Needs images with boxes or masks; {ds_desc}."
     if t.data == "labelled_images":
         return False, f"Needs labelled images; {ds_desc}."
     return False, f"Needs {t.data_label}; {ds_desc}."

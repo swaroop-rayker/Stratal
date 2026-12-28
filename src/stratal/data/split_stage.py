@@ -46,6 +46,7 @@ from stratal.data import splitting
 from stratal.data.commit import VersionRecord, commit_version
 from stratal.data.parallel import own_split_of
 from stratal.data.records import (
+    BOXES_MASKS,
     INSTRUCTION_PAIRS,
     LABELLED_TEXT,
     PARALLEL_TEXT,
@@ -85,6 +86,7 @@ OPTIONAL_PARENT_STAGE = "refine"
 PARENT_STAGES: dict[str, str] = {
     "image_caption": PARENT_STAGE,
     "labelled_images": "preprocess",
+    BOXES_MASKS: "preprocess",
     TABULAR: "clean_table",
     LABELLED_TEXT: "clean_text",
     TEXT_CORPUS: "clean_text",
@@ -222,6 +224,8 @@ class _Accepted:
     height: int
     semantic_cluster_id: str | None = None
     """DATA-4.8: the label stage's semantic cluster, joined into one split group."""
+    rarest_class: str | None = None
+    """DATA-5.7: rarest object class on a boxes_masks row, for class-balanced stratification."""
 
 
 @dataclass
@@ -246,6 +250,7 @@ _COLUMNS = [
     "derived_width",
     "derived_height",
     "semantic_cluster_id",
+    "annotations",
 ]
 
 
@@ -259,8 +264,12 @@ def _broken(unit: str, rule: str, detail: str) -> ContractBroken:
 
 def _read(parent_manifest: Path) -> tuple[list[_Accepted], dict[str, list[str]]]:
     """Accepted rows, and for each kept row the content hashes of the copies it replaced."""
+    import json
+
     accepted: list[_Accepted] = []
     copies: defaultdict[str, list[str]] = defaultdict(list)
+    row_class_ids: dict[str, set[int]] = {}
+    class_freq: Counter[int] = Counter()
     for row in iter_rows(parent_manifest, columns=_COLUMNS):
         key = str(row["row_key"])
         if row["status"] == STATUS_DUPLICATE and row["dup_of"] and row["sha256"]:
@@ -275,6 +284,17 @@ def _read(parent_manifest: Path) -> tuple[list[_Accepted], dict[str, list[str]]]
                 "clean and preprocess stages set.",
                 suggested_action="Split a version made by the full pipeline (ingest to filter).",
             )
+        ann_raw = row.get("annotations")
+        if isinstance(ann_raw, str) and ann_raw:
+            try:
+                parsed = json.loads(ann_raw)
+                if isinstance(parsed, list):
+                    cids = {int(b["class_id"]) for b in parsed if isinstance(b, dict) and "class_id" in b}
+                    row_class_ids[key] = cids
+                    for cid in cids:
+                        class_freq[cid] += 1
+            except (ValueError, TypeError):
+                pass
         accepted.append(
             _Accepted(
                 key,
@@ -287,6 +307,16 @@ def _read(parent_manifest: Path) -> tuple[list[_Accepted], dict[str, list[str]]]
                 row.get("semantic_cluster_id"),
             )
         )
+    if row_class_ids:
+        enriched: list[_Accepted] = []
+        for item in accepted:
+            cids = row_class_ids.get(item.row_key)
+            if cids:
+                rarest = min(cids, key=lambda c: (class_freq[c], c))
+                enriched.append(dataclasses.replace(item, rarest_class=f"class_{rarest}"))
+            else:
+                enriched.append(dataclasses.replace(item, rarest_class="background"))
+        accepted = enriched
     return accepted, dict(copies)
 
 
@@ -398,15 +428,23 @@ def _checked_assignment(splits: object, groups: Sequence[GroupToAssign]) -> dict
 
 
 def _plan(
-    rows: Sequence[_Accepted], previous: dict[str, str], config: SplitConfig, units: SplitUnits
+    rows: Sequence[_Accepted],
+    previous: dict[str, str],
+    config: SplitConfig,
+    units: SplitUnits,
+    *,
+    dtype: str | None = None,
 ) -> _Plan:
     leakage = [
         LeakageItem(r.row_key, r.sha256, r.phash, r.dup_group_id, r.semantic_cluster_id)
         for r in rows
     ]
     groups = _checked_groups(units.group(leakage, max_distance=config.leakage_distance), rows)
-    strata_items = [StratumItem(r.row_key, r.clip_score, r.width, r.height) for r in rows]
-    strata = _checked_strata(units.strata(strata_items, keys=config.stratum_keys), rows)
+    if dtype == BOXES_MASKS and any(r.rarest_class is not None for r in rows):
+        strata = {r.row_key: r.rarest_class or "background" for r in rows}
+    else:
+        strata_items = [StratumItem(r.row_key, r.clip_score, r.width, r.height) for r in rows]
+        strata = _checked_strata(units.strata(strata_items, keys=config.stratum_keys), rows)
     key_of_sha = {row.sha256: row.row_key for row in rows}
     to_assign = [
         GroupToAssign(
@@ -631,7 +669,7 @@ def run_split(
             metrics={"known": 0},
         )
     checkpoint()
-    plan = _plan(rows, previous_lookup, config, units)
+    plan = _plan(rows, previous_lookup, config, units, dtype=dtype)
     sink.emit(
         stage=STAGE,
         substage="assign",
@@ -675,6 +713,7 @@ def run_split(
         config=config.model_dump(mode="json"),
         derive=derive,
         sink=sink,
+        metadata=inherited_metadata(parent_manifest),
     )
     record = dataclasses.replace(record, dtype=dtype, counts={**record.counts, "split": report})
     metrics: dict[str, MetricValue] = {
