@@ -100,3 +100,10 @@ This ADR specifies all four areas with **zero new Python or npm dependencies** a
 | Add `torchvision` (NMS) and `pycocotools` (mAP) | New C/Cython dependencies with slim-container build risk; pure PyTorch/NumPy covers both cleanly |
 | Duplicate FCOS head towers for P4 and P5 in `build_detect` | Triples head parameters and breaks M16 `BUILD-2.1` parity |
 | Keep `PoolTokens(mode="last")` for CLIP text tower | Pools `<pad>` tokens on short captions instead of `<eos>`, degrading retrieval accuracy |
+
+## As built (2026-12-29)
+
+- **Spike S-22 finding:** Untrained step-0 FCOS logits (`sigmoid(0) = 0.5 > 0.25`) produced ~430 k candidate boxes before NMS. Added a `pre_nms_topk = max(1000, max_detections * 10)` cap inside `decode_fcos` and focal prior bias initialization (`cls_out.bias = -4.595`, CenterNet `heat_out.bias = -2.19`) in `dense_train.py`.
+- **Lazy ML imports in eval stages:** `dense_eval.py` and `multimodal_eval.py` keep `DenseEvalConfig` / `MultimodalEvalConfig` pure Python at module top level so `stages.py` registers both stages cleanly inside `api` without importing `torch` or `numpy`.
+- **SCR-03 mask overlays & SCR-04 live visual previews:** Added `GET /blobs/{sha256}?colorize_mask=true` (pure Pillow RGBA palette rendering in `api`, immutable cache headers) for SCR-03 overlays, and extended `GET /jobs/{id}/samples` / `GET /jobs/{id}/samples/{step}/0.png` to recognize `grid.png` snapshots written by `dense_train.py` and `multimodal_train.py`.
+- **Interactive serving endpoint:** Added `POST /api/v1/models/{id}/m19-predict` forwarding to `inference`'s `POST /m19-predict` (GPU lease + CPU fallback below 50 M params) so existing `POST /models/{id}/predict` `Prediction` schemas stay 100% backward compatible.

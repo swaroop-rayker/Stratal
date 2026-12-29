@@ -1419,12 +1419,12 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [x] G1 (`SCREENS.md` v17) and G2 (`docs/design/screens/M19-dense-multimodal_v1.html`) approved before frontend code (*2026-12-28, logged in `docs/design/APPROVALS.md`*)
 - [x] S-22 reported (`docs/spikes/S-22-dense-multimodal.md`), stop rules checked (*2026-12-29: all 12 bf16 configs passed well below 4.6 GB VRAM and 2,100 MiB RAM — FCOS 512 bs=8 1,140 MiB, CenterNet 512 bs=4 548 MiB, Segment 512 bs=4 3,014 MiB, CLIP dual 128 bs=64 730 MiB, Captioner 128 bs=32 872 MiB; pre-NMS top-K cap added to `decode_fcos`*)
 - [x] Owner units 👤: stubs, contracts, strict expected-failure tests and fakes delivered first (`fe651b5`); then all 3 units implemented (`d4f9121`: `dense_losses.py`, `dense_metrics.py`, `multimodal_metrics.py`) and explained in `docs/learning/`
-- [ ] `test_DATA_5_7_*`: COCO JSON & YOLO `.txt` + polygon/PNG mask ingest, validation rejections (`invalid_box`, `unknown_class`, `missing_mask`, `mask_size_mismatch`), nearest-neighbor mask `preprocess`, leakage-safe class-stratified `split`, purge GC guard, and SCR-03 overlays (AC1)
-- [ ] `test_RUN_1_19_*`: FCOS (P3–P5 shared head), CenterNet (P3), and semantic segmentation (`CE + Dice`) training within NFR-1/NFR-2, live SCR-04 overlay grids, exact pause/resume (AC1)
-- [ ] `test_RUN_1_20_*`: CLIP dual encoder (EOS pooling, clamped temperature, full val-split Recall@k) and image captioner (persisted tokenizer, autoregressive previews) training within NFR-1/NFR-2, live SCR-04 previews, exact pause/resume (AC1)
-- [ ] `test_EVAL_1_9_*`: reference parity for `mAP`, `mIoU`, and `Recall@k` (AC1); `dense_eval` & `multimodal_eval` reports (`BLEU`, `CIDEr-D`, `CLIP`), interactive SCR-11 *Try it* & comparison
+- [x] `test_DATA_5_7_*`: COCO JSON & YOLO `.txt` + polygon/PNG mask ingest, validation rejections (`invalid_box`, `unknown_class`, `missing_mask`, `mask_size_mismatch`), nearest-neighbor mask `preprocess`, leakage-safe class-stratified `split`, purge GC guard, and SCR-03 overlays (AC1) (`fe651b5`, `4cc5746`, frontend Vitest)
+- [x] `test_RUN_1_19_*`: FCOS (P3–P5 shared head), CenterNet (P3), and semantic segmentation (`CE + Dice`) training within NFR-1/NFR-2, live SCR-04 overlay grids, exact pause/resume (AC1) (`d4f9121`, `7b57a12`, frontend Vitest)
+- [x] `test_RUN_1_20_*`: CLIP dual encoder (EOS pooling, clamped temperature, full val-split Recall@k) and image captioner (persisted tokenizer, autoregressive previews) training within NFR-1/NFR-2, live SCR-04 previews, exact pause/resume (AC1) (`d4f9121`, `7b57a12`, frontend Vitest)
+- [x] `test_EVAL_1_9_*`: reference parity for `mAP`, `mIoU`, and `Recall@k` (AC1); `dense_eval` & `multimodal_eval` reports (`BLEU`, `CIDEr-D`, `CLIP`), interactive SCR-11 *Try it* & comparison (`d4f9121`, `4cc5746`, frontend Vitest)
 - [ ] G3 approved for M19 UI screens (SCR-02/SCR-03 overlays, SCR-04 dense & multimodal views, SCR-11 *Try it* & reports)
-- [ ] Docs updated: `SPEC.md`, `MILESTONES.md`, `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `ADR-0012`, `ADR-0033`, `SCREENS.md`, `APPROVALS.md`, `docs/learning/` notes; `tests/meta` updated with phase-9 check
+- [x] Docs updated: `SPEC.md`, `MILESTONES.md`, `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `ADR-0012`, `ADR-0033`, `SCREENS.md`, `APPROVALS.md`, `docs/learning/` notes; `tests/meta` updated with phase-9 check (*2026-12-29*)
 - [ ] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed
 - [ ] Owner's OK to merge into `main` (`--no-ff`) and tag `phase-9`
 

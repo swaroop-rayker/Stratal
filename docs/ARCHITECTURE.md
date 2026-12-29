@@ -149,6 +149,8 @@ Either way the text is split into sentences, batched by length, and put back in 
 
 **Translation training (M15, TRANS-1.2, EVAL-1.4, ADR-0028).** One GPU stage, `seq2seq`, trains a LoRA on MarianMT or NLLB, or a small Transformer from random weights built only from Stratal's own layers. A finished run queues a `translate_compare` job, which translates the split's test pairs with each system and compares BLEU and chrF with a paired bootstrap.
 
+**Dense prediction & multimodal (M19, DATA-5.7, RUN-1.19, RUN-1.20, EVAL-1.9, [ADR-0033](decisions/ADR-0033-dense-prediction-and-multimodal.md)).** A `boxes_masks` dataset (COCO JSON or YOLO `.txt` + optional polygon/RLE or PNG masks) runs `ingest → clean → preprocess → split` on `worker-cpu`, carrying `stratal.classes` and `stratal.has_masks` manifest metadata and resizing semantic masks with nearest-neighbor interpolation (`derived_mask_sha256`, protected by `purge/sweep.py`). Training runs dispatch dense `detect` v2 graphs (`fcos` multi-level P3–P5 shared head, `centernet` P3, `segment` CE + Soft Dice) to `stratal.train.dense_train` and `multimodal` v2 graphs (CLIP dual encoder with EOS-indexed pooling & clamped `logit_scale <= ln(100)`, cross-attention captioner with persisted `vocab.json`) to `stratal.train.multimodal_train`, writing visual validation snapshots (`grid.png`) to the job's `samples/` folder. Completed runs auto-queue `dense_eval` (COCO mAP / mIoU) or `multimodal_eval` (full test-split Recall@k / BLEU / CIDEr-D / CLIP), and `inference` serves all four tasks interactively via `POST /api/v1/models/{id}/m19-predict` under the GPU lease with CPU fallback below 50 M parameters.
+
 ## 4. Running a job
 
 ```mermaid
