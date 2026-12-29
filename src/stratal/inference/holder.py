@@ -670,6 +670,133 @@ class ModelHolder:
                 "used_kv_cache": res.used_kv_cache,
             }
 
+    def m19_predict(self, version_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Interactive inference for M19 dense & multimodal models (REG-1.4, ADR-0033)."""
+        from stratal.data import registry as data_registry
+        from stratal.inference.m19_serve import predict_m19_version
+        from stratal.storage.manifest import STATUS_ACCEPTED, iter_rows
+
+        with self._lock:
+            started = time.monotonic()
+            version, lineage = self._check(version_id)
+            meta = self._meta(version)
+            task = str(meta.get("task") or "")
+            if task not in (
+                "detection",
+                "segmentation",
+                "multimodal_dual",
+                "multimodal_caption",
+            ):
+                raise WrongInput(
+                    f"{version_id} is a {task or 'standard'} model; /m19-predict serves "
+                    "detection, segmentation, CLIP dual, and captioner models.",
+                    suggested_action="Use /predict for classifiers and regressors.",
+                )
+            folder = self._settings.data_dir / str(version.weights_path)
+
+            test_images: list[tuple[Any, ...]] | None = None
+            if (
+                task == "multimodal_dual"
+                and str(payload.get("mode") or "zero_shot") == "retrieve"
+                and version.dataset_version_id
+            ):
+                with Session(self._engine) as session:
+                    _, manifest = data_registry.manifest_for(
+                        session, self._settings.data_dir, version.dataset_version_id
+                    )
+                blobs = BlobStore(self._settings.data_dir)
+                test_rows: list[tuple[str, Any, str, str]] = []
+                val_rows: list[tuple[str, Any, str, str]] = []
+                for row in iter_rows(
+                    manifest,
+                    columns=[
+                        "row_key",
+                        "status",
+                        "split",
+                        "derived_sha256",
+                        "sha256",
+                        "caption",
+                    ],
+                ):
+                    if row.get("status") != STATUS_ACCEPTED:
+                        continue
+                    sha = row.get("derived_sha256") or row.get("sha256")
+                    if not sha:
+                        continue
+                    p = blobs.path_for(str(sha))
+                    if not p.is_file():
+                        continue
+                    entry = (str(row["row_key"]), p, str(row.get("caption") or ""), str(sha))
+                    if row.get("split") == "test":
+                        test_rows.append(entry)
+                        if len(test_rows) >= 256:
+                            break
+                    elif row.get("split") == "val" and len(val_rows) < 256:
+                        val_rows.append(entry)
+                test_images = test_rows or val_rows
+
+            # Decide GPU vs CPU placement (same rules as _place)
+            fallback: str | None = None
+            unavailable = self._gpu_unavailable()
+            if unavailable is None and self._llm is not None and self._llm.busy:
+                unavailable = "the LLM is answering a chat request on the GPU"
+            if (
+                unavailable is None
+                and self._lease.try_acquire()
+                and not self._llm_off_gpu("an M19 model needs the GPU")
+            ):
+                unavailable = "the LLM did not give the GPU back"
+
+            if unavailable is None and self._lease.held:
+                self._unload()
+                self._unload_captioner()
+                self._unload_translator()
+                self._gpu.prepare()
+                device = self._gpu.tensor_device
+                try:
+                    result = predict_m19_version(
+                        self._settings.data_dir,
+                        folder,
+                        payload,
+                        device=device,
+                        test_images=test_images,
+                    )
+                finally:
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                    self._last_gpu_use = time.monotonic()
+            else:
+                reason = (
+                    unavailable
+                    or f"{current_holder(self._engine) or 'another process'} holds the GPU"
+                )
+                limit = self._settings.inference_cpu_max_parameters
+                if lineage.parameters >= limit:
+                    error = CudaUnavailable if unavailable and "CUDA" in unavailable else GpuBusy
+                    raise error(
+                        f"{lineage.name} has {lineage.parameters / 1e6:.1f} M parameters, at or "
+                        f"above the {limit / 1e6:g} M that run on the CPU, and {reason}.",
+                        suggested_action=(
+                            "Wait for the GPU job to finish, or pause it, and try again."
+                        ),
+                    )
+                fallback = reason
+                result = predict_m19_version(
+                    self._settings.data_dir,
+                    folder,
+                    payload,
+                    device="cpu",
+                    test_images=test_images,
+                )
+
+            return {
+                **result,
+                "version_id": version.id,
+                "lineage_id": lineage.id,
+                "fallback_reason": fallback,
+                "total_ms": round(1000 * (time.monotonic() - started), 1),
+            }
+
     def _place_classical(self, version: Any, lineage: Any) -> tuple[_Loaded, float | None]:
         """A classical model on the CPU: it never takes the lease (ADR-0019 rule 20)."""
         loaded = self._loaded

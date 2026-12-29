@@ -124,6 +124,19 @@ def validate_spec(session: Db, body: ValidateRequest) -> ValidateResponse:
             is_img_cap_split = io.dataset_type == "image_caption" and (
                 io.problem is None or "not trained by the builder" in io.problem
             )
+            dense_problem = io.problem
+            if io.dataset_type == "boxes_masks" and "masks" in body.graph.outputs:
+                from stratal.data import registry as data_registry
+                from stratal.data.records import has_masks_of
+
+                _, mpath = data_registry.manifest_for(
+                    session, get_settings().data_dir, body.dataset_version
+                )
+                if not has_masks_of(mpath):
+                    dense_problem = (
+                        "This boxes_masks split has no segmentation masks (missing_masks). "
+                        "Re-ingest with masks or switch to a detection head."
+                    )
             ends_out = DatasetEnds(
                 version_id=io.version_id,
                 dataset_type=io.dataset_type,
@@ -137,7 +150,7 @@ def validate_spec(session: Db, body: ValidateRequest) -> ValidateResponse:
                 classes=list(io.classes),
                 families=list(io.info.families),
                 trainable=True if is_img_cap_split else io.info.trainable,
-                problem=None if is_img_cap_split else io.problem,
+                problem=None if is_img_cap_split else dense_problem,
             )
         if body.input_shapes is not None:
             for name, raw_shape in body.input_shapes.items():
@@ -622,6 +635,21 @@ def build_arch_template(
         and body.preset is None
     ):
         cfg["task"] = "classify"
+    boxes_has_masks: bool | None = None
+    if template_id == "detect" and dtype == "boxes_masks" and body.dataset_version:
+        from sqlalchemy.orm import Session
+
+        from stratal.data import registry as data_registry
+        from stratal.data.records import has_masks_of
+
+        io_bm = version_io(get_engine(), get_settings().data_dir, body.dataset_version)
+        if "classes" not in cfg and body.preset is None and io_bm.classes:
+            cfg["classes"] = len(io_bm.classes)
+        with Session(get_engine()) as s_bm:
+            _, mpath = data_registry.manifest_for(
+                s_bm, get_settings().data_dir, body.dataset_version
+            )
+            boxes_has_masks = has_masks_of(mpath)
     if (
         template_id == "encdec"
         and dtype == "parallel_text"
@@ -638,7 +666,6 @@ def build_arch_template(
         and body.preset is None
     ):
         from stratal.build.io import corpus_tokenizer_info
-        from stratal.db.engine import get_engine
 
         tok_meta = corpus_tokenizer_info(
             get_engine(), get_settings().data_dir, body.dataset_version
@@ -657,6 +684,18 @@ def build_arch_template(
     compat, reason = arch_templates.template_fits_dataset(
         template_id, dtype, config=built.config, dataset_name=slug, languages=langs
     )
+    if (
+        compat
+        and template_id == "detect"
+        and dtype == "boxes_masks"
+        and built.config.get("task") == "segment"
+        and boxes_has_masks is False
+    ):
+        compat = False
+        reason = (
+            "This boxes_masks split has no segmentation masks (missing_masks). "
+            "Re-ingest with masks or choose the 'detect' task."
+        )
 
     report: SpecReportV2 | None = None
     if built.spec is not None:

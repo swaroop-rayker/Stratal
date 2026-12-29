@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from stratal.core.errors import NotFound
 from stratal.data import registry
-from stratal.data.records import PARALLEL_TEXT
+from stratal.data.records import BOXES_MASKS, PARALLEL_TEXT, classes_of, has_masks_of
 from stratal.db.models import Dataset, DatasetVersion, Job, JobStage
 from stratal.eval.report import DEFAULT_EDGES
 from stratal.eval.report_stats import score_distribution
@@ -47,6 +47,24 @@ def get_dataset(session: Session, slug: str) -> Dataset:
 _LANGUAGES: dict[str, Json | None] = {}
 """Parallel-text versions' language pairs by version ID: versions never change (K10)."""
 
+_BOXES_META: dict[str, tuple[list[str], bool]] = {}
+"""Boxes & masks versions' (classes, has_masks) cached by immutable version ID (DATA-5.7)."""
+
+
+def _boxes_meta(version: DatasetVersion) -> tuple[list[str] | None, bool | None]:
+    """A ``boxes_masks`` version's class list and mask flag from its manifest metadata."""
+    if version.dtype != BOXES_MASKS:
+        return None, None
+    if version.version_id not in _BOXES_META:
+        from stratal.core.settings import get_settings
+
+        try:
+            mpath = get_settings().data_dir / version.manifest_path
+            _BOXES_META[version.version_id] = (list(classes_of(mpath)), has_masks_of(mpath))
+        except OSError:
+            return None, None
+    return _BOXES_META[version.version_id]
+
 
 def _languages(version: DatasetVersion) -> Json | None:
     """A parallel-text version's language pair, from its manifest's metadata (DATA-5.4)."""
@@ -73,6 +91,7 @@ def version_view(session: Session, version: DatasetVersion, slug: str | None = N
     if version.created_by_job_id is not None:
         job = session.get(Job, version.created_by_job_id)
         job_state = job.state if job is not None else None
+    classes, has_masks = _boxes_meta(version)
     return {
         "version_id": version.version_id,
         "dataset": slug,
@@ -93,6 +112,8 @@ def version_view(session: Session, version: DatasetVersion, slug: str | None = N
         "created_by_job_state": job_state,
         "created_at": iso(version.created_at),
         "languages": _languages(version),
+        "classes": classes,
+        "has_masks": has_masks,
     }
 
 

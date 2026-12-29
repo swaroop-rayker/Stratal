@@ -411,3 +411,72 @@ def sample_generative_model(
     enqueue(first)
     job_service.after_commit(bus, job.id)
     return out
+
+
+class M19PredictRequest(BaseModel):
+    """Interactive inference request for M19 dense/multimodal versions (REG-1.4, ADR-0033)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    image_b64: str | None = Field(default=None, max_length=16_000_000)
+    blob: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    conf_threshold: float | None = Field(default=None, ge=0.001, le=0.99)
+    nms_iou: float | None = Field(default=None, ge=0.05, le=0.95)
+    mode: Literal["zero_shot", "retrieve"] | None = None
+    candidate_labels: list[str] | None = Field(default=None, max_length=64)
+    query: str | None = Field(default=None, max_length=1_000)
+    top_k: int | None = Field(default=None, ge=0, le=200)
+    max_tokens: int | None = Field(default=None, ge=1, le=128)
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    top_p: float | None = Field(default=None, ge=0.05, le=1.0)
+    seed: int | None = Field(default=None, ge=0)
+
+
+def _forward_m19_predict_http(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    settings = get_settings()
+    request = urllib.request.Request(
+        f"{settings.inference_url}/m19-predict",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=settings.inference_timeout_s) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as exc:
+        try:
+            return exc.code, json.loads(exc.read())
+        except ValueError:
+            return exc.code, {"code": "internal_error", "detail": f"HTTP {exc.code}"}
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+        raise DependencyUnavailable(
+            f"The inference service at {settings.inference_url} did not answer ({exc}).",
+            suggested_action="Start it with the GPU profile: docker compose --profile gpu "
+            "up -d inference",
+        ) from None
+
+
+def get_forward_m19_predict() -> Forward:
+    return _forward_m19_predict_http
+
+
+@router.post("/models/{version_id}/m19-predict")
+def predict_m19(
+    version_id: str,
+    body: M19PredictRequest,
+    session: Db,
+    forward: Annotated[Forward, Depends(get_forward_m19_predict)],
+) -> Any:
+    """Interactive inference for trained detection, segmentation, CLIP, and captioner models
+    (REG-1.4, EVAL-1.9, ADR-0033 §4)."""
+    version = store.get_version(session, version_id)
+    if version.weights_kind != "full":
+        raise AdapterNotServable(
+            f"{version_id} is not a full trained model; /m19-predict serves trained dense "
+            "prediction and multimodal models.",
+            suggested_action="Use a trained detection, segmentation, CLIP, or captioner version.",
+        )
+    status, payload = forward({"version_id": version_id, **body.model_dump(exclude_none=True)})
+    if status >= 400:
+        return JSONResponse(status_code=status, content=payload, media_type=PROBLEM_JSON)
+    return payload

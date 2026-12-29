@@ -303,19 +303,70 @@ def _thumbnail(path: FsPath, width: int) -> bytes:
     return buffer.getvalue()
 
 
+_MASK_PALETTE_RGB: tuple[tuple[int, int, int], ...] = (
+    (0, 0, 0),
+    (56, 189, 248),
+    (249, 115, 22),
+    (34, 197, 94),
+    (236, 72, 153),
+    (168, 85, 247),
+    (250, 204, 21),
+    (20, 184, 166),
+    (239, 68, 68),
+    (99, 102, 241),
+    (132, 204, 22),
+    (244, 63, 94),
+    (14, 165, 233),
+)
+
+
+def _colorize_mask_png(path: FsPath) -> bytes:
+    """Colorize an 8-bit single-channel class-index PNG mask to RGBA for SCR-03 overlays.
+
+    Background pixel ``0`` is transparent; foreground class ``c >= 1`` maps deterministically
+    to a distinct RGB color at alpha 185 (pure Pillow, zero ML imports; DATA-5.7).
+    """
+    with Image.open(path) as raw:
+        gray = raw.convert("L")
+    n = len(_MASK_PALETTE_RGB) - 1
+    r_lut = [0] + [_MASK_PALETTE_RGB[((i - 1) % n) + 1][0] for i in range(1, 256)]
+    g_lut = [0] + [_MASK_PALETTE_RGB[((i - 1) % n) + 1][1] for i in range(1, 256)]
+    b_lut = [0] + [_MASK_PALETTE_RGB[((i - 1) % n) + 1][2] for i in range(1, 256)]
+    a_lut = [0] + [185] * 255
+    rgba = Image.merge(
+        "RGBA",
+        (
+            gray.point(r_lut),  # pyright: ignore[reportUnknownMemberType]
+            gray.point(g_lut),  # pyright: ignore[reportUnknownMemberType]
+            gray.point(b_lut),  # pyright: ignore[reportUnknownMemberType]
+            gray.point(a_lut),  # pyright: ignore[reportUnknownMemberType]
+        ),
+    )
+    buf = io.BytesIO()
+    rgba.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 @router.get("/blobs/{sha256}", response_class=Response)
 def get_blob(
     sha256: SHA256,
     w: Annotated[int | None, Query(ge=16, le=2048, description="Thumbnail width.")] = None,
+    colorize_mask: Annotated[
+        bool, Query(description="Render an 8-bit semantic mask PNG as a transparent RGBA overlay.")
+    ] = False,
 ) -> Response:
-    """A stored file by content hash. ``?w=`` returns an upright JPEG at most that wide.
+    """A stored file by content hash. ``?w=`` returns an upright JPEG at most that wide;
+    ``?colorize_mask=true`` renders an 8-bit class-index PNG mask as RGBA (DATA-5.7).
 
     Blobs never change (DATA_MODEL.md §6), so responses are cached for good.
     """
     path = BlobStore(get_settings().data_dir).path_for(sha256)
     if not path.is_file():
         raise NotFound(f"No blob {sha256[:12]}… in the store.")
-    headers = {"Cache-Control": IMMUTABLE, "ETag": f'"{sha256}{"-w" + str(w) if w else ""}"'}
+    tag_suffix = ("-mask" if colorize_mask else "") + (f"-w{w}" if w else "")
+    headers = {"Cache-Control": IMMUTABLE, "ETag": f'"{sha256}{tag_suffix}"'}
+    if colorize_mask:
+        return Response(_colorize_mask_png(path), media_type="image/png", headers=headers)
     if w is not None:
         return Response(_thumbnail(path, w), media_type="image/jpeg", headers=headers)
     try:

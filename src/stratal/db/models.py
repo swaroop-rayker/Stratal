@@ -383,6 +383,8 @@ REPORT_KINDS = (
     "translate_compare",
     "lm_eval",
     "gen_eval",
+    "dense_eval",
+    "multimodal_eval",
 )
 
 

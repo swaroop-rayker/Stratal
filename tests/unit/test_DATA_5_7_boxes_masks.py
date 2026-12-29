@@ -202,3 +202,53 @@ def test_DATA_5_7_yolo_ingest_and_mask_validation_errors(tmp_path: Path) -> None
     assert rows["good.png"]["status"] == STATUS_ACCEPTED
     assert rows["wrong_mask.png"]["reason_code"] == "mask_size_mismatch"
     assert rows["no_mask.png"]["reason_code"] == "missing_mask"
+
+
+def test_DATA_5_7_purge_keeps_live_mask_blobs(tmp_path: Path) -> None:
+    """Purge blob sweep marks mask_sha256 and derived_mask_sha256 live (DATA-5.7, ADR-0033)."""
+    import pyarrow as pa  # pyright: ignore[reportMissingTypeStubs]
+
+    from stratal.purge.sweep import _mark_manifest  # pyright: ignore[reportPrivateUsage]
+
+    source = _make_coco_source(tmp_path / "src_purge", include_bad=False)
+    data_dir = tmp_path / "data_purge"
+    ing = ingest.run_ingest(
+        source=source,
+        data_dir=data_dir,
+        config=IngestConfig(min_size=32, boxes=BoxesIngest()),
+        derive=derive_version_identity,
+        sink=LogSink(),
+    )
+    ing_manifest = data_dir / ing.record.manifest_relpath
+    prep = preprocess.run_preprocess(
+        parent_manifest=ing_manifest,
+        parent_version_id=ing.record.version_id,
+        data_dir=data_dir,
+        config=PreprocessConfig(max_side=48),
+        derive=derive_version_identity,
+        sink=LogSink(),
+        cache=MemoryDerivationCache(),
+    )
+    prep_manifest = data_dir / prep.record.manifest_relpath
+
+    mask_shas: set[str] = set()
+    derived_mask_shas: set[str] = set()
+    for r in iter_rows(prep_manifest):
+        if r.get("mask_sha256"):
+            mask_shas.add(str(r["mask_sha256"]))
+        if r.get("derived_mask_sha256"):
+            derived_mask_shas.add(str(r["derived_mask_sha256"]))
+    assert mask_shas and derived_mask_shas
+
+    orphan = "0" * 64
+    pa_mod: Any = pa
+    on_disk: Any = pa_mod.array(
+        sorted(mask_shas | derived_mask_shas | {orphan}),
+        type=pa_mod.string(),
+    )
+    marked: set[str] = set()
+    _mark_manifest(prep_manifest, on_disk, marked)
+
+    assert mask_shas <= marked
+    assert derived_mask_shas <= marked
+    assert orphan not in marked

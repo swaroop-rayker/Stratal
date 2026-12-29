@@ -1169,8 +1169,10 @@ def _run_lm_eval(run: StageRun) -> StageResult:
     return run_lm_eval(run)
 
 
+from stratal.eval.dense_eval import DenseEvalConfig  # noqa: E402
 from stratal.eval.gen_eval import GenEvalConfig  # noqa: E402
 from stratal.eval.lm_eval import LmEvalConfig  # noqa: E402
+from stratal.eval.multimodal_eval import MultimodalEvalConfig  # noqa: E402
 from stratal.image.sample_gen_stage import SampleGenStageConfig  # noqa: E402
 
 
@@ -1186,9 +1188,23 @@ def _run_gen_eval(run: StageRun) -> StageResult:
     return run_gen_eval(run)
 
 
+def _run_dense_eval(run: StageRun) -> StageResult:
+    from stratal.eval.dense_eval import run_dense_eval
+
+    return run_dense_eval(run)
+
+
+def _run_multimodal_eval(run: StageRun) -> StageResult:
+    from stratal.eval.multimodal_eval import run_multimodal_eval
+
+    return run_multimodal_eval(run)
+
+
 register(StageDef("lm_eval", "gpu", LmEvalConfig, _run_lm_eval))
 register(StageDef("sample_gen", "gpu", SampleGenStageConfig, _run_sample_gen))
 register(StageDef("gen_eval", "gpu", GenEvalConfig, _run_gen_eval))
+register(StageDef("dense_eval", "gpu", DenseEvalConfig, _run_dense_eval))
+register(StageDef("multimodal_eval", "gpu", MultimodalEvalConfig, _run_multimodal_eval))
 
 
 def _run_train_classical(run: StageRun) -> StageResult:
