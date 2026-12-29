@@ -222,3 +222,85 @@ test("test_EVAL_1_9_segmentation_and_captioner_reports_render", async () => {
   });
   expect(screen.getByText("a cat sitting on grass")).toBeInTheDocument();
 });
+
+test("test_EVAL_1_10_hybrid_vlm_panel_generates_and_renders_hybrid_eval_report", async () => {
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.endsWith("/report-systems")) {
+      return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+    }
+    if (url.endsWith("/reports")) {
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            building: null,
+            items: [
+              {
+                id: 95,
+                kind: "hybrid_eval",
+                created_at: "2026-12-29T18:00:00Z",
+                report: {
+                  hybrid_mode: "scratch",
+                  test_text_bpb: 1.491,
+                  test_text_perplexity: 14.2,
+                  baseline_text_bpb: 1.471,
+                  bpb_delta: 0.02,
+                  forgetting_status: "preserved",
+                  bleu: 19.4,
+                  cider_d: 0.548,
+                  grid: "reports/95/grid.jpg",
+                  samples: [{ pred: "a red bus on a road", ref: "a red bus driving on a street" }],
+                  text_samples: [
+                    { prompt: "How does Stratal hash versions?", completion: "It hashes parent, config, and manifest." },
+                  ],
+                  comparison: [
+                    { model_version_id: "mv_666666666666", test_text_bpb: 1.491, bleu: 19.4, cider_d: 0.548 },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
+    }
+    if (url.endsWith("/m19-predict")) {
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            task: "multimodal_hybrid",
+            hybrid_mode: "scratch",
+            mode: "text",
+            text: "Version IDs are content-addressed SHA-256 prefixes.",
+            device: "gpu",
+            total_ms: 64.2,
+          }),
+          { status: 200 },
+        ),
+      );
+    }
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  });
+
+  render(wrap(<M19Panel versionId="mv_666666666666" task="multimodal_hybrid" />));
+
+  await waitFor(() => {
+    expect(screen.getAllByText("1.491").length).toBeGreaterThan(0);
+  });
+  expect(screen.getByText(/Retention: preserved/)).toBeInTheDocument();
+  expect(screen.getByText("a red bus on a road")).toBeInTheDocument();
+  expect(screen.getByText("It hashes parent, config, and manifest.")).toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText("Hybrid prompt"), {
+    target: { value: "How does Stratal version datasets?" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+
+  await waitFor(() => {
+    expect(screen.getByText("Version IDs are content-addressed SHA-256 prefixes.")).toBeInTheDocument();
+  });
+  expect(fetchMock).toHaveBeenCalledWith(
+    "/api/v1/models/mv_666666666666/m19-predict",
+    expect.objectContaining({ method: "POST" }),
+  );
+});
