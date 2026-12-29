@@ -34,7 +34,7 @@ type Stats = Schemas["Stats"];
 type Lineage = Schemas["Lineage"];
 
 /** Only these types have images, so only their rows show thumbnails and a grid (null: phase-1 versions made before types). */
-const IMAGE_TYPES = new Set<string | null>([null, "image_caption", "labelled_images"]);
+const IMAGE_TYPES = new Set<string | null>([null, "image_caption", "labelled_images", "boxes_masks"]);
 const SPLIT_RANK: Record<string, number> = { train: 0, val: 1, test: 2 };
 const JOB_ICON: Record<string, IconName> = { completed: "check", failed: "x", cancelled: "ban", running: "play", stalled: "hourglass" };
 const ADVICE: Record<string, string> = {
@@ -721,6 +721,7 @@ export function VersionScreen() {
       ) : kind === "parallel" ? (
         <ParallelTiles version={v} stats={stats.data} pressed={status} onPress={(s) => { set({ status: s, semantic: null, tab: null }); }} />
       ) : (
+      <>
       <Tiles
         version={v}
         stats={stats.data}
@@ -730,6 +731,36 @@ export function VersionScreen() {
         semantic={params.get("semantic") === "1"}
         onSemantic={(on) => { set({ semantic: on ? "1" : null, status: null, tab: null }); }}
       />
+      {v.dtype === "boxes_masks" ? (() => {
+        const extra = v as Version & { classes?: string[] | null; has_masks?: boolean | null };
+        const clsList = Array.isArray(extra.classes) ? extra.classes : [];
+        const hasMasks = Boolean(extra.has_masks);
+        return (
+          <div
+            aria-label="Boxes and masks summary"
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: "var(--sp-2)",
+              padding: "var(--sp-2) var(--sp-3)",
+              borderRadius: "var(--r-md)",
+              border: "var(--bw) solid var(--border)",
+              background: "var(--surface)",
+              fontSize: "var(--fs-12)",
+            }}
+          >
+            <Badge>{clsList.length} classes</Badge>
+            <Badge>{hasMasks ? "Segmentation masks present" : "Boxes only (no masks)"}</Badge>
+            {clsList.length > 0 ? (
+              <span className="sub">
+                Classes: <span className="mono">{clsList.slice(0, 8).join(", ")}{clsList.length > 8 ? ` +${String(clsList.length - 8)} more` : ""}</span>
+              </span>
+            ) : null}
+          </div>
+        );
+      })() : null}
+      </>
       )}
 
       <Tabs.Root className="panel" value={tab} onValueChange={(t) => { set({ tab: t === "rows" ? null : t }); }}>
@@ -872,6 +903,7 @@ export function VersionScreen() {
           versionId={v.version_id}
           row={openRow}
           images={IMAGE_TYPES.has(v.dtype ?? null)}
+          classes={Array.isArray((v as Version & { classes?: string[] | null }).classes) ? ((v as Version & { classes?: string[] | null }).classes ?? undefined) : undefined}
           threshold={threshold}
           onClose={() => { set({ row: null }); }}
           onMove={(delta) => {

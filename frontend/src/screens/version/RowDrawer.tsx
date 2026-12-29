@@ -1,14 +1,210 @@
 // SCR-03 regions 8 and 9 (frame B): one row, every manifest field; for a duplicate, its
 // group side by side with the kept row marked and the pHash differences highlighted.
 // j / k move to the next row without closing; Esc closes.
+import { useState } from "react";
+
 import { useCluster, useRows } from "../../api/queries";
 import { copy } from "../../components/states";
 import { Drawer } from "../../components/Drawer";
-import { Button, Icon, Kbd, StatePill } from "../../components/ui";
+import { Badge, Button, Icon, Kbd, StatePill } from "../../components/ui";
 import { bytes } from "../../lib/format";
 import { dims, hexDiff, imageHash, phashDistance, type Row } from "./rows";
 import { RefinedCaptions } from "./Refined";
 import { RowStatus } from "./RowsPanel";
+
+const BOX_CAT_COLORS = [
+  "var(--cat-1)",
+  "var(--cat-2)",
+  "var(--cat-3)",
+  "var(--cat-4)",
+  "var(--cat-5)",
+  "var(--cat-6)",
+  "var(--cat-7)",
+  "var(--cat-8)",
+] as const;
+
+export interface ParsedBox {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  class_id: number;
+  iscrowd?: boolean;
+}
+
+export function parseRowBoxes(raw: unknown): ParsedBox[] {
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (b): b is ParsedBox =>
+        typeof b === "object" &&
+        b !== null &&
+        typeof (b as ParsedBox).x1 === "number" &&
+        typeof (b as ParsedBox).y1 === "number" &&
+        typeof (b as ParsedBox).x2 === "number" &&
+        typeof (b as ParsedBox).y2 === "number" &&
+        typeof (b as ParsedBox).class_id === "number",
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function BoxesMasksOverlay({
+  row,
+  classes,
+}: {
+  row: Row;
+  classes?: string[];
+}) {
+  const [showBoxes, setShowBoxes] = useState(true);
+  const [showMask, setShowMask] = useState(true);
+  const [maskOpacity, setMaskOpacity] = useState(55);
+  const sha = imageHash(row);
+  const maskSha =
+    (typeof row.derived_mask_sha256 === "string" && row.derived_mask_sha256) ||
+    (typeof row.mask_sha256 === "string" && row.mask_sha256) ||
+    null;
+  const boxes = parseRowBoxes(row.annotations);
+
+  if (!sha) return null;
+  return (
+    <div style={{ display: "grid", gap: "var(--sp-2)" }}>
+      <div
+        style={{
+          position: "relative",
+          width: "100%",
+          borderRadius: "var(--r-md)",
+          overflow: "hidden",
+          border: "var(--bw) solid var(--border)",
+          background: "var(--surface-sunken)",
+        }}
+      >
+        <img
+          src={`/api/v1/blobs/${sha}?w=512`}
+          alt={`Image of ${row.row_key}`}
+          style={{ width: "100%", display: "block" }}
+        />
+        {maskSha && showMask ? (
+          <img
+            src={`/api/v1/blobs/${maskSha}?colorize_mask=true`}
+            alt={`Semantic mask overlay for ${row.row_key}`}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "fill",
+              opacity: maskOpacity / 100,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+        {showBoxes && boxes.length > 0 ? (
+          <svg
+            aria-label={`Bounding box overlay (${String(boxes.length)} boxes)`}
+            viewBox="0 0 1000 1000"
+            preserveAspectRatio="none"
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              pointerEvents: "none",
+            }}
+          >
+            {boxes.map((b, idx) => {
+              const color = BOX_CAT_COLORS[b.class_id % BOX_CAT_COLORS.length] ?? "var(--cat-1)";
+              const label = classes?.[b.class_id] ?? `class_${String(b.class_id)}`;
+              const x = b.x1 * 1000;
+              const y = b.y1 * 1000;
+              const w = Math.max(2, (b.x2 - b.x1) * 1000);
+              const h = Math.max(2, (b.y2 - b.y1) * 1000);
+              return (
+                <g key={idx}>
+                  <rect
+                    x={x}
+                    y={y}
+                    width={w}
+                    height={h}
+                    fill="none"
+                    stroke={color}
+                    strokeWidth={3}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <rect x={x} y={Math.max(0, y - 24)} width={Math.min(260, label.length * 14 + 16)} height={24} fill="var(--bg)" fillOpacity={0.85} />
+                  <text
+                    x={x + 6}
+                    y={Math.max(17, y - 6)}
+                    fill={color}
+                    fontSize={16}
+                    fontFamily="var(--font-mono)"
+                  >
+                    {label}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        ) : null}
+      </div>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: "var(--sp-3)",
+          fontSize: "var(--fs-12)",
+        }}
+      >
+        <label style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}>
+          <input
+            type="checkbox"
+            checked={showBoxes}
+            onChange={(e) => { setShowBoxes(e.target.checked); }}
+          />
+          <span>Show boxes ({boxes.length})</span>
+        </label>
+        {maskSha ? (
+          <>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}>
+              <input
+                type="checkbox"
+                checked={showMask}
+                onChange={(e) => { setShowMask(e.target.checked); }}
+              />
+              <span>Show mask</span>
+            </label>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}>
+              <span className="sub">Mask opacity</span>
+              <input
+                type="range"
+                aria-label="Mask opacity"
+                min={0}
+                max={100}
+                value={maskOpacity}
+                disabled={!showMask}
+                onChange={(e) => { setMaskOpacity(Number(e.target.value)); }}
+              />
+              <span className="mono sub">{maskOpacity}%</span>
+            </label>
+          </>
+        ) : null}
+      </div>
+      {boxes.length > 0 ? (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
+          {Array.from(new Set(boxes.map((b) => b.class_id))).map((cid) => (
+            <Badge key={cid}>
+              {classes?.[cid] ?? `class_${String(cid)}`} × {boxes.filter((b) => b.class_id === cid).length}
+            </Badge>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function Hash({ hex, other }: { hex: string; other: string | null | undefined }) {
   return (
@@ -157,7 +353,7 @@ function Cluster({ versionId, row, onOpenRow, images }: { versionId: string; row
   );
 }
 
-export function RowDrawer({ versionId, row, threshold, onClose, onMove, onOpenRow, images = true }: {
+export function RowDrawer({ versionId, row, threshold, onClose, onMove, onOpenRow, images = true, classes }: {
   versionId: string;
   row: Row;
   threshold: number | null;
@@ -166,7 +362,13 @@ export function RowDrawer({ versionId, row, threshold, onClose, onMove, onOpenRo
   onOpenRow: (key: string) => void;
   /** The version holds images; false for tables, texts and pairs: no picture is shown. */
   images?: boolean;
+  /** Class list for boxes_masks versions (DATA-5.7). */
+  classes?: string[];
 }) {
+  const hasBoxesOrMask =
+    typeof row.annotations === "string" ||
+    typeof row.mask_sha256 === "string" ||
+    typeof row.derived_mask_sha256 === "string";
   const reason = row.reason_code
     ? `${row.reason_code}${row.dup_of ? ` · ${row.dup_kind ?? ""} duplicate of ${row.dup_of}` : row.reason_detail ? ` · ${row.reason_detail}` : ""}`
     : null;
@@ -204,6 +406,8 @@ export function RowDrawer({ versionId, row, threshold, onClose, onMove, onOpenRo
         <Cluster versionId={versionId} row={row} onOpenRow={onOpenRow} images={images} />
       ) : row.dup_group_id ? (
         <Group versionId={versionId} row={row} threshold={threshold} onOpenRow={onOpenRow} images={images} />
+      ) : images && hasBoxesOrMask ? (
+        <BoxesMasksOverlay row={row} classes={classes} />
       ) : images ? (
         <div className="card-img single">
           <Photo row={row} images />

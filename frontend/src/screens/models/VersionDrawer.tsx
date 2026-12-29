@@ -12,6 +12,7 @@ import { bytes, clock, DASH } from "../../lib/format";
 import { GenEvalSection } from "./GenPanel";
 import { ImgReport } from "./ImgReport";
 import { LmEvalSection } from "./LmPanel";
+import { isM19Task, M19EvalSection } from "./M19Panel";
 import { TranslateReport } from "./TranslateReport";
 import { VersionLabel } from "./parts";
 import { TaskMetrics } from "./TaskMetrics";
@@ -47,10 +48,12 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
   const usable = v?.state === "trained" && v.weights_status === "present";
   const metrics = (v?.metrics ?? {}) as Record<string, unknown>;
   const generative = typeof metrics.gen_family === "string";
+  const m19Task = isM19Task(metrics.task) ? metrics.task : null;
   const languageModeling =
-    typeof metrics.val_bpb === "number" ||
-    typeof metrics.bpb === "number" ||
-    typeof metrics.val_perplexity === "number";
+    !m19Task &&
+    (typeof metrics.val_bpb === "number" ||
+      typeof metrics.bpb === "number" ||
+      typeof metrics.val_perplexity === "number");
   const loss = (k: string) => (typeof metrics[k] === "number" ? (metrics[k]).toFixed(4) : "—");
   return (
     <Drawer
@@ -173,6 +176,8 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
               <ImgReport versionId={v.id} canBuild={v.state === "trained" && v.weights_status === "present"} />
             ) : generative ? (
               <GenEvalSection versionId={v.id} />
+            ) : m19Task ? (
+              <M19EvalSection versionId={v.id} task={m19Task} />
             ) : languageModeling ? (
               <LmEvalSection versionId={v.id} />
             ) : <TaskMetrics
