@@ -77,6 +77,40 @@ def _residual_cnn() -> GraphSpec:
     )
 
 
+def _residual_tabular_mlp() -> GraphSpec:
+    nodes: dict[str, object] = {
+        "in_proj": L.Linear(out_features=128),
+        "in_ln": L.LayerNorm(),
+        "in_relu": L.ReLU(),
+        "in_drop": L.Dropout(p=0.15),
+        "res_fc": L.Linear(out_features=128),
+        "res_ln": L.LayerNorm(),
+        "res_add": L.Add(),
+        "res_relu": L.ReLU(),
+        "head_fc": L.Linear(out_features=64),
+        "head_relu": L.ReLU(),
+    }
+    edges = [
+        ("input", "in_proj"),
+        ("in_proj", "in_ln"),
+        ("in_ln", "in_relu"),
+        ("in_relu", "in_drop"),
+        ("in_drop", "res_fc"),
+        ("res_fc", "res_ln"),
+        ("res_ln", "res_add"),
+        ("in_drop", "res_add"),
+        ("res_add", "res_relu"),
+        ("res_relu", "head_fc"),
+        ("head_fc", "head_relu"),
+        ("head_relu", "output"),
+    ]
+    return GraphSpec(
+        label="residual_tabular_mlp",
+        nodes=[Node.model_validate({"id": k, "layer": v}) for k, v in nodes.items()],
+        edges=edges,
+    )
+
+
 BUILTINS: tuple[Builtin, ...] = (
     Builtin(
         "MLP",
@@ -134,6 +168,59 @@ BUILTINS: tuple[Builtin, ...] = (
             L.ReLU(),
             L.Dropout(p=0.1),
             L.Linear(out_features=32),
+            L.ReLU(),
+        ),
+    ),
+    Builtin(
+        "Residual Tabular MLP",
+        "Wider tabular network (128 → residual 128 → 64) with LayerNorm and skip connection.",
+        "tabular",
+        _residual_tabular_mlp(),
+    ),
+    Builtin(
+        "Deep MLP",
+        "Three hidden layers (512, 256, 128) with LayerNorm, GELU, and dropout on flattened "
+        "inputs.",
+        "labelled_images",
+        chain(
+            "deep_mlp",
+            L.Flatten(),
+            L.Linear(out_features=512),
+            L.LayerNorm(),
+            L.GELU(),
+            L.Dropout(p=0.2),
+            L.Linear(out_features=256),
+            L.LayerNorm(),
+            L.GELU(),
+            L.Dropout(p=0.2),
+            L.Linear(out_features=128),
+            L.GELU(),
+        ),
+    ),
+    Builtin(
+        "Wide CNN",
+        "Two conv-BN-ReLU-pool blocks (32, 64) into global average pool and a 128-unit dense head.",
+        "labelled_images",
+        chain(
+            "wide_cnn",
+            *_cnn_block(32),
+            *_cnn_block(64),
+            L.GlobalAvgPool(),
+            L.Linear(out_features=128),
+            L.ReLU(),
+            L.Dropout(p=0.2),
+        ),
+    ),
+    Builtin(
+        "GRU text classifier",
+        "Token embeddings into a GRU with dropout and a dense projection.",
+        "labelled_text",
+        chain(
+            "gru_text",
+            L.Embedding(embedding_dim=64, padding_idx=0),
+            L.GRU(hidden_size=128),
+            L.Dropout(p=0.2),
+            L.Linear(out_features=64),
             L.ReLU(),
         ),
     ),

@@ -6,16 +6,18 @@ import { useLocation, useNavigate } from "react-router";
 import {
   type ArchTemplateField,
   type ArchTemplateSummary,
+  type Template,
   useArchTemplates,
   useBuildArchTemplate,
   useSaveTemplateV2,
+  useTemplates,
 } from "../../api/builder";
 import { useDatasets, useVersion, useVersions } from "../../api/queries";
 import { Modal } from "../../components/Modal";
 import { ErrorState } from "../../components/states";
 import { Badge, Button, Icon, Skeleton } from "../../components/ui";
 import { bytes, count } from "../../lib/format";
-import { saveDraft } from "../../lib/graph";
+import { type Graph, saveDraft } from "../../lib/graph";
 import { type GraphV2, saveDraftV2 } from "../../lib/graph_v2";
 import { langName } from "../../lib/languages";
 import { TemplateDiagramView, TemplateListView } from "./TemplateDiagramView";
@@ -129,6 +131,7 @@ export function TemplateBuilder({
   const [saveDesc, setSaveDesc] = useState("");
 
   const templates = useArchTemplates(version);
+  const classicTemplates = useTemplates(null);
   const versionInfo = useVersion(version ?? "");
   const datasets = useDatasets();
   const [chosenDataset, setChosenDataset] = useState<string | null>(null);
@@ -243,7 +246,33 @@ export function TemplateBuilder({
     const ineligibleTemplates = templates.data.filter((t) => !t.compatible);
     const classicEligible = dtype === null || CLASSIC_V1_TYPES.has(dtype);
     const classicRecommended = dtype === "tabular";
-    const eligibleTotal = eligibleTemplates.length + (classicEligible ? 1 : 0) + 1; // + Free-form
+    const SIMPLE_NN_PRIORITY: Record<string, number> = {
+      "Tabular MLP": 0,
+      "Residual Tabular MLP": 1,
+      MLP: 2,
+      "Deep MLP": 3,
+      "Small CNN": 4,
+      "Residual CNN": 5,
+      "Wide CNN": 6,
+      "LSTM text classifier": 7,
+      "GRU text classifier": 8,
+      "Transformer text classifier": 9,
+    };
+    const simpleNnTemplates: Template[] = Array.isArray(classicTemplates.data)
+      ? classicTemplates.data
+          .filter(
+            (t) =>
+              t.builtin &&
+              (dtype === null || t.dataset_type === dtype) &&
+              (t.spec as { spec_version?: number } | null)?.spec_version !== 2,
+          )
+          .sort((a, b) => (SIMPLE_NN_PRIORITY[a.name] ?? 99) - (SIMPLE_NN_PRIORITY[b.name] ?? 99))
+      : [];
+    const eligibleTotal =
+      eligibleTemplates.length +
+      simpleNnTemplates.length +
+      (classicEligible ? 1 : 0) +
+      1; // + Free-form
 
     return (
       <div className="scr08">
@@ -381,18 +410,79 @@ export function TemplateBuilder({
               );
             })}
 
+            {simpleNnTemplates.map((tpl) => {
+              const isTabRec = classicRecommended && tpl.name === "Tabular MLP";
+              const nodeCount = Array.isArray((tpl.spec as { nodes?: unknown[] } | null)?.nodes)
+                ? (tpl.spec as { nodes: unknown[] }).nodes.length
+                : 0;
+              return (
+                <div key={tpl.id} className={`acard${isTabRec ? " rec" : ""}`}>
+                  <div className="acard-top">
+                    <span className="glyph" aria-hidden="true">≡</span>
+                    <h3>{tpl.name}</h3>
+                    <span className="spacer" />
+                    {isTabRec ? (
+                      <Badge>★ Recommended</Badge>
+                    ) : version ? (
+                      <Badge>✓ Eligible</Badge>
+                    ) : (
+                      <Badge>Simple NN</Badge>
+                    )}
+                  </div>
+                  <p className="blurb">{tpl.description}</p>
+                  {isTabRec ? (
+                    <div className="fit-why">
+                      <Icon name="check" />
+                      <span>
+                        Dense MLP fits tabular features directly. (Tip: for trees, SVMs or boosting,
+                        use Classical in the Train drawer.)
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="meta-row">
+                    <span>Simple NN</span>
+                    <span>·</span>
+                    <span className="mono">{tpl.dataset_type}</span>
+                    {nodeCount > 0 ? (
+                      <>
+                        <span>·</span>
+                        <span className="mono">{String(nodeCount)} layers</span>
+                      </>
+                    ) : null}
+                  </div>
+                  <div className="acard-actions">
+                    <Button
+                      size="sm"
+                      variant={isTabRec ? "primary" : undefined}
+                      onClick={() => {
+                        if (version) saveDraft(version, tpl.spec as unknown as Graph);
+                        onOpenClassic();
+                      }}
+                    >
+                      Open template
+                      <Icon name="chevron" />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+
             {classicEligible ? (
-              <div className={`acard${classicRecommended ? " rec" : ""}`}>
+              <div className={`acard${classicRecommended && simpleNnTemplates.length === 0 ? " rec" : ""}`}>
                 <div className="acard-top">
                   <span className="glyph" aria-hidden="true">≡</span>
-                  <h3>Classic v1 (MLP · Small CNN)</h3>
+                  <h3>Classic v1 (Blank / Saved)</h3>
                   <span className="spacer" />
-                  {classicRecommended ? <Badge>★ Recommended</Badge> : <Badge>✓ Eligible</Badge>}
+                  {classicRecommended && simpleNnTemplates.length === 0 ? (
+                    <Badge>★ Recommended</Badge>
+                  ) : (
+                    <Badge>✓ Eligible</Badge>
+                  )}
                 </div>
                 <p className="blurb">
-                  The builder&apos;s original v1 templates (BUILD-1.7) and every template you saved.
+                  Start from an empty Classic v1 layer graph or load any template you saved.
                 </p>
-                {classicRecommended ? (
+                {classicRecommended && simpleNnTemplates.length === 0 ? (
                   <div className="fit-why">
                     <Icon name="check" />
                     <span>
@@ -407,7 +497,7 @@ export function TemplateBuilder({
                 <div className="acard-actions">
                   <Button
                     size="sm"
-                    variant={classicRecommended ? "primary" : undefined}
+                    variant={classicRecommended && simpleNnTemplates.length === 0 ? "primary" : undefined}
                     onClick={onOpenClassic}
                   >
                     Open Classic v1
