@@ -13,10 +13,7 @@ from stratal.train.hybrid_vlm_core import (
     hybrid_causal_lm_loss,
 )
 
-_XFAIL = pytest.mark.xfail(strict=True, raises=NotImplementedError)
 
-
-@_XFAIL
 def test_RUN_1_22_choose_modality_is_deterministic_and_matches_ratio() -> None:
     seq_a = [choose_modality(s, 0.5, seed=7) for s in range(200)]
     seq_b = [choose_modality(s, 0.5, seed=7) for s in range(200)]
@@ -26,7 +23,7 @@ def test_RUN_1_22_choose_modality_is_deterministic_and_matches_ratio() -> None:
     assert all(choose_modality(s, 0.0, seed=1) == "vision" for s in range(20))
 
 
-@_XFAIL
+@pytest.mark.torch
 def test_RUN_1_22_hybrid_causal_lm_loss_masks_visual_prefix_and_ignored_tokens() -> None:
     torch = pytest.importorskip("torch")
     logits = torch.zeros(2, 4 + 5, 16, requires_grad=True)  # prefix=4, text=5
@@ -35,11 +32,11 @@ def test_RUN_1_22_hybrid_causal_lm_loss_masks_visual_prefix_and_ignored_tokens()
     assert active == 6  # (2,3,4) from row 0 + (5,6,7) from row 1 after causal shift
     assert float(loss.detach()) == pytest.approx(2.7725887, rel=1e-4)  # ln(16)
     loss.backward()
-    # Positions strictly inside the visual prefix before the last prefix token get zero grad
-    assert float(logits.grad[:, :3, :].abs().sum()) == 0.0
+    # Positions inside the visual prefix receive zero direct loss gradient
+    assert float(logits.grad[:, :4, :].abs().sum()) == 0.0
 
 
-@_XFAIL
+@pytest.mark.torch
 def test_RUN_1_22_generate_hybrid_tokens_greedy_and_seeded_sampling() -> None:
     torch = pytest.importorskip("torch")
 

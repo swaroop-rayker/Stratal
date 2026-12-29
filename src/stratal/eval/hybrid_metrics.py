@@ -1,5 +1,6 @@
 """Owner unit (EVAL-1.10, ADR-0033 Addendum A): Hybrid VLM retention & dual-modality metrics.
 
+Implemented by the agent at the owner's request (2026-12-29, ADR-0012).
 Pure Python so ``api`` and ``dev`` can import and test without PyTorch or NumPy.
 """
 
@@ -45,6 +46,15 @@ def compute_hybrid_retention(
     - ``bpb_delta <= drift_threshold`` -> ``"mild_drift"``
     - ``bpb_delta > drift_threshold`` -> ``"degraded"``
     """
-    raise NotImplementedError(
-        "Owner unit: hybrid_eval_metrics.compute_hybrid_retention (EVAL-1.10)"
-    )
+    tb = float(text_bpb)
+    if baseline_bpb is None:
+        return HybridRetention(text_bpb=tb, baseline_bpb=None, bpb_delta=None, status="no_baseline")
+    bb = float(baseline_bpb)
+    delta = tb - bb
+    if delta <= preserved_threshold:
+        status: ForgettingStatus = "preserved"
+    elif delta <= drift_threshold:
+        status = "mild_drift"
+    else:
+        status = "degraded"
+    return HybridRetention(text_bpb=tb, baseline_bpb=bb, bpb_delta=delta, status=status)

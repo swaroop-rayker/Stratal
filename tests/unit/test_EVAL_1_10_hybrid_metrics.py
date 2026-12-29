@@ -6,10 +6,7 @@ import pytest
 
 from stratal.eval.hybrid_metrics import compute_hybrid_retention
 
-_XFAIL = pytest.mark.xfail(strict=True, raises=NotImplementedError)
 
-
-@_XFAIL
 def test_EVAL_1_10_compute_hybrid_retention_classifies_forgetting() -> None:
     no_base = compute_hybrid_retention(1.50, None)
     assert no_base.status == "no_baseline"
