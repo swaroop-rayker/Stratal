@@ -1425,7 +1425,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [x] `test_EVAL_1_9_*`: reference parity for `mAP`, `mIoU`, and `Recall@k` (AC1); `dense_eval` & `multimodal_eval` reports (`BLEU`, `CIDEr-D`, `CLIP`), interactive SCR-11 *Try it* & comparison (`d4f9121`, `4cc5746`, frontend Vitest)
 - [x] G3 approved for M19 UI screens (SCR-02/SCR-03 overlays, SCR-04 dense & multimodal views, SCR-11 *Try it* & reports) (*2026-12-29, `docs/design/g3/M19.md`, logged in `docs/design/APPROVALS.md`*)
 - [x] Docs updated: `SPEC.md`, `MILESTONES.md`, `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `ADR-0012`, `ADR-0033`, `SCREENS.md`, `APPROVALS.md`, `docs/learning/` notes; `tests/meta` updated with phase-9 check (*2026-12-29*)
-- [ ] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed
+- [x] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed (*2026-12-29 on `5a7a685`: format 745, lint 0, pyright 0, unit+meta 1,072 passed, ml 97 passed, frontend 360 passed + no-raw-hex + build, integration 357 passed, integration-ml 15 passed, torch-unit 260 passed across 4 shards, torch-integration 141 passed + `test_IMG_1_3_a_lora_run_reports_before_and_after` passed in 94 s on isolated re-run after pre-existing `ds_57bc43a67fc3` `data_dir` collision, gpu 29 passed in 90 s*)
 - [ ] Owner's OK to merge into `main` (`--no-ff`) and tag `phase-9`
 
 ---
