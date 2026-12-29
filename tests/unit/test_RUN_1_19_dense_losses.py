@@ -1,3 +1,4 @@
+# pyright: basic, reportMissingImports=false
 """RUN-1.19 owner unit contract tests: FCOS, CenterNet, NMS, and CE+Dice losses."""
 
 from __future__ import annotations
@@ -60,7 +61,9 @@ def test_RUN_1_19_fcos_assign_loss_and_decode() -> None:
     fl = sigmoid_focal_loss(torch.zeros((2, 3)), torch.ones((2, 3)))
     assert fl.shape == (2, 3)
 
-    decoded = decode_fcos(cls_l, box_l, ctr_l, strides=(8, 16, 32), image_size=128, conf_threshold=0.1)
+    decoded = decode_fcos(
+        cls_l, box_l, ctr_l, strides=(8, 16, 32), image_size=128, conf_threshold=0.1
+    )
     assert len(decoded) == 1
 
 

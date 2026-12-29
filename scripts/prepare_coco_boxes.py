@@ -26,7 +26,9 @@ def prepare_subset(
     """Filter COCO ``instances`` to images present in ``images_dir`` and write ``out_dir``."""
     out_dir.mkdir(parents=True, exist_ok=True)
     disk_files = sorted(
-        p.name for p in images_dir.iterdir() if p.is_file() and p.suffix.lower() in {".jpg", ".jpeg", ".png"}
+        p.name
+        for p in images_dir.iterdir()
+        if p.is_file() and p.suffix.lower() in {".jpg", ".jpeg", ".png"}
     )
     if limit is not None:
         disk_files = disk_files[:limit]
@@ -62,7 +64,9 @@ def prepare_subset(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build COCO boxes & masks subsets from local images.")
+    parser = argparse.ArgumentParser(
+        description="Build COCO boxes & masks subsets from local images."
+    )
     parser.add_argument(
         "--zip",
         type=Path,
@@ -72,9 +76,8 @@ def main() -> None:
     parser.add_argument("--sources", type=Path, default=Path("sources"))
     args = parser.parse_args()
 
-    with zipfile.ZipFile(args.zip) as zf:
-        with zf.open("annotations/instances_train2017.json") as fh:
-            instances = json.load(fh)
+    with zipfile.ZipFile(args.zip) as zf, zf.open("annotations/instances_train2017.json") as fh:
+        instances = json.load(fh)
 
     for name in ("coco1k", "coco10k"):
         src_dir = args.sources / name

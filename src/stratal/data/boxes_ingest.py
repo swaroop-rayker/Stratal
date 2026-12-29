@@ -1,3 +1,4 @@
+# pyright: basic
 """Boxes & masks dataset ingestion: COCO JSON and YOLO .txt + optional masks (DATA-5.7).
 
 Pure Python + Pillow (zero PyTorch or pycocotools dependency) so ``api`` and ``worker-cpu``
@@ -95,7 +96,9 @@ def _normalise_box_xywh(
 ) -> tuple[float, float, float, float] | None:
     """Validate and normalize pixel ``[x, y, w, h]`` to ``(x1, y1, x2, y2)`` in ``[0, 1]``."""
     vals = (x, y, w, h)
-    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in vals):
+    if not all(
+        isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in vals
+    ):
         return None
     if w <= 0.0 or h <= 0.0:
         return None
@@ -238,7 +241,9 @@ def _rasterize_coco_mask(
     return out.getvalue()
 
 
-def _detect_format(source: Path, relpaths: list[str], config: BoxesIngest) -> tuple[Literal["coco", "yolo"], str | None]:
+def _detect_format(
+    source: Path, relpaths: list[str], config: BoxesIngest
+) -> tuple[Literal["coco", "yolo"], str | None]:
     """Resolve annotation format and optional COCO JSON relative path."""
     if config.annotations_file:
         norm = config.annotations_file.strip().replace("\\", "/").lstrip("./")
@@ -253,7 +258,10 @@ def _detect_format(source: Path, relpaths: list[str], config: BoxesIngest) -> tu
         p
         for p in relpaths
         if p.lower().endswith(".json")
-        and (Path(p).name.lower() == "annotations.json" or Path(p).name.lower().startswith("instances"))
+        and (
+            Path(p).name.lower() == "annotations.json"
+            or Path(p).name.lower().startswith("instances")
+        )
     ]
     if not json_candidates:
         json_candidates = [p for p in relpaths if p.lower().endswith(".json")]
@@ -536,10 +544,8 @@ class BoxesIngestStream:
                     except ValueError:
                         return ("invalid_box", f"{txt_rel}:{lineno} has non-numeric values")
                     if cls_id < 0 or cls_id >= len(self.classes):
-                        return (
-                            "unknown_class",
-                            f"{txt_rel}:{lineno} class_id {cls_id} out of 0..{len(self.classes) - 1}",
-                        )
+                        hi = len(self.classes) - 1
+                        return ("unknown_class", f"{txt_rel}:{lineno} class_id {cls_id} > {hi}")
                     norm = _normalise_yolo_box(cx, cy, bw, bh)
                     if norm is None:
                         return ("invalid_box", f"{txt_rel}:{lineno} box out of [0, 1] or zero area")

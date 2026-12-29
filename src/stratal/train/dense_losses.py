@@ -68,7 +68,9 @@ class DetectionResult:
 def box_iou(boxes1: torch.Tensor, boxes2: torch.Tensor) -> torch.Tensor:
     """Compute pairwise IoU between ``boxes1`` ``(N, 4)`` and ``boxes2`` ``(M, 4)`` in xyxy."""
     if boxes1.numel() == 0 or boxes2.numel() == 0:
-        return torch.zeros((boxes1.shape[0], boxes2.shape[0]), device=boxes1.device, dtype=boxes1.dtype)
+        return torch.zeros(
+            (boxes1.shape[0], boxes2.shape[0]), device=boxes1.device, dtype=boxes1.dtype
+        )
     b1 = boxes1.float()
     b2 = boxes2.float()
     area1 = (b1[:, 2] - b1[:, 0]).clamp_min(0.0) * (b1[:, 3] - b1[:, 1]).clamp_min(0.0)
@@ -244,7 +246,9 @@ def assign_fcos_targets(
                 reg_targets[0][b, :, iy, ix] = torch.tensor(
                     [l_v, t_v, r_v, b_v], device=device, dtype=torch.float32
                 )
-                ctr_val = math.sqrt((min(l_v, r_v) / max(l_v, r_v)) * (min(t_v, b_v) / max(t_v, b_v)))
+                ctr_val = math.sqrt(
+                    (min(l_v, r_v) / max(l_v, r_v)) * (min(t_v, b_v) / max(t_v, b_v))
+                )
                 ctr_targets[0][b, 0, iy, ix] = ctr_val
 
     return FcosTargets(cls_targets=cls_targets, reg_targets=reg_targets, ctr_targets=ctr_targets)
@@ -262,7 +266,6 @@ def fcos_loss(
 ) -> DenseLossBreakdown:
     """Compute FCOS Focal + centerness-weighted GIoU + BCE centerness loss across P3-P5."""
     device = cls_logits[0].device
-    num_classes = cls_logits[0].shape[1]
     total_pos = 0
     cls_sum = torch.zeros((), device=device, dtype=torch.float32)
     box_terms: list[torch.Tensor] = []
@@ -364,7 +367,6 @@ def decode_fcos(
         all_labels: list[torch.Tensor] = []
 
         for cl, bp, ct, stride in zip(cls_logits, box_preds, ctr_logits, strides, strict=True):
-            _, c_dim, fh, fw = cl.shape
             cls_p = torch.sigmoid(cl[b].float())  # (C, H, W)
             ctr_p = torch.sigmoid(ct[b, 0].float())  # (H, W)
             scores = torch.sqrt((cls_p * ctr_p[None, :, :]).clamp_min(0.0))  # (C, H, W)
@@ -400,6 +402,14 @@ def decode_fcos(
         boxes_cat = torch.cat(all_boxes, dim=0)
         scores_cat = torch.cat(all_scores, dim=0)
         labels_cat = torch.cat(all_labels, dim=0)
+
+        # Standard pre-NMS top-K cap (guards against untrained step-0 logit floods)
+        pre_nms_topk = max(1000, max_detections * 10)
+        if scores_cat.numel() > pre_nms_topk:
+            top_scores, top_idx = torch.topk(scores_cat, pre_nms_topk)
+            boxes_cat = boxes_cat[top_idx]
+            scores_cat = top_scores
+            labels_cat = labels_cat[top_idx]
 
         # Class-wise NMS via coordinate offset (standard fast Batched-NMS trick)
         offsets = labels_cat.float() * 2.0
@@ -541,7 +551,7 @@ def decode_centernet(
     max_detections: int = 100,
 ) -> list[DetectionResult]:
     """Decode CenterNet P3 maps via 3x3 max-pool peak extraction into normalized xyxy boxes."""
-    bsz, c_dim, fh, fw = heat_logits.shape
+    bsz, _c_dim, fh, fw = heat_logits.shape
     device = heat_logits.device
     heat = torch.sigmoid(heat_logits.float())
     hmax = F.max_pool2d(heat, kernel_size=3, stride=1, padding=1)

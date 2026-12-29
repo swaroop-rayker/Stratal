@@ -1,3 +1,4 @@
+# pyright: basic, reportMissingImports=false
 """Deterministic fakes for M19 owner units (ADR-0012, ADR-0033)."""
 
 from __future__ import annotations

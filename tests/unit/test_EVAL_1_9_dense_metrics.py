@@ -1,11 +1,18 @@
+# pyright: basic, reportMissingImports=false
 """EVAL-1.9 owner unit contract tests: pure-NumPy COCO mAP and semantic segmentation mIoU."""
 
 from __future__ import annotations
 
-import numpy as np
+import pytest
 
-from stratal.eval.dense_metrics import compute_map, compute_segmentation_metrics
-from stratal.testing.fake_m19 import fake_compute_map, fake_compute_segmentation_metrics
+np = pytest.importorskip("numpy")
+pytestmark = pytest.mark.torch
+
+from stratal.eval.dense_metrics import compute_map, compute_segmentation_metrics  # noqa: E402
+from stratal.testing.fake_m19 import (  # noqa: E402
+    fake_compute_map,
+    fake_compute_segmentation_metrics,
+)
 
 
 def test_EVAL_1_9_dense_fakes_match_contract() -> None:
@@ -25,7 +32,10 @@ def test_EVAL_1_9_dense_fakes_match_contract() -> None:
 
 def test_EVAL_1_9_perfect_detection_gives_map_one() -> None:
     gt = [
-        {"boxes": np.array([[0.1, 0.1, 0.4, 0.4], [0.5, 0.5, 0.9, 0.9]]), "labels": np.array([0, 1])},
+        {
+            "boxes": np.array([[0.1, 0.1, 0.4, 0.4], [0.5, 0.5, 0.9, 0.9]]),
+            "labels": np.array([0, 1]),
+        },
         {"boxes": np.array([[0.2, 0.2, 0.6, 0.6]]), "labels": np.array([0])},
     ]
     preds = [

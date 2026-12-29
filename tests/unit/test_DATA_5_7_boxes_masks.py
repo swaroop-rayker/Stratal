@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from PIL import Image
 
@@ -16,7 +17,7 @@ from stratal.data.preprocess import PreprocessConfig
 from stratal.data.records import BOXES_MASKS, classes_of, has_masks_of
 from stratal.data.split_stage import SplitConfig
 from stratal.data.versioning import derive_version_identity
-from stratal.mon.sink import NullSink
+from stratal.mon.sink import LogSink
 from stratal.storage.blobs import BlobStore
 from stratal.storage.derivations import MemoryDerivationCache
 from stratal.storage.manifest import STATUS_ACCEPTED, STATUS_REJECTED, iter_rows
@@ -29,8 +30,8 @@ def _make_image(path: Path, size: tuple[int, int], color: tuple[int, int, int]) 
 
 def _make_coco_source(root: Path, *, include_bad: bool = True) -> Path:
     root.mkdir(parents=True, exist_ok=True)
-    images_meta = []
-    anns = []
+    images_meta: list[dict[str, Any]] = []
+    anns: list[dict[str, Any]] = []
     ann_id = 1
     for i in range(12):
         fname = f"img_{i:03d}.png"
@@ -84,19 +85,19 @@ def test_DATA_5_7_coco_ingest_preprocess_and_split(tmp_path: Path) -> None:
         data_dir=data_dir,
         config=cfg,
         derive=derive_version_identity,
-        sink=NullSink(),
+        sink=LogSink(),
     )
     r2 = ingest.run_ingest(
         source=src,
         data_dir=data_dir,
         config=cfg,
         derive=derive_version_identity,
-        sink=NullSink(),
+        sink=LogSink(),
     )
     assert r1.record.version_id == r2.record.version_id
     assert r1.record.dtype == BOXES_MASKS
 
-    manifest0 = data_dir / r1.record.manifest_path
+    manifest0 = data_dir / r1.record.manifest_relpath
     assert classes_of(manifest0) == ("cat", "dog")
     assert has_masks_of(manifest0) is True
 
@@ -122,10 +123,10 @@ def test_DATA_5_7_coco_ingest_preprocess_and_split(tmp_path: Path) -> None:
         data_dir=data_dir,
         config=CleanConfig(phash_max_distance=0),
         derive=derive_version_identity,
-        sink=NullSink(),
+        sink=LogSink(),
         cache=cache,
     )
-    manifest1 = data_dir / c_res.record.manifest_path
+    manifest1 = data_dir / c_res.record.manifest_relpath
     assert classes_of(manifest1) == ("cat", "dog")
     assert has_masks_of(manifest1) is True
 
@@ -135,10 +136,10 @@ def test_DATA_5_7_coco_ingest_preprocess_and_split(tmp_path: Path) -> None:
         data_dir=data_dir,
         config=PreprocessConfig(max_side=64),
         derive=derive_version_identity,
-        sink=NullSink(),
+        sink=LogSink(),
         cache=cache,
     )
-    manifest2 = data_dir / p_res.record.manifest_path
+    manifest2 = data_dir / p_res.record.manifest_relpath
     assert classes_of(manifest2) == ("cat", "dog")
     assert has_masks_of(manifest2) is True
 
@@ -158,13 +159,15 @@ def test_DATA_5_7_coco_ingest_preprocess_and_split(tmp_path: Path) -> None:
         parent_manifest=manifest2,
         parent_version_id=p_res.record.version_id,
         data_dir=data_dir,
-        config=SplitConfig(train=0.6, val=0.2, test=0.2, seed=42, leakage_distance=0, stratum_keys=()),
+        config=SplitConfig(
+            train=0.6, val=0.2, test=0.2, seed=42, leakage_distance=0, stratum_keys=()
+        ),
         derive=derive_version_identity,
-        sink=NullSink(),
+        sink=LogSink(),
         previous=None,
         dtype=BOXES_MASKS,
     )
-    manifest3 = data_dir / s_res.record.manifest_path
+    manifest3 = data_dir / s_res.record.manifest_relpath
     assert classes_of(manifest3) == ("cat", "dog")
     s_rows = [r for r in iter_rows(manifest3) if r["status"] == STATUS_ACCEPTED]
     assert {r["split"] for r in s_rows} == {"train", "val", "test"}
@@ -193,9 +196,9 @@ def test_DATA_5_7_yolo_ingest_and_mask_validation_errors(tmp_path: Path) -> None
         data_dir=data_dir,
         config=cfg,
         derive=derive_version_identity,
-        sink=NullSink(),
+        sink=LogSink(),
     )
-    rows = {str(r["row_key"]): r for r in iter_rows(data_dir / res.record.manifest_path)}
+    rows = {str(r["row_key"]): r for r in iter_rows(data_dir / res.record.manifest_relpath)}
     assert rows["good.png"]["status"] == STATUS_ACCEPTED
     assert rows["wrong_mask.png"]["reason_code"] == "mask_size_mismatch"
     assert rows["no_mask.png"]["reason_code"] == "missing_mask"

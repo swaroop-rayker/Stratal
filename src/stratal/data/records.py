@@ -20,7 +20,7 @@ import re
 import unicodedata
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from stratal.data.dataset_types import Column, TableSchema
 from stratal.storage.manifest import read_metadata
@@ -136,10 +136,11 @@ def classes_of(manifest: Path) -> tuple[str, ...]:
     raw = read_metadata(manifest).get(META_CLASSES)
     if not raw:
         return ()
-    parsed = json.loads(raw)
+    parsed: Any = json.loads(raw)
     if not isinstance(parsed, list):
         return ()
-    return tuple(str(c) for c in parsed)
+    items = cast(list[Any], parsed)
+    return tuple(str(c) for c in items)
 
 
 def has_masks_of(manifest: Path) -> bool:

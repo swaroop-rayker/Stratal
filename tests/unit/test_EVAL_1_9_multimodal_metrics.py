@@ -1,11 +1,15 @@
+# pyright: basic, reportMissingImports=false
 """EVAL-1.9 owner unit contract tests: pure-NumPy multimodal retrieval Recall@k & MedR."""
 
 from __future__ import annotations
 
-import numpy as np
+import pytest
 
-from stratal.eval.multimodal_metrics import compute_retrieval_metrics
-from stratal.testing.fake_m19 import fake_compute_retrieval_metrics
+np = pytest.importorskip("numpy")
+pytestmark = pytest.mark.torch
+
+from stratal.eval.multimodal_metrics import compute_retrieval_metrics  # noqa: E402
+from stratal.testing.fake_m19 import fake_compute_retrieval_metrics  # noqa: E402
 
 
 def test_EVAL_1_9_multimodal_fake_matches_contract() -> None:

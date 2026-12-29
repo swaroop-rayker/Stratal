@@ -287,9 +287,14 @@ def _read(parent_manifest: Path) -> tuple[list[_Accepted], dict[str, list[str]]]
         ann_raw = row.get("annotations")
         if isinstance(ann_raw, str) and ann_raw:
             try:
-                parsed = json.loads(ann_raw)
+                parsed: Any = json.loads(ann_raw)
                 if isinstance(parsed, list):
-                    cids = {int(b["class_id"]) for b in parsed if isinstance(b, dict) and "class_id" in b}
+                    items = cast(list[Any], parsed)
+                    cids = {
+                        int(cast(dict[str, Any], b)["class_id"])
+                        for b in items
+                        if isinstance(b, dict) and "class_id" in b
+                    }
                     row_class_ids[key] = cids
                     for cid in cids:
                         class_freq[cid] += 1

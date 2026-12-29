@@ -1,8 +1,10 @@
+# pyright: basic, reportMissingImports=false
 """RUN-1.20 owner unit contract tests: EOS pooling, clamped InfoNCE, and caption decoding."""
 
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import pytest
 
@@ -32,7 +34,7 @@ def test_RUN_1_20_eos_token_indices_and_clamped_contrastive_loss() -> None:
 
 def test_RUN_1_20_generate_caption_stops_at_eos() -> None:
     class _ToyCaptioner(torch.nn.Module):
-        def forward(self, inputs: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+        def forward(self, inputs: dict[str, Any]) -> dict[str, Any]:
             cap = inputs["caption"]
             bsz, seq = cap.shape
             logits = torch.full((bsz, seq, 10), -10.0)

@@ -11,7 +11,7 @@ can be trained in M9.
 import math
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from stratal.storage.manifest import STATUS_ACCEPTED, STATUS_REJECTED, Row
 
@@ -164,9 +164,7 @@ def validate_boxes_masks(
             )
             continue
         if isinstance(mask_sha, str) and not blob_exists(mask_sha):
-            report.problems.append(
-                RowProblem(key, "missing_mask", "mask blob is not in the store")
-            )
+            report.problems.append(RowProblem(key, "missing_mask", "mask blob is not in the store"))
             continue
         if isinstance(derived_mask, str) and not blob_exists(derived_mask):
             report.problems.append(
@@ -180,21 +178,28 @@ def validate_boxes_masks(
             report.problems.append(RowProblem(key, "invalid_box", "row has no annotations JSON"))
             continue
         try:
-            boxes = json.loads(ann_raw)
+            parsed: Any = json.loads(ann_raw)
         except json.JSONDecodeError:
             report.problems.append(RowProblem(key, "invalid_box", "annotations JSON is malformed"))
             continue
-        if not isinstance(boxes, list):
-            report.problems.append(RowProblem(key, "invalid_box", "annotations must be a JSON list"))
+        if not isinstance(parsed, list):
+            report.problems.append(
+                RowProblem(key, "invalid_box", "annotations must be a JSON list")
+            )
             continue
+        boxes = cast(list[Any], parsed)
         bad_box: RowProblem | None = None
         for b in boxes:
             if not isinstance(b, dict):
                 bad_box = RowProblem(key, "invalid_box", "box entry must be an object")
                 break
+            box_d = cast(dict[str, Any], b)
             try:
-                x1, y1, x2, y2 = float(b["x1"]), float(b["y1"]), float(b["x2"]), float(b["y2"])
-                cid = int(b["class_id"])
+                x1 = float(box_d["x1"])
+                y1 = float(box_d["y1"])
+                x2 = float(box_d["x2"])
+                y2 = float(box_d["y2"])
+                cid = int(box_d["class_id"])
             except (KeyError, TypeError, ValueError):
                 bad_box = RowProblem(key, "invalid_box", "box missing coordinates or class_id")
                 break

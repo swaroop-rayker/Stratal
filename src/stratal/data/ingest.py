@@ -317,41 +317,7 @@ class _Ingest:
         blobs: BlobStore,
         config: IngestConfig,
         sink: EventSink,
-        if config.boxes is not None:
-        stream = BoxesIngestStream(
-            source=source,
-            relpaths=relpaths,
-            blobs=BlobStore(data_dir),
-            config=config.boxes,
-            min_size=config.min_size,
-            sink=sink,
-        )
-        record = commit_version(
-            data_dir=data_dir,
-            stage=STAGE,
-            parent_version_id=None,
-            rows=stream.rows(),
-            config=config.resolved(),
-            derive=derive,
-            sink=sink,
-            metadata=stream.metadata(),
-        )
-        record = replace(
-            record,
-            dtype=BOXES_MASKS,
-            counts={
-                **record.counts,
-                "boxes_masks": {
-                    "format": stream.fmt,
-                    "classes": len(stream.classes),
-                    "total_boxes": stream.total_boxes,
-                    "has_masks": stream.has_masks,
-                },
-            },
-        )
-        return IngestResult(record, stream.new_blob_bytes, round(time.monotonic() - started, 3))
-
-    labels: LabelMap | None = None,
+        labels: LabelMap | None = None,
     ):
         self.source = source
         self.blobs = blobs

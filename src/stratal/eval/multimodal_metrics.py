@@ -1,3 +1,4 @@
+# pyright: basic, reportMissingImports=false
 """Owner unit (RUN-1.20, EVAL-1.9, ADR-0033): multimodal contrastive & captioning algorithms.
 
 Retrieval metrics (``compute_retrieval_metrics``) are pure NumPy so ``dev`` and ``api`` can
@@ -107,7 +108,9 @@ def eos_token_indices(token_ids: Any, *, eos_id: int, pad_id: int = 0) -> Any:
 
     is_eos = toks == eos_id
     has_eos = is_eos.any(dim=1)
-    first_eos = torch.where(is_eos, positions, torch.full_like(positions, seq_len)).min(dim=1).values
+    first_eos = (
+        torch.where(is_eos, positions, torch.full_like(positions, seq_len)).min(dim=1).values
+    )
 
     non_pad = toks != pad_id
     last_non_pad = torch.where(non_pad, positions, torch.zeros_like(positions)).max(dim=1).values
@@ -159,7 +162,11 @@ def generate_caption(
     was_training = bool(getattr(model, "training", False))
     if hasattr(model, "eval"):
         model.eval()
-    device = next(model.parameters()).device if any(True for _ in model.parameters()) else image_tensor.device
+    device = (
+        next(model.parameters()).device
+        if any(True for _ in model.parameters())
+        else image_tensor.device
+    )
     img = image_tensor.to(device)
     if img.ndim == 3:
         img = img.unsqueeze(0)

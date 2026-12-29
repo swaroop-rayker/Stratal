@@ -1,3 +1,4 @@
+# pyright: basic, reportMissingImports=false
 """Owner unit (EVAL-1.9, ADR-0033): pure-NumPy COCO-style mAP and segmentation mIoU metrics.
 
 Zero PyTorch or pycocotools dependencies so ``api``, ``dev``, and workers can compute and
@@ -149,7 +150,7 @@ def compute_map(
             order = np.argsort(-ps, kind="stable")[:max_detections]
             pb, ps, pl = pb[order], ps[order], pl[order]
         pred_data.append((pb, ps, pl))
-        total_pred += int(len(ps))
+        total_pred += len(ps)
 
     per_class_ap: dict[int, float] = {}
     per_class_ap50: dict[int, float] = {}
