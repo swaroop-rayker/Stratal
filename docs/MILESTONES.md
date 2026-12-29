@@ -1423,7 +1423,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [x] `test_RUN_1_19_*`: FCOS (P3–P5 shared head), CenterNet (P3), and semantic segmentation (`CE + Dice`) training within NFR-1/NFR-2, live SCR-04 overlay grids, exact pause/resume (AC1) (`d4f9121`, `7b57a12`, frontend Vitest)
 - [x] `test_RUN_1_20_*`: CLIP dual encoder (EOS pooling, clamped temperature, full val-split Recall@k) and image captioner (persisted tokenizer, autoregressive previews) training within NFR-1/NFR-2, live SCR-04 previews, exact pause/resume (AC1) (`d4f9121`, `7b57a12`, frontend Vitest)
 - [x] `test_EVAL_1_9_*`: reference parity for `mAP`, `mIoU`, and `Recall@k` (AC1); `dense_eval` & `multimodal_eval` reports (`BLEU`, `CIDEr-D`, `CLIP`), interactive SCR-11 *Try it* & comparison (`d4f9121`, `4cc5746`, frontend Vitest)
-- [ ] G3 approved for M19 UI screens (SCR-02/SCR-03 overlays, SCR-04 dense & multimodal views, SCR-11 *Try it* & reports)
+- [x] G3 approved for M19 UI screens (SCR-02/SCR-03 overlays, SCR-04 dense & multimodal views, SCR-11 *Try it* & reports) (*2026-12-29, `docs/design/g3/M19.md`, logged in `docs/design/APPROVALS.md`*)
 - [x] Docs updated: `SPEC.md`, `MILESTONES.md`, `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `ADR-0012`, `ADR-0033`, `SCREENS.md`, `APPROVALS.md`, `docs/learning/` notes; `tests/meta` updated with phase-9 check (*2026-12-29*)
 - [ ] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed
 - [ ] Owner's OK to merge into `main` (`--no-ff`) and tag `phase-9`
