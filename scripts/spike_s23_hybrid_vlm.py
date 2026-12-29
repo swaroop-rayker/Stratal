@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import gc
 import json
-import math
 import os
 import subprocess
 import sys
@@ -96,7 +95,7 @@ class _TinyScratchHybridVLM(nn.Module):
         self.lm_head.weight = self.tok_emb.weight  # tied embeddings
 
     def forward_text(self, input_ids: torch.Tensor) -> torch.Tensor:
-        b, t = input_ids.shape
+        _b, t = input_ids.shape
         pos = torch.arange(t, device=input_ids.device).unsqueeze(0)
         h = self.tok_emb(input_ids) + self.txt_pos(pos)
         mask = nn.Transformer.generate_square_subsequent_mask(t, device=input_ids.device)
@@ -141,7 +140,9 @@ def _bench_mode_a() -> dict[str, Any]:
         with torch.amp.autocast("cuda", dtype=torch.bfloat16):
             if step % 2 == 0:
                 logits = model.forward_text(fixed_txt[:, :-1])
-                loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), fixed_txt[:, 1:].reshape(-1))
+                loss = F.cross_entropy(
+                    logits.reshape(-1, logits.shape[-1]), fixed_txt[:, 1:].reshape(-1)
+                )
                 losses_text.append(float(loss.detach()))
             else:
                 logits = model.forward_vision_text(fixed_img, fixed_cap[:, :-1])
@@ -189,13 +190,14 @@ def _bench_mode_b(*, live_clip: bool) -> dict[str, Any]:
     data_dir = Path(os.environ.get("STRATAL_DATA_DIR", "/data"))
     qwen_dir = data_dir / "models" / "qwen3-1.7b" / "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
     clip_dir = (
-        data_dir
-        / "models"
-        / "clip-vit-b-32-laion2b"
-        / "1a25a446712ba5ee05982a381eed697ef9b435cf"
+        data_dir / "models" / "clip-vit-b-32-laion2b" / "1a25a446712ba5ee05982a381eed697ef9b435cf"
     )
     if not qwen_dir.is_dir():
-        return {"mode": f"Mode B (live_clip={live_clip})", "ok": False, "error": "qwen3-1.7b missing"}
+        return {
+            "mode": f"Mode B (live_clip={live_clip})",
+            "ok": False,
+            "error": "qwen3-1.7b missing",
+        }
 
     bnb = BitsAndBytesConfig(
         load_in_4bit=True,
@@ -295,7 +297,10 @@ def _bench_mode_b(*, live_clip: bool) -> dict[str, Any]:
     label = (
         "Mode B1 (Live frozen CLIP-B/32 + MLP + 4-bit Qwen3-1.7B + LoRA r=8, bs=1, ctx~200, bf16)"
         if live_clip
-        else "Mode B2 (Pre-cached CLIP patches + MLP + 4-bit Qwen3-1.7B + LoRA r=8, bs=1, ctx~200, bf16)"
+        else (
+            "Mode B2 (Pre-cached CLIP patches + MLP + 4-bit Qwen3-1.7B + LoRA r=8, "
+            "bs=1, ctx~200, bf16)"
+        )
     )
     return {
         "mode": label,

@@ -385,6 +385,7 @@ REPORT_KINDS = (
     "gen_eval",
     "dense_eval",
     "multimodal_eval",
+    "hybrid_eval",
 )
 
 

@@ -61,8 +61,8 @@ def hybrid_causal_lm_loss(
             f"logits length {int(logits.shape[1])} < prefix_len ({prefix_len}) + T ({seq_t})"
         )
 
-    shift_logits = logits[:, prefix_len : prefix_len + seq_t - 1, :].float().reshape(
-        -1, int(logits.shape[-1])
+    shift_logits = (
+        logits[:, prefix_len : prefix_len + seq_t - 1, :].float().reshape(-1, int(logits.shape[-1]))
     )
     shift_labels = labels[:, 1:].long().reshape(-1)
     active_mask = shift_labels != ignore_index

@@ -2153,6 +2153,10 @@ def _lm_split_metrics(mean_loss: float, dataset: Any, *, prefix: str) -> dict[st
 def run_train(run: StageRun, units: TrainUnits = OWNER_UNITS) -> StageResult:
     """Run one training stage (RUN-1.1). ``units`` are the owner's; tests pass fakes."""
     config = TrainConfig.model_validate(run.config)
+    if config.secondary_dataset_version is not None or config.hybrid_mode is not None:
+        from stratal.train.hybrid_train import run_hybrid_vlm_train
+
+        return run_hybrid_vlm_train(run, config)
     if isinstance(config.model.graph, GraphSpecV2):
         from stratal.build.compile_v2 import is_generative_spec
         from stratal.train.dense_runtime import is_dense_spec, is_multimodal_spec
@@ -2165,6 +2169,10 @@ def run_train(run: StageRun, units: TrainUnits = OWNER_UNITS) -> StageResult:
             from stratal.train.dense_train import run_dense_train
 
             return run_dense_train(run, config)
+        if is_multimodal_spec(config.model.graph) == "hybrid":
+            from stratal.train.hybrid_train import run_hybrid_vlm_train
+
+            return run_hybrid_vlm_train(run, config)
         if is_multimodal_spec(config.model.graph) is not None:
             from stratal.train.multimodal_train import run_multimodal_train
 

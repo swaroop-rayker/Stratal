@@ -250,6 +250,23 @@ class TrainConfig(BaseModel):
         lt=1.0,
         description="NMS IoU threshold for FCOS detection decoding (RUN-1.19).",
     )
+    secondary_dataset_version: str | None = Field(
+        default=None,
+        description="Optional secondary text_corpus (train_tokenizer) or instruction_pairs "
+        "split for hybrid text + image-caption VLM training (RUN-1.22).",
+    )
+    text_mix_ratio: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=0.9,
+        description="Fraction of steps drawn from the secondary text split in hybrid VLM "
+        "training (RUN-1.22, default 0.5).",
+    )
+    hybrid_mode: Literal["scratch", "pretrained"] | None = Field(
+        default=None,
+        description="Hybrid VLM mode: 'scratch' (Mode A ViT+MLP+Decoder) or 'pretrained' "
+        "(Mode B frozen CLIP+MLP+4-bit Qwen3 LoRA) (RUN-1.22).",
+    )
 
     @field_validator("freeze")
     @classmethod
@@ -280,6 +297,9 @@ class TrainConfig(BaseModel):
             "focal_gamma",
             "conf_threshold",
             "nms_iou",
+            "secondary_dataset_version",
+            "text_mix_ratio",
+            "hybrid_mode",
         ):
             if data.get(opt_name) is None:
                 data.pop(opt_name, None)

@@ -2,19 +2,23 @@
 # PyTorch, numpy, and Pillow exist only in worker/inference images.
 """Interactive serving for M19 dense prediction & multimodal models (REG-1.4, ADR-0033 §4).
 
-Handles all four M19 model tasks cleanly from a registered version folder:
+Handles all five M19/M19b model tasks cleanly from a registered version folder:
 - ``detection`` (FCOS / CenterNet): predicted boxes ``[{x1, y1, x2, y2, class_id, label, score}]``;
 - ``segmentation``: returns colorized PNG mask overlay (base64) + per-class pixel area %;
 - ``multimodal_dual``: supports ``zero_shot`` image-vs-candidate-labels scoring and ``retrieve``
   text-to-image search across test-split images;
-- ``multimodal_caption``: autoregressive caption generation with configurable decoding params.
+- ``multimodal_caption``: autoregressive caption generation with configurable decoding params;
+- ``multimodal_hybrid`` (M19b, EVAL-1.10): unified text-only, image-only, and image+text
+  generation for both Mode A (scratch) and Mode B (pretrained CLIP + 4-bit Qwen3-1.7B).
 """
 
 from __future__ import annotations
 
 import base64
+import gc
 import io
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +57,206 @@ def _load_pil_image(payload: dict[str, Any], data_dir: Path) -> Image.Image:
 
 
 @torch.no_grad()
+def _predict_hybrid_vlm(
+    data_dir: Path,
+    weights_folder: Path,
+    meta: dict[str, Any],
+    payload: dict[str, Any],
+    *,
+    device: str,
+) -> dict[str, Any]:
+    """Unified text-only, image-only, and image+text serving for Hybrid VLM (EVAL-1.10)."""
+    from stratal.train.hybrid_train import (
+        hybrid_forward_text,
+        hybrid_forward_vision_text,
+        load_hybrid_tokenizer,
+    )
+    from stratal.train.hybrid_vlm_core import generate_hybrid_tokens
+
+    has_image = bool(payload.get("image_b64") or payload.get("blob"))
+    prompt = str(payload.get("prompt") or "").strip()
+    if not has_image and not prompt:
+        raise ValidationFailed("Provide a text prompt, an image, or both for Hybrid VLM inference.")
+    input_mode = "image_text" if (has_image and prompt) else ("image" if has_image else "text")
+    max_tokens = int(payload.get("max_tokens", 48))
+    temperature = float(payload.get("temperature", 0.0))
+    top_k = int(payload.get("top_k", 0))
+    top_p = float(payload.get("top_p", 1.0))
+    seed = int(payload.get("seed", 0))
+    hybrid_mode = str(meta.get("hybrid_mode") or "scratch")
+
+    if hybrid_mode == "pretrained":
+        from peft import LoraConfig, get_peft_model
+        from safetensors.torch import load_file
+        from torch import nn
+        from transformers import (
+            AutoModelForCausalLM,
+            AutoTokenizer,
+            BitsAndBytesConfig,
+            CLIPVisionModel,
+        )
+
+        from stratal.pretrained.catalog import local_path
+        from stratal.pretrained.status import models_dir
+
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        os.environ["TRANSFORMERS_OFFLINE"] = "1"
+        qwen_dir = local_path(models_dir(data_dir), "qwen3-1.7b")
+        clip_dir = local_path(models_dir(data_dir), "clip-vit-b-32-laion2b")
+        qtok = AutoTokenizer.from_pretrained(str(qwen_dir), local_files_only=True)
+        bnb = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_compute_dtype=torch.bfloat16,
+        )
+        base = AutoModelForCausalLM.from_pretrained(
+            str(qwen_dir),
+            quantization_config=bnb,
+            device_map={"": 0},
+            dtype=torch.bfloat16,
+            local_files_only=True,
+        )
+        llm = get_peft_model(
+            base,
+            LoraConfig(
+                r=8,
+                lora_alpha=16,
+                lora_dropout=0.05,
+                target_modules=["q_proj", "v_proj"],
+                bias="none",
+                task_type="CAUSAL_LM",
+            ),
+        )
+        hidden = int(base.config.hidden_size)
+        projector = nn.Sequential(
+            nn.Linear(768, hidden, dtype=torch.bfloat16),
+            nn.GELU(),
+            nn.Linear(hidden, hidden, dtype=torch.bfloat16),
+        ).to(device)
+        saved = load_file(str(weights_folder / "model.safetensors"))
+        projector.load_state_dict(
+            {k[len("projector.") :]: v for k, v in saved.items() if k.startswith("projector.")},
+            strict=True,
+        )
+        llm.load_state_dict(
+            {k[len("lora.") :]: v for k, v in saved.items() if k.startswith("lora.")},
+            strict=False,
+        )
+        projector.eval()
+        llm.eval()
+        clip_vis: Any = None
+        try:
+            torch.manual_seed(seed)
+            gen_kwargs: dict[str, Any] = {
+                "max_new_tokens": max_tokens,
+                "do_sample": temperature > 0.0,
+                "pad_token_id": qtok.eos_token_id,
+            }
+            if temperature > 0.0:
+                gen_kwargs["temperature"] = temperature
+                if top_k > 0:
+                    gen_kwargs["top_k"] = top_k
+                gen_kwargs["top_p"] = top_p
+            with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=device == "cuda"):
+                if not has_image:
+                    ids = qtok(prompt, return_tensors="pt").input_ids.to(device)
+                    out_ids = llm.generate(input_ids=ids, **gen_kwargs)
+                    text_out = qtok.decode(out_ids[0][ids.shape[1] :], skip_special_tokens=True)
+                else:
+                    clip_vis = (
+                        CLIPVisionModel.from_pretrained(
+                            str(clip_dir), dtype=torch.bfloat16, local_files_only=True
+                        )
+                        .to(device)
+                        .eval()
+                    )
+                    im = _load_pil_image(payload, data_dir).resize(
+                        (224, 224), Image.Resampling.BILINEAR
+                    )
+                    px = to_tensor(im).unsqueeze(0).to(device, dtype=torch.bfloat16)
+                    vis_emb = projector(clip_vis(pixel_values=px).last_hidden_state)
+                    if prompt:
+                        p_ids = qtok(prompt, return_tensors="pt").input_ids.to(device)
+                        inp_emb = torch.cat([vis_emb, llm.get_input_embeddings()(p_ids)], dim=1)
+                    else:
+                        inp_emb = vis_emb
+                    out_ids = llm.generate(inputs_embeds=inp_emb, **gen_kwargs)
+                    text_out = qtok.decode(out_ids[0], skip_special_tokens=True)
+        finally:
+            del projector, llm, base
+            if clip_vis is not None:
+                del clip_vis
+            gc.collect()
+            if device == "cuda":
+                torch.cuda.empty_cache()
+        return {
+            "task": "multimodal_hybrid",
+            "hybrid_mode": "pretrained",
+            "mode": input_mode,
+            "text": text_out.strip(),
+            "device": "gpu" if device == "cuda" else "cpu",
+        }
+
+    # Mode A: scratch compiled v2 Hybrid VLM
+    mspec = ModelSpec.model_validate(meta["model"])
+    assert isinstance(mspec.graph, GraphSpecV2)
+    image_size = int(meta.get("image_size") or 128)
+    ctx_len = int(meta.get("ctx_len") or 128)
+    tok = load_hybrid_tokenizer(weights_folder)
+    model = compile_graph_v2(
+        mspec.graph,
+        {
+            "image": Shape("image", (3, image_size, image_size)),
+            "caption": Shape("tokens", (ctx_len,), vocab=tok.vocab_size),
+        },
+    )
+    weights.load_into(model, weights_folder)
+    model = model.to(device).eval()
+
+    prompt_ids = (
+        [i for i in tok.encode(prompt, max_len=ctx_len, add_bos_eos=False) if i != tok.pad_id]
+        if prompt
+        else []
+    )
+    start_ids = [tok.bos_id, *prompt_ids] if prompt_ids else [tok.bos_id]
+
+    if has_image:
+        im = _load_pil_image(payload, data_dir).resize(
+            (image_size, image_size), Image.Resampling.BILINEAR
+        )
+        img_b = to_tensor(im).unsqueeze(0).to(device)
+
+        def _next_logits(seq: list[int]) -> torch.Tensor:
+            t_in = torch.tensor([seq[-ctx_len:]], dtype=torch.long, device=device)
+            lg, _ = hybrid_forward_vision_text(model, img_b, t_in)
+            return lg[0, -1, :]
+    else:
+
+        def _next_logits(seq: list[int]) -> torch.Tensor:
+            t_in = torch.tensor([seq[-ctx_len:]], dtype=torch.long, device=device)
+            return hybrid_forward_text(model, t_in)[0, -1, :]
+
+    gen_ids = generate_hybrid_tokens(
+        _next_logits,
+        start_ids,
+        eos_id=tok.eos_id,
+        max_new_tokens=min(max_tokens, ctx_len),
+        temperature=temperature,
+        top_k=top_k,
+        top_p=top_p,
+        seed=seed,
+    )
+    return {
+        "task": "multimodal_hybrid",
+        "hybrid_mode": "scratch",
+        "mode": input_mode,
+        "text": tok.decode(gen_ids),
+        "device": "gpu" if device == "cuda" else "cpu",
+    }
+
+
+@torch.no_grad()
 def predict_m19_version(
     data_dir: Path,
     weights_folder: Path,
@@ -63,9 +267,11 @@ def predict_m19_version(
 ) -> dict[str, Any]:
     """Run one interactive prediction for a trained M19 dense or multimodal version."""
     meta = json.loads((weights_folder / "model.json").read_text(encoding="utf-8"))
+    task = str(meta.get("task") or "")
+    if task == "multimodal_hybrid":
+        return _predict_hybrid_vlm(data_dir, weights_folder, meta, payload, device=device)
     mspec = ModelSpec.model_validate(meta["model"])
     assert isinstance(mspec.graph, GraphSpecV2)
-    task = str(meta.get("task") or "")
     image_size = int(meta.get("image_size") or 256)
 
     if task in ("detection", "segmentation"):

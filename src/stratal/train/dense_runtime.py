@@ -61,11 +61,13 @@ def is_dense_spec(spec: GraphSpecV2 | None) -> str | None:
 
 
 def is_multimodal_spec(spec: GraphSpecV2 | None) -> str | None:
-    """Return ``'dual'`` or ``'caption'`` for ``multimodal`` specs, else ``None``."""
+    """Return ``'dual'``, ``'caption'``, or ``'hybrid'`` for ``multimodal`` specs, else ``None``."""
     if spec is None:
         return None
     if spec.template is not None and spec.template.id == "multimodal":
         variant = str((spec.template.params or {}).get("variant", "dual"))
+        if variant == "hybrid":
+            return "hybrid"
         return "caption" if variant == "caption" else "dual"
     return None
 
