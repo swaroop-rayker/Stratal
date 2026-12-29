@@ -50,6 +50,12 @@ export const SCORES: readonly { key: string; label: string; percent: boolean; hi
   { key: "accuracy", label: "Accuracy", percent: true, higherIsBetter: true },
   { key: "macro_f1", label: "Macro F1", percent: false, higherIsBetter: true },
   { key: "f1", label: "F1", percent: false, higherIsBetter: true },
+  { key: "map50", label: "mAP@50", percent: false, higherIsBetter: true },
+  { key: "miou", label: "mIoU", percent: false, higherIsBetter: true },
+  { key: "i2t_r1", label: "I2T R@1", percent: true, higherIsBetter: true },
+  { key: "i2t_r5", label: "I2T R@5", percent: true, higherIsBetter: true },
+  { key: "t2i_r1", label: "T2I R@1", percent: true, higherIsBetter: true },
+  { key: "t2i_r5", label: "T2I R@5", percent: true, higherIsBetter: true },
   { key: "rmse", label: "RMSE", percent: false, higherIsBetter: false },
   { key: "mae", label: "MAE", percent: false, higherIsBetter: false },
   { key: "mse", label: "MSE", percent: false, higherIsBetter: false },
@@ -116,6 +122,27 @@ export interface TrainingData {
     quartiles: Record<string, number>;
     sampleSteps: number[];
   } | null;
+  /** Latest dense prediction & multimodal training metrics (RUN-1.19, RUN-1.20). */
+  m19: {
+    kind: "detection" | "segmentation" | "multimodal_dual" | "multimodal_caption";
+    valMap50: number | null;
+    valMiou: number | null;
+    lossCls: number | null;
+    lossBox: number | null;
+    lossCtr: number | null;
+    lossHeat: number | null;
+    lossWh: number | null;
+    lossOff: number | null;
+    lossCe: number | null;
+    lossDice: number | null;
+    temperature: number | null;
+    valI2tR1: number | null;
+    valI2tR5: number | null;
+    valT2iR1: number | null;
+    valT2iR5: number | null;
+    valPerplexity: number | null;
+    sampleSteps: number[];
+  } | null;
 }
 
 function prefixedNums(m: Metrics, prefix: string): Record<string, number> {
@@ -146,6 +173,7 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
     router: null,
     samples: [],
     gen: null,
+    m19: null,
   };
   const lossNameSet = new Set<string>();
   let heatSinceResume: number | null = null;
@@ -191,6 +219,55 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
         }
         data.router = { entropy, maxLoad, deadExperts: dead, loads };
       }
+      const lCls = num(m.loss_cls);
+      const lBox = num(m.loss_box);
+      const lCtr = num(m.loss_ctr);
+      const lHeat = num(m.loss_heat);
+      const lWh = num(m.loss_wh);
+      const lOff = num(m.loss_off);
+      const lCe = num(m.loss_ce);
+      const lDice = num(m.loss_dice);
+      const temp = num(m.temperature);
+      if (lCls !== null || lHeat !== null || lCe !== null || temp !== null) {
+        const detectedKind =
+          lCe !== null
+            ? "segmentation"
+            : lCls !== null || lHeat !== null
+              ? "detection"
+              : "multimodal_dual";
+        const prev = data.m19 ?? {
+          kind: detectedKind,
+          valMap50: null,
+          valMiou: null,
+          lossCls: null,
+          lossBox: null,
+          lossCtr: null,
+          lossHeat: null,
+          lossWh: null,
+          lossOff: null,
+          lossCe: null,
+          lossDice: null,
+          temperature: null,
+          valI2tR1: null,
+          valI2tR5: null,
+          valT2iR1: null,
+          valT2iR5: null,
+          valPerplexity: null,
+          sampleSteps: [],
+        };
+        data.m19 = {
+          ...prev,
+          lossCls: lCls ?? prev.lossCls,
+          lossBox: lBox ?? prev.lossBox,
+          lossCtr: lCtr ?? prev.lossCtr,
+          lossHeat: lHeat ?? prev.lossHeat,
+          lossWh: lWh ?? prev.lossWh,
+          lossOff: lOff ?? prev.lossOff,
+          lossCe: lCe ?? prev.lossCe,
+          lossDice: lDice ?? prev.lossDice,
+          temperature: temp ?? prev.temperature,
+        };
+      }
       data.steps.push({
         step: e.step,
         loss: num(m.loss),
@@ -217,6 +294,67 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
           perplexity: valPpl ?? data.lm?.perplexity ?? null,
           bpb: valBpb ?? data.lm?.bpb ?? null,
           tokensPerS: data.lm?.tokensPerS ?? null,
+        };
+      }
+      const vMap50 = num(m.val_map50);
+      const vMiou = num(m.val_miou);
+      const vI2t1 = num(m.val_i2t_r1);
+      const vI2t5 = num(m.val_i2t_r5);
+      const vT2i1 = num(m.val_t2i_r1);
+      const vT2i5 = num(m.val_t2i_r5);
+      const vTemp = num(m.temperature);
+      if (
+        vMap50 !== null ||
+        vMiou !== null ||
+        vI2t1 !== null ||
+        vT2i1 !== null ||
+        (valPpl !== null && valBpb === null)
+      ) {
+        const detectedKind =
+          vMap50 !== null
+            ? "detection"
+            : vMiou !== null
+              ? "segmentation"
+              : vI2t1 !== null || vT2i1 !== null
+                ? "multimodal_dual"
+                : "multimodal_caption";
+        const prev = data.m19 ?? {
+          kind: detectedKind,
+          valMap50: null,
+          valMiou: null,
+          lossCls: null,
+          lossBox: null,
+          lossCtr: null,
+          lossHeat: null,
+          lossWh: null,
+          lossOff: null,
+          lossCe: null,
+          lossDice: null,
+          temperature: null,
+          valI2tR1: null,
+          valI2tR5: null,
+          valT2iR1: null,
+          valT2iR5: null,
+          valPerplexity: null,
+          sampleSteps: [],
+        };
+        const stepForSample = e.step ?? num(m.sample_step);
+        const nextSteps =
+          stepForSample !== null && !prev.sampleSteps.includes(stepForSample)
+            ? [...prev.sampleSteps, stepForSample].sort((a, b) => a - b)
+            : prev.sampleSteps;
+        data.m19 = {
+          ...prev,
+          kind: detectedKind,
+          valMap50: vMap50 ?? prev.valMap50,
+          valMiou: vMiou ?? prev.valMiou,
+          temperature: vTemp ?? prev.temperature,
+          valI2tR1: vI2t1 ?? prev.valI2tR1,
+          valI2tR5: vI2t5 ?? prev.valI2tR5,
+          valT2iR1: vT2i1 ?? prev.valT2iR1,
+          valT2iR5: vT2i5 ?? prev.valT2iR5,
+          valPerplexity: valPpl ?? prev.valPerplexity,
+          sampleSteps: nextSteps,
         };
       }
       for (const name of [...Object.keys(trainLosses), ...Object.keys(valLosses)]) {
@@ -676,7 +814,163 @@ export function TrainingCharts({ job, data }: { job: Job; data: TrainingData }) 
       ) : null}
       <LmMoEPanels data={data} />
       <GenTrainingPanels jobId={job.id} data={data} />
+      <M19TrainingPanels jobId={job.id} data={data} />
     </>
+  );
+}
+
+function M19TrainingPanels({ jobId, data }: { jobId: string; data: TrainingData }) {
+  if (!data.m19) return null;
+  return <M19TrainingPanelsBody jobId={jobId} m={data.m19} />;
+}
+
+function M19TrainingPanelsBody({ jobId, m }: { jobId: string; m: NonNullable<TrainingData["m19"]> }) {
+  const [stepIdx, setStepIdx] = useState<number | null>(null);
+  const diskSamples = useQuery({
+    queryKey: ["jobs", jobId, "m19-samples", m.sampleSteps.length],
+    queryFn: () =>
+      call(() => api.GET("/api/v1/jobs/{job_id}/samples", { params: { path: { job_id: jobId } } })),
+  });
+  const diskItems = diskSamples.data?.items ?? [];
+  const allSteps = Array.from(new Set([...diskItems.map((s) => s.step)])).sort((a, b) => a - b);
+  const activeStepIdx =
+    stepIdx === null ? allSteps.length - 1 : Math.min(stepIdx, allSteps.length - 1);
+  const activeStep = activeStepIdx >= 0 ? (allSteps[activeStepIdx] ?? null) : null;
+  const pct = (v: number | null) => (v !== null ? `${(v * 100).toFixed(1)}%` : "—");
+  const num4 = (v: number | null) => (v !== null ? v.toFixed(4) : "—");
+
+  return (
+    <div style={{ display: "grid", gap: "var(--sp-4)", marginTop: "var(--sp-4)" }} aria-label="Dense and multimodal training telemetry">
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+          gap: "var(--sp-3)",
+        }}
+      >
+        {m.kind === "detection" ? (
+          <>
+            <div className="card" style={{ padding: "var(--sp-3)" }}>
+              <div className="sub">Val mAP@50</div>
+              <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>{num4(m.valMap50)}</div>
+            </div>
+            {m.lossCls !== null ? (
+              <>
+                <div className="card" style={{ padding: "var(--sp-3)" }}>
+                  <div className="sub">Focal cls loss</div>
+                  <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>{num4(m.lossCls)}</div>
+                </div>
+                <div className="card" style={{ padding: "var(--sp-3)" }}>
+                  <div className="sub">GIoU box loss</div>
+                  <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>{num4(m.lossBox)}</div>
+                </div>
+                <div className="card" style={{ padding: "var(--sp-3)" }}>
+                  <div className="sub">Centerness loss</div>
+                  <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>{num4(m.lossCtr)}</div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="card" style={{ padding: "var(--sp-3)" }}>
+                  <div className="sub">Heatmap loss</div>
+                  <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>{num4(m.lossHeat)}</div>
+                </div>
+                <div className="card" style={{ padding: "var(--sp-3)" }}>
+                  <div className="sub">Size (wh) loss</div>
+                  <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>{num4(m.lossWh)}</div>
+                </div>
+                <div className="card" style={{ padding: "var(--sp-3)" }}>
+                  <div className="sub">Offset loss</div>
+                  <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>{num4(m.lossOff)}</div>
+                </div>
+              </>
+            )}
+          </>
+        ) : m.kind === "segmentation" ? (
+          <>
+            <div className="card" style={{ padding: "var(--sp-3)" }}>
+              <div className="sub">Val mIoU</div>
+              <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>{num4(m.valMiou)}</div>
+            </div>
+            <div className="card" style={{ padding: "var(--sp-3)" }}>
+              <div className="sub">Cross-entropy loss</div>
+              <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>{num4(m.lossCe)}</div>
+            </div>
+            <div className="card" style={{ padding: "var(--sp-3)" }}>
+              <div className="sub">Soft Dice loss</div>
+              <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>{num4(m.lossDice)}</div>
+            </div>
+          </>
+        ) : m.kind === "multimodal_dual" ? (
+          <>
+            <div className="card" style={{ padding: "var(--sp-3)" }}>
+              <div className="sub">I2T R@1 / R@5</div>
+              <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>
+                {pct(m.valI2tR1)} / {pct(m.valI2tR5)}
+              </div>
+            </div>
+            <div className="card" style={{ padding: "var(--sp-3)" }}>
+              <div className="sub">T2I R@1 / R@5</div>
+              <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>
+                {pct(m.valT2iR1)} / {pct(m.valT2iR5)}
+              </div>
+            </div>
+            <div className="card" style={{ padding: "var(--sp-3)" }}>
+              <div className="sub">Logit scale (1/τ)</div>
+              <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>
+                {m.temperature !== null ? m.temperature.toFixed(2) : "—"}
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="card" style={{ padding: "var(--sp-3)" }}>
+            <div className="sub">Val caption perplexity</div>
+            <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>
+              {m.valPerplexity !== null ? m.valPerplexity.toFixed(2) : "—"}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {activeStep !== null ? (
+        <div className="card" style={{ padding: "var(--sp-4)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "var(--sp-2)", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+            <h3 style={{ margin: 0, fontSize: "var(--fs-14)" }}>
+              {m.kind === "detection"
+                ? "Validation box overlays"
+                : m.kind === "segmentation"
+                  ? "Validation mask triptychs"
+                  : m.kind === "multimodal_dual"
+                    ? "Validation retrieval previews"
+                    : "Validation caption previews"}{" "}
+              ({allSteps.length} {allSteps.length === 1 ? "snapshot" : "snapshots"})
+            </h3>
+            <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+              <input
+                type="range"
+                aria-label="Validation preview step"
+                min={0}
+                max={Math.max(0, allSteps.length - 1)}
+                step={1}
+                value={activeStepIdx}
+                onChange={(e) => { setStepIdx(Number(e.target.value)); }}
+              />
+              <span className="mono sub">step {activeStep}</span>
+            </div>
+          </div>
+          <img
+            src={`/api/v1/jobs/${encodeURIComponent(jobId)}/samples/${String(activeStep)}/0.png`}
+            alt={`Step ${String(activeStep)} validation visual preview`}
+            style={{
+              width: "100%",
+              display: "block",
+              borderRadius: "var(--r-md)",
+              border: "var(--bw) solid var(--border)",
+            }}
+          />
+        </div>
+      ) : null}
+    </div>
   );
 }
 

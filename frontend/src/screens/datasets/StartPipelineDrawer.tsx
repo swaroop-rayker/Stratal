@@ -48,6 +48,7 @@ const WHAT: Record<string, string> = {
 const INGEST_WHAT: Record<string, string> = {
   image_caption: "reads the images",
   labelled_images: "reads the images and their labels",
+  boxes_masks: "reads images, COCO/YOLO boxes, and optional masks",
   tabular: "reads the table; each record becomes a row",
   labelled_text: "reads the texts and their labels",
   text_corpus: "one row per document",
@@ -57,6 +58,7 @@ const INGEST_WHAT: Record<string, string> = {
 /** A stage's line for one type, where it differs from WHAT (M15-sheets_v1 frame A). */
 const TYPE_WHAT: Record<string, Record<string, string>> = {
   parallel_text: { clean_text: "empty sides, length ratio, script, duplicates" },
+  boxes_masks: { preprocess: "resizes images and masks (nearest-neighbor)" },
 };
 /** The one setting a stage row shows (the mockup's "min_size 256"). */
 const KEY_FIELD: Record<string, [string, string]> = {
@@ -78,6 +80,7 @@ const SWITCHED = new Set(["refine"]);
 const INGEST_FIELDS: Record<string, string[]> = {
   image_caption: ["min_size"],
   labelled_images: ["min_size", "label_from"],
+  boxes_masks: ["min_size", "boxes"],
   tabular: [],
   labelled_text: ["text"],
   text_corpus: [],

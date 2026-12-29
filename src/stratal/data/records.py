@@ -20,7 +20,7 @@ import re
 import unicodedata
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from stratal.data.dataset_types import Column, TableSchema
 from stratal.storage.manifest import read_metadata
@@ -33,6 +33,8 @@ INSTRUCTION_PAIRS = "instruction_pairs"
 """Instruction, optional input, output (DATA-5.3); M13's QLoRA data."""
 PARALLEL_TEXT = "parallel_text"
 """Sentence pairs in two languages, for translation (DATA-5.4, ADR-0028 rules 9 to 13)."""
+BOXES_MASKS = "boxes_masks"
+"""Images with bounding boxes and optional per-pixel semantic masks (DATA-5.7, ADR-0033)."""
 RECORD_TYPES = (TABULAR, LABELLED_TEXT, INSTRUCTION_PAIRS, PARALLEL_TEXT)
 """Dataset types whose rows are records rather than files, and which a split divides."""
 TEXT_TYPES = (LABELLED_TEXT, TEXT_CORPUS, INSTRUCTION_PAIRS, PARALLEL_TEXT)
@@ -44,7 +46,18 @@ META_TOKENIZER = "stratal.tokenizer"
 """A text_corpus train_tokenizer version's subword tokenizer and packed token blobs (DATA-4.9)."""
 META_LANGUAGES = "stratal.languages"
 """A parallel-text version's pair of languages, "en>hi" (DATA-5.4, ADR-0028 rule 9)."""
-INHERITED_METADATA = (META_TABLE_SCHEMA, META_VOCAB, META_TOKENIZER, META_LANGUAGES)
+META_CLASSES = "stratal.classes"
+"""JSON list of class names ordered by class_id for boxes_masks versions (DATA-5.7)."""
+META_HAS_MASKS = "stratal.has_masks"
+"""Whether a boxes_masks version has per-pixel semantic masks ("true"/"false", DATA-5.7)."""
+INHERITED_METADATA = (
+    META_TABLE_SCHEMA,
+    META_VOCAB,
+    META_TOKENIZER,
+    META_LANGUAGES,
+    META_CLASSES,
+    META_HAS_MASKS,
+)
 """Metadata a stage that keeps the rows passes on to the version it makes."""
 
 Task = Literal["classification", "regression"]
@@ -116,6 +129,23 @@ def inherited_metadata(manifest: Path) -> dict[str, str]:
     """The data-describing metadata of ``manifest``, for the version made from it."""
     found = read_metadata(manifest)
     return {key: found[key] for key in INHERITED_METADATA if key in found}
+
+
+def classes_of(manifest: Path) -> tuple[str, ...]:
+    """Class names stored in ``stratal.classes`` metadata, or empty tuple."""
+    raw = read_metadata(manifest).get(META_CLASSES)
+    if not raw:
+        return ()
+    parsed: Any = json.loads(raw)
+    if not isinstance(parsed, list):
+        return ()
+    items = cast(list[Any], parsed)
+    return tuple(str(c) for c in items)
+
+
+def has_masks_of(manifest: Path) -> bool:
+    """Whether ``stratal.has_masks`` metadata marks semantic masks present."""
+    return read_metadata(manifest).get(META_HAS_MASKS) == "true"
 
 
 _SPACE = re.compile(r"\s+")

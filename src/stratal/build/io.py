@@ -21,7 +21,13 @@ from stratal.build.spec_v2 import AnyGraphSpec, GraphSpecV2, SpecReportV2, valid
 from stratal.core.errors import FieldProblem, StratalError, ValidationFailed
 from stratal.data import registry
 from stratal.data.dataset_types import TYPE_INFO, TypeInfo
-from stratal.data.records import LABELLED_TEXT, TABULAR, TEXT_CORPUS
+from stratal.data.records import (
+    BOXES_MASKS,
+    LABELLED_TEXT,
+    TABULAR,
+    TEXT_CORPUS,
+    classes_of,
+)
 from stratal.storage.manifest import STATUS_ACCEPTED, Row
 
 if TYPE_CHECKING:
@@ -31,6 +37,7 @@ IMAGE_COLUMNS = ["status", "split", "label", "width", "height", "derived_width",
 TEXT_COLUMNS = ["status", "split", "label"]
 TRAINS_ON: dict[str, str] = {
     "labelled_images": "split",
+    BOXES_MASKS: "split",
     TABULAR: "split",
     LABELLED_TEXT: "tokenize",
     TEXT_CORPUS: "train_tokenizer",
@@ -114,6 +121,9 @@ def _cached(engine: Engine, data_dir: str, version_id: str) -> VersionIo:
         if dataset_type == TEXT_CORPUS:
             _, manifest = registry.manifest_for(session, Path(data_dir), version_id)
             return _corpus_tokenizer_ends(version_id, dataset_type, info, manifest)
+        if dataset_type == BOXES_MASKS:
+            _, manifest = registry.manifest_for(session, Path(data_dir), version_id)
+            return _boxes_masks_ends(version_id, dataset_type, info, manifest)
         rows = list(
             registry.load_version(session, Path(data_dir), version_id, columns=IMAGE_COLUMNS)
         )
@@ -249,6 +259,35 @@ def _corpus_tokenizer_ends(
     ctx = int(meta["max_length"])
     shape = Shape("tokens", (ctx,), vocab=vocab)
     return VersionIo(version_id, dataset_type, info, shape, vocab, (), None)
+
+
+def _boxes_masks_ends(
+    version_id: str,
+    dataset_type: str,
+    info: TypeInfo,
+    manifest: Path,
+) -> VersionIo:
+    """A ``boxes_masks`` split version's locked ends (DATA-5.7, RUN-1.19, ADR-0033)."""
+    classes = classes_of(manifest)
+    if not classes:
+        return VersionIo(
+            version_id,
+            dataset_type,
+            info,
+            None,
+            None,
+            (),
+            f"{version_id} has no stratal.classes metadata.",
+        )
+    return VersionIo(
+        version_id,
+        dataset_type,
+        info,
+        Shape("image", (3, 512, 512)),
+        len(classes),
+        classes,
+        None,
+    )
 
 
 def corpus_tokenizer_info(engine: Engine, data_dir: Path, version_id: str) -> dict[str, Any] | None:

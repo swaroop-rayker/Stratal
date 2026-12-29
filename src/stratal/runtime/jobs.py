@@ -2270,16 +2270,99 @@ def create_gen_eval_job(
     )
 
 
+def create_dense_eval_job(
+    session: Session,
+    model_version_id: str,
+    *,
+    conf_threshold: float = 0.05,
+    nms_iou: float = 0.50,
+    max_samples: int = 500,
+    others: list[str] | None = None,
+) -> tuple[Job, Enqueue]:
+    """Queue a held-out ``dense_eval`` report job for a dense model version (EVAL-1.9)."""
+    from stratal.eval.dense_eval import DenseEvalConfig
+
+    version = session.get(ModelVersion, model_version_id)
+    if version is None or version.state != "trained" or version.weights_status != "present":
+        raise ValidationFailed(
+            f"{model_version_id} is not a trained dense prediction model with weights on disk.",
+            suggested_action="Run dense evaluation on a trained detection or segmentation version.",
+        )
+    if version.dataset_version_id is None:
+        raise ValidationFailed(f"{model_version_id} has no dataset_version_id.")
+    ds_ver = registry.get_version(session, version.dataset_version_id)
+    resolved = DenseEvalConfig(
+        model_version_id=model_version_id,
+        conf_threshold=conf_threshold,
+        nms_iou=nms_iou,
+        max_samples=max_samples,
+        others=list(others or []),
+    )
+    cfg = resolved.model_dump(mode="json")
+    return create_job_from_plan(
+        session,
+        kind="report",
+        spec={"kind": "report", "report": "dense_eval", **cfg},
+        plan=[("dense_eval", cfg)],
+        dataset_id=ds_ver.dataset_id,
+        input_version_id=version.dataset_version_id,
+    )
+
+
+def create_multimodal_eval_job(
+    session: Session,
+    model_version_id: str,
+    *,
+    max_samples: int = 500,
+    compute_clip_score: bool = False,
+    others: list[str] | None = None,
+) -> tuple[Job, Enqueue]:
+    """Queue a held-out ``multimodal_eval`` report job for a multimodal version (EVAL-1.9)."""
+    from stratal.eval.multimodal_eval import MultimodalEvalConfig
+
+    version = session.get(ModelVersion, model_version_id)
+    if version is None or version.state != "trained" or version.weights_status != "present":
+        raise ValidationFailed(
+            f"{model_version_id} is not a trained multimodal model with weights on disk.",
+            suggested_action="Run multimodal evaluation on a trained CLIP or captioner version.",
+        )
+    if version.dataset_version_id is None:
+        raise ValidationFailed(f"{model_version_id} has no dataset_version_id.")
+    ds_ver = registry.get_version(session, version.dataset_version_id)
+    resolved = MultimodalEvalConfig(
+        model_version_id=model_version_id,
+        max_samples=max_samples,
+        compute_clip_score=compute_clip_score,
+        others=list(others or []),
+    )
+    cfg = resolved.model_dump(mode="json")
+    return create_job_from_plan(
+        session,
+        kind="report",
+        spec={"kind": "report", "report": "multimodal_eval", **cfg},
+        plan=[("multimodal_eval", cfg)],
+        dataset_id=ds_ver.dataset_id,
+        input_version_id=version.dataset_version_id,
+    )
+
+
 def report_after_lora(session: Session, job: Job) -> Enqueue | None:
-    """Rule 22: a completed image LoRA, seq2seq, or LM run queues its evaluation report."""
+    """Rule 22: a completed image LoRA, seq2seq, LM, dense, or multimodal run queues its report."""
     if job.kind not in ("train", "import") or job.state != "completed":
         return None
     names = {s.name for s in stages_of(session, job.id)}
     version = model_registry.run_version(session, job.id)
     if version is None or version.state != "trained":
         return None
-    if "train" in names and (version.metrics or {}).get("task") == "language_modeling":
+    task = (version.metrics or {}).get("task")
+    if "train" in names and task == "language_modeling":
         _, enqueue = create_lm_eval_job(session, version.id)
+        return enqueue
+    if "train" in names and task in ("detection", "segmentation"):
+        _, enqueue = create_dense_eval_job(session, version.id)
+        return enqueue
+    if "train" in names and task in ("multimodal_dual", "multimodal_caption"):
+        _, enqueue = create_multimodal_eval_job(session, version.id)
         return enqueue
     if not names & {"lora", "lora_import", "seq2seq"}:
         return None

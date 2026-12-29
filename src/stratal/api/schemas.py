@@ -239,6 +239,10 @@ class Version(_Model):
     languages: LanguagePair | None = None
     """M15 (DATA-5.4): a parallel-text version's language pair, from its manifest; null for
     every other type (SCR-02's language pill)."""
+    classes: list[str] | None = None
+    """M19 (DATA-5.7): a boxes_masks version's class list, from its manifest; null otherwise."""
+    has_masks: bool | None = None
+    """M19 (DATA-5.7): whether a boxes_masks version has segmentation masks; null otherwise."""
 
 
 class VersionList(_Model):
@@ -339,6 +343,14 @@ class Row(BaseModel):
     refine_model_revision: str | None = None
     refine_reason: str | None = None
     """M13: why an accepted row has no refined caption."""
+    annotations: str | None = None
+    """M19 (DATA-5.7): JSON list of normalized bounding boxes for boxes_masks rows."""
+    num_boxes: int | None = None
+    """M19 (DATA-5.7): number of bounding boxes on a boxes_masks row."""
+    mask_sha256: str | None = None
+    """M19 (DATA-5.7): SHA-256 of the raw 8-bit PNG semantic mask blob."""
+    derived_mask_sha256: str | None = None
+    """M19 (DATA-5.7): SHA-256 of the nearest-neighbor resized PNG semantic mask blob."""
 
 
 class RowPage(_Model):

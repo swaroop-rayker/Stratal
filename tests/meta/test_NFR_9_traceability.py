@@ -42,12 +42,13 @@ def _test_names() -> set[str]:
 def test_NFR_9_spec_requirements_are_machine_readable() -> None:
     requirements = _requirements()
 
-    assert len(requirements) == 156, (
+    assert len(requirements) == 160, (
         "111 from the input, DATA-6.1, DATA-4.1 to DATA-4.8, DATA-1.5, RUN-1.10, "
         "DATA-7.1 to DATA-7.5; M12c (CL-19): DATA-3.6, DATA-3.7, RUN-1.11, REG-1.5, REG-3.1, "
         "LLM-1.2; 2026-12-23 (T-E, for M16): BUILD-2.1 to BUILD-2.10, REG-1.9, REG-1.10; "
         "2026-12-26: REG-1.11; M17 (phase 7): DATA-4.9, DATA-4.10, RUN-1.16, RUN-1.21, LLM-6.1, "
-        "EVAL-1.7; M18 (phase 8): RUN-1.17, RUN-1.18, IMG-1.5, EVAL-1.8"
+        "EVAL-1.7; M18 (phase 8): RUN-1.17, RUN-1.18, IMG-1.5, EVAL-1.8; "
+        "M19 (phase 9): DATA-5.7, RUN-1.19, RUN-1.20, EVAL-1.9"
     )
     assert requirements["DATA-3.6"] == ("P1", "2")
     assert requirements["LLM-1.2"] == ("P2", "3")
@@ -257,3 +258,22 @@ def test_NFR_9_every_phase_8_requirement_has_a_named_test() -> None:
 
     assert phase_8 == ["EVAL-1.8", "IMG-1.5", "RUN-1.17", "RUN-1.18"]
     assert not untested, f"phase-8 requirements with no named test: {untested}"
+
+
+def test_NFR_9_every_phase_9_requirement_has_a_named_test() -> None:
+    """M19's acceptance check (MILESTONES.md, M19): no phase-9 requirement (DATA-5.7,
+    RUN-1.19, RUN-1.20, EVAL-1.9) without a ``test_<ID>_*`` test."""
+    requirements = _requirements()
+    names = _test_names()
+    phase_9 = sorted(r for r, (_, phase) in requirements.items() if phase == "9")
+
+    untested = [
+        rid
+        for rid in phase_9
+        if not any(
+            name.startswith(f"test_{rid.replace('-', '_').replace('.', '_')}_") for name in names
+        )
+    ]
+
+    assert phase_9 == ["DATA-5.7", "EVAL-1.9", "RUN-1.19", "RUN-1.20"]
+    assert not untested, f"phase-9 requirements with no named test: {untested}"

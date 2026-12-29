@@ -798,10 +798,15 @@ def job_samples(job_id: str, session: Db) -> SampleList:
     folder = _samples_dir(session, job_id)
     items: list[SampleStep] = []
     for step_dir in sorted(folder.glob("step-*")) if folder.is_dir() else []:
+        if not step_dir.name[5:].isdigit():
+            continue
         prompts_file = step_dir / "prompts.json"
-        if not prompts_file.is_file() or not step_dir.name[5:].isdigit():
+        if prompts_file.is_file():
+            prompts = json.loads(prompts_file.read_text(encoding="utf-8"))
+        elif (step_dir / "grid.png").is_file():
+            prompts = ["Validation visual preview"]
+        else:
             continue  # written last: a step without it is still being made
-        prompts = json.loads(prompts_file.read_text(encoding="utf-8"))
         items.append(SampleStep(step=int(step_dir.name[5:]), prompts=[str(p) for p in prompts]))
     return SampleList(items=items)
 
@@ -814,7 +819,10 @@ def job_samples(job_id: str, session: Db) -> SampleList:
 )
 def job_sample_image(job_id: str, step: int, index: int, session: Db) -> FileResponse:
     """One sample image (PNG), by its step and its prompt's index."""
-    path = _samples_dir(session, job_id) / f"step-{step:07d}" / f"{index}.png"
+    step_dir = _samples_dir(session, job_id) / f"step-{step:07d}"
+    path = step_dir / f"{index}.png"
+    if not path.is_file() and index == 0 and (step_dir / "grid.png").is_file():
+        path = step_dir / "grid.png"
     if step < 0 or index < 0 or not path.is_file():
         raise NotFound(
             f"Job {job_id} has no sample {index} at step {step}.",

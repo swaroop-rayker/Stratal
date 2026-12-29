@@ -89,6 +89,7 @@ def test_DATA_5_5_each_type_declares_families_and_default_metrics() -> None:
         == {
             "image_caption",
             "labelled_images",
+            "boxes_masks",  # M19 (DATA-5.7): detection & semantic segmentation
             "tabular",
             "labelled_text",
             "parallel_text",  # M15 (DATA-5.4): BLEU and chrF; trained by its own seq2seq runs
@@ -102,10 +103,16 @@ def test_DATA_5_5_each_type_declares_families_and_default_metrics() -> None:
         assert info.default_metrics, info.name
         assert bool(info.families) == (info.input_kind is not None), info.name
     assert TYPE_INFO["labelled_images"].families == ("mlp", "cnn", "transformer")  # M16 K7: ViT
+    assert TYPE_INFO["boxes_masks"].families == ("cnn",)
     assert TYPE_INFO["tabular"].families == ("mlp",)
     assert TYPE_INFO["labelled_text"].families == ("mlp", "rnn", "transformer")
     trainable = [t.name for t in TYPE_INFO.values() if t.trainable]
-    assert trainable == ["labelled_images", "tabular", "labelled_text"], "tables and texts: M10"
+    assert trainable == [
+        "labelled_images",
+        "tabular",
+        "labelled_text",
+        "boxes_masks",
+    ], "tables and texts: M10; boxes_masks: M19"
 
 
 def test_DATA_5_5_an_incompatible_family_is_a_problem() -> None:

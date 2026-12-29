@@ -25,6 +25,7 @@ import { useCrumbs } from "../../shell/hooks";
 import { DiskCard } from "./DiskCard";
 import { GenPanel } from "./GenPanel";
 import { LmPanel } from "./LmPanel";
+import { isM19Task, M19Panel } from "./M19Panel";
 import { metric, PinButton, VersionLabel } from "./parts";
 import { RetentionCard } from "./RetentionCard";
 import { TryIt } from "./TryIt";
@@ -122,6 +123,7 @@ export function LineageScreen() {
   const translation = data.task === "translation";
   const languageModeling = data.task === "language_modeling";
   const generative = data.task === "generation";
+  const m19Task = isM19Task(data.task) ? data.task : null;
   const translationLora = translation && all.some((v) => v.weights_kind === "adapter");
   const rank = imageLora ? latestRank : null;
   const shown = filterVersions(all, state, weights);
@@ -340,6 +342,8 @@ export function LineageScreen() {
             <LmPanel key={tryVersion ?? "none"} versionId={tryVersion} />
           ) : generative ? (
             <GenPanel key={tryVersion ?? "none"} versionId={tryVersion} />
+          ) : m19Task ? (
+            <M19Panel key={tryVersion ?? "none"} versionId={tryVersion} task={m19Task} />
           ) : <TryIt key={tryVersion ?? "none"} versionId={tryVersion} datasetVersion={tryDataset} />}
         </div>
       </div>

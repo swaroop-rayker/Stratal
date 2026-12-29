@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from stratal.core.errors import StratalError
 from stratal.data.commit import VersionRecord, commit_version
+from stratal.data.records import inherited_metadata
 from stratal.data.versioning import VersionDeriver
 from stratal.mon.events import MetricValue
 from stratal.mon.sink import EventSink
@@ -118,6 +119,17 @@ def transform(path: Path, config: PreprocessConfig) -> tuple[bytes, int, int]:
         buffer = io.BytesIO()
         rgb.save(buffer, format="JPEG", quality=config.jpeg_quality)
         return buffer.getvalue(), rgb.width, rgb.height
+
+
+def transform_mask(path: Path, size: tuple[int, int]) -> bytes:
+    """Resize an 8-bit indexed PNG semantic mask with nearest-neighbor (DATA-5.7.AC1)."""
+    with Image.open(path) as opened:
+        oriented = ImageOps.exif_transpose(opened).convert("L")
+        if oriented.size != size:
+            oriented = oriented.resize(size, Image.Resampling.NEAREST)  # pyright: ignore[reportUnknownMemberType]
+        buf = io.BytesIO()
+        oriented.save(buf, format="PNG", optimize=True)
+        return buf.getvalue()
 
 
 def cache_params(config: PreprocessConfig) -> str:
@@ -269,6 +281,18 @@ class _Preprocessor:
                 derived_width=derived.width,
                 derived_height=derived.height,
             )
+            mask_sha = row.get("mask_sha256")
+            if isinstance(mask_sha, str) and mask_sha:
+                if (derived.width, derived.height) == (row["width"], row["height"]):
+                    row["derived_mask_sha256"] = mask_sha
+                else:
+                    mask_path = self.blobs.path_for(mask_sha)
+                    if mask_path.is_file():
+                        mbytes = transform_mask(mask_path, (derived.width, derived.height))
+                        stored_m = self.blobs.put_bytes(mbytes)
+                        if stored_m.created:
+                            self.stats.new_blob_bytes += stored_m.size_bytes
+                        row["derived_mask_sha256"] = stored_m.sha256
             yield row
 
 
@@ -305,6 +329,7 @@ def run_preprocess(
         config=config.model_dump(mode="json"),
         derive=derive,
         sink=sink,
+        metadata=inherited_metadata(parent_manifest),
     )
     stats = worker.stats
     made = max(len(shas) - len(stats.failed), 0)

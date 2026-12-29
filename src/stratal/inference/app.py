@@ -53,6 +53,7 @@ class Predictor(Protocol):
         source: str | None = None,
         adapter_version_id: str | None = None,
     ) -> dict[str, Any]: ...
+    def m19_predict(self, version_id: str, payload: dict[str, Any]) -> dict[str, Any]: ...
     def status(self) -> dict[str, Any]: ...
 
 
@@ -83,6 +84,26 @@ class GenerateBody(BaseModel):
     top_k: int = Field(default=40, ge=0, le=200)
     top_p: float = Field(default=0.95, ge=0.05, le=1.0)
     repetition_penalty: float = Field(default=1.1, ge=1.0, le=2.0)
+    seed: int | None = Field(default=None, ge=0)
+
+
+class M19PredictBody(BaseModel):
+    """Interactive inference request for M19 dense/multimodal versions (REG-1.4, ADR-0033)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version_id: str = Field(pattern=r"^mv_[0-9a-f]{12}$")
+    image_b64: str | None = Field(default=None, max_length=16_000_000)
+    blob: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    conf_threshold: float | None = Field(default=None, ge=0.001, le=0.99)
+    nms_iou: float | None = Field(default=None, ge=0.05, le=0.95)
+    mode: Literal["zero_shot", "retrieve"] | None = None
+    candidate_labels: list[str] | None = Field(default=None, max_length=64)
+    query: str | None = Field(default=None, max_length=1_000)
+    top_k: int | None = Field(default=None, ge=0, le=200)
+    max_tokens: int | None = Field(default=None, ge=1, le=128)
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    top_p: float | None = Field(default=None, ge=0.05, le=1.0)
     seed: int | None = Field(default=None, ge=0)
 
 
@@ -320,6 +341,13 @@ def create_inference_app(
             target=body.target,
             source=body.source,
             adapter_version_id=body.adapter_version_id,
+        )
+
+    @app.post("/m19-predict")
+    def m19_predict(body: M19PredictBody) -> dict[str, Any]:
+        """Interactive dense prediction or multimodal inference (REG-1.4, ADR-0033 §4)."""
+        return holder.m19_predict(
+            body.version_id, body.model_dump(exclude={"version_id"}, exclude_none=True)
         )
 
     @app.get("/status")

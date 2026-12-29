@@ -29,6 +29,7 @@ from stratal.core.errors import StratalError
 from stratal.data import dedupe
 from stratal.data.commit import VersionRecord, commit_version
 from stratal.data.dedupe import DuplicateGroup, ExactItem, HashedItem
+from stratal.data.records import inherited_metadata
 from stratal.data.versioning import VersionDeriver
 from stratal.mon.events import MetricValue
 from stratal.mon.sink import EventSink
@@ -440,6 +441,7 @@ def run_clean(
         config=config.model_dump(mode="json"),
         derive=derive,
         sink=sink,
+        metadata=inherited_metadata(parent_manifest),
     )
     by_reason: Any = record.counts.get("by_reason") or {}
     seconds = round(time.monotonic() - started, 3)

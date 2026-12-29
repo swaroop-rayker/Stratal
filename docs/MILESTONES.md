@@ -1373,6 +1373,63 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 
 ---
 
+## Phase 9 in detail (M19)
+
+| | |
+|---|---|
+| Status | **Approved by the owner on 2026-12-28** ("Approved ,go ahead"): K1 to K10, Option A COCO 2017 annotations download (~241 MB), zero new dependencies. Draft: `docs/drafts/M19-kickoff-plan-v1.md` (not in git). Runs on `m19-dense-multimodal`, from `main` `b5c206f` |
+| Done when | `boxes_masks` datasets ingest, clean, preprocess (nearest-neighbor masks), and leakage-safely split with SCR-03 box/mask overlays (`DATA-5.7`); FCOS (P3–P5 shared head), CenterNet (P3), and semantic segmentation models built in SCR-08 train on RTX 4050 with live box/mask overlay grids on SCR-04 (`RUN-1.19`); CLIP-style dual encoders (EOS pooling, clamped temperature, full val-split Recall@k) and cross-attention captioners (persisted tokenizer, autoregressive previews) train on `image_caption` splits (`RUN-1.20`); held-out `dense_eval` (`mAP`/`mIoU`) and `multimodal_eval` (`Recall@k`/`BLEU`/`CIDEr-D`/`CLIP`) reports + interactive SCR-11 *Try it* serve all four tasks (`EVAL-1.9`) |
+| Requirements | DATA-5.7, RUN-1.19, RUN-1.20, EVAL-1.9 (all P1, phase 9) — approved 2026-12-28 in SPEC |
+| Owner units 👤 | `dense_losses_and_decode` (`RUN-1.19`), `dense_metrics` (`EVAL-1.9`), `multimodal_losses_and_metrics` (`RUN-1.20`, `EVAL-1.9`). All three handed to the agent on 2026-12-28 ("as for owner units you write em fully", recorded in ADR-0012). Stubs, contracts, strict expected-failure tests and fakes still come first |
+
+### Decisions (approved 2026-12-28)
+
+| # | Decision |
+|---|---|
+| K1 | Add all 4 phase-9 requirements (`DATA-5.7`, `RUN-1.19`, `RUN-1.20`, `EVAL-1.9`) to `SPEC.md` (156 → 160) |
+| K2 | Append 4 nullable columns to `manifest.py` (`annotations`, `num_boxes`, `mask_sha256`, `derived_mask_sha256`), keeping existing version IDs untouched; support COCO JSON and YOLO `.txt` + optional PNG/polygon masks; `ingest → clean → preprocess → split`; wire both mask blob columns into `purge` GC scanning (`INV-02`) |
+| K3 | Preserve M16 `detect` `GraphSpecV2` & exact parameter counts; share FCOS towers/heads across `(P3, P4, P5)` (Sigmoid Focal + GIoU + BCE centerness + pure-PyTorch NMS); CenterNet on `P3` (penalty-reduced Gaussian Focal + masked L1 + peak decode); unlock `detect` for `boxes_masks` in `template_fits_dataset` & `build/io.py` |
+| K4 | Semantic segmentation (`detect` `task="segment"`, `classes + 1` channels with `0 = background`) trained with `ce_weight * CE + dice_weight * SoftDice`; requires `stratal.has_masks == "true"` |
+| K5 | Train CLIP dual & captioner on existing `image_caption` splits (`coco10k`, `coco1k`): EOS-indexed text pooling, clamped `logit_scale <= ln(100)`, full val-split `Recall@k`, autoregressive caption decoding, and persisted `vocab.json` / tokenizer metadata in checkpoints & registry (`NFR-7`) |
+| K6 | Reuse M14/M18 `GET /jobs/{id}/samples` strip for fixed-val SCR-04 previews (box overlays, mask triptychs, top-3 retrieval cards, caption pairs) alongside dense & multimodal live metric charts |
+| K7 | Serve all 4 tasks via `inference` (GPU lease + CPU fallback ≤ 50 M params) for interactive SCR-11 *Try it* (detection conf/NMS sliders, segmentation mask opacity, CLIP text→image search & zero-shot labels, captioner decoding) |
+| K8 | Alembic migration widening `eval_reports.kind` (`'dense_eval'`, `'multimodal_eval'`); pure-NumPy COCO `mAP`, `mIoU`, full test `Recall@k`, `BLEU`, in-house `CIDEr-D`, `CLIP` score, visual galleries, and side-by-side comparison on SCR-11 |
+| K9 | Zero new Python or npm dependencies; container memory limits (`NFR-2`) unchanged; Option A COCO 2017 annotations (~241 MB) joined locally to existing `sources/coco1k` & `sources/coco10k` |
+| K10 | Full UI/UX gate (G1 `SCREENS.md` v17 → G2 `M19-dense-multimodal_v1.html` → G3) and 4-part delivery on `m19-dense-multimodal` |
+
+### Spike
+
+- **S-22 — Dense prediction & multimodal VRAM, step time, and convergence on RTX 4050 (before Part 2).** Measure VRAM, `RssAnon`, ms/step, and convergence on `coco1k-boxes` and `coco1k` for FCOS (`256`/`512`), CenterNet (`256`/`512`), Segmentation (`256`/`512`), CLIP dual (`64`/`128`, bs `64`/`128`), and Captioner (`64`/`128`, bs `32`/`64`). Report in `docs/spikes/S-22-dense-multimodal.md`.
+
+### Architecture to settle first
+
+| ADR | Covers |
+|---|---|
+| ADR-0033 Dense prediction and multimodal training, serving, and evaluation | K2–K8: `boxes_masks` schema/pipeline/purge; FCOS/CenterNet/Segmentation runtime & losses; CLIP EOS pooling + temperature clamp + persisted tokenizer + captioner decoding; `inference` serving; `dense_eval` & `multimodal_eval` reports & DB migration |
+
+---
+
+## M19 — Dense prediction & multimodal
+
+**Size** L · **Branch** `m19-dense-multimodal` (from `main` `b5c206f`) · **Serves** DATA-5.7, RUN-1.19, RUN-1.20, EVAL-1.9
+
+**Done when**
+
+- [x] ADR-0033 accepted by the owner before code that depends on it (*2026-12-28*)
+- [x] G1 (`SCREENS.md` v17) and G2 (`docs/design/screens/M19-dense-multimodal_v1.html`) approved before frontend code (*2026-12-28, logged in `docs/design/APPROVALS.md`*)
+- [x] S-22 reported (`docs/spikes/S-22-dense-multimodal.md`), stop rules checked (*2026-12-29: all 12 bf16 configs passed well below 4.6 GB VRAM and 2,100 MiB RAM — FCOS 512 bs=8 1,140 MiB, CenterNet 512 bs=4 548 MiB, Segment 512 bs=4 3,014 MiB, CLIP dual 128 bs=64 730 MiB, Captioner 128 bs=32 872 MiB; pre-NMS top-K cap added to `decode_fcos`*)
+- [x] Owner units 👤: stubs, contracts, strict expected-failure tests and fakes delivered first (`fe651b5`); then all 3 units implemented (`d4f9121`: `dense_losses.py`, `dense_metrics.py`, `multimodal_metrics.py`) and explained in `docs/learning/`
+- [x] `test_DATA_5_7_*`: COCO JSON & YOLO `.txt` + polygon/PNG mask ingest, validation rejections (`invalid_box`, `unknown_class`, `missing_mask`, `mask_size_mismatch`), nearest-neighbor mask `preprocess`, leakage-safe class-stratified `split`, purge GC guard, and SCR-03 overlays (AC1) (`fe651b5`, `4cc5746`, frontend Vitest)
+- [x] `test_RUN_1_19_*`: FCOS (P3–P5 shared head), CenterNet (P3), and semantic segmentation (`CE + Dice`) training within NFR-1/NFR-2, live SCR-04 overlay grids, exact pause/resume (AC1) (`d4f9121`, `7b57a12`, frontend Vitest)
+- [x] `test_RUN_1_20_*`: CLIP dual encoder (EOS pooling, clamped temperature, full val-split Recall@k) and image captioner (persisted tokenizer, autoregressive previews) training within NFR-1/NFR-2, live SCR-04 previews, exact pause/resume (AC1) (`d4f9121`, `7b57a12`, frontend Vitest)
+- [x] `test_EVAL_1_9_*`: reference parity for `mAP`, `mIoU`, and `Recall@k` (AC1); `dense_eval` & `multimodal_eval` reports (`BLEU`, `CIDEr-D`, `CLIP`), interactive SCR-11 *Try it* & comparison (`d4f9121`, `4cc5746`, frontend Vitest)
+- [x] G3 approved for M19 UI screens (SCR-02/SCR-03 overlays, SCR-04 dense & multimodal views, SCR-11 *Try it* & reports) (*2026-12-29, `docs/design/g3/M19.md`, logged in `docs/design/APPROVALS.md`*)
+- [x] Docs updated: `SPEC.md`, `MILESTONES.md`, `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `ADR-0012`, `ADR-0033`, `SCREENS.md`, `APPROVALS.md`, `docs/learning/` notes; `tests/meta` updated with phase-9 check (*2026-12-29*)
+- [x] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed (*2026-12-29 on `5a7a685`: format 745, lint 0, pyright 0, unit+meta 1,072 passed, ml 97 passed, frontend 360 passed + no-raw-hex + build, integration 357 passed, integration-ml 15 passed, torch-unit 260 passed across 4 shards, torch-integration 141 passed + `test_IMG_1_3_a_lora_run_reports_before_and_after` passed in 94 s on isolated re-run after pre-existing `ds_57bc43a67fc3` `data_dir` collision, gpu 29 passed in 90 s*)
+- [x] Owner's OK to merge into `main` (`--no-ff`) and tag `phase-9` (*2026-12-29*)
+
+---
+
 ## Later phases (outline)
 
 Every numbered requirement is assigned to exactly one milestone. Scope and checklists are written at each phase kickoff. M8–M17 are detailed above, replacing their outline rows.
@@ -1388,6 +1445,6 @@ Every numbered requirement is assigned to exactly one milestone. Scope and check
 | M16 | *Detailed above (merged 2026-12-26, tag `phase-6`):* free-form model builder, ten architecture templates and model inspector | BUILD-2.1–2.10; REG-1.9–1.11 |
 | M17 | *Detailed above (approved 2026-12-26):* language: trained tokenizer, decoder-only and MoE training, generation and BPB evaluation | DATA-4.9; RUN-1.16, 1.21; LLM-6.1; EVAL-1.7 |
 | M18 | *Detailed above (approved 2026-12-27):* generative: GAN, DiT and UNet training (diffusion + flow matching), sampling and generative evaluation (CLIP-FID + optional Inception-v3 FID) | RUN-1.17, 1.18; IMG-1.5; EVAL-1.8 |
-| M19 | *Planned (T-E), kickoff to come:* dense prediction and multimodal: a boxes and masks dataset type (a download to ask for), detection and segmentation, CLIP-style and captioner models | to be specified (draft: DATA-5.7; RUN-1.19, 1.20; EVAL-1.8) |
+| M19 | *Detailed above (approved 2026-12-28):* dense prediction and multimodal: `boxes_masks` dataset type, FCOS/CenterNet detection & semantic segmentation, CLIP-style dual encoder & captioner, `mAP`/`mIoU`/`Recall@k`/`CIDEr-D` evaluation | DATA-5.7; RUN-1.19, 1.20; EVAL-1.9 |
 | M20 | *Proposed, not approved:* adapters for every pretrained model type and adding external models (the earlier M16 draft's part (a), `docs/drafts/M15-finetuning-proposal-v1.md` §2–§5) | to be proposed (draft: RUN-1.12, 1.13; ML-1.6; REG-1.6, 1.7; EVAL-1.5) |
 | M21 | *Proposed, not approved:* remote compute for training, evaluation and batch inference (the same draft's §6) | to be proposed (draft: RUN-1.14, 1.15; EVAL-1.6; REG-1.8; DATA-1.6) |

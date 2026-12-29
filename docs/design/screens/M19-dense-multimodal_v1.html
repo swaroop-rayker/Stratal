@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M19 Dense prediction &amp; multimodal — hi-fi v1 (Gate 2)</title>
+<style>
+:root {
+  --bg: #0e1116; --surface: #161a22; --surface-raised: #1d222c; --surface-sunken: #0a0d11;
+  --border: #2a313d; --border-strong: #66728a;
+  --text-primary: #e6e9ef; --text-secondary: #a9b1bf; --text-muted: #8a93a3;
+  --accent: #a596ff; --accent-hover: #b9adff; --accent-soft: #a596ff24; --on-accent: #14102e;
+  --success: #3fb97f; --warning: #e0a23a; --danger: #f4737b; --info: #58a6f0; --on-danger: #2b0b0e;
+  --success-soft: #3fb97f22; --warning-soft: #e0a23a22; --danger-soft: #f4737b22; --info-soft: #58a6f022;
+  --cat-1: #5aa9f5; --cat-2: #f29e4c; --cat-3: #3cc4b4; --cat-4: #e58ad6;
+  --cat-5: #a3d35c; --cat-6: #b79cff; --cat-7: #f0d264; --cat-8: #f4737b;
+  --shadow-1: 0 1px 2px #00000066; --shadow-2: 0 4px 12px #00000080;
+  --focus: #a596ff;
+  --font-ui: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px;
+  --lh-normal: 1.5; --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px;
+  --r-sm: 4px; --r-md: 6px; --r-lg: 10px; --r-pill: 999px;
+  --bw: 1px; --focus-width: 2px; --h-sm: 24px; --h-md: 32px;
+}
+[data-theme="light"] {
+  --bg: #f5f6f8; --surface: #ffffff; --surface-raised: #ffffff; --surface-sunken: #eceef2;
+  --border: #d9dde4; --border-strong: #79828f;
+  --text-primary: #171b22; --text-secondary: #4a5361; --text-muted: #5f6877;
+  --accent: #5a45d6; --accent-hover: #4a36c2; --accent-soft: #5a45d61a; --on-accent: #ffffff;
+  --success: #177a4b; --warning: #8a5800; --danger: #c22f3d; --info: #1c69bd; --on-danger: #ffffff;
+  --success-soft: #177a4b1a; --warning-soft: #8a58001a; --danger-soft: #c22f3d1a; --info-soft: #1c69bd1a;
+  --cat-1: #1f6fc4; --cat-2: #b0560a; --cat-3: #0b7d70; --cat-4: #a8348f;
+  --cat-5: #4d7a12; --cat-6: #6a4fd8; --cat-7: #7d6300; --cat-8: #c2364a;
+  --shadow-1: 0 1px 2px #171b221f; --shadow-2: 0 4px 12px #171b2224;
+  --focus: #5a45d6;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); color-scheme: dark; }
+[data-theme="light"] { color-scheme: light; }
+body { margin: 0; background: var(--bg); color: var(--text-primary); font: var(--fw-regular) var(--fs-13)/var(--lh-normal) var(--font-ui); }
+.mono, code { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+
+.mbar {
+  position: sticky; top: 0; z-index: 60;
+  display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-5);
+  background: var(--surface-sunken); border-bottom: var(--bw) solid var(--border);
+}
+.mbar .title { font-weight: var(--fw-semibold); font-size: var(--fs-13); }
+.mbar .meta { font-size: var(--fs-12); color: var(--text-secondary); }
+.spacer { flex: 1; }
+.tabs { display: inline-flex; gap: var(--sp-1); background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: 2px; }
+.tab {
+  border: 0; background: transparent; color: var(--text-secondary);
+  padding: 5px var(--sp-3); border-radius: var(--r-sm); cursor: pointer;
+  font: var(--fw-medium) var(--fs-12)/1.2 var(--font-ui);
+}
+.tab:hover { color: var(--text-primary); }
+.tab[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+
+.wrap { max-width: 1280px; margin: 0 auto; padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-5); }
+.frame { display: none; flex-direction: column; gap: var(--sp-4); }
+.frame.active { display: flex; }
+
+.card { background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-lg); padding: var(--sp-4); box-shadow: var(--shadow-1); }
+.card-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-3); flex-wrap: wrap; }
+.card-h h2, .card-h h3 { margin: 0; font-size: var(--fs-14); font-weight: var(--fw-semibold); }
+.sub { font-size: var(--fs-12); color: var(--text-secondary); }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
+.grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); }
+@media (max-width: 980px) { .grid2, .grid3, .grid4 { grid-template-columns: 1fr; } }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2);
+  height: var(--h-md); padding: 0 var(--sp-3); border: var(--bw) solid var(--border-strong);
+  border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text-primary);
+  font: var(--fw-medium) var(--fs-13)/1 var(--font-ui); cursor: pointer; white-space: nowrap;
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.sm { height: var(--h-sm); padding: 0 var(--sp-2); font-size: var(--fs-12); }
+
+.badge {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--r-pill);
+  font: var(--fw-medium) var(--fs-11)/1.4 var(--font-ui);
+  border: var(--bw) solid var(--border); background: var(--surface-sunken); color: var(--text-secondary);
+}
+.badge.rec { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.badge.ok { background: var(--success-soft); border-color: var(--success); color: var(--success); }
+.badge.warn { background: var(--warning-soft); border-color: var(--warning); color: var(--warning); }
+.badge.err { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+.badge.info { background: var(--info-soft); border-color: var(--info); color: var(--info); }
+
+.callout {
+  display: flex; align-items: flex-start; gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md);
+  border: var(--bw) solid var(--border); background: var(--surface-sunken); font-size: var(--fs-12);
+}
+.callout.info { border-color: var(--info); background: var(--info-soft); }
+.callout.warn { border-color: var(--warning); background: var(--warning-soft); }
+.callout.err { border-color: var(--danger); background: var(--danger-soft); }
+
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { font-size: var(--fs-12); color: var(--text-secondary); font-weight: var(--fw-medium); }
+.input, .select {
+  height: var(--h-md); padding: 0 var(--sp-2); border: var(--bw) solid var(--border-strong);
+  border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--text-primary);
+  font: var(--fw-regular) var(--fs-13)/1 var(--font-ui);
+}
+
+.kpi { background: var(--surface-sunken); border: var(--bw) solid var(--border); border-radius: var(--r-md); padding: var(--sp-3); }
+.kpi .k { font-size: var(--fs-11); color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.kpi .v { font-size: var(--fs-20); font-weight: var(--fw-semibold); margin-top: 2px; }
+.kpi .d { font-size: var(--fs-11); color: var(--text-secondary); margin-top: 2px; }
+
+.chart-box {
+  background: var(--surface-sunken); border: var(--bw) solid var(--border);
+  border-radius: var(--r-md); padding: var(--sp-3); min-height: 146px;
+  display: flex; flex-direction: column; justify-content: space-between; gap: var(--sp-2);
+}
+.svg-chart { width: 100%; height: 104px; display: block; }
+
+.scene {
+  position: relative; aspect-ratio: 4 / 3; border-radius: var(--r-md);
+  border: var(--bw) solid var(--border); overflow: hidden;
+  background: linear-gradient(155deg, var(--surface-raised) 0%, var(--surface-sunken) 100%);
+}
+.bbox {
+  position: absolute; border: 2px solid var(--cat-1); border-radius: 2px;
+}
+.bbox.c2 { border-color: var(--cat-2); }
+.bbox.gt { border-style: dashed; border-color: var(--success); }
+.bbox-lbl {
+  position: absolute; top: -18px; left: -2px; padding: 1px 5px;
+  font: var(--fw-medium) var(--fs-11)/1.2 var(--font-mono);
+  background: var(--cat-1); color: var(--bg); border-radius: 2px; white-space: nowrap;
+}
+.bbox.c2 .bbox-lbl { background: var(--cat-2); }
+.mask-blob {
+  position: absolute; border-radius: 38% 62% 52% 48% / 44% 38% 62% 56%;
+  background: var(--cat-3); opacity: 0.42; border: 1px solid var(--cat-3);
+}
+.mask-blob.m2 { background: var(--cat-4); border-color: var(--cat-4); }
+
+.bar-row { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); }
+.bar-track { flex: 1; height: 10px; background: var(--surface-sunken); border-radius: var(--r-pill); overflow: hidden; border: var(--bw) solid var(--border); }
+.bar-fill { height: 100%; background: var(--accent); border-radius: var(--r-pill); }
+
+table { width: 100%; border-collapse: collapse; font-size: var(--fs-12); }
+th, td { text-align: left; padding: var(--sp-2) var(--sp-3); border-bottom: var(--bw) solid var(--border); }
+th { color: var(--text-muted); font-weight: var(--fw-medium); font-size: var(--fs-11); text-transform: uppercase; letter-spacing: .03em; }
+
+.skel { height: 14px; border-radius: var(--r-sm); background: var(--surface-raised); opacity: .7; }
+.anno { font-size: var(--fs-11); color: var(--text-muted); font-family: var(--font-mono); }
+.row-flex { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div class="mbar">
+  <span class="title">M19 Dense prediction &amp; multimodal — hi-fi v1 (Gate 2)</span>
+  <span class="meta">DATA-5.7 · RUN-1.19 · RUN-1.20 · EVAL-1.9 · ADR-0033</span>
+  <div class="spacer"></div>
+  <div class="tabs" role="tablist" aria-label="Mockup frames">
+    <button class="tab" role="tab" aria-selected="true" data-frame="f-a">A · SCR-02 / SCR-03 Boxes &amp; Masks</button>
+    <button class="tab" role="tab" aria-selected="false" data-frame="f-b">B · SCR-04 Live Dense &amp; Multimodal</button>
+    <button class="tab" role="tab" aria-selected="false" data-frame="f-c">C · SCR-11 Try it &amp; Eval Reports</button>
+    <button class="tab" role="tab" aria-selected="false" data-frame="f-d">D · Empty / Loading / Error</button>
+  </div>
+  <button class="btn sm" id="themeBtn" type="button">Switch to Light</button>
+</div>
+
+<div class="wrap">
+  <!-- FRAME A: SCR-02 / SCR-03 boxes_masks -->
+  <section class="frame active" id="f-a">
+    <div class="grid2">
+      <div class="card">
+        <div class="card-h">
+          <h2>SCR-02 · Start pipeline — Boxes &amp; masks</h2>
+          <span class="badge rec">DATA-5.7</span>
+        </div>
+        <div class="sub" style="margin-bottom: var(--sp-3)">POST /api/v1/jobs · dataset_type="boxes_masks"</div>
+        <div class="grid2" style="margin-bottom: var(--sp-3)">
+          <div class="field">
+            <label>Dataset type</label>
+            <select class="select"><option selected>Boxes &amp; masks (COCO JSON / YOLO)</option></select>
+          </div>
+          <div class="field">
+            <label>Source folder (/sources)</label>
+            <select class="select"><option selected>coco10k-boxes (10,000 images · COCO JSON + masks)</option></select>
+          </div>
+          <div class="field">
+            <label>Preprocess max side (px)</label>
+            <input class="input mono" value="512">
+          </div>
+          <div class="field">
+            <label>Mask interpolation</label>
+            <input class="input" value="Nearest-neighbor (preserves class IDs)" disabled>
+          </div>
+        </div>
+        <div class="callout info" style="margin-bottom: var(--sp-3)">
+          <span>Pipeline stages: <code class="mono">ingest → clean → preprocess → split</code> · Split stratifies by each image's rarest object class inside pHash leakage groups.</span>
+        </div>
+        <div class="row-flex">
+          <button class="btn primary" type="button">Start pipeline</button>
+          <span class="anno">Validates boxes, class IDs, and mask dimensions per row</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">
+          <h2>SCR-03 · Version <span class="mono">ds_8c41f02a9b1e</span> (split)</h2>
+          <div class="row-flex">
+            <span class="badge ok">boxes + masks</span>
+            <span class="badge">80 classes</span>
+          </div>
+        </div>
+        <div class="grid3" style="margin-bottom: var(--sp-3)">
+          <div class="kpi"><div class="k">Accepted</div><div class="v mono">9,712</div><div class="d">7,770 / 971 / 971</div></div>
+          <div class="kpi"><div class="k">Total boxes</div><div class="v mono">71,482</div><div class="d">avg 7.4 / image</div></div>
+          <div class="kpi"><div class="k">Masks</div><div class="v mono">9,712</div><div class="d">indexed PNG blobs</div></div>
+        </div>
+        <div class="row-flex" style="margin-bottom: var(--sp-2)">
+          <label class="row-flex" style="font-size: var(--fs-12)"><input type="checkbox" checked> Show boxes</label>
+          <label class="row-flex" style="font-size: var(--fs-12)"><input type="checkbox" checked> Show mask</label>
+          <span class="sub">Opacity <span class="mono">45%</span></span>
+          <div class="spacer"></div>
+          <span class="anno">row_key: 000000000127.jpg</span>
+        </div>
+        <div class="scene" aria-label="Annotated image preview with bounding boxes and mask overlay">
+          <div class="mask-blob" style="left:14%; top:24%; width:32%; height:52%"></div>
+          <div class="mask-blob m2" style="left:54%; top:36%; width:30%; height:42%"></div>
+          <div class="bbox" style="left:13%; top:22%; width:34%; height:56%"><span class="bbox-lbl">person · #0</span></div>
+          <div class="bbox c2" style="left:53%; top:35%; width:32%; height:45%"><span class="bbox-lbl">dog · #16</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FRAME B: SCR-04 Live Dense & Multimodal -->
+  <section class="frame" id="f-b">
+    <div class="grid2">
+      <div class="card">
+        <div class="card-h">
+          <h2>SCR-04 · Dense detection (<span class="mono">job_0412</span> · FCOS ResNet-18)</h2>
+          <span class="badge info">Running · ep 8/20</span>
+        </div>
+        <div class="grid3" style="margin-bottom: var(--sp-3)">
+          <div class="kpi"><div class="k">Val loss</div><div class="v mono">0.842</div><div class="d">cls 0.31 · giou 0.38 · ctr 0.15</div></div>
+          <div class="kpi"><div class="k">Val mAP@50</div><div class="v mono">31.4%</div><div class="d">up from 6.2% ep 1</div></div>
+          <div class="kpi"><div class="k">VRAM / Step</div><div class="v mono">2.84 GB</div><div class="d">bf16 · 44 ms/step</div></div>
+        </div>
+        <div class="chart-box" style="margin-bottom: var(--sp-3)">
+          <div class="row-flex"><span class="sub">Loss components (cls / GIoU / centerness) &amp; Val mAP@50</span><div class="spacer"></div><span class="anno">SSE /jobs/job_0412/events</span></div>
+          <svg class="svg-chart" viewBox="0 0 400 100" aria-label="Detection loss and mAP chart">
+            <polyline fill="none" stroke="var(--cat-1)" stroke-width="2" points="10,85 80,62 150,48 220,39 290,33 380,28"/>
+            <polyline fill="none" stroke="var(--cat-2)" stroke-width="2" points="10,78 80,58 150,44 220,36 290,31 380,27"/>
+            <polyline fill="none" stroke="var(--success)" stroke-width="2" stroke-dasharray="4 3" points="10,92 80,74 150,56 220,42 290,34 380,22"/>
+          </svg>
+        </div>
+        <div class="card-h" style="margin-bottom: var(--sp-2)">
+          <h3>Validation overlay grid (GT dashed vs Pred solid)</h3>
+          <span class="mono sub">step 1,600 / 4,000</span>
+        </div>
+        <div class="grid2">
+          <div class="scene">
+            <div class="bbox gt" style="left:16%; top:20%; width:38%; height:55%"></div>
+            <div class="bbox" style="left:18%; top:23%; width:36%; height:51%"><span class="bbox-lbl">car 0.84</span></div>
+          </div>
+          <div class="scene">
+            <div class="mask-blob" style="left:22%; top:25%; width:46%; height:52%"></div>
+            <div class="bbox gt" style="left:22%; top:24%; width:46%; height:52%"></div>
+            <div class="bbox c2" style="left:24%; top:26%; width:44%; height:49%"><span class="bbox-lbl">bus 0.91</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">
+          <h2>SCR-04 · Multimodal (<span class="mono">job_0418</span> · CLIP Dual / Captioner)</h2>
+          <span class="badge ok">Completed · ep 15/15</span>
+        </div>
+        <div class="grid3" style="margin-bottom: var(--sp-3)">
+          <div class="kpi"><div class="k">Val I2T R@5</div><div class="v mono">42.6%</div><div class="d">R@1 18.9% · full val (984)</div></div>
+          <div class="kpi"><div class="k">Val T2I R@5</div><div class="v mono">40.1%</div><div class="d">MedR 8 · temp 0.041</div></div>
+          <div class="kpi"><div class="k">Caption PPL</div><div class="v mono">18.4</div><div class="d">vocab.json persisted</div></div>
+        </div>
+        <div class="chart-box" style="margin-bottom: var(--sp-3)">
+          <div class="row-flex"><span class="sub">InfoNCE loss &amp; full-split Recall@5</span><div class="spacer"></div><span class="anno">GET /jobs/job_0418/samples</span></div>
+          <svg class="svg-chart" viewBox="0 0 400 100" aria-label="CLIP loss and Recall@5 chart">
+            <polyline fill="none" stroke="var(--cat-6)" stroke-width="2" points="10,18 90,38 170,54 250,67 330,75 385,80"/>
+            <polyline fill="none" stroke="var(--cat-3)" stroke-width="2" points="10,90 90,72 170,55 250,41 330,30 385,24"/>
+          </svg>
+        </div>
+        <div class="card-h" style="margin-bottom: var(--sp-2)">
+          <h3>Live preview · Captioner &amp; Retrieval samples</h3>
+          <span class="mono sub">step 2,400</span>
+        </div>
+        <table>
+          <thead><tr><th>Val image</th><th>Predicted caption / Top-1 match</th><th>Reference / Sim</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">000000000785.jpg</td><td>a person skiing down a snowy mountain slope</td><td class="sub">a skier in a red jacket on a snow hill · <span class="mono">0.71</span></td></tr>
+            <tr><td class="mono">000000001000.jpg</td><td>two dogs playing on a green grassy field</td><td class="sub">brown dogs running across a park lawn · <span class="mono">0.68</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- FRAME C: SCR-11 Try it & Eval Reports -->
+  <section class="frame" id="f-c">
+    <div class="grid2">
+      <div class="card">
+        <div class="card-h">
+          <h2>SCR-11 · Try it (Interactive serving)</h2>
+          <span class="badge ok">POST /models/mv_fcos_01/predict · GPU</span>
+        </div>
+        <div class="tabs" style="margin-bottom: var(--sp-3)">
+          <button class="tab" aria-selected="true" type="button">Detection</button>
+          <button class="tab" aria-selected="false" type="button">Segmentation</button>
+          <button class="tab" aria-selected="false" type="button">CLIP Search / Zero-shot</button>
+          <button class="tab" aria-selected="false" type="button">Captioner</button>
+        </div>
+        <div class="grid3" style="margin-bottom: var(--sp-3)">
+          <div class="field"><label>Test image / Upload</label><select class="select"><option>test #042 · 000000004134.jpg</option></select></div>
+          <div class="field"><label>Confidence ≥ <span class="mono">0.30</span></label><input type="range" min="5" max="95" value="30"></div>
+          <div class="field"><label>NMS IoU ≤ <span class="mono">0.50</span></label><input type="range" min="10" max="90" value="50"></div>
+        </div>
+        <div class="grid2">
+          <div class="scene">
+            <div class="bbox" style="left:12%; top:24%; width:36%; height:52%"><span class="bbox-lbl">person 0.89</span></div>
+            <div class="bbox c2" style="left:52%; top:42%; width:34%; height:36%"><span class="bbox-lbl">bicycle 0.76</span></div>
+          </div>
+          <div>
+            <table>
+              <thead><tr><th>Class</th><th>Score</th><th>Box (px)</th></tr></thead>
+              <tbody>
+                <tr><td>person</td><td class="mono">0.89</td><td class="mono">61, 123, 245, 389</td></tr>
+                <tr><td>bicycle</td><td class="mono">0.76</td><td class="mono">266, 215, 440, 399</td></tr>
+              </tbody>
+            </table>
+            <div class="sub" style="margin-top: var(--sp-2)">CLIP zero-shot &amp; captioner tabs share this panel and return scores / generated text + CLIP alignment.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">
+          <h2>SCR-11 · Held-out evaluation (<span class="mono">dense_eval</span> / <span class="mono">multimodal_eval</span>)</h2>
+          <span class="badge rec">EVAL-1.9</span>
+        </div>
+        <div class="grid4" style="margin-bottom: var(--sp-3)">
+          <div class="kpi"><div class="k">mAP@[.5:.95]</div><div class="v mono">18.7%</div><div class="d">COCO 101-pt</div></div>
+          <div class="kpi"><div class="k">mAP@50</div><div class="v mono">33.2%</div><div class="d">mAP@75 17.9%</div></div>
+          <div class="kpi"><div class="k">Seg mIoU</div><div class="v mono">29.4%</div><div class="d">Dice 41.8%</div></div>
+          <div class="kpi"><div class="k">CLIP / CIDEr</div><div class="v mono">44.1%</div><div class="d">T2I R@5 · CIDEr 0.42</div></div>
+        </div>
+        <div style="margin-bottom: var(--sp-3)">
+          <div class="sub" style="margin-bottom: var(--sp-2)">Per-class AP@50 (top classes)</div>
+          <div class="bar-row"><span style="width:70px">person</span><div class="bar-track"><div class="bar-fill" style="width:62%"></div></div><span class="mono">62.0%</span></div>
+          <div class="bar-row" style="margin-top:4px"><span style="width:70px">car</span><div class="bar-track"><div class="bar-fill" style="width:48%"></div></div><span class="mono">48.1%</span></div>
+          <div class="bar-row" style="margin-top:4px"><span style="width:70px">dog</span><div class="bar-track"><div class="bar-fill" style="width:44%"></div></div><span class="mono">44.3%</span></div>
+        </div>
+        <table>
+          <thead><tr><th>Model version</th><th>Family</th><th>Primary</th><th>Secondary</th><th>Params</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">mv_fcos_01</td><td>FCOS R18</td><td class="mono">mAP@50 33.2%</td><td class="mono">mAP 18.7%</td><td class="mono">12.4 M</td></tr>
+            <tr><td class="mono">mv_cnet_02</td><td>CenterNet R18</td><td class="mono">mAP@50 30.8%</td><td class="mono">mAP 16.9%</td><td class="mono">12.0 M</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- FRAME D: Empty / Loading / Error states -->
+  <section class="frame" id="f-d">
+    <div class="grid3">
+      <div class="card">
+        <div class="card-h"><h3>Empty state · No boxes/masks dataset</h3><span class="badge">Empty</span></div>
+        <p class="sub">No <code class="mono">boxes_masks</code> split is ready yet. Ingest a COCO JSON or YOLO folder to unlock Detection and Segmentation training.</p>
+        <button class="btn primary sm" type="button">Ingest boxes &amp; masks…</button>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Loading state · Computing eval report</h3><span class="badge info">Loading</span></div>
+        <div class="skel" style="width:80%; margin-bottom:8px"></div>
+        <div class="skel" style="width:60%; margin-bottom:8px"></div>
+        <div class="skel" style="width:92%; height:72px"></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Error state · Masks missing for segment</h3><span class="badge err">Error</span></div>
+        <div class="callout err">
+          <div>
+            <strong><code>missing_masks</code></strong> — Split <code class="mono">ds_4a90c1e2</code> contains bounding boxes only and has no segmentation masks.<br>
+            <span class="sub">Suggested action: switch task to <em>detect</em> or ingest a dataset with polygon or PNG masks.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+const root = document.documentElement;
+const themeBtn = document.getElementById("themeBtn");
+themeBtn.addEventListener("click", () => {
+  const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  root.setAttribute("data-theme", next);
+  themeBtn.textContent = next === "dark" ? "Switch to Light" : "Switch to Dark";
+});
+document.querySelectorAll(".mbar .tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".mbar .tab").forEach((b) => b.setAttribute("aria-selected", "false"));
+    btn.setAttribute("aria-selected", "true");
+    const target = btn.getAttribute("data-frame");
+    document.querySelectorAll(".frame").forEach((f) => f.classList.toggle("active", f.id === target));
+  });
+});
+</script>
+</body>
+</html>

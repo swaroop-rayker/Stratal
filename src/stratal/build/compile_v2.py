@@ -232,6 +232,7 @@ class _PoolTokens(nn.Module):
     def __init__(self, mode: str) -> None:
         super().__init__()
         self.mode = mode
+        self._eos_indices: torch.Tensor | None = None
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if self.mode == "mean":
@@ -239,12 +240,15 @@ class _PoolTokens(nn.Module):
         if self.mode == "cls":
             return x[:, 0, :]
         if self.mode == "last":
+            if self._eos_indices is not None and self._eos_indices.shape[0] == x.shape[0]:
+                idx = self._eos_indices.to(x.device).clamp(0, x.shape[1] - 1)
+                return x[torch.arange(x.shape[0], device=x.device), idx, :]
             return x[:, -1, :]
         return x.max(dim=1).values
 
 
 class _ContrastiveHead(_MultiInput):
-    """Returns symmetric (B, B) similarity logits scaled by exp(logit_scale)."""
+    """Returns symmetric (B, B) similarity logits scaled by clamped exp(logit_scale)."""
 
     def __init__(self, init_temperature: float, learnable: bool) -> None:
         super().__init__()
@@ -253,11 +257,16 @@ class _ContrastiveHead(_MultiInput):
             self.logit_scale = nn.Parameter(torch.tensor(init_val))
         else:
             self.register_buffer("logit_scale", torch.tensor(init_val))
+        self.last_image_embeds: torch.Tensor | None = None
+        self.last_text_embeds: torch.Tensor | None = None
 
     def forward(self, inputs: dict[str, list[torch.Tensor]]) -> torch.Tensor:
-        img = nn.functional.normalize(inputs["image"][0], dim=-1)
-        txt = nn.functional.normalize(inputs["text"][0], dim=-1)
-        scale = self.logit_scale.exp().clamp(max=100.0)
+        img = nn.functional.normalize(inputs["image"][0].float(), dim=-1)
+        txt = nn.functional.normalize(inputs["text"][0].float(), dim=-1)
+        self.last_image_embeds = img
+        self.last_text_embeds = txt
+        max_ls = math.log(100.0)
+        scale = self.logit_scale.float().clamp(min=-max_ls, max=max_ls).exp()
         return scale * (img @ txt.T)
 
 
@@ -572,7 +581,25 @@ class GraphModuleV2(nn.Module):
             if key not in output_keys:
                 self.free_after[index].append(key)
 
-    def forward(self, inputs: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    def forward(
+        self,
+        inputs: dict[str, torch.Tensor],
+        *,
+        eos_indices: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
+        if eos_indices is not None and "tpool" in self.nodes:
+            tpool = self.nodes["tpool"]
+            if isinstance(tpool, _PoolTokens):
+                tpool._eos_indices = eos_indices
+        try:
+            return self._forward_impl(inputs)
+        finally:
+            if eos_indices is not None and "tpool" in self.nodes:
+                tpool = self.nodes["tpool"]
+                if isinstance(tpool, _PoolTokens):
+                    tpool._eos_indices = None
+
+    def _forward_impl(self, inputs: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
         values: dict[tuple[str, str], torch.Tensor] = {
             (name, "out"): tensor for name, tensor in inputs.items()
         }
@@ -636,7 +663,25 @@ class GanPairModule(nn.Module):
         self.g = g
         self.d = d
 
-    def forward(self, inputs: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    def forward(
+        self,
+        inputs: dict[str, torch.Tensor],
+        *,
+        eos_indices: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
+        if eos_indices is not None and "tpool" in self.nodes:
+            tpool = self.nodes["tpool"]
+            if isinstance(tpool, _PoolTokens):
+                tpool._eos_indices = eos_indices
+        try:
+            return self._forward_impl(inputs)
+        finally:
+            if eos_indices is not None and "tpool" in self.nodes:
+                tpool = self.nodes["tpool"]
+                if isinstance(tpool, _PoolTokens):
+                    tpool._eos_indices = None
+
+    def _forward_impl(self, inputs: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
         gen = self.g(inputs)["generated"]
         d_in: dict[str, torch.Tensor] = {"image": gen}
         if "label" in inputs and "label" in self.d.input_names:

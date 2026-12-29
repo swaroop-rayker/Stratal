@@ -30,6 +30,7 @@ from stratal.data.ingest import LABELLED_IMAGES, IngestConfig, config_dtype, run
 from stratal.data.preprocess import PreprocessConfig, run_preprocess
 from stratal.data.record_clean import CleanTableConfig, CleanTextConfig, run_clean_records
 from stratal.data.records import (
+    BOXES_MASKS,
     INSTRUCTION_PAIRS,
     LABELLED_TEXT,
     PARALLEL_TEXT,
@@ -96,6 +97,8 @@ PIPELINE_ORDERS: dict[str, tuple[str, ...]] = {
     IMAGE_CAPTION: PIPELINE_ORDER,
     # No captions or CLIP scores: the labels come from class folders (ADR-0014 rule 3).
     LABELLED_IMAGES: ("ingest", "clean", "preprocess", "split"),
+    # DATA-5.7, ADR-0033: images with bounding boxes & optional semantic masks.
+    BOXES_MASKS: ("ingest", "clean", "preprocess", "split"),
     # Records, not files (ADR-0019): their own clean stages; text is tokenized after the split,
     # so the vocabulary comes from train only.
     # transform runs only when the request gives it operations (ADR-0019 Addendum B rule 25).
@@ -150,6 +153,12 @@ TYPE_DEFAULTS: dict[str, dict[str, dict[str, Any]]] = {
         "ingest": {"pairs_text": {}},
         "clean_text": {"max_chars": 2_100, "pairs": {}},
         "split": {"stratum_keys": [], "leakage_distance": 0},
+    },
+    # DATA-5.7, ADR-0033: boxes & masks images resized to <= 512 px with nearest-neighbor masks.
+    BOXES_MASKS: {
+        "ingest": {"boxes": {}, "min_size": 32},
+        "preprocess": {"max_side": 512},
+        "split": {"stratum_keys": [], "leakage_distance": 12},
     },
 }
 """Stage settings a dataset type changes from the stage's own defaults. A request overrides them."""
@@ -1160,8 +1169,10 @@ def _run_lm_eval(run: StageRun) -> StageResult:
     return run_lm_eval(run)
 
 
+from stratal.eval.dense_eval import DenseEvalConfig  # noqa: E402
 from stratal.eval.gen_eval import GenEvalConfig  # noqa: E402
 from stratal.eval.lm_eval import LmEvalConfig  # noqa: E402
+from stratal.eval.multimodal_eval import MultimodalEvalConfig  # noqa: E402
 from stratal.image.sample_gen_stage import SampleGenStageConfig  # noqa: E402
 
 
@@ -1177,9 +1188,23 @@ def _run_gen_eval(run: StageRun) -> StageResult:
     return run_gen_eval(run)
 
 
+def _run_dense_eval(run: StageRun) -> StageResult:
+    from stratal.eval.dense_eval import run_dense_eval
+
+    return run_dense_eval(run)
+
+
+def _run_multimodal_eval(run: StageRun) -> StageResult:
+    from stratal.eval.multimodal_eval import run_multimodal_eval
+
+    return run_multimodal_eval(run)
+
+
 register(StageDef("lm_eval", "gpu", LmEvalConfig, _run_lm_eval))
 register(StageDef("sample_gen", "gpu", SampleGenStageConfig, _run_sample_gen))
 register(StageDef("gen_eval", "gpu", GenEvalConfig, _run_gen_eval))
+register(StageDef("dense_eval", "gpu", DenseEvalConfig, _run_dense_eval))
+register(StageDef("multimodal_eval", "gpu", MultimodalEvalConfig, _run_multimodal_eval))
 
 
 def _run_train_classical(run: StageRun) -> StageResult:

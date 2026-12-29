@@ -217,6 +217,47 @@ class GenEvalRequest(BaseModel):
     others: list[str] = Field(default_factory=list, max_length=6)
 
 
+class DenseEvalRequest(BaseModel):
+    """``POST /model-versions/{id}/reports`` for a detection/segmentation model (EVAL-1.9)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    conf_threshold: float = Field(default=0.05, ge=0.001, le=0.95)
+    nms_iou: float = Field(default=0.50, ge=0.1, le=0.95)
+    max_samples: int = Field(default=500, ge=1, le=5000)
+    others: list[str] = Field(default_factory=list, max_length=6)
+
+
+class MultimodalEvalRequest(BaseModel):
+    """``POST /model-versions/{id}/reports`` for a CLIP/captioner model (EVAL-1.9)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_samples: int = Field(default=500, ge=1, le=5000)
+    compute_clip_score: bool = Field(default=False)
+    others: list[str] = Field(default_factory=list, max_length=6)
+
+
+def _m19_task(session: Db, version_id: str) -> str | None:
+    from stratal.db.models import ModelLineage, ModelVersion
+
+    ver = session.get(ModelVersion, version_id)
+    if ver is None:
+        return None
+    task = (ver.metrics or {}).get("task")
+    if task in ("detection", "segmentation", "multimodal_dual", "multimodal_caption"):
+        return str(task)
+    lineage = session.get(ModelLineage, ver.lineage_id)
+    if lineage is not None and lineage.task in (
+        "detection",
+        "segmentation",
+        "multimodal_dual",
+        "multimodal_caption",
+    ):
+        return str(lineage.task)
+    return None
+
+
 def _is_gen_version(session: Db, version_id: str) -> bool:
     from stratal.db.models import ModelLineage, ModelVersion
 
@@ -250,13 +291,51 @@ def build_img_compare(
     session: Db,
     enqueue: Queue,
     bus: Redis,
-    body: ImgCompareRequest | TranslateCompareRequest | GenEvalRequest | None = None,
+    body: ImgCompareRequest
+    | TranslateCompareRequest
+    | GenEvalRequest
+    | DenseEvalRequest
+    | MultimodalEvalRequest
+    | None = None,
 ) -> Json:
-    """Queue the before/after report of a trained SD 1.5 adapter (IMG-1.3), a translation
-    report (TRANS-1.2, EVAL-1.4), an LM BPB evaluation (EVAL-1.7), or a generative
-    evaluation (EVAL-1.8)."""
+    """Queue an evaluation report for an SD 1.5 adapter (IMG-1.3), translation model
+    (TRANS-1.2, EVAL-1.4), LM (EVAL-1.7), generative model (EVAL-1.8), or dense/multimodal
+    model (EVAL-1.9)."""
     with session.begin():
-        if _is_gen_version(session, version_id):
+        m19 = _m19_task(session, version_id)
+        if m19 in ("detection", "segmentation"):
+            conf = body.conf_threshold if isinstance(body, DenseEvalRequest) else 0.05
+            nms_iou = body.nms_iou if isinstance(body, DenseEvalRequest) else 0.50
+            max_s = body.max_samples if isinstance(body, DenseEvalRequest) else 500
+            others = (
+                body.others
+                if isinstance(body, (DenseEvalRequest, TranslateCompareRequest))
+                else None
+            )
+            job, first = job_service.create_dense_eval_job(
+                session,
+                version_id,
+                conf_threshold=conf,
+                nms_iou=nms_iou,
+                max_samples=max_s,
+                others=others,
+            )
+        elif m19 in ("multimodal_dual", "multimodal_caption"):
+            max_s = body.max_samples if isinstance(body, MultimodalEvalRequest) else 500
+            clip_s = body.compute_clip_score if isinstance(body, MultimodalEvalRequest) else False
+            others = (
+                body.others
+                if isinstance(body, (MultimodalEvalRequest, TranslateCompareRequest))
+                else None
+            )
+            job, first = job_service.create_multimodal_eval_job(
+                session,
+                version_id,
+                max_samples=max_s,
+                compute_clip_score=clip_s,
+                others=others,
+            )
+        elif _is_gen_version(session, version_id):
             n_samp = body.num_samples if isinstance(body, GenEvalRequest) else 500
             others = (
                 body.others if isinstance(body, (GenEvalRequest, TranslateCompareRequest)) else None
@@ -289,16 +368,43 @@ def build_img_compare(
 
 @router.get("/model-versions/{version_id}/report-systems", response_model=list[ReportSystem])
 def list_report_systems(version_id: str, session: Db) -> list[ReportSystem]:
-    """The models *Add a system…* offers for a translation report on this version: trained
-    adapters on its base and models from scratch with that tokenizer, newest first, from the
-    same split only: a model from another split may have trained on these test pairs. Empty
-    for any other version."""
+    """Comparable trained models from the same split for *Add a system…* on translation,
+    dense prediction, or multimodal reports."""
     from stratal.db.models import ModelLineage, ModelVersion
     from stratal.translate.compare_stage import system_kind
 
-    wanted = _translation_base(session, version_id)
     own = session.get(ModelVersion, version_id)
-    if wanted is None or own is None:
+    if own is None:
+        return []
+    m19 = _m19_task(session, version_id)
+    if m19 is not None:
+        rows = session.scalars(
+            select(ModelVersion)
+            .where(
+                ModelVersion.id != version_id,
+                ModelVersion.dataset_version_id == own.dataset_version_id,
+                ModelVersion.state == "trained",
+                ModelVersion.weights_status == "present",
+                ModelVersion.weights_kind == "full",
+            )
+            .order_by(ModelVersion.created_at.desc())
+        )
+        found_m19: list[ReportSystem] = []
+        for row in rows:
+            if _m19_task(session, row.id) != m19:
+                continue
+            lineage = session.get(ModelLineage, row.lineage_id)
+            found_m19.append(
+                ReportSystem(
+                    version_id=row.id,
+                    kind="scratch",
+                    label=lineage.name if lineage is not None else row.id,
+                )
+            )
+        return found_m19
+
+    wanted = _translation_base(session, version_id)
+    if wanted is None:
         return []
     rows = session.scalars(
         select(ModelVersion)
@@ -359,6 +465,14 @@ def list_model_reports(version_id: str, session: Db) -> Json:
                 ),
                 and_(
                     JobStage.name == "gen_eval",
+                    JobStage.config["model_version_id"].as_string() == version_id,
+                ),
+                and_(
+                    JobStage.name == "dense_eval",
+                    JobStage.config["model_version_id"].as_string() == version_id,
+                ),
+                and_(
+                    JobStage.name == "multimodal_eval",
                     JobStage.config["model_version_id"].as_string() == version_id,
                 ),
             ),
