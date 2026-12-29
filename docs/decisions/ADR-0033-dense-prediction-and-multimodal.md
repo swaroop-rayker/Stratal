@@ -143,3 +143,15 @@ M19's `multimodal` (`caption`) model trains on `image_caption` splits only, usin
     - One Alembic migration widens `ck_eval_reports_kind` to add `'hybrid_eval'`.
     - `hybrid_eval` stage (`src/stratal/eval/hybrid_eval.py`) computes held-out `test_text_bpb`, `test_text_perplexity`, optional `bpb_delta` and `forgetting_status` (`preserved` if `bpb_delta <= 0.05`, `mild_drift` if `<= 0.20`, `degraded` if `> 0.20`) against same-split baselines, plus vision `bleu`, `cider_d`, optional local `clip_score`, and `reports/<id>/grid.jpg`.
     - Extends `POST /api/v1/models/{id}/m19-predict` (`task: "multimodal_hybrid"`) to accept optional `image_b64` / `blob` and optional `prompt` (supporting text-only, image-only captioning, and image+text grounded generation) with `max_tokens`, `temperature`, `top_k`, `top_p`, and `seed`.
+
+### Addendum A — As built (2026-12-29)
+
+- **Model template (`BUILD-2.1`, owner request):** Added `variant="hybrid"` + `"Hybrid VLM (Text + Image)"` preset inside `multimodal` (`src/stratal/build/arch_templates.py`, `src/stratal/build/arch_templates_builders.py`) so users can build and inspect the Mode A ViT + 2-layer GELU MLP projector + causal Decoder directly in SCR-08 while keeping `len(TEMPLATE_ORDER) == 10`.
+- **Owner units (`ADR-0012`):** Delivered stubs, strict xfail tests, and fakes (`3c761dd`), then implemented `src/stratal/train/hybrid_vlm_core.py` (`choose_modality`, `hybrid_causal_lm_loss`, `generate_hybrid_tokens`) and `src/stratal/eval/hybrid_metrics.py` (`HybridRetention`, `compute_hybrid_retention`) (`2750677`).
+- **Training, evaluation & serving (`6c868c2`):**
+  - Migration `20261229_b9e4d12a7c31_m19b_hybrid_eval.py` widens `ck_eval_reports_kind` with `'hybrid_eval'`.
+  - `src/stratal/train/hybrid_train.py` implements both Mode A (scratch compiled v2 graph, exact checkpoint/resume via `ckpt.Checkpoint`, persisted `hybrid_tokenizer.json`, dual validation `val_text_bpb` + `val_vision_loss` + 3-tile preview grids) and Mode B (live frozen `clip-vit-b-32-laion2b` + 2-layer GELU MLP projector + 4-bit `qwen3-1.7b` + rank-8 LoRA saving ~15 MB of trainable `projector.*` + `lora.*` weights).
+  - `src/stratal/eval/hybrid_eval.py` implements `hybrid_eval` (auto-discovering latest `lm_eval` baseline BPB on the secondary split when `baseline_version_id` is omitted, scoring text retention + vision BLEU/CIDEr-D/CLIP + `grid.jpg`), auto-queued after `multimodal_hybrid` runs in `report_after_lora`.
+  - `src/stratal/inference/m19_serve.py` serves `task == "multimodal_hybrid"` across text-only, image-only, and image+text modes for both Mode A and Mode B.
+- **UI (`6f9b270`):** SCR-09 optional Hybrid VLM dual-split setup (`RunScreen.tsx`), SCR-04 dual-modality telemetry & compact `≤320px` previews (`Training.tsx`), and SCR-11 unified *Try it* + `hybrid_eval` retention/vision report (`M19Panel.tsx`). Verified by Vitest (`50` files / `362` tests) and `no-raw-hex`.
+
