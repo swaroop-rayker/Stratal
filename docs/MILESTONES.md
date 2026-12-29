@@ -1443,7 +1443,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [x] Owner units 👤: stubs, contracts, strict expected-failure tests and fakes delivered first (`3c761dd`); then both units (`hybrid_vlm_core.py`, `hybrid_metrics.py`) implemented (`2750677`) and explained in `docs/learning/`
 - [x] `test_RUN_1_22_*`: hybrid VLM training on primary `image_caption` + secondary `text_corpus`/`instruction_pairs` (`text_mix_ratio`), dual `val_text_bpb` + `val_vision_loss` forgetting guard, exact pause/resume (AC1), persisted tokenizer (`NFR-7`) (`2750677`, `6c868c2`, frontend Vitest `6f9b270`)
 - [x] `test_EVAL_1_10_*`: held-out `hybrid_eval` report (text BPB retention + forgetting status + vision BLEU/CIDEr-D/CLIP + gallery) and unified SCR-11 *Try it* (text-only, image-only, image+text, deterministic `NFR-4`, `409 weights_deleted`) (`2750677`, `6c868c2`, frontend Vitest `6f9b270`)
-- [ ] G3 approved for M19b UI screens (SCR-09 dual-split setup, SCR-04 dual-modality telemetry, SCR-11 unified *Try it* & `hybrid_eval`) (*G3 report written at `docs/design/g3/M19b.md`, awaiting owner approval*)
+- [x] G3 approved for M19b UI screens (SCR-09 dual-split setup, SCR-04 dual-modality telemetry, SCR-11 unified *Try it* & `hybrid_eval`) (*2026-12-29, `docs/design/g3/M19b.md`, logged in `docs/design/APPROVALS.md`*)
 - [x] Docs updated (`SPEC.md`, `MILESTONES.md`, `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `ADR-0033` Addendum A *As built*, `docs/learning/`); `tests/meta` updated for 162 requirements & Phase 9b (*2026-12-29*)
 - [ ] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed
 - [ ] Owner's OK to merge into `main` (`--no-ff`) and tag `phase-9b`
