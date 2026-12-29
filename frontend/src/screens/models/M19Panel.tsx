@@ -855,11 +855,30 @@ export function M19EvalSection({
           ) : null}
 
           {latestReport && typeof rep.grid === "string" ? (
-            <img
-              src={`/api/v1/reports/${String(latestReport.id)}/grid.jpg`}
-              alt="Held-out evaluation visual grid"
-              style={{ width: "100%", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}
-            />
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "flex-start",
+                padding: "var(--sp-2)",
+                borderRadius: "var(--r-md)",
+                border: "var(--bw) solid var(--border)",
+                background: "var(--surface-sunken)",
+              }}
+            >
+              <img
+                src={`/api/v1/reports/${String(latestReport.id)}/grid.jpg`}
+                alt="Held-out evaluation visual grid"
+                style={{
+                  maxWidth: "100%",
+                  maxHeight: 320,
+                  width: "auto",
+                  height: "auto",
+                  objectFit: "contain",
+                  display: "block",
+                  borderRadius: "var(--r-sm)",
+                }}
+              />
+            </div>
           ) : null}
 
           {captionSamples.length > 0 ? (

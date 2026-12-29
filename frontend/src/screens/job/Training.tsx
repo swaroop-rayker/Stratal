@@ -958,16 +958,30 @@ function M19TrainingPanelsBody({ jobId, m }: { jobId: string; m: NonNullable<Tra
               <span className="mono sub">step {activeStep}</span>
             </div>
           </div>
-          <img
-            src={`/api/v1/jobs/${encodeURIComponent(jobId)}/samples/${String(activeStep)}/0.png`}
-            alt={`Step ${String(activeStep)} validation visual preview`}
+          <div
             style={{
-              width: "100%",
-              display: "block",
+              display: "flex",
+              justifyContent: "flex-start",
+              padding: "var(--sp-2)",
               borderRadius: "var(--r-md)",
               border: "var(--bw) solid var(--border)",
+              background: "var(--surface-sunken)",
             }}
-          />
+          >
+            <img
+              src={`/api/v1/jobs/${encodeURIComponent(jobId)}/samples/${String(activeStep)}/0.png`}
+              alt={`Step ${String(activeStep)} validation visual preview`}
+              style={{
+                maxWidth: "100%",
+                maxHeight: 320,
+                width: "auto",
+                height: "auto",
+                objectFit: "contain",
+                display: "block",
+                borderRadius: "var(--r-sm)",
+              }}
+            />
+          </div>
         </div>
       ) : null}
     </div>
