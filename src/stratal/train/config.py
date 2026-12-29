@@ -214,6 +214,42 @@ class TrainConfig(BaseModel):
         default=False,
         description="Enable activation checkpointing on DiT/UNet blocks to save VRAM (RUN-1.18).",
     )
+    ce_weight: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=10.0,
+        description="Cross-entropy loss weight for semantic segmentation (RUN-1.19).",
+    )
+    dice_weight: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=10.0,
+        description="Soft Dice loss weight for semantic segmentation (RUN-1.19).",
+    )
+    focal_alpha: float | None = Field(
+        default=None,
+        gt=0.0,
+        lt=1.0,
+        description="Sigmoid Focal Loss alpha for FCOS detection (RUN-1.19).",
+    )
+    focal_gamma: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=5.0,
+        description="Sigmoid Focal Loss gamma for FCOS detection (RUN-1.19).",
+    )
+    conf_threshold: float | None = Field(
+        default=None,
+        gt=0.0,
+        lt=1.0,
+        description="Confidence threshold for detection preview/validation decoding (RUN-1.19).",
+    )
+    nms_iou: float | None = Field(
+        default=None,
+        gt=0.0,
+        lt=1.0,
+        description="NMS IoU threshold for FCOS detection decoding (RUN-1.19).",
+    )
 
     @field_validator("freeze")
     @classmethod
@@ -234,7 +270,17 @@ class TrainConfig(BaseModel):
         if data.get("init_from") is None:
             for name in ("init_from", "reset_head", "freeze"):
                 data.pop(name, None)
-        for opt_name in ("gan_lr_d", "gan_beta1", "gan_beta2"):
+        for opt_name in (
+            "gan_lr_d",
+            "gan_beta1",
+            "gan_beta2",
+            "ce_weight",
+            "dice_weight",
+            "focal_alpha",
+            "focal_gamma",
+            "conf_threshold",
+            "nms_iou",
+        ):
             if data.get(opt_name) is None:
                 data.pop(opt_name, None)
         return data
