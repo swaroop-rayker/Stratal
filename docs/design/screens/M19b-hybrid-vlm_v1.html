@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>M19b — Hybrid Text/Knowledge + Image–Caption VLM (Gate 2 Hi-Fi Mockup v1)</title>
+  <style>
+    :root {
+      --bg: #0e1116; --surface: #161a22; --surface-raised: #1d222c; --surface-sunken: #0a0d11;
+      --border: #2a313d; --border-strong: #66728a;
+      --text-primary: #e6e9ef; --text-secondary: #a9b1bf; --text-muted: #8a93a3;
+      --accent: #a596ff; --accent-hover: #b9adff; --accent-soft: #a596ff24; --on-accent: #14102e;
+      --success: #3fb97f; --warning: #e0a23a; --danger: #f4737b; --info: #58a6f0;
+      --success-soft: #3fb97f22; --warning-soft: #e0a23a22; --danger-soft: #f4737b22; --info-soft: #58a6f022;
+      --cat-1: #5aa9f5; --cat-2: #f29e4c; --cat-3: #3cc4b4; --cat-4: #e58ad6;
+      --font-ui: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", Consolas, monospace;
+      --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-6: 24px;
+      --r-sm: 4px; --r-md: 6px; --r-pill: 999px; --bw: 1px;
+    }
+    [data-theme="light"] {
+      --bg: #f5f6f8; --surface: #ffffff; --surface-raised: #ffffff; --surface-sunken: #eceef2;
+      --border: #d9dde4; --border-strong: #79828f;
+      --text-primary: #171b22; --text-secondary: #4a5361; --text-muted: #5f6877;
+      --accent: #5a45d6; --accent-hover: #4a36c2; --accent-soft: #5a45d61a; --on-accent: #ffffff;
+      --success: #177a4b; --warning: #8a5800; --danger: #c22f3d; --info: #1c69bd;
+      --success-soft: #177a4b1a; --warning-soft: #8a58001a; --danger-soft: #c22f3d1a; --info-soft: #1c69bd1a;
+      --cat-1: #1f6fc4; --cat-2: #b0560a; --cat-3: #0b7d70; --cat-4: #a8348f;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: var(--font-ui); background: var(--bg); color: var(--text-primary); font-size: 13px; line-height: 1.5; }
+    .topbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: var(--surface); border-bottom: var(--bw) solid var(--border); flex-wrap: wrap; }
+    .topbar h1 { margin: 0; font-size: 14px; font-weight: 600; }
+    .spacer { flex: 1; }
+    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--r-md); border: var(--bw) solid var(--border); background: var(--surface-raised); color: var(--text-primary); font: inherit; cursor: pointer; }
+    .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 500; }
+    .btn.sm { padding: 4px 10px; font-size: 12px; }
+    .wrap { max-width: 1240px; margin: 0 auto; padding: 20px; display: grid; gap: 24px; }
+    .frame { border: var(--bw) solid var(--border); border-radius: 10px; background: var(--surface); padding: 20px; display: grid; gap: 16px; }
+    .frame-head { display: flex; align-items: center; justify-content: space-between; border-bottom: var(--bw) solid var(--border); padding-bottom: 10px; flex-wrap: wrap; gap: 8px; }
+    .frame-head h2 { margin: 0; font-size: 15px; }
+    .sub { color: var(--text-secondary); font-size: 12px; }
+    .mono { font-family: var(--font-mono); }
+    .card { border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--bg); padding: 14px; display: grid; gap: 12px; }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+    .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .kpi { border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface-sunken); padding: 10px 12px; }
+    .kpi .val { font-family: var(--font-mono); font-size: 18px; font-weight: 600; margin-top: 2px; }
+    .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: var(--r-pill); font-size: 11px; font-weight: 500; border: var(--bw) solid var(--border); background: var(--surface-sunken); }
+    .pill.ok { color: var(--success); background: var(--success-soft); border-color: var(--success); }
+    .pill.warn { color: var(--warning); background: var(--warning-soft); border-color: var(--warning); }
+    .pill.accent { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+    label { display: grid; gap: 4px; font-size: 12px; }
+    input[type="text"], input[type="number"], select, textarea { width: 100%; padding: 6px 8px; border-radius: var(--r-sm); border: var(--bw) solid var(--border); background: var(--surface-sunken); color: var(--text-primary); font: inherit; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: var(--bw) solid var(--border); }
+    th.num, td.num { text-align: right; font-family: var(--font-mono); }
+    .preview-box { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; padding: 10px; border-radius: var(--r-md); border: var(--bw) solid var(--border); background: var(--surface-sunken); }
+    .thumb { width: 120px; height: 96px; border-radius: var(--r-sm); background: linear-gradient(135deg, var(--cat-1), var(--cat-3)); display: grid; place-items: center; color: var(--on-accent); font-weight: 600; font-size: 11px; }
+    .callout { padding: 10px 12px; border-radius: var(--r-md); border: var(--bw) solid var(--border); background: var(--info-soft); font-size: 12px; }
+    .callout.err { background: var(--danger-soft); border-color: var(--danger); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <h1>M19b Gate 2 Hi-Fi Mockup — Hybrid Text/Knowledge + Image–Caption VLM (v1)</h1>
+    <span class="pill accent">RUN-1.22 · EVAL-1.10</span>
+    <span class="spacer"></span>
+    <button type="button" class="btn sm" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'">Toggle dark / light theme</button>
+  </header>
+
+  <main class="wrap">
+    <!-- Frame A: SCR-09 Hybrid VLM Setup -->
+    <section class="frame" aria-label="Frame A: SCR-09 Hybrid VLM Setup">
+      <div class="frame-head">
+        <h2>Frame A — SCR-09 Training Run Setup (Optional Hybrid Text + Image–Caption)</h2>
+        <span class="sub">Shown when primary split is <span class="mono">image_caption</span></span>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong>Hybrid VLM (Text + Image)</strong>
+            <span class="pill accent">Optional · zero new dataset type</span>
+          </div>
+          <label>
+            <span class="sub">Primary vision split (image_caption)</span>
+            <select><option>coco1k · ds_5eb29915668d (split · 780 train / 110 val / 110 test)</option></select>
+          </label>
+          <label>
+            <span class="sub">Secondary text/knowledge split (train_tokenizer or instruction_pairs)</span>
+            <select>
+              <option>stratal-docs · ds_a41f90c21b08 (train_tokenizer · BPE 8,192 vocab)</option>
+              <option>None (standard image-only multimodal training)</option>
+            </select>
+          </label>
+          <div class="grid2">
+            <label>
+              <span class="sub">Mode</span>
+              <select>
+                <option>Mode A — From-scratch Hybrid VLM (ViT + MLP + Decoder)</option>
+                <option>Mode B — Pretrained CLIP-B/32 + Qwen3-1.7B QLoRA</option>
+              </select>
+            </label>
+            <label>
+              <span class="sub">Text mix ratio: <strong class="mono">50%</strong> text / <strong class="mono">50%</strong> vision</span>
+              <input type="range" min="0" max="90" value="50" />
+            </label>
+          </div>
+          <div class="callout">
+            Forgetting guard active: validates <strong>val_text_bpb</strong> on <span class="mono">stratal-docs</span> and <strong>val_vision_loss</strong> on <span class="mono">coco1k</span> every epoch.
+          </div>
+        </div>
+        <div class="card">
+          <strong>VRAM &amp; Tokenizer Check</strong>
+          <table>
+            <tbody>
+              <tr><td>Shared vocabulary</td><td class="num">8,192 (train_tokenizer)</td></tr>
+              <tr><td>Visual prefix tokens</td><td class="num">64 (128×128 / patch 16)</td></tr>
+              <tr><td>Trainable parameters</td><td class="num">14.2 M (Mode A)</td></tr>
+              <tr><td>Estimated peak VRAM (bf16, bs=16)</td><td class="num">1.45 / 5.10 GB</td></tr>
+            </tbody>
+          </table>
+          <div style="display:flex;gap:8px;justify-content:flex-end">
+            <button type="button" class="btn">Validate</button>
+            <button type="button" class="btn primary">Start hybrid run</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Frame B: SCR-04 Live Dual-Modality Telemetry -->
+    <section class="frame" aria-label="Frame B: SCR-04 Live Hybrid VLM Telemetry">
+      <div class="frame-head">
+        <h2>Frame B — SCR-04 Live Job View (Dual-Modality Curves &amp; Forgetting Guard)</h2>
+        <span class="pill ok">● Text retention: preserved (+0.02 BPB)</span>
+      </div>
+      <div class="grid4">
+        <div class="kpi"><div class="sub">Val Text BPB ↓</div><div class="val">1.482</div><div class="sub">baseline 1.460 (+0.022)</div></div>
+        <div class="kpi"><div class="sub">Train Text Loss</div><div class="val">2.1140</div><div class="sub">causal LM (50% steps)</div></div>
+        <div class="kpi"><div class="sub">Val Vision Loss ↓</div><div class="val">2.3410</div><div class="sub">prefix-masked CE</div></div>
+        <div class="kpi"><div class="sub">Mix Ratio</div><div class="val">0.50</div><div class="sub">text / vision balanced</div></div>
+      </div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <strong>Dual-modality validation previews (6 snapshots, capped ≤ 320 px)</strong>
+          <div style="display:flex;align-items:center;gap:8px">
+            <input type="range" min="0" max="5" value="5" aria-label="Snapshot step" />
+            <span class="mono sub">step 300</span>
+          </div>
+        </div>
+        <div class="preview-box">
+          <div class="thumb">Image + Prompt</div>
+          <div style="flex:1;min-width:220px;display:grid;gap:6px">
+            <div><span class="pill accent">Vision</span> <strong>Prompt:</strong> Describe this image.<br /><span class="mono">Pred:</span> a red bus driving down a city street<br /><span class="sub">Ref: a red double decker bus on a busy road</span></div>
+            <div style="border-top:var(--bw) solid var(--border);padding-top:6px"><span class="pill ok">Text</span> <strong>Prompt:</strong> How does Stratal compute version IDs?<br /><span class="mono">Pred:</span> Version IDs hash the parent version, config, and manifest content...</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Frame C: SCR-11 Unified Try it & Hybrid Eval Report -->
+    <section class="frame" aria-label="Frame C: SCR-11 Unified Try it and Hybrid Eval Report">
+      <div class="frame-head">
+        <h2>Frame C — SCR-11 Model Registry (Unified Try it &amp; Held-out <span class="mono">hybrid_eval</span>)</h2>
+        <span class="mono sub">mv_a19b0042c7e1 · multimodal_hybrid</span>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <strong>Try it (Text / Image / Image + Text)</strong>
+          <label>
+            <span class="sub">Prompt (optional when an image is attached)</span>
+            <textarea rows="2">What is in this photo, and what colour is it?</textarea>
+          </label>
+          <label>
+            <span class="sub">Optional image (leave empty for text-only generation)</span>
+            <input type="file" />
+          </label>
+          <div class="grid4">
+            <label><span class="sub">Max tokens</span><input type="number" value="48" /></label>
+            <label><span class="sub">Temperature</span><input type="number" value="0.0" step="0.1" /></label>
+            <label><span class="sub">Top-k</span><input type="number" value="40" /></label>
+            <label><span class="sub">Seed</span><input type="number" value="0" /></label>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <button type="button" class="btn primary">Generate</button>
+            <span class="mono sub">64 ms · gpu · image+text</span>
+          </div>
+          <div class="preview-box">
+            <div><div class="sub">Response</div><div>A red bus is moving down an urban street past buildings.</div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong>Hybrid VLM Evaluation (<span class="mono">hybrid_eval</span>)</strong>
+            <button type="button" class="btn sm">Run evaluation</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <span class="pill ok">✓ Retention: preserved (+0.02 BPB)</span>
+            <span class="pill">Mode A · 14.2 M params</span>
+          </div>
+          <div class="grid4">
+            <div class="kpi"><div class="sub">Test Text BPB ↓</div><div class="val">1.491</div></div>
+            <div class="kpi"><div class="sub">Text PPL ↓</div><div class="val">14.2</div></div>
+            <div class="kpi"><div class="sub">Vision BLEU ↑</div><div class="val">19.4</div></div>
+            <div class="kpi"><div class="sub">CIDEr-D ↑</div><div class="val">0.548</div></div>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Version</th><th class="num">Text BPB ↓</th><th class="num">Vision BLEU ↑</th><th class="num">CIDEr-D ↑</th></tr>
+            </thead>
+            <tbody>
+              <tr><td class="mono">mv_a19b0042c7e1 <span class="pill accent">this</span></td><td class="num">1.491</td><td class="num">19.40</td><td class="num">0.548</td></tr>
+              <tr><td class="mono">mv_text_base001 (text-only)</td><td class="num">1.471</td><td class="num">—</td><td class="num">—</td></tr>
+            </tbody>
+          </table>
+          <div class="callout err" role="alert">Error / deleted-weights state example: <strong>409 weights_deleted</strong> — weights removed by retention; re-train to run inference.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

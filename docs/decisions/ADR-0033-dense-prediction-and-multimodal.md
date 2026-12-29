@@ -107,3 +107,39 @@ This ADR specifies all four areas with **zero new Python or npm dependencies** a
 - **Lazy ML imports in eval stages:** `dense_eval.py` and `multimodal_eval.py` keep `DenseEvalConfig` / `MultimodalEvalConfig` pure Python at module top level so `stages.py` registers both stages cleanly inside `api` without importing `torch` or `numpy`.
 - **SCR-03 mask overlays & SCR-04 live visual previews:** Added `GET /blobs/{sha256}?colorize_mask=true` (pure Pillow RGBA palette rendering in `api`, immutable cache headers) for SCR-03 overlays, and extended `GET /jobs/{id}/samples` / `GET /jobs/{id}/samples/{step}/0.png` to recognize `grid.png` snapshots written by `dense_train.py` and `multimodal_train.py`.
 - **Interactive serving endpoint:** Added `POST /api/v1/models/{id}/m19-predict` forwarding to `inference`'s `POST /m19-predict` (GPU lease + CPU fallback below 50 M params) so existing `POST /models/{id}/predict` `Prediction` schemas stay 100% backward compatible.
+
+---
+
+## Addendum A — Hybrid Text/Knowledge + Image–Caption VLM (`RUN-1.22`, `EVAL-1.10`, M19b)
+
+**Status:** Proposed (2026-12-29) — awaiting owner approval alongside Spike S-23 and G1/G2.
+
+### Context
+
+M19's `multimodal` (`caption`) model trains on `image_caption` splits only, using a caption-only vocabulary. To preserve text fluency/knowledge while learning visual grounding on a single laptop GPU without adding new dataset types or external downloads, M19b introduces joint training on a primary `image_caption` split paired with a secondary `text_corpus` (`train_tokenizer`) or `instruction_pairs` split.
+
+### Decisions
+
+15. **Dual-split `TrainConfig` without a new dataset type (H2):**
+    - Extend `TrainConfig` with optional fields (all omitted from `config_hash` when `None` so existing runs keep identical hashes):
+      - `secondary_dataset_version: str | None = None` — a `train_tokenizer` version of a `text_corpus` or a `split` version of `instruction_pairs`.
+      - `text_mix_ratio: float | None = Field(default=None, ge=0.0, le=0.9)` — fraction of training steps drawn from the text split (default `0.5` when hybrid training is active).
+      - `hybrid_mode: Literal["scratch", "pretrained"] | None = None` — `"scratch"` (Mode A, default) or `"pretrained"` (Mode B, gated on Spike S-23).
+    - Both primary (`dataset_version_id`) and secondary (`secondary_dataset_version`) IDs are stored in `model_versions.config`, `model.json`, and checkpoint metadata (`INV-01`).
+16. **Mode A — From-scratch Hybrid VLM (H1):**
+    - `HybridVlmModule` (`src/stratal/train/hybrid_vlm_model.py`) composes:
+      1. Trainable ViT patch encoder (`Conv2d` patchify + 2-layer Transformer blocks, default `128×128`, `patch=16` → 64 visual tokens);
+      2. 2-layer GELU MLP visual projector (`vision_dim → d_model → d_model`);
+      3. Causal Decoder backbone reusing M17's `RMSNorm`, `RoPE`, `GroupedQueryAttention`, and `SwiGLU` sharing the secondary split's `train_tokenizer` vocabulary (persisted as `tokenizer.json` in checkpoints and registry folders, `NFR-7`).
+    - **Text-only steps:** pass `[t_0..t_{L-1}]` through token embeddings + causal Decoder; standard next-token CE loss (`loss_text`).
+    - **Image–text steps:** concatenate projected visual prefix `[v_1..v_V]` with text embeddings `[<bos>, prompt..., caption..., <eos>]`; mask the visual prefix (and any prompt prefix) with `ignore_index=-100` so CE loss (`loss_vision`) applies strictly to target text tokens.
+17. **Mode B — Pretrained CLIP + Qwen3-1.7B Projector / QLoRA (H1, gated on Spike S-23):**
+    - Uses already-pulled `clip-vit-b-32-laion2b` vision encoder (`49 × 768` patch tokens, live or pre-cached in `bf16` per S-23 measurement) + trainable 2-layer GELU MLP projector (`768 → 2048 → 2048`) feeding `inputs_embeds` into 4-bit `qwen3-1.7b` (`bf16` embeddings/norms, gradient checkpointing, optional rank-8 LoRA on attention projections, `AdamW8bit`).
+    - Saves only trainable projector (`projector.safetensors`) + optional LoRA weights in the registry folder (`weights_kind="full"` or `"adapter"` with `base_model="qwen3-1.7b@70d244c"`), never duplicating the 4 GB base weights.
+18. **Catastrophic forgetting guard & SCR-04 telemetry (H3):**
+    - Every validation interval scores **both** the secondary text val split (`val_text_loss`, `val_text_bpb`, `val_text_perplexity`) and the primary image–caption val split (`val_vision_loss`, `val_vision_perplexity`).
+    - Periodically writes a dual preview snapshot (`step-NNNNNNN/grid.png`) showing both a text-only prompt continuation and 2 image-grounded prompt responses.
+19. **Dual-modality evaluation (`hybrid_eval`) & unified serving (`EVAL-1.10`):**
+    - One Alembic migration widens `ck_eval_reports_kind` to add `'hybrid_eval'`.
+    - `hybrid_eval` stage (`src/stratal/eval/hybrid_eval.py`) computes held-out `test_text_bpb`, `test_text_perplexity`, optional `bpb_delta` and `forgetting_status` (`preserved` if `bpb_delta <= 0.05`, `mild_drift` if `<= 0.20`, `degraded` if `> 0.20`) against same-split baselines, plus vision `bleu`, `cider_d`, optional local `clip_score`, and `reports/<id>/grid.jpg`.
+    - Extends `POST /api/v1/models/{id}/m19-predict` (`task: "multimodal_hybrid"`) to accept optional `image_b64` / `blob` and optional `prompt` (supporting text-only, image-only captioning, and image+text grounded generation) with `max_tokens`, `temperature`, `top_k`, `top_p`, and `seed`.
