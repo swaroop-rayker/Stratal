@@ -131,11 +131,12 @@ export function LmPanel({ versionId }: { versionId: string | null }) {
                 setPrompt(e.target.value);
               }}
             />
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
-              <label className="sub">
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
+              <label className="sub" style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                 max_new_tokens
                 <input
                   className="input mono"
+                  style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                   type="number"
                   min={1}
                   max={512}
@@ -145,10 +146,11 @@ export function LmPanel({ versionId }: { versionId: string | null }) {
                   }}
                 />
               </label>
-              <label className="sub">
+              <label className="sub" style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                 temperature
                 <input
                   className="input mono"
+                  style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                   type="number"
                   step={0.1}
                   min={0}
@@ -159,10 +161,11 @@ export function LmPanel({ versionId }: { versionId: string | null }) {
                   }}
                 />
               </label>
-              <label className="sub">
+              <label className="sub" style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                 top_k
                 <input
                   className="input mono"
+                  style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                   type="number"
                   min={0}
                   max={200}
@@ -172,10 +175,11 @@ export function LmPanel({ versionId }: { versionId: string | null }) {
                   }}
                 />
               </label>
-              <label className="sub">
+              <label className="sub" style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                 top_p
                 <input
                   className="input mono"
+                  style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                   type="number"
                   step={0.05}
                   min={0.05}
@@ -186,10 +190,11 @@ export function LmPanel({ versionId }: { versionId: string | null }) {
                   }}
                 />
               </label>
-              <label className="sub">
+              <label className="sub" style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                 rep_penalty
                 <input
                   className="input mono"
+                  style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                   type="number"
                   step={0.05}
                   min={1}
@@ -200,10 +205,11 @@ export function LmPanel({ versionId }: { versionId: string | null }) {
                   }}
                 />
               </label>
-              <label className="sub">
+              <label className="sub" style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                 seed
                 <input
                   className="input mono"
+                  style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                   placeholder="optional"
                   value={seed}
                   onChange={(e) => {

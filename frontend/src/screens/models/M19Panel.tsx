@@ -259,12 +259,13 @@ export function M19Panel({
             ) : null}
 
             {needsImage ? (
-              <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+              <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                 <span className="sub">Input image (PNG, JPEG, WebP)</span>
                 <input
                   type="file"
                   accept="image/*"
                   aria-label="Input image"
+                  style={{ width: "100%", minWidth: 0, maxWidth: "100%" }}
                   onChange={(e) => { onFile(e.target.files?.[0] ?? null); }}
                 />
               </label>
@@ -314,9 +315,11 @@ export function M19Panel({
             ) : null}
 
             {task === "multimodal_dual" && dualMode === "zero_shot" ? (
-              <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+              <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                 <span className="sub">Candidate labels (comma-separated)</span>
                 <input
+                  className="input"
+                  style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                   aria-label="Candidate labels"
                   value={labelsInput}
                   onChange={(e) => { setLabelsInput(e.target.value); }}
@@ -326,19 +329,23 @@ export function M19Panel({
             ) : null}
 
             {task === "multimodal_dual" && dualMode === "retrieve" ? (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 84px", gap: "var(--sp-2)" }}>
-                <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 84px", gap: "var(--sp-2)" }}>
+                <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                   <span className="sub">Text query</span>
                   <input
+                    className="input"
+                    style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                     aria-label="Retrieval text query"
                     value={queryInput}
                     onChange={(e) => { setQueryInput(e.target.value); }}
                     placeholder="e.g. a dog running on grass"
                   />
                 </label>
-                <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+                <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                   <span className="sub">Top-K</span>
                   <input
+                    className="input mono"
+                    style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                     type="number"
                     aria-label="Top-K results"
                     min={1}
@@ -352,9 +359,11 @@ export function M19Panel({
 
             {task === "multimodal_caption" ? (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
-                <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+                <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                   <span className="sub">Max tokens</span>
                   <input
+                    className="input mono"
+                    style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                     type="number"
                     aria-label="Max caption tokens"
                     min={4}
@@ -363,9 +372,11 @@ export function M19Panel({
                     onChange={(e) => { setMaxTokens(Number(e.target.value)); }}
                   />
                 </label>
-                <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+                <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                   <span className="sub">Temperature (0 = greedy)</span>
                   <input
+                    className="input mono"
+                    style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                     type="number"
                     aria-label="Caption temperature"
                     min={0}
@@ -379,24 +390,34 @@ export function M19Panel({
             ) : null}
 
             {task === "multimodal_hybrid" ? (
-              <div style={{ display: "grid", gap: "var(--sp-2)" }}>
-                <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+              <div style={{ display: "grid", gap: "var(--sp-2)", minWidth: 0 }}>
+                <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                   <span className="sub">Prompt (optional when an image is attached)</span>
                   <textarea
+                    className="input"
                     rows={2}
                     aria-label="Hybrid prompt"
+                    style={{
+                      width: "100%",
+                      minWidth: 0,
+                      height: "auto",
+                      padding: "var(--sp-2)",
+                      boxSizing: "border-box",
+                      resize: "vertical",
+                    }}
                     value={promptInput}
                     onChange={(e) => { setPromptInput(e.target.value); }}
                     placeholder="Ask a text question, or describe what to inspect in an attached image…"
                   />
                 </label>
-                <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-                  <label style={{ display: "grid", gap: "var(--sp-1)", flex: 1 }}>
+                <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--sp-2)", flexWrap: "wrap", minWidth: 0 }}>
+                  <label style={{ display: "grid", gap: "var(--sp-1)", flex: "1 1 180px", minWidth: 0 }}>
                     <span className="sub">Optional image (leave empty for text-only generation)</span>
                     <input
                       type="file"
                       accept="image/*"
                       aria-label="Optional image"
+                      style={{ width: "100%", minWidth: 0, maxWidth: "100%" }}
                       onChange={(e) => { onFile(e.target.files?.[0] ?? null); }}
                     />
                   </label>
@@ -410,10 +431,12 @@ export function M19Panel({
                     </Button>
                   ) : null}
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
-                  <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
+                  <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                     <span className="sub">Max tokens</span>
                     <input
+                      className="input mono"
+                      style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                       type="number"
                       aria-label="Hybrid max tokens"
                       min={4}
@@ -422,9 +445,11 @@ export function M19Panel({
                       onChange={(e) => { setMaxTokens(Number(e.target.value)); }}
                     />
                   </label>
-                  <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+                  <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                     <span className="sub">Temp</span>
                     <input
+                      className="input mono"
+                      style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                       type="number"
                       aria-label="Hybrid temperature"
                       min={0}
@@ -434,9 +459,11 @@ export function M19Panel({
                       onChange={(e) => { setTemperature(Number(e.target.value)); }}
                     />
                   </label>
-                  <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+                  <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                     <span className="sub">Top-k</span>
                     <input
+                      className="input mono"
+                      style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                       type="number"
                       aria-label="Hybrid top-k"
                       min={0}
@@ -445,9 +472,11 @@ export function M19Panel({
                       onChange={(e) => { setTopK(Number(e.target.value)); }}
                     />
                   </label>
-                  <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+                  <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                     <span className="sub">Seed</span>
                     <input
+                      className="input mono"
+                      style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                       type="number"
                       aria-label="Hybrid seed"
                       min={0}

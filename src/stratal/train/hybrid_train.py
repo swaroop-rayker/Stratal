@@ -640,10 +640,15 @@ def _run_mode_b_pretrained(
         step = 0
         history: list[dict[str, Any]] = []
         last_val_metrics: dict[str, float] = {}
+        clip_max = config.grad_clip_norm if config.grad_clip_norm > 0 else 1.0
         try:
             for epoch in range(1, config.epochs + 1):
                 opt.zero_grad(set_to_none=True)
                 loss_sum = 0.0
+                win_start = time.monotonic()
+                win_steps = 0
+                win_samples = 0
+                last_gn = 0.0
                 for bi in range(steps_per_epoch):
                     if ctx.stop_request() == "pause":
                         raise JobPaused("Paused during Mode B hybrid training")
@@ -687,10 +692,20 @@ def _run_mode_b_pretrained(
                     lv = float(loss.detach())
                     loss_sum += lv
                     step += 1
+                    win_steps += 1
+                    win_samples += 1
                     if step % accum == 0 or step == total_steps:
+                        last_gn = float(nn.utils.clip_grad_norm_(trainable_params, clip_max).item())
                         opt.step()
                         opt.zero_grad(set_to_none=True)
-                    if step % max(1, steps_per_epoch // 4) == 0 or step == total_steps:
+                    now = time.monotonic()
+                    if (
+                        now - win_start >= PROGRESS_EVERY_S
+                        or bi + 1 == steps_per_epoch
+                        or step == total_steps
+                    ):
+                        elapsed = max(now - win_start, 1e-9)
+                        lr_now = float(opt.param_groups[0]["lr"])
                         ctx.emit(
                             stage=STAGE,
                             substage="train",
@@ -701,11 +716,17 @@ def _run_mode_b_pretrained(
                                 f"· hybrid Mode B ({mod})"
                             ),
                             metrics={
+                                "epoch": epoch,
                                 "loss": round(lv, 5),
                                 m_key: round(lv, 5),
                                 "text_mix_ratio": mix_ratio,
+                                "learning_rate": round(lr_now, 8),
+                                "grad_norm": round(last_gn, 5),
+                                "step_ms": round(1000.0 * elapsed / max(win_steps, 1), 2),
+                                "samples_per_s": round(win_samples / elapsed, 1),
                             },
                         )
+                        win_start, win_steps, win_samples = now, 0, 0
 
                 t_nll = 0.0
                 t_bytes = 0
@@ -1049,9 +1070,25 @@ def run_hybrid_vlm_train(run: StageRun, config: TrainConfig) -> StageResult:
         opt = torch.optim.AdamW(
             model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay
         )
-        scheduler = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda=lambda _: 1.0)
         steps_per_epoch = max(1, max(len(train_vis_ds), len(train_text_ds)) // max(1, bs))
         total_steps = steps_per_epoch * config.epochs
+        opt_steps_total = max(1, math.ceil(total_steps / accum))
+        if config.schedule == "cosine":
+            warmup = min(int(config.warmup_steps), max(0, opt_steps_total - 1))
+
+            def _lr_lambda(s: int) -> float:
+                if warmup > 0 and s < warmup:
+                    return float(s + 1) / float(warmup)
+                prog = (s - warmup) / max(1, opt_steps_total - warmup)
+                return 0.05 + 0.95 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, prog)))
+
+            scheduler = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda=_lr_lambda)
+        elif config.schedule == "step":
+            scheduler = torch.optim.lr_scheduler.StepLR(
+                opt, step_size=max(1, opt_steps_total // 3), gamma=0.5
+            )
+        else:
+            scheduler = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda=lambda _: 1.0)
 
         state = ckpt.Checkpoint(ckpt.Position(0, 0, 0), cfg_hash)
         found = ckpt.latest(folder)
@@ -1078,7 +1115,7 @@ def run_hybrid_vlm_train(run: StageRun, config: TrainConfig) -> StageResult:
         vis_iter = iter(vis_loader)
         txt_iter = iter(txt_loader)
         use_bf16 = cuda and torch.cuda.is_bf16_supported()
-        last_emit = 0.0
+        clip_max = config.grad_clip_norm if config.grad_clip_norm > 0 else 1.0
         checkpoint_bytes = 0
 
         try:
@@ -1087,6 +1124,10 @@ def run_hybrid_vlm_train(run: StageRun, config: TrainConfig) -> StageResult:
                 opt.zero_grad(set_to_none=True)
                 loss_sum = 0.0
                 seen_steps = 0
+                win_start = time.monotonic()
+                win_steps = 0
+                win_samples = 0
+                last_gn = 0.0
                 start_batch = position.batches_done if epoch == position.epoch else 0
                 for b_idx in range(start_batch, steps_per_epoch):
                     if ctx.stop_request() == "pause":
@@ -1105,6 +1146,7 @@ def run_hybrid_vlm_train(run: StageRun, config: TrainConfig) -> StageResult:
                     ctx.raise_if_cancelled()
 
                     mod = choose_modality(global_step, mix_ratio, seed=config.seed)
+                    batch_n = bs
                     with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=use_bf16):
                         if mod == "text" and len(train_text_ds) > 0:
                             try:
@@ -1113,6 +1155,7 @@ def run_hybrid_vlm_train(run: StageRun, config: TrainConfig) -> StageResult:
                                 txt_iter = iter(txt_loader)
                                 tb = next(txt_iter)
                             inp, lbl = unpack_text_batch(tb)
+                            batch_n = int(inp.shape[0])
                             inp, lbl = inp.to(device), lbl.to(device)
                             logits = hybrid_forward_text(model, inp)
                             loss, _ = hybrid_causal_lm_loss(
@@ -1125,6 +1168,7 @@ def run_hybrid_vlm_train(run: StageRun, config: TrainConfig) -> StageResult:
                             except StopIteration:
                                 vis_iter = iter(vis_loader)
                                 imgs, inp, lbl = next(vis_iter)
+                            batch_n = int(imgs.shape[0])
                             imgs, inp, lbl = imgs.to(device), inp.to(device), lbl.to(device)
                             logits, p_len = hybrid_forward_vision_text(model, imgs, inp)
                             loss, _ = hybrid_causal_lm_loss(
@@ -1137,14 +1181,25 @@ def run_hybrid_vlm_train(run: StageRun, config: TrainConfig) -> StageResult:
                     loss_sum += lv
                     seen_steps += 1
                     global_step += 1
-                    if global_step % accum == 0 or global_step == total_steps:
-                        nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    win_steps += 1
+                    win_samples += batch_n
+                    last_of_epoch = b_idx + 1 == steps_per_epoch
+                    if global_step % accum == 0 or last_of_epoch or global_step == total_steps:
+                        last_gn = float(
+                            nn.utils.clip_grad_norm_(model.parameters(), clip_max).item()
+                        )
                         opt.step()
                         opt.zero_grad(set_to_none=True)
+                        scheduler.step()
 
                     now = time.monotonic()
-                    if now - last_emit >= PROGRESS_EVERY_S or global_step == total_steps:
-                        last_emit = now
+                    if (
+                        now - win_start >= PROGRESS_EVERY_S
+                        or last_of_epoch
+                        or global_step == total_steps
+                    ):
+                        elapsed = max(now - win_start, 1e-9)
+                        lr_now = float(scheduler.get_last_lr()[0])
                         ctx.emit(
                             stage=STAGE,
                             substage="train",
@@ -1155,11 +1210,17 @@ def run_hybrid_vlm_train(run: StageRun, config: TrainConfig) -> StageResult:
                                 f"{global_step}/{total_steps} · hybrid ({mod})"
                             ),
                             metrics={
+                                "epoch": epoch + 1,
                                 "loss": round(lv, 5),
                                 m_key: round(lv, 5),
                                 "text_mix_ratio": mix_ratio,
+                                "learning_rate": round(lr_now, 8),
+                                "grad_norm": round(last_gn, 5),
+                                "step_ms": round(1000.0 * elapsed / max(win_steps, 1), 2),
+                                "samples_per_s": round(win_samples / elapsed, 1),
                             },
                         )
+                        win_start, win_steps, win_samples = now, 0, 0
 
                 val_m = evaluate_hybrid_scratch(
                     model,
