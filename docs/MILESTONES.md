@@ -1437,8 +1437,8 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 
 **Done when**
 
-- [ ] ADR-0033 Addendum A accepted by the owner before code that depends on it
-- [ ] G1 (`SCREENS.md` v18) and G2 (`docs/design/screens/M19b-hybrid-vlm_v1.html`) approved before frontend code
+- [x] ADR-0033 Addendum A accepted by the owner before code that depends on it (*2026-12-29*)
+- [x] G1 (`SCREENS.md` v18) and G2 (`docs/design/screens/M19b-hybrid-vlm_v1.html`) approved before frontend code (*2026-12-29, logged in `docs/design/APPROVALS.md`*)
 - [x] S-23 reported (`docs/spikes/S-23-hybrid-vlm.md`), stop rules checked (*2026-12-29: all 3 configs passed well below 4.8 GB VRAM and 2,100 MiB RAM — Mode A scratch 912 MiB VRAM / 1,068 MiB RAM @ 45 ms/step; Mode B2 cached CLIP + 4-bit Qwen3 LoRA 2,390 MiB VRAM / 1,091 MiB RAM @ 237 ms/step; Mode B1 live CLIP + 4-bit Qwen3 LoRA 2,508 MiB VRAM / 1,326 MiB RAM @ 288 ms/step*)
 - [ ] Owner units 👤: stubs, contracts, strict expected-failure tests and fakes delivered first; then both units (`hybrid_vlm_core.py`, `hybrid_metrics.py`) implemented and explained in `docs/learning/`
 - [ ] `test_RUN_1_22_*`: hybrid VLM training on primary `image_caption` + secondary `text_corpus`/`instruction_pairs` (`text_mix_ratio`), dual `val_text_bpb` + `val_vision_loss` forgetting guard, exact pause/resume (AC1), persisted tokenizer (`NFR-7`)

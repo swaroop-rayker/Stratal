@@ -112,7 +112,7 @@ This ADR specifies all four areas with **zero new Python or npm dependencies** a
 
 ## Addendum A — Hybrid Text/Knowledge + Image–Caption VLM (`RUN-1.22`, `EVAL-1.10`, M19b)
 
-**Status:** Proposed (2026-12-29) — awaiting owner approval alongside Spike S-23 and G1/G2.
+**Status:** **Accepted** (2026-12-29; Spike S-23 passed for both Mode A and Mode B1 live CLIP; owner also requested adding `variant="hybrid"` + `"Hybrid VLM (Text + Image)"` preset to the `multimodal` template in SCR-08).
 
 ### Context
 

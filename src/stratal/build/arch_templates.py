@@ -798,16 +798,22 @@ TEMPLATES: dict[str, TemplateDefinition] = {
         name="Multimodal",
         group="Multimodal",
         glyph="◫",
-        blurb="An image tower and a text tower: matched by contrast (CLIP), or an image captioner.",
+        blurb=(
+            "An image tower and a text tower: CLIP matching, image captioner, or Hybrid VLM "
+            "(text + image)."
+        ),
         data="image_caption",
         data_label="image–caption pairs",
-        objective="contrastive matching, or caption prediction",
+        objective="contrastive matching, caption prediction, or hybrid text + vision LM",
         fields=(
             TemplateField(
                 key="variant",
                 type="enum",
-                options=["dual", "caption"],
-                help="dual: CLIP-style matching; caption: the text decoder reads the image.",
+                options=["dual", "caption", "hybrid"],
+                help=(
+                    "dual: CLIP matching; caption: cross-attention captioner; "
+                    "hybrid: prefix-projected VLM trained jointly on text + image-caption."
+                ),
                 section="global",
             ),
             TemplateField(
@@ -927,6 +933,22 @@ TEMPLATES: dict[str, TemplateDefinition] = {
                 "tl": 12,
                 "th": 8,
                 "tff": 2048,
+            },
+            "Hybrid VLM (Text + Image)": {
+                "variant": "hybrid",
+                "proj": 256,
+                "image": 128,
+                "patch": 16,
+                "vd": 256,
+                "vl": 2,
+                "vh": 4,
+                "vff": 1024,
+                "vocab": 8_192,
+                "ctx": 256,
+                "td": 256,
+                "tl": 4,
+                "th": 4,
+                "tff": 1024,
             },
         },
         sections={
