@@ -1445,8 +1445,8 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [x] `test_EVAL_1_10_*`: held-out `hybrid_eval` report (text BPB retention + forgetting status + vision BLEU/CIDEr-D/CLIP + gallery) and unified SCR-11 *Try it* (text-only, image-only, image+text, deterministic `NFR-4`, `409 weights_deleted`) (`2750677`, `6c868c2`, frontend Vitest `6f9b270`)
 - [x] G3 approved for M19b UI screens (SCR-09 dual-split setup, SCR-04 dual-modality telemetry, SCR-11 unified *Try it* & `hybrid_eval`) (*2026-12-29, `docs/design/g3/M19b.md`, logged in `docs/design/APPROVALS.md`*)
 - [x] Docs updated (`SPEC.md`, `MILESTONES.md`, `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `ADR-0033` Addendum A *As built*, `docs/learning/`); `tests/meta` updated for 162 requirements & Phase 9b (*2026-12-29*)
-- [ ] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed
-- [ ] Owner's OK to merge into `main` (`--no-ff`) and tag `phase-9b`
+- [ ] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed (*images rebuilt and running live; targeted M19b unit/meta/torch/frontend checks passed; full `.\scripts\check.ps1 -Gpu` deferred at owner's request on 2026-12-29*)
+- [x] Owner's OK to merge into `main` (`--no-ff`) and tag `phase-9b` (*2026-12-30*)
 
 ---
 
@@ -1466,6 +1466,6 @@ Every numbered requirement is assigned to exactly one milestone. Scope and check
 | M17 | *Detailed above (approved 2026-12-26):* language: trained tokenizer, decoder-only and MoE training, generation and BPB evaluation | DATA-4.9; RUN-1.16, 1.21; LLM-6.1; EVAL-1.7 |
 | M18 | *Detailed above (approved 2026-12-27):* generative: GAN, DiT and UNet training (diffusion + flow matching), sampling and generative evaluation (CLIP-FID + optional Inception-v3 FID) | RUN-1.17, 1.18; IMG-1.5; EVAL-1.8 |
 | M19 | *Detailed above (merged 2026-12-29, tag `phase-9`):* dense prediction and multimodal: `boxes_masks` dataset type, FCOS/CenterNet detection & semantic segmentation, CLIP-style dual encoder & captioner, `mAP`/`mIoU`/`Recall@k`/`CIDEr-D` evaluation | DATA-5.7; RUN-1.19, 1.20; EVAL-1.9 |
-| M19b | *Detailed above (approved 2026-12-29):* hybrid text/knowledge + image–caption VLM training (Mode A scratch + optional Mode B CLIP+Qwen3), forgetting guard, `hybrid_eval` & unified *Try it* | RUN-1.22; EVAL-1.10 |
+| M19b | *Detailed above (merged 2026-12-30, tag `phase-9b`):* hybrid text/knowledge + image–caption VLM training (Mode A scratch + optional Mode B CLIP+Qwen3), forgetting guard, `hybrid_eval` & unified *Try it* | RUN-1.22; EVAL-1.10 |
 | M20 | *Proposed, not approved:* adapters for every pretrained model type and adding external models (the earlier M16 draft's part (a), `docs/drafts/M15-finetuning-proposal-v1.md` §2–§5) | to be proposed (draft: RUN-1.12, 1.13; ML-1.6; REG-1.6, 1.7; EVAL-1.5) |
 | M21 | *Proposed, not approved:* remote compute for training, evaluation and batch inference (the same draft's §6) | to be proposed (draft: RUN-1.14, 1.15; EVAL-1.6; REG-1.8; DATA-1.6) |
