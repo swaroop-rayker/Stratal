@@ -448,13 +448,18 @@ def check_network(session: Session, version: DatasetVersion, config: TrainConfig
 
     version_id = version.version_id
     loc: list[str | int] = ["dataset_version"]
+    is_hybrid_run = (
+        (config.secondary_dataset_version is not None or config.hybrid_mode is not None)
+        and version.dtype == stage_registry.IMAGE_CAPTION
+        and version.stage == "split"
+    )
     is_v2_multi = (
         isinstance(config.model.graph, GraphSpecV2)
         and version.dtype in (stage_registry.IMAGE_CAPTION, "parallel_text")
         and version.stage == "split"
     )
     trains_on = TRAINS_ON.get(version.dtype or "")
-    if not is_v2_multi and (trains_on is None or version.stage != trains_on):
+    if not is_v2_multi and not is_hybrid_run and (trains_on is None or version.stage != trains_on):
         made = f"a {version.stage} version of type {version.dtype or 'none'}"
         raise ValidationFailed(
             f"Version {version_id} is {made}; a network trains on a split of labelled images "
@@ -462,7 +467,64 @@ def check_network(session: Session, version: DatasetVersion, config: TrainConfig
             suggested_action="Run the dataset's pipeline to the end and train on its output.",
             errors=[FieldProblem(loc=loc, msg="not a trainable version", code="invalid")],
         )
-    if config.model.graph is None and version.dtype != stage_registry.LABELLED_IMAGES:
+    if config.secondary_dataset_version is not None:
+        try:
+            sec_ver = registry.get_version(session, config.secondary_dataset_version)
+        except NotFound as exc:
+            raise ValidationFailed(
+                f"secondary_dataset_version {config.secondary_dataset_version!r} was not found.",
+                errors=[
+                    FieldProblem(
+                        loc=["config", "secondary_dataset_version"],
+                        msg="unknown version",
+                        code="not_found",
+                    )
+                ],
+            ) from exc
+        valid_sec = (
+            sec_ver.dtype == stage_registry.TEXT_CORPUS
+            and sec_ver.stage in ("train_tokenizer", "split")
+        ) or (sec_ver.dtype == stage_registry.INSTRUCTION_PAIRS and sec_ver.stage == "split")
+        if not valid_sec:
+            raise ValidationFailed(
+                f"secondary_dataset_version {sec_ver.version_id} is {sec_ver.stage} "
+                f"({sec_ver.dtype}); Hybrid VLM expects a text_corpus train_tokenizer/split or "
+                "instruction_pairs split.",
+                errors=[
+                    FieldProblem(
+                        loc=["config", "secondary_dataset_version"],
+                        msg="must be a text_corpus or instruction_pairs split",
+                        code="invalid",
+                    )
+                ],
+            )
+    if config.hybrid_mode == "pretrained":
+        from stratal.core.errors import ModelNotPulled
+        from stratal.core.settings import get_settings
+        from stratal.pretrained.catalog import local_path
+        from stratal.pretrained.status import models_dir
+
+        mdir = models_dir(get_settings().data_dir)
+        for req_model in ("qwen3-1.7b", "clip-vit-b-32-laion2b"):
+            try:
+                local_path(mdir, req_model)
+            except ModelNotPulled as exc:
+                raise ValidationFailed(
+                    exc.detail,
+                    suggested_action=exc.suggested_action,
+                    errors=[
+                        FieldProblem(
+                            loc=["config", "hybrid_mode"],
+                            msg=f"{req_model} not pulled",
+                            code="not_pulled",
+                        )
+                    ],
+                ) from exc
+    if (
+        config.model.graph is None
+        and not is_hybrid_run
+        and version.dtype != stage_registry.LABELLED_IMAGES
+    ):
         raise ValidationFailed(
             f"The reference model {config.model.name} takes images; {version_id} is "
             f"{version.dtype}.",
@@ -2346,6 +2408,45 @@ def create_multimodal_eval_job(
     )
 
 
+def create_hybrid_eval_job(
+    session: Session,
+    model_version_id: str,
+    *,
+    max_samples: int = 500,
+    compute_clip_score: bool = False,
+    baseline_version_id: str | None = None,
+    others: list[str] | None = None,
+) -> tuple[Job, Enqueue]:
+    """Queue a held-out ``hybrid_eval`` report job for a Hybrid VLM version (EVAL-1.10)."""
+    from stratal.eval.hybrid_eval import HybridEvalConfig
+
+    version = session.get(ModelVersion, model_version_id)
+    if version is None or version.state != "trained" or version.weights_status != "present":
+        raise ValidationFailed(
+            f"{model_version_id} is not a trained Hybrid VLM with weights on disk.",
+            suggested_action="Run hybrid evaluation on a trained Hybrid VLM version.",
+        )
+    if version.dataset_version_id is None:
+        raise ValidationFailed(f"{model_version_id} has no dataset_version_id.")
+    ds_ver = registry.get_version(session, version.dataset_version_id)
+    resolved = HybridEvalConfig(
+        model_version_id=model_version_id,
+        max_samples=max_samples,
+        compute_clip_score=compute_clip_score,
+        baseline_version_id=baseline_version_id,
+        others=list(others or []),
+    )
+    cfg = resolved.model_dump(mode="json")
+    return create_job_from_plan(
+        session,
+        kind="report",
+        spec={"kind": "report", "report": "hybrid_eval", **cfg},
+        plan=[("hybrid_eval", cfg)],
+        dataset_id=ds_ver.dataset_id,
+        input_version_id=version.dataset_version_id,
+    )
+
+
 def report_after_lora(session: Session, job: Job) -> Enqueue | None:
     """Rule 22: a completed image LoRA, seq2seq, LM, dense, or multimodal run queues its report."""
     if job.kind not in ("train", "import") or job.state != "completed":
@@ -2363,6 +2464,9 @@ def report_after_lora(session: Session, job: Job) -> Enqueue | None:
         return enqueue
     if "train" in names and task in ("multimodal_dual", "multimodal_caption"):
         _, enqueue = create_multimodal_eval_job(session, version.id)
+        return enqueue
+    if "train" in names and task == "multimodal_hybrid":
+        _, enqueue = create_hybrid_eval_job(session, version.id)
         return enqueue
     if not names & {"lora", "lora_import", "seq2seq"}:
         return None

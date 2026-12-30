@@ -65,3 +65,28 @@ test("test_RUN_1_20_derive_training_captures_clip_and_captioner_metrics", () => 
   expect(cap.m19?.kind).toBe("multimodal_caption");
   expect(cap.m19?.valPerplexity).toBeCloseTo(9.97);
 });
+
+test("test_RUN_1_22_derive_training_captures_hybrid_vlm_metrics", () => {
+  const hyb = deriveTraining([
+    ev({ step: 5, substage: "train", metrics: { loss: 2.2, loss_text: 2.2, text_mix_ratio: 0.5 } }),
+    ev({ step: 10, substage: "train", metrics: { loss: 2.5, loss_vision: 2.5, text_mix_ratio: 0.5 } }),
+    ev({
+      step: 20,
+      substage: "validate",
+      metrics: {
+        epoch: 1,
+        val_loss: 2.3,
+        val_text_bpb: 1.482,
+        val_vision_loss: 2.341,
+        text_mix_ratio: 0.5,
+      },
+    }),
+  ]);
+  expect(hyb.m19?.kind).toBe("multimodal_hybrid");
+  expect(hyb.m19?.lossText).toBeCloseTo(2.2);
+  expect(hyb.m19?.lossVision).toBeCloseTo(2.5);
+  expect(hyb.m19?.valTextBpb).toBeCloseTo(1.482);
+  expect(hyb.m19?.valVisionLoss).toBeCloseTo(2.341);
+  expect(hyb.m19?.textMixRatio).toBeCloseTo(0.5);
+  expect(hyb.score?.key).toBe("text_bpb");
+});

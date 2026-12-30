@@ -8,14 +8,20 @@ import { ApiError } from "../../api/client";
 import { ErrorState } from "../../components/states";
 import { Badge, Button, Skeleton } from "../../components/ui";
 
-export type M19Task = "detection" | "segmentation" | "multimodal_dual" | "multimodal_caption";
+export type M19Task =
+  | "detection"
+  | "segmentation"
+  | "multimodal_dual"
+  | "multimodal_caption"
+  | "multimodal_hybrid";
 
 export function isM19Task(task: unknown): task is M19Task {
   return (
     task === "detection" ||
     task === "segmentation" ||
     task === "multimodal_dual" ||
-    task === "multimodal_caption"
+    task === "multimodal_caption" ||
+    task === "multimodal_hybrid"
   );
 }
 
@@ -62,16 +68,18 @@ interface RetrieveRow {
 interface M19PredictResult {
   task: M19Task;
   dense_kind?: string;
+  hybrid_mode?: string;
   width?: number;
   height?: number;
   boxes?: PredictedBox[];
   mask_png_b64?: string;
   class_area_pct?: AreaRow[];
-  mode?: "zero_shot" | "retrieve";
+  mode?: "zero_shot" | "retrieve" | "text" | "image" | "image_text";
   scores?: ZeroShotRow[];
   query?: string;
   results?: RetrieveRow[];
   caption?: string;
+  text?: string;
   device?: string;
   fallback_reason?: string | null;
   total_ms?: number;
@@ -131,9 +139,11 @@ export function M19Panel({
   const [dualMode, setDualMode] = useState<"zero_shot" | "retrieve">("zero_shot");
   const [labelsInput, setLabelsInput] = useState("cat, dog, person, car, bicycle");
   const [queryInput, setQueryInput] = useState("");
+  const [promptInput, setPromptInput] = useState("");
   const [topK, setTopK] = useState(6);
-  const [maxTokens, setMaxTokens] = useState(32);
+  const [maxTokens, setMaxTokens] = useState(48);
   const [temperature, setTemperature] = useState(0);
+  const [seed, setSeed] = useState(0);
 
   const predict = useMutation<M19PredictResult>({
     mutationFn: () => {
@@ -157,6 +167,13 @@ export function M19Panel({
           body.query = queryInput.trim();
           body.top_k = topK;
         }
+      } else if (task === "multimodal_hybrid") {
+        if (imageB64) body.image_b64 = imageB64;
+        if (promptInput.trim()) body.prompt = promptInput.trim();
+        body.max_tokens = maxTokens;
+        body.temperature = temperature;
+        body.top_k = topK;
+        body.seed = seed;
       } else {
         body.image_b64 = imageB64;
         body.max_tokens = maxTokens;
@@ -186,11 +203,16 @@ export function M19Panel({
     reader.readAsDataURL(file);
   }
 
-  const needsImage = task !== "multimodal_dual" || dualMode === "zero_shot";
+  const needsImage =
+    task !== "multimodal_hybrid" && (task !== "multimodal_dual" || dualMode === "zero_shot");
   const canSubmit =
     Boolean(versionId) &&
     !predict.isPending &&
-    (needsImage ? Boolean(imageB64) : queryInput.trim().length > 0);
+    (task === "multimodal_hybrid"
+      ? Boolean(imageB64) || promptInput.trim().length > 0
+      : needsImage
+        ? Boolean(imageB64)
+        : queryInput.trim().length > 0);
   const res = predict.data;
 
   const title =
@@ -200,7 +222,9 @@ export function M19Panel({
         ? "Try it (Segment mask)"
         : task === "multimodal_dual"
           ? "Try it (CLIP retrieve & zero-shot)"
-          : "Try it (Generate caption)";
+          : task === "multimodal_hybrid"
+            ? "Try it (Text / Image / Image + Text)"
+            : "Try it (Generate caption)";
 
   return (
     <div style={{ display: "grid", gap: "var(--sp-4)" }}>
@@ -235,12 +259,13 @@ export function M19Panel({
             ) : null}
 
             {needsImage ? (
-              <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+              <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                 <span className="sub">Input image (PNG, JPEG, WebP)</span>
                 <input
                   type="file"
                   accept="image/*"
                   aria-label="Input image"
+                  style={{ width: "100%", minWidth: 0, maxWidth: "100%" }}
                   onChange={(e) => { onFile(e.target.files?.[0] ?? null); }}
                 />
               </label>
@@ -290,9 +315,11 @@ export function M19Panel({
             ) : null}
 
             {task === "multimodal_dual" && dualMode === "zero_shot" ? (
-              <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+              <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                 <span className="sub">Candidate labels (comma-separated)</span>
                 <input
+                  className="input"
+                  style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                   aria-label="Candidate labels"
                   value={labelsInput}
                   onChange={(e) => { setLabelsInput(e.target.value); }}
@@ -302,19 +329,23 @@ export function M19Panel({
             ) : null}
 
             {task === "multimodal_dual" && dualMode === "retrieve" ? (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 84px", gap: "var(--sp-2)" }}>
-                <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 84px", gap: "var(--sp-2)" }}>
+                <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                   <span className="sub">Text query</span>
                   <input
+                    className="input"
+                    style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                     aria-label="Retrieval text query"
                     value={queryInput}
                     onChange={(e) => { setQueryInput(e.target.value); }}
                     placeholder="e.g. a dog running on grass"
                   />
                 </label>
-                <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+                <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                   <span className="sub">Top-K</span>
                   <input
+                    className="input mono"
+                    style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                     type="number"
                     aria-label="Top-K results"
                     min={1}
@@ -328,9 +359,11 @@ export function M19Panel({
 
             {task === "multimodal_caption" ? (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
-                <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+                <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                   <span className="sub">Max tokens</span>
                   <input
+                    className="input mono"
+                    style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                     type="number"
                     aria-label="Max caption tokens"
                     min={4}
@@ -339,9 +372,11 @@ export function M19Panel({
                     onChange={(e) => { setMaxTokens(Number(e.target.value)); }}
                   />
                 </label>
-                <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+                <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                   <span className="sub">Temperature (0 = greedy)</span>
                   <input
+                    className="input mono"
+                    style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                     type="number"
                     aria-label="Caption temperature"
                     min={0}
@@ -351,6 +386,105 @@ export function M19Panel({
                     onChange={(e) => { setTemperature(Number(e.target.value)); }}
                   />
                 </label>
+              </div>
+            ) : null}
+
+            {task === "multimodal_hybrid" ? (
+              <div style={{ display: "grid", gap: "var(--sp-2)", minWidth: 0 }}>
+                <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
+                  <span className="sub">Prompt (optional when an image is attached)</span>
+                  <textarea
+                    className="input"
+                    rows={2}
+                    aria-label="Hybrid prompt"
+                    style={{
+                      width: "100%",
+                      minWidth: 0,
+                      height: "auto",
+                      padding: "var(--sp-2)",
+                      boxSizing: "border-box",
+                      resize: "vertical",
+                    }}
+                    value={promptInput}
+                    onChange={(e) => { setPromptInput(e.target.value); }}
+                    placeholder="Ask a text question, or describe what to inspect in an attached image…"
+                  />
+                </label>
+                <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--sp-2)", flexWrap: "wrap", minWidth: 0 }}>
+                  <label style={{ display: "grid", gap: "var(--sp-1)", flex: "1 1 180px", minWidth: 0 }}>
+                    <span className="sub">Optional image (leave empty for text-only generation)</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      aria-label="Optional image"
+                      style={{ width: "100%", minWidth: 0, maxWidth: "100%" }}
+                      onChange={(e) => { onFile(e.target.files?.[0] ?? null); }}
+                    />
+                  </label>
+                  {imageB64 ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => { setImageB64(null); setImageDataUrl(null); }}
+                    >
+                      Clear image
+                    </Button>
+                  ) : null}
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
+                  <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
+                    <span className="sub">Max tokens</span>
+                    <input
+                      className="input mono"
+                      style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
+                      type="number"
+                      aria-label="Hybrid max tokens"
+                      min={4}
+                      max={128}
+                      value={maxTokens}
+                      onChange={(e) => { setMaxTokens(Number(e.target.value)); }}
+                    />
+                  </label>
+                  <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
+                    <span className="sub">Temp</span>
+                    <input
+                      className="input mono"
+                      style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
+                      type="number"
+                      aria-label="Hybrid temperature"
+                      min={0}
+                      max={2}
+                      step={0.1}
+                      value={temperature}
+                      onChange={(e) => { setTemperature(Number(e.target.value)); }}
+                    />
+                  </label>
+                  <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
+                    <span className="sub">Top-k</span>
+                    <input
+                      className="input mono"
+                      style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
+                      type="number"
+                      aria-label="Hybrid top-k"
+                      min={0}
+                      max={200}
+                      value={topK}
+                      onChange={(e) => { setTopK(Number(e.target.value)); }}
+                    />
+                  </label>
+                  <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
+                    <span className="sub">Seed</span>
+                    <input
+                      className="input mono"
+                      style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
+                      type="number"
+                      aria-label="Hybrid seed"
+                      min={0}
+                      value={seed}
+                      onChange={(e) => { setSeed(Number(e.target.value)); }}
+                    />
+                  </label>
+                </div>
               </div>
             ) : null}
 
@@ -366,11 +500,16 @@ export function M19Panel({
                         ? dualMode === "zero_shot"
                           ? "Classify image"
                           : "Search test split"
-                        : "Generate caption"}
+                        : task === "multimodal_hybrid"
+                          ? "Generate"
+                          : "Generate caption"}
               </Button>
               {res?.total_ms != null ? (
                 <span className="mono sub">
                   {res.total_ms.toFixed(0)} ms · {res.device ?? "cpu"}
+                  {res.task === "multimodal_hybrid" && res.mode
+                    ? ` · ${res.mode === "image_text" ? "image+text" : res.mode}`
+                    : ""}
                 </span>
               ) : null}
             </div>
@@ -608,6 +747,32 @@ export function M19Panel({
                 <div style={{ fontSize: "var(--fs-14)", color: "var(--text-primary)" }}>{res.caption || "(empty)"}</div>
               </div>
             ) : null}
+
+            {/* Hybrid VLM unified output */}
+            {res?.task === "multimodal_hybrid" && typeof res.text === "string" ? (
+              <div
+                style={{
+                  padding: "var(--sp-3)",
+                  borderRadius: "var(--r-md)",
+                  border: "var(--bw) solid var(--border)",
+                  background: "var(--surface-sunken)",
+                  display: "grid",
+                  gap: "var(--sp-2)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)" }}>
+                  <span className="sub">Response</span>
+                  {res.mode ? (
+                    <Badge tone="info">
+                      {res.mode === "image_text" ? "image + text" : res.mode === "image" ? "image-only" : "text-only"}
+                    </Badge>
+                  ) : null}
+                </div>
+                <div style={{ fontSize: "var(--fs-14)", color: "var(--text-primary)", whiteSpace: "pre-wrap" }}>
+                  {res.text || "(empty)"}
+                </div>
+              </div>
+            ) : null}
           </div>
         )}
       </section>
@@ -626,7 +791,12 @@ export function M19EvalSection({
 }) {
   const client = useQueryClient();
   const [selectedOthers, setSelectedOthers] = useState<string[]>([]);
-  const reportKind = task === "detection" || task === "segmentation" ? "dense_eval" : "multimodal_eval";
+  const reportKind =
+    task === "detection" || task === "segmentation"
+      ? "dense_eval"
+      : task === "multimodal_hybrid"
+        ? "hybrid_eval"
+        : "multimodal_eval";
 
   const reports = useQuery<ReportListResponse>({
     queryKey: ["model-reports", versionId],
@@ -674,6 +844,12 @@ export function M19EvalSection({
   const captionSamples = Array.isArray(rep?.samples)
     ? (rep.samples as { pred?: string; ref?: string }[])
     : [];
+  const textSamples = Array.isArray(rep?.text_samples)
+    ? (rep.text_samples as { prompt?: string; completion?: string }[])
+    : [];
+  const forgettingStatus =
+    typeof rep?.forgetting_status === "string" ? rep.forgetting_status : null;
+  const bpbDelta = asNum(rep?.bpb_delta);
 
   const heading =
     task === "detection"
@@ -682,7 +858,9 @@ export function M19EvalSection({
         ? "Segmentation evaluation (mIoU)"
         : task === "multimodal_dual"
           ? "Retrieval evaluation (Recall@k)"
-          : "Captioning evaluation (BLEU / CIDEr-D)";
+          : task === "multimodal_hybrid"
+            ? "Hybrid VLM evaluation (hybrid_eval)"
+            : "Captioning evaluation (BLEU / CIDEr-D)";
 
   function toggleOther(id: string) {
     setSelectedOthers((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -795,6 +973,82 @@ export function M19EvalSection({
                 </div>
               </div>
             </div>
+          ) : task === "multimodal_hybrid" ? (
+            <div style={{ display: "grid", gap: "var(--sp-2)" }}>
+              <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
+                {forgettingStatus ? (
+                  <span
+                    className="mono"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "var(--sp-1)",
+                      padding: "2px 8px",
+                      borderRadius: "var(--r-pill)",
+                      fontSize: "var(--fs-11)",
+                      fontWeight: 500,
+                      border: "var(--bw) solid",
+                      borderColor:
+                        forgettingStatus === "preserved"
+                          ? "var(--success)"
+                          : forgettingStatus === "mild_drift"
+                            ? "var(--warning)"
+                            : forgettingStatus === "degraded"
+                              ? "var(--danger)"
+                              : "var(--border)",
+                      color:
+                        forgettingStatus === "preserved"
+                          ? "var(--success)"
+                          : forgettingStatus === "mild_drift"
+                            ? "var(--warning)"
+                            : forgettingStatus === "degraded"
+                              ? "var(--danger)"
+                              : "var(--text-secondary)",
+                      background:
+                        forgettingStatus === "preserved"
+                          ? "var(--success-soft)"
+                          : forgettingStatus === "mild_drift"
+                            ? "var(--warning-soft)"
+                            : forgettingStatus === "degraded"
+                              ? "var(--danger-soft)"
+                              : "var(--surface-sunken)",
+                    }}
+                  >
+                    {forgettingStatus === "preserved"
+                      ? "✓ Retention: preserved"
+                      : forgettingStatus === "mild_drift"
+                        ? "⚠ Retention: mild drift"
+                        : forgettingStatus === "degraded"
+                          ? "✕ Retention: degraded"
+                          : "○ Retention: no baseline"}
+                    {bpbDelta !== null ? ` (${bpbDelta >= 0 ? "+" : ""}${bpbDelta.toFixed(3)} BPB)` : ""}
+                  </span>
+                ) : null}
+                {typeof rep.hybrid_mode === "string" ? (
+                  <Badge>
+                    {rep.hybrid_mode === "pretrained" ? "Mode B · CLIP + Qwen3" : "Mode A · Scratch"}
+                  </Badge>
+                ) : null}
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
+                <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+                  <div className="sub">Test Text BPB ↓</div>
+                  <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>{fmtNum(rep.test_text_bpb, 3)}</div>
+                </div>
+                <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+                  <div className="sub">Text PPL ↓</div>
+                  <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>{fmtNum(rep.test_text_perplexity, 2)}</div>
+                </div>
+                <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+                  <div className="sub">Vision BLEU ↑</div>
+                  <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>{fmtNum(rep.bleu, 2)}</div>
+                </div>
+                <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
+                  <div className="sub">CIDEr-D ↑</div>
+                  <div className="mono" style={{ fontSize: "var(--fs-16)", fontWeight: 600 }}>{fmtNum(rep.cider_d, 3)}</div>
+                </div>
+              </div>
+            </div>
           ) : (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
               <div style={{ padding: "var(--sp-2)", background: "var(--surface-sunken)", borderRadius: "var(--r-md)", border: "var(--bw) solid var(--border)" }}>
@@ -900,6 +1154,25 @@ export function M19EvalSection({
             </table>
           ) : null}
 
+          {textSamples.length > 0 ? (
+            <table className="dense" aria-label="Sample text continuations">
+              <thead>
+                <tr>
+                  <th>Text prompt</th>
+                  <th>Completion</th>
+                </tr>
+              </thead>
+              <tbody>
+                {textSamples.slice(0, 4).map((s, i) => (
+                  <tr key={i}>
+                    <td className="sub">{s.prompt ?? "—"}</td>
+                    <td>{s.completion ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : null}
+
           {comparison.length > 0 ? (
             <table className="dense" aria-label="Model comparison">
               <thead>
@@ -919,6 +1192,12 @@ export function M19EvalSection({
                     <>
                       <th className="num">I2T R@1</th>
                       <th className="num">T2I R@1</th>
+                    </>
+                  ) : task === "multimodal_hybrid" ? (
+                    <>
+                      <th className="num">Text BPB ↓</th>
+                      <th className="num">Vision BLEU ↑</th>
+                      <th className="num">CIDEr-D ↑</th>
                     </>
                   ) : (
                     <>
@@ -950,6 +1229,12 @@ export function M19EvalSection({
                         <>
                           <td className="num mono">{fmtPct(row.i2t_r1)}</td>
                           <td className="num mono">{fmtPct(row.t2i_r1)}</td>
+                        </>
+                      ) : task === "multimodal_hybrid" ? (
+                        <>
+                          <td className="num mono">{fmtNum(row.test_text_bpb, 3)}</td>
+                          <td className="num mono">{fmtNum(row.bleu, 2)}</td>
+                          <td className="num mono">{fmtNum(row.cider_d, 3)}</td>
                         </>
                       ) : (
                         <>

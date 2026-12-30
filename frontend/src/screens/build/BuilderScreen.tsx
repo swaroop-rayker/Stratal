@@ -237,6 +237,18 @@ function Builder({ version }: { version: string | null }) {
   return (
     <div className="scr08">
       <div className="phead">
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            const next = new URLSearchParams(params);
+            next.set("mode", "templates");
+            next.delete("view");
+            setParams(next, { replace: true });
+          }}
+        >
+          ← Architectures
+        </Button>
         <h1>Build a model</h1>
         <span className="spacer" />
         <span className="group-btns" role="group" aria-label="View">

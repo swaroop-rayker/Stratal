@@ -425,6 +425,7 @@ class M19PredictRequest(BaseModel):
     mode: Literal["zero_shot", "retrieve"] | None = None
     candidate_labels: list[str] | None = Field(default=None, max_length=64)
     query: str | None = Field(default=None, max_length=1_000)
+    prompt: str | None = Field(default=None, max_length=2_000)
     top_k: int | None = Field(default=None, ge=0, le=200)
     max_tokens: int | None = Field(default=None, ge=1, le=128)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)

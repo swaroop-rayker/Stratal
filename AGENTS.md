@@ -6,7 +6,7 @@ Stratal is a local, end-to-end ML lifecycle platform for one laptop. It turns ra
 
 ## 1. Project Overview & Architecture
 
-**Status (2026-12-24):** phases 1 to 5 (milestones M0 to M15) are merged and tagged. Next is M16 (free-form model builder, architecture templates, model inspector). Its scope is approved, but it needs a kickoff plan approved by the owner before any code.
+**Status (2026-12-30):** phases 1 to 9 + M19b (milestones M0 to M19b) are merged and tagged (`phase-9b`). Next proposed milestones are M20 (adapters for every pretrained model type and external models) and M21 (remote compute), both needing owner kickoff approval before any code.
 
 ### Read first
 
@@ -15,7 +15,7 @@ Stratal is a local, end-to-end ML lifecycle platform for one laptop. It turns ra
 | `docs/MILESTONES.md` | Where the project is; the current milestone's checklist |
 | `docs/SPEC.md` | Requirements and their IDs: the source of truth |
 | `docs/ARCHITECTURE.md`, `docs/DATA_MODEL.md`, `docs/API.md` | How it is built; invariants INV-01 to INV-16 are in DATA_MODEL §8 |
-| `docs/decisions/` (ADR-0001 to ADR-0028) | Why. ADR addenda and "As built" sections matter as much as the body |
+| `docs/decisions/` (ADR-0001 to ADR-0033) | Why. ADR addenda and "As built" sections matter as much as the body |
 | `docs/ERRORS.md` | Every bug found (`E-nnn`): cause, fix, guard test. Search it before debugging |
 | `docs/DESIGN-SYSTEM.md`, `docs/SCREENS.md`, `docs/design/APPROVALS.md` | UI tokens, screen inventory, approval log |
 

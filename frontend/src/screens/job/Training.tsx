@@ -56,6 +56,7 @@ export const SCORES: readonly { key: string; label: string; percent: boolean; hi
   { key: "i2t_r5", label: "I2T R@5", percent: true, higherIsBetter: true },
   { key: "t2i_r1", label: "T2I R@1", percent: true, higherIsBetter: true },
   { key: "t2i_r5", label: "T2I R@5", percent: true, higherIsBetter: true },
+  { key: "text_bpb", label: "Text BPB", percent: false, higherIsBetter: false },
   { key: "rmse", label: "RMSE", percent: false, higherIsBetter: false },
   { key: "mae", label: "MAE", percent: false, higherIsBetter: false },
   { key: "mse", label: "MSE", percent: false, higherIsBetter: false },
@@ -122,9 +123,9 @@ export interface TrainingData {
     quartiles: Record<string, number>;
     sampleSteps: number[];
   } | null;
-  /** Latest dense prediction & multimodal training metrics (RUN-1.19, RUN-1.20). */
+  /** Latest dense prediction & multimodal training metrics (RUN-1.19, RUN-1.20, RUN-1.22). */
   m19: {
-    kind: "detection" | "segmentation" | "multimodal_dual" | "multimodal_caption";
+    kind: "detection" | "segmentation" | "multimodal_dual" | "multimodal_caption" | "multimodal_hybrid";
     valMap50: number | null;
     valMiou: number | null;
     lossCls: number | null;
@@ -141,6 +142,11 @@ export interface TrainingData {
     valT2iR1: number | null;
     valT2iR5: number | null;
     valPerplexity: number | null;
+    lossText: number | null;
+    lossVision: number | null;
+    valTextBpb: number | null;
+    valVisionLoss: number | null;
+    textMixRatio: number | null;
     sampleSteps: number[];
   } | null;
 }
@@ -228,13 +234,26 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
       const lCe = num(m.loss_ce);
       const lDice = num(m.loss_dice);
       const temp = num(m.temperature);
-      if (lCls !== null || lHeat !== null || lCe !== null || temp !== null) {
+      const lText = num(m.loss_text);
+      const lVision = num(m.loss_vision);
+      const mixR = num(m.text_mix_ratio);
+      if (
+        lCls !== null ||
+        lHeat !== null ||
+        lCe !== null ||
+        temp !== null ||
+        lText !== null ||
+        lVision !== null ||
+        mixR !== null
+      ) {
         const detectedKind =
-          lCe !== null
-            ? "segmentation"
-            : lCls !== null || lHeat !== null
-              ? "detection"
-              : "multimodal_dual";
+          lText !== null || lVision !== null || mixR !== null
+            ? "multimodal_hybrid"
+            : lCe !== null
+              ? "segmentation"
+              : lCls !== null || lHeat !== null
+                ? "detection"
+                : "multimodal_dual";
         const prev = data.m19 ?? {
           kind: detectedKind,
           valMap50: null,
@@ -253,10 +272,16 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
           valT2iR1: null,
           valT2iR5: null,
           valPerplexity: null,
+          lossText: null,
+          lossVision: null,
+          valTextBpb: null,
+          valVisionLoss: null,
+          textMixRatio: null,
           sampleSteps: [],
         };
         data.m19 = {
           ...prev,
+          kind: detectedKind === "multimodal_hybrid" ? "multimodal_hybrid" : prev.kind,
           lossCls: lCls ?? prev.lossCls,
           lossBox: lBox ?? prev.lossBox,
           lossCtr: lCtr ?? prev.lossCtr,
@@ -266,6 +291,9 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
           lossCe: lCe ?? prev.lossCe,
           lossDice: lDice ?? prev.lossDice,
           temperature: temp ?? prev.temperature,
+          lossText: lText ?? prev.lossText,
+          lossVision: lVision ?? prev.lossVision,
+          textMixRatio: mixR ?? prev.textMixRatio,
         };
       }
       data.steps.push({
@@ -303,21 +331,28 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
       const vT2i1 = num(m.val_t2i_r1);
       const vT2i5 = num(m.val_t2i_r5);
       const vTemp = num(m.temperature);
+      const vTextBpb = num(m.val_text_bpb);
+      const vVisLoss = num(m.val_vision_loss);
+      const vMix = num(m.text_mix_ratio);
       if (
         vMap50 !== null ||
         vMiou !== null ||
         vI2t1 !== null ||
         vT2i1 !== null ||
+        vTextBpb !== null ||
+        vVisLoss !== null ||
         (valPpl !== null && valBpb === null)
       ) {
         const detectedKind =
-          vMap50 !== null
-            ? "detection"
-            : vMiou !== null
-              ? "segmentation"
-              : vI2t1 !== null || vT2i1 !== null
-                ? "multimodal_dual"
-                : "multimodal_caption";
+          vTextBpb !== null || vVisLoss !== null
+            ? "multimodal_hybrid"
+            : vMap50 !== null
+              ? "detection"
+              : vMiou !== null
+                ? "segmentation"
+                : vI2t1 !== null || vT2i1 !== null
+                  ? "multimodal_dual"
+                  : "multimodal_caption";
         const prev = data.m19 ?? {
           kind: detectedKind,
           valMap50: null,
@@ -336,6 +371,11 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
           valT2iR1: null,
           valT2iR5: null,
           valPerplexity: null,
+          lossText: null,
+          lossVision: null,
+          valTextBpb: null,
+          valVisionLoss: null,
+          textMixRatio: null,
           sampleSteps: [],
         };
         const stepForSample = e.step ?? num(m.sample_step);
@@ -354,6 +394,9 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
           valT2iR1: vT2i1 ?? prev.valT2iR1,
           valT2iR5: vT2i5 ?? prev.valT2iR5,
           valPerplexity: valPpl ?? prev.valPerplexity,
+          valTextBpb: vTextBpb ?? prev.valTextBpb,
+          valVisionLoss: vVisLoss ?? prev.valVisionLoss,
+          textMixRatio: vMix ?? prev.textMixRatio,
           sampleSteps: nextSteps,
         };
       }
@@ -922,6 +965,37 @@ function M19TrainingPanelsBody({ jobId, m }: { jobId: string; m: NonNullable<Tra
               </div>
             </div>
           </>
+        ) : m.kind === "multimodal_hybrid" ? (
+          <>
+            <div className="card" style={{ padding: "var(--sp-3)" }}>
+              <div className="sub">Val Text BPB ↓</div>
+              <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>
+                {m.valTextBpb !== null ? m.valTextBpb.toFixed(3) : "—"}
+              </div>
+              <div className="sub">forgetting guard</div>
+            </div>
+            <div className="card" style={{ padding: "var(--sp-3)" }}>
+              <div className="sub">Train Text Loss</div>
+              <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>
+                {num4(m.lossText)}
+              </div>
+              <div className="sub">causal LM steps</div>
+            </div>
+            <div className="card" style={{ padding: "var(--sp-3)" }}>
+              <div className="sub">Val Vision Loss ↓</div>
+              <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>
+                {num4(m.valVisionLoss)}
+              </div>
+              <div className="sub">prefix-masked CE</div>
+            </div>
+            <div className="card" style={{ padding: "var(--sp-3)" }}>
+              <div className="sub">Mix Ratio</div>
+              <div className="mono" style={{ fontSize: "var(--fs-20)", fontWeight: 600 }}>
+                {m.textMixRatio !== null ? m.textMixRatio.toFixed(2) : "—"}
+              </div>
+              <div className="sub">text / vision</div>
+            </div>
+          </>
         ) : (
           <div className="card" style={{ padding: "var(--sp-3)" }}>
             <div className="sub">Val caption perplexity</div>
@@ -942,7 +1016,9 @@ function M19TrainingPanelsBody({ jobId, m }: { jobId: string; m: NonNullable<Tra
                   ? "Validation mask triptychs"
                   : m.kind === "multimodal_dual"
                     ? "Validation retrieval previews"
-                    : "Validation caption previews"}{" "}
+                    : m.kind === "multimodal_hybrid"
+                      ? "Dual-modality validation previews"
+                      : "Validation caption previews"}{" "}
               ({allSteps.length} {allSteps.length === 1 ? "snapshot" : "snapshots"})
             </h3>
             <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>

@@ -40,7 +40,18 @@ type Device = "auto" | "gpu" | "cpu";
 type Mode = "network" | "classical";
 type Task = "classification" | "regression";
 const REFERENCE_TEMPLATE: Record<string, string> = { mlp: "MLP", small_cnn: "Small CNN" };
-const HIDDEN = new Set(["model", "device", "loader_workers", "algorithm_version", "init_from", "reset_head", "freeze"]);
+const HIDDEN = new Set([
+  "model",
+  "device",
+  "loader_workers",
+  "algorithm_version",
+  "init_from",
+  "reset_head",
+  "freeze",
+  "secondary_dataset_version",
+  "text_mix_ratio",
+  "hybrid_mode",
+]);
 
 /** The objectives a study may optimise, by model kind and task (stratal.hpo.config.OBJECTIVES). */
 export const OBJECTIVES: Record<Mode, Record<Task, Record<string, "maximize" | "minimize">>> = {
@@ -341,6 +352,30 @@ function ModelRunScreen() {
   const [paramEdits, setParams] = useState<Values | null>(null);
   const [classicalSeedValue, setClassicalSeed] = useState<number | null>(null);
 
+  // Hybrid VLM (M19b, RUN-1.22): optional secondary text/knowledge split for image_caption.
+  const isHybridTemplate =
+    (graph as { template?: { id?: string; params?: Record<string, unknown> } | null } | null)
+      ?.template?.id === "multimodal" &&
+    (graph as { template?: { params?: Record<string, unknown> } | null } | null)?.template?.params
+      ?.variant === "hybrid";
+  const [hybridSecDataset, setHybridSecDataset] = useState<string>("");
+  const [hybridSecVersionEdit, setHybridSecVersion] = useState<string | null>(null);
+  const hybridSecVersion =
+    hybridSecVersionEdit ??
+    (typeof jobConfig?.secondary_dataset_version === "string"
+      ? jobConfig.secondary_dataset_version
+      : "");
+  const [hybridModeEdit, setHybridMode] = useState<"scratch" | "pretrained" | null>(null);
+  const hybridMode: "scratch" | "pretrained" =
+    hybridModeEdit ??
+    (jobConfig?.hybrid_mode === "pretrained" ? "pretrained" : "scratch");
+  const [hybridMixEdit, setHybridMix] = useState<number | null>(null);
+  const hybridMixRatio =
+    hybridMixEdit ??
+    (typeof jobConfig?.text_mix_ratio === "number" ? jobConfig.text_mix_ratio : 0.5);
+  const showHybridCard = mode === "network" && versionInfo.data?.dtype === "image_caption";
+  const hybridEnabled = showHybridCard && (isHybridTemplate || hybridSecVersion !== "" || hybridMode === "pretrained");
+
   // The study: tuned fields by marker path, the limits, and whether it is on.
   const [tuned, setTuned] = useState<Record<string, TuneSpec>>({});
   const [studyOn, setStudyOn] = useState(false);
@@ -391,6 +426,16 @@ function ModelRunScreen() {
   const [ftDataset, setFtDataset] = useState<string | null>(null);
   const splitDataset = ftDataset ?? versionInfo.data?.dataset ?? parentInfo.data?.dataset;
   const datasetVersions = useVersions(fineTune ? splitDataset : undefined);
+  const hybridDatasets = (datasets.data?.items ?? []).filter(
+    (d) => d.modality === "text corpus" || d.modality === "instruction pairs",
+  );
+  const activeHybridDataset = hybridSecDataset || hybridDatasets[0]?.slug || "";
+  const hybridVersions = useVersions(showHybridCard && activeHybridDataset ? activeHybridDataset : undefined);
+  const hybridEligibleVersions = (hybridVersions.data?.items ?? []).filter(
+    (v) =>
+      (v.dtype === "text_corpus" && (v.stage === "train_tokenizer" || v.stage === "split")) ||
+      (v.dtype === "instruction_pairs" && v.stage === "split"),
+  );
   const parentModality = datasets.data?.items.find((d) => d.slug === parentInfo.data?.dataset)?.modality;
   const headText = report?.head ? `output, linear ${String(report.head.in_features)} → ${String(report.head.out_features)}` : reference ? "the last linear layer" : "the output layer";
   const memory = fineTune && ft?.memory ? ft.memory : worstReport?.memory;
@@ -475,9 +520,16 @@ function ModelRunScreen() {
     const cleanValues = Object.fromEntries(
       Object.entries(values ?? {}).filter(([, v]) => v !== undefined && v !== ""),
     );
+    const hybridFields = hybridEnabled
+      ? {
+          ...(hybridSecVersion ? { secondary_dataset_version: hybridSecVersion } : {}),
+          text_mix_ratio: hybridMixRatio,
+          hybrid_mode: hybridMode,
+        }
+      : {};
     const base = mode === "classical"
       ? { classical: { model: { kind: "sklearn", estimator, params: paramValues }, seed: classicalSeedValue ?? classicalSeed?.seed ?? 0 } }
-      : { config: { ...cleanValues, model, device, ...fineTuneFields } };
+      : { config: { ...cleanValues, model, device, ...fineTuneFields, ...hybridFields } };
     const body = studyOn && markers.length
       ? { kind: "hpo_study", dataset_version: version, ...base, space: markers, objective, n_trials: limitsNow.n_trials, timeout_s: Math.round(limitsNow.minutes * 60), pruning: limitsNow.pruning, seed: limitsNow.seed, ...(mode === "classical" ? { cv_folds: limitsNow.cv_folds } : {}) }
       : { kind: "train", dataset_version: version, ...base };
@@ -658,6 +710,96 @@ function ModelRunScreen() {
               {fineTune && parentId && parentInfo.data?.dtype ? <span style={{ color: "var(--text-muted)" }}>Splits of {parentInfo.data.dtype.replace("_", " ")} only, the parent's type.</span> : null}
             </div>
           </section>
+          {showHybridCard ? (
+            <section className="card" aria-label="Hybrid VLM (Text + Image)">
+              <header>
+                <h2>Hybrid VLM (Text + Image)</h2>
+                <span className="req">RUN-1.22</span>
+                <Badge tone="info">{isHybridTemplate ? "Hybrid template" : "Optional"}</Badge>
+              </header>
+              <div className="b" style={{ display: "grid", gap: "var(--sp-3)" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--sp-2)" }}>
+                  <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+                    <span className="sub">Secondary text/knowledge dataset</span>
+                    <select
+                      aria-label="Secondary text dataset"
+                      className="select mono"
+                      value={activeHybridDataset}
+                      onChange={(e) => { setHybridSecDataset(e.target.value); setHybridSecVersion(""); }}
+                    >
+                      {hybridDatasets.length === 0 ? (
+                        <option value="">No text_corpus or instruction_pairs datasets</option>
+                      ) : (
+                        hybridDatasets.map((d) => (
+                          <option key={d.slug} value={d.slug}>{d.slug} ({d.modality})</option>
+                        ))
+                      )}
+                    </select>
+                  </label>
+                  <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+                    <span className="sub">Secondary split (train_tokenizer or instruction_pairs)</span>
+                    <select
+                      aria-label="Secondary text split"
+                      className="select mono"
+                      value={hybridSecVersion}
+                      onChange={(e) => { setHybridSecVersion(e.target.value); }}
+                    >
+                      <option value="">
+                        {isHybridTemplate ? "Captions only (standalone hybrid)" : "None (standard image-only multimodal)"}
+                      </option>
+                      {hybridEligibleVersions.map((v) => (
+                        <option key={v.version_id} value={v.version_id}>
+                          {v.version_id} · {v.stage} ({v.dtype})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                {hybridEnabled ? (
+                  <>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--sp-2)" }}>
+                      <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+                        <span className="sub">Hybrid VLM mode</span>
+                        <select
+                          aria-label="Hybrid VLM mode"
+                          className="select"
+                          value={hybridMode}
+                          onChange={(e) => {
+                            setHybridMode(e.target.value === "pretrained" ? "pretrained" : "scratch");
+                          }}
+                        >
+                          <option value="scratch">Mode A — From-scratch Hybrid VLM (ViT + MLP + Decoder)</option>
+                          <option value="pretrained">Mode B — Pretrained CLIP-B/32 + Qwen3-1.7B QLoRA</option>
+                        </select>
+                      </label>
+                      <label style={{ display: "grid", gap: "var(--sp-1)" }}>
+                        <span className="sub">
+                          Text mix ratio: <strong className="mono">{Math.round(hybridMixRatio * 100)}%</strong> text /{" "}
+                          <strong className="mono">{Math.round((1 - hybridMixRatio) * 100)}%</strong> vision
+                        </span>
+                        <input
+                          type="range"
+                          aria-label="Text mix ratio"
+                          min={0}
+                          max={0.9}
+                          step={0.05}
+                          value={hybridMixRatio}
+                          onChange={(e) => { setHybridMix(Number(e.target.value)); }}
+                        />
+                      </label>
+                    </div>
+                    <div className="callout info">
+                      <Icon name="info" />
+                      <span>
+                        Forgetting guard active: validates <b>val_text_bpb</b> and <b>val_vision_loss</b> every epoch
+                        {hybridSecVersion ? <> using <span className="mono">{hybridSecVersion}</span></> : null}.
+                      </span>
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
           {mode === "network" ? (
             <section className="card">
               <header><h2>Training</h2><span className="req">BUILD-1.2 · UI-2.3{studyOn ? " · HPO-1.1" : ""}</span><span className="spacer" />{studyOn ? <span className="note">{String(space.filter((r) => !r.inline).length)} fields tuned</span> : initParam && fromParent.data?.job_id ? <span className="note">prefilled from the parent's run, <span className="mono">{fromParent.data.job_id}</span></span> : <span className="note">form from <span className="mono">GET /config/schemas/train</span></span>}</header>

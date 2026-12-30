@@ -1169,6 +1169,8 @@ def build_multimodal(
         prenorm_emb=(variant == "dual"),
         patch_bias=False,
     )
+    n_vis_tokens = (image // max(1, patch)) ** 2 + 1
+    total_hybrid_len = n_vis_tokens + ctx
     t_items: list[DiagramItem] = [
         DiagramNode(id="caption", kv=f"up to {ctx} tokens", out="token ids", lock=True),
         DiagramNode(
@@ -1182,8 +1184,8 @@ def build_multimodal(
             id="tpos",
             ty="Positions",
             kv="learned",
-            out=f"{ctx} × {td}",
-            parameters=ctx * td,
+            out=f"{total_hybrid_len if variant == 'hybrid' else ctx} × {td}",
+            parameters=(total_hybrid_len if variant == "hybrid" else ctx) * td,
             section="text",
         ),
     ]
@@ -1242,6 +1244,66 @@ def build_multimodal(
         links.append(
             DiagramLink(from_ref=("v", "vproj"), to_ref=("t", "scale"), label="image vector")
         )
+    elif variant == "hybrid":
+        v_items.extend(
+            [
+                DiagramNode(
+                    id="vproj1",
+                    ty="MLP projector (1)",
+                    kv="GELU",
+                    out=f"{n_vis_tokens} × {td}",
+                    parameters=_lin(vd, td, True),
+                    section="global",
+                ),
+                DiagramNode(
+                    id="vproj2",
+                    ty="MLP projector (2)",
+                    kv="into decoder width",
+                    out=f"{n_vis_tokens} × {td}",
+                    parameters=_lin(td, td, True),
+                    section="global",
+                ),
+            ]
+        )
+        t_items.extend(
+            [
+                DiagramGroup(
+                    id="tblock",
+                    label="Hybrid VLM decoder layer",
+                    count=tl,
+                    nodes=_tf_block_nodes(
+                        d=td,
+                        h=th,
+                        kv=th,
+                        hd=thd,
+                        ff=tff,
+                        mlp="gelu",
+                        bias=True,
+                        norm="layer",
+                        sec="text",
+                        causal=True,
+                    ),
+                    section="text",
+                ),
+                DiagramNode(id="tnorm", ty="LayerNorm", parameters=2 * td, section="text"),
+                DiagramNode(
+                    id="lm",
+                    ty="Linear",
+                    kv="tied to embed",
+                    out=f"{_fmt(vocab)} scores a token",
+                    parameters=0,
+                    lock=True,
+                    section="text",
+                ),
+            ]
+        )
+        links.append(
+            DiagramLink(
+                from_ref=("v", "vproj2"),
+                to_ref=("t", "tpos"),
+                label="visual prefix tokens",
+            )
+        )
     else:
         v_items.append(
             DiagramNode(
@@ -1296,7 +1358,11 @@ def build_multimodal(
             DiagramColumn(key="v", title="Image tower", items=v_items),
             DiagramColumn(
                 key="t",
-                title="Text tower" if variant == "dual" else "Caption decoder",
+                title=(
+                    "Text tower"
+                    if variant == "dual"
+                    else ("Hybrid VLM decoder" if variant == "hybrid" else "Caption decoder")
+                ),
                 items=t_items,
             ),
         ],
@@ -1349,13 +1415,11 @@ def build_multimodal(
     nodes.append(NodeV2(id="vblock", block=BlockCall(name="ImageBlock", repeat=vl)))
     edges.append(EdgeV2(src=v_prev, dst="vblock", dst_port="x"))
 
-    nodes.extend(
-        [
-            _ln("tembed", {"type": "embedding", "embedding_dim": td}),
-            _ln("tpos", {"type": "learned_positions", "max_len": ctx}),
-        ]
-    )
-    edges.extend([EdgeV2(src="caption", dst="tembed"), EdgeV2(src="tembed", dst="tpos")])
+    nodes.append(_ln("tembed", {"type": "embedding", "embedding_dim": td}))
+    edges.append(EdgeV2(src="caption", dst="tembed"))
+    if variant != "hybrid":
+        nodes.append(_ln("tpos", {"type": "learned_positions", "max_len": ctx}))
+        edges.append(EdgeV2(src="tembed", dst="tpos"))
 
     if variant == "dual":
         blocks["TextBlock"] = BlockDef(
@@ -1405,6 +1469,62 @@ def build_multimodal(
         outputs = {
             "match": OutputSpec(
                 source="match", loss="contrastive", target="pair", weight=1.0, metric="recall_at_5"
+            )
+        }
+    elif variant == "hybrid":
+        blocks["HybridDecBlock"] = BlockDef(
+            nodes=[
+                BlockNodeV2(
+                    id="layer",
+                    layer={
+                        "type": "transformer_layer",
+                        "num_heads": th,
+                        "kv_heads": th,
+                        "ff_dim": tff,
+                        "mlp": "gelu",
+                        "norm": "layer",
+                        "bias": True,
+                        "causal": True,
+                    },
+                )
+            ],
+            edges=[EdgeV2(src="x", dst="layer")],
+            output_sources={"y": ("layer", "out")},
+        )
+        nodes.extend(
+            [
+                _ln("vnorm", {"type": "layer_norm"}),
+                _ln("vproj1", {"type": "linear", "out_features": td, "bias": True}),
+                _ln("vproj_act", {"type": "gelu"}),
+                _ln("vproj2", {"type": "linear", "out_features": td, "bias": True}),
+                _ln("vconcat", {"type": "concat", "axis": 0}),
+                _ln("tpos", {"type": "learned_positions", "max_len": total_hybrid_len}),
+                NodeV2(id="tblock", block=BlockCall(name="HybridDecBlock", repeat=tl)),
+                _ln("tnorm", {"type": "layer_norm"}),
+                _ln(
+                    "lm",
+                    {"type": "tied_linear", "out_features": vocab, "bias": False},
+                    advanced=NodeAdvanced(share_weights_with="tembed"),
+                ),
+            ]
+        )
+        edges.extend(
+            [
+                EdgeV2(src="vblock", dst="vnorm"),
+                EdgeV2(src="vnorm", dst="vproj1"),
+                EdgeV2(src="vproj1", dst="vproj_act"),
+                EdgeV2(src="vproj_act", dst="vproj2"),
+                EdgeV2(src="vproj2", dst="vconcat", dst_port="a"),
+                EdgeV2(src="tembed", dst="vconcat", dst_port="b"),
+                EdgeV2(src="vconcat", dst="tpos"),
+                EdgeV2(src="tpos", dst="tblock", dst_port="x"),
+                EdgeV2(src="tblock", dst="tnorm"),
+                EdgeV2(src="tnorm", dst="lm"),
+            ]
+        )
+        outputs = {
+            "caption": OutputSpec(
+                source="lm", loss="next_token", target="caption", weight=1.0, metric="perplexity"
             )
         }
     else:

@@ -686,10 +686,11 @@ class ModelHolder:
                 "segmentation",
                 "multimodal_dual",
                 "multimodal_caption",
+                "multimodal_hybrid",
             ):
                 raise WrongInput(
                     f"{version_id} is a {task or 'standard'} model; /m19-predict serves "
-                    "detection, segmentation, CLIP dual, and captioner models.",
+                    "detection, segmentation, CLIP dual, captioner, and Hybrid VLM models.",
                     suggested_action="Use /predict for classifiers and regressors.",
                 )
             folder = self._settings.data_dir / str(version.weights_path)

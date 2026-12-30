@@ -238,6 +238,28 @@ class MultimodalEvalRequest(BaseModel):
     others: list[str] = Field(default_factory=list, max_length=6)
 
 
+class HybridEvalRequest(BaseModel):
+    """``POST /model-versions/{id}/reports`` for a Hybrid VLM model (EVAL-1.10)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_samples: int = Field(default=500, ge=1, le=5000)
+    compute_clip_score: bool = Field(default=False)
+    baseline_version_id: str | None = Field(default=None)
+    others: list[str] = Field(default_factory=list, max_length=6)
+
+
+_M19_TASKS = frozenset(
+    {
+        "detection",
+        "segmentation",
+        "multimodal_dual",
+        "multimodal_caption",
+        "multimodal_hybrid",
+    }
+)
+
+
 def _m19_task(session: Db, version_id: str) -> str | None:
     from stratal.db.models import ModelLineage, ModelVersion
 
@@ -245,15 +267,10 @@ def _m19_task(session: Db, version_id: str) -> str | None:
     if ver is None:
         return None
     task = (ver.metrics or {}).get("task")
-    if task in ("detection", "segmentation", "multimodal_dual", "multimodal_caption"):
+    if task in _M19_TASKS:
         return str(task)
     lineage = session.get(ModelLineage, ver.lineage_id)
-    if lineage is not None and lineage.task in (
-        "detection",
-        "segmentation",
-        "multimodal_dual",
-        "multimodal_caption",
-    ):
+    if lineage is not None and lineage.task in _M19_TASKS:
         return str(lineage.task)
     return None
 
@@ -296,11 +313,12 @@ def build_img_compare(
     | GenEvalRequest
     | DenseEvalRequest
     | MultimodalEvalRequest
+    | HybridEvalRequest
     | None = None,
 ) -> Json:
     """Queue an evaluation report for an SD 1.5 adapter (IMG-1.3), translation model
-    (TRANS-1.2, EVAL-1.4), LM (EVAL-1.7), generative model (EVAL-1.8), or dense/multimodal
-    model (EVAL-1.9)."""
+    (TRANS-1.2, EVAL-1.4), LM (EVAL-1.7), generative model (EVAL-1.8), dense/multimodal
+    model (EVAL-1.9), or Hybrid VLM (EVAL-1.10)."""
     with session.begin():
         m19 = _m19_task(session, version_id)
         if m19 in ("detection", "segmentation"):
@@ -318,6 +336,33 @@ def build_img_compare(
                 conf_threshold=conf,
                 nms_iou=nms_iou,
                 max_samples=max_s,
+                others=others,
+            )
+        elif m19 == "multimodal_hybrid":
+            max_s = (
+                body.max_samples
+                if isinstance(body, (HybridEvalRequest, MultimodalEvalRequest))
+                else 500
+            )
+            clip_s = (
+                body.compute_clip_score
+                if isinstance(body, (HybridEvalRequest, MultimodalEvalRequest))
+                else False
+            )
+            base_v = body.baseline_version_id if isinstance(body, HybridEvalRequest) else None
+            others = (
+                body.others
+                if isinstance(
+                    body, (HybridEvalRequest, MultimodalEvalRequest, TranslateCompareRequest)
+                )
+                else None
+            )
+            job, first = job_service.create_hybrid_eval_job(
+                session,
+                version_id,
+                max_samples=max_s,
+                compute_clip_score=clip_s,
+                baseline_version_id=base_v,
                 others=others,
             )
         elif m19 in ("multimodal_dual", "multimodal_caption"):
@@ -473,6 +518,10 @@ def list_model_reports(version_id: str, session: Db) -> Json:
                 ),
                 and_(
                     JobStage.name == "multimodal_eval",
+                    JobStage.config["model_version_id"].as_string() == version_id,
+                ),
+                and_(
+                    JobStage.name == "hybrid_eval",
                     JobStage.config["model_version_id"].as_string() == version_id,
                 ),
             ),

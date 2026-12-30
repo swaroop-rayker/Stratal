@@ -1151,6 +1151,16 @@ On IIT Bombay English–Hindi (`sources/iitb-en-hi-raw`), opus-mt-en-hi pulled.
     - **(d) Gate 2 mockup.**
       - **(1) *Recommended:*** Straight to one hi-fi HTML sheet (`docs/design/screens/M19-dense-multimodal_v1.html`) covering all four surfaces (SCR-02/SCR-03 `boxes_masks`, SCR-04 dense & multimodal live views, SCR-11 *Try it* & `dense_eval`/`multimodal_eval` reports, and empty/loading/error states) in dark and light themes.
       - **(2)** Low-fi wireframe first, then hi-fi.
+20. **M19b hybrid text + image–caption VLM UI (v18, proposed for Gate 1 review).**
+    - **(a) Secondary text split & mix ratio on SCR-09.**
+      - **(1) *Recommended:*** Show an optional *Hybrid VLM (Text + Image)* card on SCR-09 whenever the primary split is `image_caption`: choose an optional secondary `text_corpus` (`train_tokenizer`) or `instruction_pairs` split, `text_mix_ratio` slider (`0.0–0.9`, default `0.50`), and Mode A (*From-scratch VLM*) vs Mode B (*Pretrained CLIP + Qwen3-1.7B*, if Spike S-23 passes). Leaving secondary blank runs standard M19 image-only multimodal training.
+      - **(2)** Create a separate route `/runs/new?kind=hybrid_vlm`.
+    - **(b) Dual-modality telemetry & forgetting guard on SCR-04.**
+      - **(1) *Recommended:*** Extend SCR-04's `M19TrainingPanels` with a 4-card KPI strip (`Text BPB`, `Text loss`, `Vision loss`, `Mix ratio`), separate `loss_text` / `loss_vision` curves, and a compact (`maxHeight: 320px`) step-slider preview showing both a text-only continuation and image-grounded prompt outputs.
+      - **(2)** Show combined loss only.
+    - **(c) Unified *Try it* & `hybrid_eval` card on SCR-11.**
+      - **(1) *Recommended:*** Extend `M19Panel.tsx` for `task === "multimodal_hybrid"`: one *Try it* card with a prompt textarea + optional image uploader + decoding controls (`max_tokens`, `temperature`, `top_k`, `top_p`, `seed`) so users can run text-only, image-only, or image+text inference without switching tabs; below it, a `hybrid_eval` report card showing text retention (`Test BPB`, `Perplexity`, `BPB delta` + `preserved`/`mild_drift`/`degraded` badge with icon + text), vision grounding (`BLEU`, `CIDEr-D`, `CLIP`), compact (`≤320px`) sample gallery, and side-by-side comparison table.
+      - **(2)** Separate Text and Vision tabs inside SCR-11.
 
 ## Revision history
 
@@ -1171,3 +1181,4 @@ On IIT Bombay English–Hindi (`sources/iitb-en-hi-raw`), opus-mt-en-hi pulled.
 | v15 | 2026-12-27 | SCR-02 datasets run-grouping readability: distinct run cards with state-coloured left rail, indented stage rows with vertical connector rail, chronological stage order top → bottom inside each run, collapsible run cards, and flat-table toggle; open point 17 (a)–(d). Approved by the owner the same day ("approve"), with the recommended option in each of open point 17's choices |
 | v16 | 2026-12-27 | M18 generative models from scratch (`RUN-1.17`, `RUN-1.18`, `IMG-1.5`, `EVAL-1.8`; ADR-0032): SCR-08/SCR-09 dataset-aware GAN/DiT/UNet setup & Flow Matching; SCR-04 GAN & Diffusion/Flow live charts + fixed-seed sample grid slider; SCR-11 *Try it (Sample)* & `gen_eval` FID/diversity/memorization report; SCR-12 *Generate* → *Trained here (scratch)* selector; open point 18 (a)–(d). Approved by the owner the same day ("Approved") |
 | v17 | 2026-12-28 | M19 dense prediction & multimodal (`DATA-5.7`, `RUN-1.19`, `RUN-1.20`, `EVAL-1.9`; ADR-0033): *Start pipeline* `boxes_masks` type & SCR-03 box/mask overlays; SCR-08/SCR-09 dense & multimodal setup; SCR-04 live box/mask overlay & retrieval/caption views; SCR-11 interactive *Try it* (Detection, Segmentation, CLIP Retrieval/Zero-shot, Captioner) & `dense_eval`/`multimodal_eval` reports; open point 19 (a)–(d). Approved by the owner the same day ("Approved") |
+| v18 | 2026-12-29 | *Proposed for Gate 1 review:* M19b hybrid text/knowledge + image–caption VLM (`RUN-1.22`, `EVAL-1.10`; ADR-0033 Addendum A): SCR-09 optional secondary text split & `text_mix_ratio` + Mode A/B card; SCR-04 dual `loss_text`/`loss_vision`/`val_text_bpb` telemetry + dual previews (`≤320px`); SCR-11 unified *Try it* (text / image / image+text) & `hybrid_eval` retention + grounding report; open point 20 (a)–(c) |

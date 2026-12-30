@@ -170,10 +170,12 @@ export function GenPanel({ versionId }: { versionId: string | null }) {
         {!versionId ? (
           <p className="sub">Select a trained generative version with weights on disk to sample images.</p>
         ) : (
-          <div style={{ display: "grid", gap: "var(--sp-3)" }}>
-            <label style={{ display: "grid", gap: 4 }}>
+          <div style={{ display: "grid", gap: "var(--sp-3)", minWidth: 0 }}>
+            <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
               <span className="sub">Prompt or class label (optional)</span>
               <input
+                className="input"
+                style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                 aria-label="Sampling prompt"
                 value={prompt}
                 onChange={(e) => { setPrompt(e.target.value); }}
@@ -181,9 +183,11 @@ export function GenPanel({ versionId }: { versionId: string | null }) {
               />
             </label>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-2)" }}>
-              <label style={{ display: "grid", gap: 4 }}>
+              <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                 <span className="sub">Sampler</span>
                 <select
+                  className="select"
+                  style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                   aria-label="Sampler"
                   value={sampler}
                   onChange={(e) => { setSampler(e.target.value as typeof sampler); }}
@@ -195,9 +199,11 @@ export function GenPanel({ versionId }: { versionId: string | null }) {
                   <option value="gan">gan (single pass)</option>
                 </select>
               </label>
-              <label style={{ display: "grid", gap: 4 }}>
+              <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                 <span className="sub">Images (1–16)</span>
                 <input
+                  className="input mono"
+                  style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                   aria-label="Image count"
                   type="number"
                   min={1}
@@ -206,9 +212,11 @@ export function GenPanel({ versionId }: { versionId: string | null }) {
                   onChange={(e) => { setCount(Number(e.target.value)); }}
                 />
               </label>
-              <label style={{ display: "grid", gap: 4 }}>
+              <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                 <span className="sub">Steps</span>
                 <input
+                  className="input mono"
+                  style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                   aria-label="Sampling steps"
                   type="number"
                   min={1}
@@ -217,9 +225,11 @@ export function GenPanel({ versionId }: { versionId: string | null }) {
                   onChange={(e) => { setSteps(Number(e.target.value)); }}
                 />
               </label>
-              <label style={{ display: "grid", gap: 4 }}>
+              <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                 <span className="sub">CFG guidance</span>
                 <input
+                  className="input mono"
+                  style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                   aria-label="CFG guidance scale"
                   type="number"
                   min={1}
@@ -229,16 +239,18 @@ export function GenPanel({ versionId }: { versionId: string | null }) {
                   onChange={(e) => { setGuidance(Number(e.target.value)); }}
                 />
               </label>
-              <label style={{ display: "grid", gap: 4 }}>
+              <label style={{ display: "grid", gap: "var(--sp-1)", minWidth: 0 }}>
                 <span className="sub">Seed (optional)</span>
                 <input
+                  className="input mono"
+                  style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}
                   aria-label="Sampling seed"
                   value={seed}
                   onChange={(e) => { setSeed(e.target.value); }}
                   placeholder="random"
                 />
               </label>
-              <label style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", marginTop: 18 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", marginTop: 18, minWidth: 0 }}>
                 <input
                   type="checkbox"
                   checked={useEma}
