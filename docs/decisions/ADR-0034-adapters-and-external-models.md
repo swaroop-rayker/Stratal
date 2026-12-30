@@ -144,3 +144,12 @@ Stubs raising `NotImplementedError`, contracts, strict expected-failure tests (`
 - One Alembic migration (`eval_reports.kind` += `'adapter_eval'` AND new `external_models` table); `model_versions` needs no schema migration.
 - `compose.yaml` adds read-only `${STRATAL_LOCAL_MODELS_DIR:-./local-models}:/local-models:ro` to `api` and `dev` (matching `.\sources` and `.\inspect`).
 - Spike S-24 verifies all VRAM (`< 5.0 GB`), `RssAnon` (`< 2,100 MiB`), and `inference` (`< 1,800 MiB`) numbers before Part 2 training code lands.
+
+## As built (2026-12-30)
+
+- **Spike S-24 findings folded into code (`docs/spikes/S-24-adapters.md`):**
+  1. `transformers` 5.x renamed ViT attention projections in `ViTSelfAttention` from `query/key/value` to `q_proj/k_proj/v_proj/o_proj`. `families.py` now lists `("q_proj", "k_proj", "v_proj", "o_proj", "query", "key", "value", "dense")` and `adapter_core.py` filters `target_modules` to those actually present as `nn.Linear` submodules on the instantiated model before constructing `LoraConfig`.
+  2. `fingerprint_base_weights` hashes C-speed `tensor.detach().cpu().contiguous().numpy().tobytes()` (rather than Python `.tolist()`), reducing a 4.21 M-parameter builder model fingerprint from > 30 s to < 10 ms.
+  3. `memory_estimate.py` was calibrated against S-24 RTX 4050 measurements so `distilbert-base-uncased` and `vit-base-patch16-224` estimates stay conservatively above peak reserved VRAM while refusing configs above `5,100 MiB` with `422 vram_exceeds_nfr1`.
+- **PEFT `target_modules` JSON serialization:** PEFT stores `LoraConfig.target_modules` internally as a Python `set`; `json.dumps(..., default=str)` wrote `"{'q_lin', ...}"` into `adapter_config.json`, breaking offline reload in `ModelHolder`. Both `adapter_stage.py` and `train/stage.py` normalize `set` → `sorted(list)` when serializing `adapter_config.json`, and `holder.py` normalizes any legacy set/string cleanly on load.
+- **Endpoints as implemented (`src/stratal/api/pretrained.py`):** `/pretrained-models/propose`, `/pretrained-models/approve`, `/pretrained-models/local-folders`, `/pretrained-models/local-scan`, `/pretrained-models/local-import`, `/pretrained-models/local-upload/preflight`, `/pretrained-models/local-upload/{session_id}/file`, `/pretrained-models/local-upload/{session_id}/commit`, `/pretrained-models/external/{name}`. Migration revision: `d4e7f81a2b50`.

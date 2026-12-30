@@ -274,7 +274,7 @@ Values as built in M3 (`params_hash` is SHA-256 of the canonical JSON of the par
 
 ### 4.11 `eval_reports` (EVAL-1.1)
 
-`id` (bigint identity, PK), `version_id` (FK), `kind` (`phase1_dataset`; `retrieval` since M12, `caption_compare` since M13, `img_compare` since M14, `translate_compare` since M15, `lm_eval` since M17, `gen_eval` since M18, `dense_eval` and `multimodal_eval` since M19, `hybrid_eval` since M19b migration `b9e4d12a7c31`, a check constraint), `report` (jsonb), `review_session_id` (FK, nullable), `job_id` (FK, nullable), `model_version_id` (FK → `model_versions`, nullable, cascades on delete), `created_at`. Visual report grids are stored at `reports/<id>/grid.jpg`. Index: `(version_id, created_at desc)`. Built in M5 (2026-11-16). The `report` document is described in [API.md §3.6](API.md#36-evaluation-eval-11).
+`id` (bigint identity, PK), `version_id` (FK), `kind` (`phase1_dataset`; `retrieval` since M12, `caption_compare` since M13, `img_compare` since M14, `translate_compare` since M15, `lm_eval` since M17, `gen_eval` since M18, `dense_eval` and `multimodal_eval` since M19, `hybrid_eval` since M19b migration `b9e4d12a7c31`, `adapter_eval` since M20 migration `d4e7f81a2b50`, a check constraint), `report` (jsonb), `review_session_id` (FK, nullable), `job_id` (FK, nullable), `model_version_id` (FK → `model_versions`, nullable, cascades on delete), `created_at`. Visual report grids are stored at `reports/<id>/grid.jpg`. Index: `(version_id, created_at desc)`. Built in M5 (2026-11-16). The `report` document is described in [API.md §3.6](API.md#36-evaluation-eval-11).
 
 ### 4.12 Model registry (M8, REG-1.1, REG-1.2, [ADR-0015](decisions/ADR-0015-model-registry-and-retention.md))
 
@@ -310,7 +310,7 @@ Values as built in M3 (`params_hash` is SHA-256 of the canonical JSON of the par
 | `weights_path` | text | yes | `registry/<lineage>/<version>`, relative to the data folder; null while partial (its weights are the run's checkpoint) |
 | `weights_bytes` | bigint | yes | both files |
 | `weights_kind` | text | no | `full` (default; every version before M13b; since M15 also a translation model from scratch, EVAL-1.4: `model.safetensors`, `config.json`, `run.json`), `adapter` (only LoRA's weights: `adapter_model.safetensors`, `adapter_config.json`, `run.json`; REG-1.3) or `pulled` (a lineage's base that is a pulled model, referenced where `models pull` put it, never copied). Check `ck_model_versions_weights_kind` (M13b, ADR-0014 Addendum B rule 12) |
-| `base_model` | text | yes | for `adapter` and `pulled`: the pulled model, `<catalog name>@<revision>`; required for them (`ck_model_versions_base_model_named`). A `pulled` base's `weights_path` is `models/<name>/<revision>` and it counts for nothing in the lineage's disk use |
+| `base_model` | text | yes | for `adapter` and `pulled`: the pulled model, `<catalog name>@<revision>`, or since M20 (RUN-1.13, ADR-0015 Addendum C) `version:<parent_version_id>` for an opt-in LoRA adapter on a trained builder model; required for them (`ck_model_versions_base_model_named`). A `pulled` base's `weights_path` is `models/<name>/<revision>` and it counts for nothing in the lineage's disk use |
 | `note` | text | yes | how it came to be, where that is unusual (a base's seed; a lineage founded by a fine-tune, whose base is the run's starting weights; a backfilled run without a parent) |
 | `created_at`, `trained_at`, `weights_deleted_at` | timestamptz | mixed | a base has no `trained_at` |
 | `weights_deleted_by_job_id` | text | yes | FK → `jobs`; the retention job that deleted the weights (REG-2.9; added with retention, migration `19c70056c3ce`) |
@@ -358,6 +358,10 @@ A network trial's weights live in its job's folder until its study's next step: 
 ### 4.17 `generations` (M14, IMG-1.1, [ADR-0026](decisions/ADR-0026-image-generation-and-lora.md) rules 26 and 27)
 
 One row per generation request; its images are PNGs at `generated/<id>/<n>.png` on the data volume, not blobs, so the blob sweep never touches them.
+
+### 4.18 `external_models` (M20, REG-1.6, [ADR-0034](decisions/ADR-0034-adapters-and-external-models.md), migration `d4e7f81a2b50`)
+
+Owner-approved external pretrained models onboarded via Hub metadata-only `models propose`, local PC drop folder (`./local-models:/local-models:ro` or `./inspect`), or browser folder/file chunked upload. Columns: `name` (text PK, slug), `display` (text), `role` (text: `llm_base`, `encoder_base`, `vision_base`, `seq2seq_base`, `translator`, `llm`), `family` (text), `source_kind` (text: `huggingface`, `local_folder`, `local_upload`), `repo_id` (text, nullable), `revision` (text: 40-char HF SHA or deterministic SHA-256 content fingerprint), `licence` (text), `purpose` (text), `files` (jsonb list of `{path, size, sha256, git_oid}`), `config_summary` (jsonb: `model_type`, `target_modules`, `modules_to_save`, `vram_estimate_mb`, `id2label`), `created_at` (timestamptz), `approved_at` (timestamptz). Mirrored atomically on every write/delete to `/data/models/external-registry.json` so `api`, `worker-gpu`, and `inference` discover approved models immediately without container rebuilds.
 
 | Column | Type | Null | Notes |
 |---|---|---|---|

@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+pytest.importorskip("torch")
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy.orm import Session

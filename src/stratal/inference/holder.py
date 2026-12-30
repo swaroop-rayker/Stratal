@@ -1237,13 +1237,19 @@ class ModelHolder:
         except BaseException:
             self._announce(None)
             raise
+        raw_shape = meta.get("input_shape")
+        shape: tuple[int, int, int] = (
+            (int(raw_shape[0]), int(raw_shape[1]), int(raw_shape[2]))
+            if isinstance(raw_shape, (list, tuple)) and len(raw_shape) == 3
+            else (0, 0, 0)
+        )
         loaded = _Loaded(
             version_id=version.id,
             lineage_id=lineage.id,
             name=f"{lineage.name} {version.id}",
             device=device,
             classes=list(meta.get("classes") or []),
-            shape=tuple(meta.get("input_shape") or ()),
+            shape=shape,
             parameters=int(lineage.parameters),
             since=since,
             task=str(meta.get("task") or "classification"),

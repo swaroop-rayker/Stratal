@@ -9,6 +9,8 @@ import json
 from pathlib import Path
 
 import pytest
+
+pytest.importorskip("sklearn")
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -136,6 +138,7 @@ def test_ML_1_6_warm_start_partial_fit_and_refit(bus: Bus, runner: Runner) -> No
         mv2 = session.get(ModelVersion, rf2_mv)
         assert mv2 is not None
         assert mv2.parent_version_id == rf1_mv
+        assert mv2.metrics is not None
         assert mv2.metrics["continuation_mode"] == "warm_start"
         pipe2 = persist.load(data_dir / str(mv2.weights_path) / persist.MODEL_FILE)
         assert len(pipe2.named_steps["model"].estimators_) == 25
@@ -168,6 +171,7 @@ def test_ML_1_6_warm_start_partial_fit_and_refit(bus: Bus, runner: Runner) -> No
         nb_row = session.get(ModelVersion, nb2_mv)
         assert nb_row is not None
         assert nb_row.parent_version_id == nb1_mv
+        assert nb_row.metrics is not None
         assert nb_row.metrics["continuation_mode"] == "partial_fit"
 
     # 3. DecisionTree unsupported -> explicit refit fallback with reason
@@ -198,5 +202,6 @@ def test_ML_1_6_warm_start_partial_fit_and_refit(bus: Bus, runner: Runner) -> No
         dt_row = session.get(ModelVersion, dt2_mv)
         assert dt_row is not None
         assert dt_row.parent_version_id == dt1_mv
+        assert dt_row.metrics is not None
         assert dt_row.metrics["continuation_mode"] == "refit"
         assert "decision_tree" in str(dt_row.metrics["continuation_reason"])
