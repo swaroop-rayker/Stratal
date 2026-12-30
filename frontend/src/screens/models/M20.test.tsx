@@ -30,24 +30,23 @@ describe("M20 UI components", () => {
   test("test_REG_1_6_add_external_model_drawer_tabs_and_local_scan", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("/pretrained-models/local-folders")) {
+      if (url.includes("/pretrained-models/local/folders")) {
         return Promise.resolve(
           new Response(
             JSON.stringify({
+              local_models_dir_shown: ".\\local-models\\",
+              inspect_dir_shown: ".\\inspect\\",
               items: [
                 {
-                  root: "local-models",
-                  folder_name: "my-distilbert",
-                  suggested_name: "my-distilbert",
-                  family: "distilbert",
-                  role: "encoder_base",
-                  licence: "Apache-2.0",
+                  source_root: "local_models",
+                  rel_path: "my-distilbert",
+                  name: "my-distilbert",
+                  is_dir: true,
+                  files: 5,
                   total_bytes: 268_000_000,
-                  weight_bytes: 267_000_000,
-                  file_count: 5,
-                  vram_estimate_mb: 620,
-                  fits_nfr1: true,
-                  refusal_reason: null,
+                  has_safetensors: true,
+                  has_gguf: false,
+                  has_config: true,
                 },
               ],
             }),
@@ -66,7 +65,7 @@ describe("M20 UI components", () => {
 
     await waitFor(() => {
       expect(screen.getByText("my-distilbert")).toBeTruthy();
-      expect(screen.getByText("encoder_base")).toBeTruthy();
+      expect(screen.getByText("safetensors")).toBeTruthy();
     });
 
     fireEvent.click(screen.getByRole("tab", { name: /Browse PC folder/i }));

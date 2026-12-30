@@ -1,20 +1,20 @@
 // SCR-11 Add external model drawer (REG-1.6, ADR-0034; G2 mockup M20-adapters-external_v1 Frame A):
 // 3 tabs: (1) Local folder (.\local-models\), (2) Browse PC folder / files (webkitdirectory + multi-file
-// streamed upload), and (3) Hugging Face online (metadata-only propose + approve).
+// preflight & streamed upload), and (3) Hugging Face online (metadata-only propose + approve).
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
 import {
   commitBrowserUpload,
-  type ExternalModelSummary,
-  initBrowserUpload,
   type LocalModelFolder,
-  type ProposalPreview,
+  type ModelProposalView,
+  preflightBrowserUpload,
   uploadBrowserFile,
   useApproveProposal,
   useImportLocalFolder,
   useLocalFolders,
   useProposeModel,
+  useScanLocalFolder,
 } from "../../api/externalModels";
 import { purgeKeys } from "../../api/purge";
 import { Drawer } from "../../components/Drawer";
@@ -31,6 +31,97 @@ function relativeName(file: File): string {
   return parts.length > 1 ? parts.slice(1).join("/") : parts[0] ?? file.name;
 }
 
+async function readHeadB64(file: File): Promise<string | null> {
+  const lower = file.name.toLowerCase();
+  if (!lower.endsWith(".safetensors") && !lower.endsWith(".gguf")) return null;
+  const slice = await file.slice(0, 65536).arrayBuffer();
+  const arr = new Uint8Array(slice);
+  let bin = "";
+  for (let i = 0; i < arr.length; i += 0x8000) {
+    bin += String.fromCharCode(...arr.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+
+function ProposalSummaryCard({
+  proposal,
+  actionLabel,
+  actionPending,
+  onAction,
+}: {
+  proposal: ModelProposalView;
+  actionLabel: string;
+  actionPending: boolean;
+  onAction: () => void;
+}) {
+  const vram = proposal.vram_estimate;
+  return (
+    <div className="card" style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <b>{proposal.display}</b>
+        {proposal.role ? <Badge>{proposal.role}</Badge> : null}
+        {proposal.family ? <Badge>{proposal.family}</Badge> : null}
+        {proposal.approved_for_catalog ? (
+          <Badge tone="ok">Verified safe</Badge>
+        ) : (
+          <Badge tone="err">Refused</Badge>
+        )}
+      </div>
+      <div className="kv">
+        <span>Slug</span><span className="mono">{proposal.name}</span>
+        {proposal.revision ? <><span>Revision</span><span className="mono">{proposal.revision.slice(0, 12)}</span></> : null}
+        <span>Licence</span><span>{proposal.licence}</span>
+        <span>Safe files</span>
+        <span className="mono">
+          {bytes(proposal.weights_bytes)} weights · {String(proposal.included_files.length)} files
+        </span>
+        {vram ? (
+          <>
+            <span>Est. LoRA VRAM</span>
+            <span className="mono">
+              {Math.round(vram.vram_mb)} MiB{" "}
+              {vram.fits_nfr1 ? <Badge tone="ok">fits 5.1 GB</Badge> : <Badge tone="err">over 5.1 GB</Badge>}
+            </span>
+          </>
+        ) : null}
+      </div>
+      {proposal.refused_files.length > 0 ? (
+        <div className="callout warn">
+          <Icon name="alert" />
+          <span>
+            Excluded {String(proposal.refused_files.length)} unsafe/extra file(s):{" "}
+            <span className="mono">{proposal.refused_files.slice(0, 3).map((r) => r.path).join(", ")}</span>
+          </span>
+        </div>
+      ) : null}
+      {proposal.issues.map((issue) => (
+        <div key={`${issue.code}:${issue.detail}`} className="callout err" role="alert">
+          <Icon name="alert" />
+          <span>
+            <b className="mono">{issue.code}</b>: {issue.detail} {issue.suggested_action}
+          </span>
+        </div>
+      ))}
+      {vram && vram.suggestions.length > 0 ? (
+        <div className="callout warn">
+          <Icon name="alert" />
+          <span>{vram.suggestions.join(" · ")}</span>
+        </div>
+      ) : null}
+      <div>
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={!proposal.approved_for_catalog || actionPending}
+          onClick={onAction}
+        >
+          {actionLabel}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function AddExternalModelDrawer({
   open,
   onOpenChange,
@@ -40,12 +131,15 @@ export function AddExternalModelDrawer({
 }) {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>("local_folder");
-  const [success, setSuccess] = useState<ExternalModelSummary | null>(null);
+  const [success, setSuccess] = useState<ModelProposalView | null>(null);
 
   // Tab 1: Local drop folder
   const folders = useLocalFolders(open && tab === "local_folder");
+  const scanLocal = useScanLocalFolder();
   const importLocal = useImportLocalFolder();
-  const [importingFolder, setImportingFolder] = useState<string | null>(null);
+  const [selectedFolder, setSelectedFolder] = useState<LocalModelFolder | null>(null);
+  const [scannedLocal, setScannedLocal] = useState<ModelProposalView | null>(null);
+  const [importingKey, setImportingKey] = useState<string | null>(null);
 
   // Tab 2: Browse PC folder / files
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -58,28 +152,42 @@ export function AddExternalModelDrawer({
     total: number;
     currentFile: string;
     error: unknown;
-  }>({ busy: false, done: 0, total: 0, currentFile: "", error: null });
+    refused: ModelProposalView | null;
+  }>({ busy: false, done: 0, total: 0, currentFile: "", error: null, refused: null });
 
   // Tab 3: Hugging Face online
   const [repoId, setRepoId] = useState("");
   const [revision, setRevision] = useState("");
   const [hfName, setHfName] = useState("");
-  const [preview, setPreview] = useState<ProposalPreview | null>(null);
+  const [preview, setPreview] = useState<ModelProposalView | null>(null);
   const propose = useProposeModel();
   const approve = useApproveProposal();
 
-  function handleImportFolder(folder: LocalModelFolder) {
+  function handleScanFolder(folder: LocalModelFolder) {
     setSuccess(null);
-    setImportingFolder(folder.folder_name);
+    setSelectedFolder(folder);
+    setScannedLocal(null);
+    scanLocal.mutate(
+      { source_root: folder.source_root, rel_path: folder.rel_path },
+      { onSuccess: (data) => { setScannedLocal(data); } },
+    );
+  }
+
+  function handleImportFolder(folder: LocalModelFolder) {
+    const key = `${folder.source_root}:${folder.rel_path}`;
+    setSuccess(null);
+    setImportingKey(key);
     importLocal.mutate(
-      { folder_name: folder.folder_name, root: folder.root },
+      { source_root: folder.source_root, rel_path: folder.rel_path },
       {
         onSuccess: (created) => {
           setSuccess(created);
-          setImportingFolder(null);
+          setScannedLocal(null);
+          setSelectedFolder(null);
+          setImportingKey(null);
         },
         onError: () => {
-          setImportingFolder(null);
+          setImportingKey(null);
         },
       },
     );
@@ -90,7 +198,7 @@ export function AddExternalModelDrawer({
     const arr = Array.from(list);
     setPickedFiles(arr);
     setSuccess(null);
-    setUploadState({ busy: false, done: 0, total: arr.length, currentFile: "", error: null });
+    setUploadState({ busy: false, done: 0, total: arr.length, currentFile: "", error: null, refused: null });
     const first = arr[0];
     if (first?.webkitRelativePath && first.webkitRelativePath.includes("/")) {
       const top = first.webkitRelativePath.split("/")[0] ?? "";
@@ -101,41 +209,87 @@ export function AddExternalModelDrawer({
   async function runBrowserUpload() {
     if (pickedFiles.length === 0) return;
     setSuccess(null);
-    setUploadState({ busy: true, done: 0, total: pickedFiles.length, currentFile: "Preflight…", error: null });
+    setUploadState({
+      busy: true,
+      done: 0,
+      total: pickedFiles.length,
+      currentFile: "Preflight security check…",
+      error: null,
+      refused: null,
+    });
     try {
-      const manifest = pickedFiles.map((f) => ({ relpath: relativeName(f), size: f.size }));
+      const manifest = await Promise.all(
+        pickedFiles.map(async (f) => ({
+          path: relativeName(f),
+          size: f.size,
+          head_b64: await readHeadB64(f),
+        })),
+      );
       let configJson: Record<string, unknown> | null = null;
-      const cfgFile = pickedFiles.find((f) => relativeName(f).toLowerCase() === "config.json");
-      if (cfgFile) {
-        try {
-          configJson = JSON.parse(await cfgFile.text()) as Record<string, unknown>;
-        } catch {
-          configJson = null;
+      let licenseText: string | null = null;
+      let readmeText: string | null = null;
+      for (const f of pickedFiles) {
+        const rel = relativeName(f).toLowerCase();
+        if (rel === "config.json" && f.size <= 10 * 1024 * 1024) {
+          try {
+            configJson = JSON.parse(await f.text()) as Record<string, unknown>;
+          } catch {
+            configJson = null;
+          }
+        } else if ((rel === "license" || rel === "license.md" || rel === "license.txt") && f.size <= 100_000) {
+          licenseText = await f.text();
+        } else if (rel === "readme.md" && f.size <= 200_000) {
+          readmeText = await f.text();
         }
       }
-      const init = await initBrowserUpload({
-        name: customName.trim() || undefined,
+      const folderName = customName.trim() || pickedFiles[0]?.name.replace(/\.[^.]+$/, "") || "local-model";
+      const pre = await preflightBrowserUpload({
+        folder_name: folderName,
         files: manifest,
         config_json: configJson,
+        license_text: licenseText,
+        readme_text: readmeText,
+        name: customName.trim() || undefined,
       });
-      for (let i = 0; i < pickedFiles.length; i += 1) {
-        const f = pickedFiles[i];
+      if (!pre.approved_for_catalog || !pre.session_id) {
+        setUploadState({
+          busy: false,
+          done: 0,
+          total: pickedFiles.length,
+          currentFile: "",
+          error: null,
+          refused: pre,
+        });
+        return;
+      }
+      const allowed = new Set(pre.included_files.map((i) => i.path));
+      const toSend = pickedFiles.filter((f) => allowed.has(relativeName(f)));
+      for (let i = 0; i < toSend.length; i += 1) {
+        const f = toSend[i];
         if (!f) continue;
         const rel = relativeName(f);
-        setUploadState({ busy: true, done: i, total: pickedFiles.length, currentFile: rel, error: null });
-        await uploadBrowserFile(init.session_id, rel, f);
+        setUploadState({ busy: true, done: i, total: toSend.length, currentFile: rel, error: null, refused: null });
+        await uploadBrowserFile(pre.session_id, rel, f);
       }
       setUploadState({
         busy: true,
-        done: pickedFiles.length,
-        total: pickedFiles.length,
-        currentFile: "Verifying hashes & registering…",
+        done: toSend.length,
+        total: toSend.length,
+        currentFile: "Verifying SHA-256 hashes & registering…",
         error: null,
+        refused: null,
       });
-      const registered = await commitBrowserUpload(init.session_id);
+      const registered = await commitBrowserUpload(pre.session_id);
       setSuccess(registered);
       setPickedFiles([]);
-      setUploadState({ busy: false, done: pickedFiles.length, total: pickedFiles.length, currentFile: "", error: null });
+      setUploadState({
+        busy: false,
+        done: toSend.length,
+        total: toSend.length,
+        currentFile: "",
+        error: null,
+        refused: null,
+      });
       void queryClient.invalidateQueries({ queryKey: purgeKeys.pretrained });
       void queryClient.invalidateQueries({ queryKey: ["fine-tune-bases"] });
     } catch (err) {
@@ -160,7 +314,7 @@ export function AddExternalModelDrawer({
   function handleApprove() {
     if (!preview) return;
     approve.mutate(
-      { repo_id: preview.repo_id, revision: preview.revision, name: preview.name },
+      { repo_id: preview.repo_id, revision: preview.revision, name: preview.name, role: preview.role || undefined },
       {
         onSuccess: (created) => {
           setSuccess(created);
@@ -226,14 +380,14 @@ export function AddExternalModelDrawer({
           <div className="callout ok" role="status">
             <Icon name="check" />
             <span>
-              <b>{success.display}</b> (<span className="mono">{success.name}</span> · {success.role} · {success.family || "model"}) registered and ready.
-              {success.pull_command ? (
+              <b>{success.display}</b> (<span className="mono">{success.imported_name ?? success.name}</span> · {success.role} · {success.family || "model"}) registered and ready.
+              {success.source_kind === "huggingface" && success.pull_command ? (
                 <>
                   {" "}Pull weights with{" "}
                   <button
                     type="button"
                     className="btn sm ghost"
-                    onClick={() => void copy(success.pull_command ?? "")}
+                    onClick={() => void copy(success.pull_command)}
                   >
                     <Icon name="copy" /> Copy pull command
                   </button>
@@ -249,7 +403,9 @@ export function AddExternalModelDrawer({
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
               <span className="note2">
-                Drop a downloaded model folder into <span className="mono">.\local-models\</span> (or <span className="mono">.\inspect\</span>) on your PC.
+                Drop a downloaded model folder into{" "}
+                <span className="mono">{folders.data?.local_models_dir_shown ?? ".\\local-models\\"}</span>{" "}
+                (or <span className="mono">{folders.data?.inspect_dir_shown ?? ".\\inspect\\"}</span>) on your PC.
               </span>
               <span className="spacer" />
               <Button size="sm" variant="ghost" onClick={() => void folders.refetch()}>
@@ -269,7 +425,7 @@ export function AddExternalModelDrawer({
                 <table className="t dense">
                   <thead>
                     <tr>
-                      <th>Folder</th>
+                      <th>Folder / file</th>
                       <th>Detected</th>
                       <th className="r">Size</th>
                       <th className="r">Action</th>
@@ -277,33 +433,42 @@ export function AddExternalModelDrawer({
                   </thead>
                   <tbody>
                     {folders.data.items.map((f) => {
-                      const blocked = f.refusal_reason !== null;
-                      const busy = importingFolder === f.folder_name;
+                      const key = `${f.source_root}:${f.rel_path}`;
+                      const busy = importingKey === key;
                       return (
-                        <tr key={`${f.root}:${f.folder_name}`}>
+                        <tr key={key}>
                           <td>
-                            <b className="mono">{f.folder_name}</b>
-                            <div className="note2">{f.root} · {f.licence}</div>
-                            {blocked ? (
-                              <div style={{ color: "var(--danger)", fontSize: "var(--fs-11)" }}>
-                                {f.refusal_reason}
-                              </div>
-                            ) : null}
+                            <b className="mono">{f.name}</b>
+                            <div className="note2">{f.source_root} · {String(f.files)} files</div>
                           </td>
                           <td>
-                            {f.role ? <Badge>{f.role}</Badge> : <Badge tone="err">unsupported</Badge>}
-                            {f.family ? <div className="note2 mono">{f.family}</div> : null}
+                            <div style={{ display: "flex", gap: "var(--sp-1)", flexWrap: "wrap" }}>
+                              {f.has_safetensors ? <Badge tone="ok">safetensors</Badge> : null}
+                              {f.has_gguf ? <Badge tone="ok">gguf</Badge> : null}
+                              {f.has_config ? <Badge>config.json</Badge> : null}
+                              {!f.has_safetensors && !f.has_gguf ? <Badge tone="err">no safe weights</Badge> : null}
+                            </div>
                           </td>
                           <td className="r mono">{bytes(f.total_bytes)}</td>
                           <td className="r">
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              disabled={blocked || busy || importLocal.isPending}
-                              onClick={() => { handleImportFolder(f); }}
-                            >
-                              {busy ? "Importing…" : "Import & ready"}
-                            </Button>
+                            <div style={{ display: "flex", gap: "var(--sp-1)", justifyContent: "flex-end" }}>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={scanLocal.isPending}
+                                onClick={() => { handleScanFolder(f); }}
+                              >
+                                Inspect
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                disabled={(!f.has_safetensors && !f.has_gguf) || busy || importLocal.isPending}
+                                onClick={() => { handleImportFolder(f); }}
+                              >
+                                {busy ? "Importing…" : "Import & ready"}
+                              </Button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -312,7 +477,16 @@ export function AddExternalModelDrawer({
                 </table>
               </div>
             )}
+            {scanLocal.isError ? <ErrorState error={scanLocal.error} title="Scan failed" /> : null}
             {importLocal.isError ? <ErrorState error={importLocal.error} title="Import failed" /> : null}
+            {scannedLocal && selectedFolder ? (
+              <ProposalSummaryCard
+                proposal={scannedLocal}
+                actionLabel={importLocal.isPending ? "Importing…" : "Approve & import into Stratal"}
+                actionPending={importLocal.isPending}
+                onAction={() => { handleImportFolder(selectedFolder); }}
+              />
+            ) : null}
           </div>
         ) : null}
 
@@ -370,7 +544,7 @@ export function AddExternalModelDrawer({
                 <Icon name="info" />
                 <span>
                   Selected <b>{String(pickedFiles.length)} files</b> ({bytes(totalPickedBytes)}).
-                  Files stream directly into Stratal, are SHA-256 verified, and auto-configured.
+                  Preflight validates headers before streaming approved files in 1 MiB chunks.
                 </span>
               </div>
             ) : (
@@ -394,6 +568,15 @@ export function AddExternalModelDrawer({
               <ErrorState error={uploadState.error} title="Browser upload refused" />
             ) : null}
 
+            {uploadState.refused ? (
+              <ProposalSummaryCard
+                proposal={uploadState.refused}
+                actionLabel="Refused"
+                actionPending={false}
+                onAction={() => { /* refused */ }}
+              />
+            ) : null}
+
             <div style={{ display: "flex", gap: "var(--sp-2)" }}>
               <Button
                 size="sm"
@@ -407,7 +590,10 @@ export function AddExternalModelDrawer({
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={() => { setPickedFiles([]); setUploadState({ busy: false, done: 0, total: 0, currentFile: "", error: null }); }}
+                  onClick={() => {
+                    setPickedFiles([]);
+                    setUploadState({ busy: false, done: 0, total: 0, currentFile: "", error: null, refused: null });
+                  }}
                 >
                   Clear
                 </Button>
@@ -464,39 +650,12 @@ export function AddExternalModelDrawer({
             {approve.isError ? <ErrorState error={approve.error} title="Approval failed" /> : null}
 
             {preview ? (
-              <div className="card" style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-                  <b>{preview.display}</b>
-                  <Badge>{preview.role}</Badge>
-                  <Badge>{preview.family}</Badge>
-                </div>
-                <div className="kv">
-                  <span>Commit SHA</span><span className="mono">{preview.revision.slice(0, 12)}</span>
-                  <span>Licence</span><span>{preview.licence}</span>
-                  <span>Weights</span><span className="mono">{bytes(preview.weights_bytes)} ({String(preview.file_count)} verified files)</span>
-                  <span>Est. LoRA VRAM</span>
-                  <span className="mono">
-                    {Math.round(preview.vram_estimate_mb)} MiB{" "}
-                    {preview.fits_nfr1 ? <Badge tone="ok">fits 5.1 GB</Badge> : <Badge tone="err">over 5.1 GB</Badge>}
-                  </span>
-                </div>
-                {preview.suggestions.length > 0 ? (
-                  <div className="callout warn">
-                    <Icon name="alert" />
-                    <span>{preview.suggestions.join(" · ")}</span>
-                  </div>
-                ) : null}
-                <div>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    disabled={approve.isPending}
-                    onClick={handleApprove}
-                  >
-                    {approve.isPending ? "Approving…" : "Approve & add to allow-list"}
-                  </Button>
-                </div>
-              </div>
+              <ProposalSummaryCard
+                proposal={preview}
+                actionLabel={approve.isPending ? "Approving…" : "Approve & add to allow-list"}
+                actionPending={approve.isPending}
+                onAction={handleApprove}
+              />
             ) : null}
           </div>
         ) : null}

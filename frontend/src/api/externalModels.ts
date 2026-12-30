@@ -5,61 +5,74 @@ import { ApiError, type Problem } from "./client";
 import { purgeKeys } from "./purge";
 
 export interface LocalModelFolder {
-  root: string;
-  folder_name: string;
-  suggested_name: string;
-  family: string | null;
-  role: string | null;
-  licence: string;
+  source_root: "local_models" | "inspect";
+  rel_path: string;
+  name: string;
+  is_dir: boolean;
+  files: number;
   total_bytes: number;
-  weight_bytes: number;
-  file_count: number;
-  vram_estimate_mb: number | null;
-  fits_nfr1: boolean;
-  refusal_reason: string | null;
+  has_safetensors: boolean;
+  has_gguf: boolean;
+  has_config: boolean;
 }
 
-export interface ExternalModelSummary {
-  name: string;
-  repo_id: string;
-  revision: string;
-  role: string;
-  family: string;
-  display: string;
-  licence: string;
-  source_kind: string;
-  total_bytes: number;
-  weights_bytes: number;
-  pull_command?: string;
+export interface LocalFoldersResponse {
+  local_models_dir_shown: string;
+  inspect_dir_shown: string;
+  items: LocalModelFolder[];
 }
 
-export interface ProposalPreview {
-  name: string;
-  repo_id: string;
-  revision: string;
-  role: string;
-  family: string;
-  display: string;
-  licence: string;
-  total_bytes: number;
-  weights_bytes: number;
-  file_count: number;
-  vram_estimate_mb: number;
+export interface ProposalIssue {
+  code: string;
+  detail: string;
+  suggested_action: string;
+}
+
+export interface RefusedFile {
+  path: string;
+  size: number;
+  reason: string;
+}
+
+export interface ProposalVramEstimate {
+  trainable_parameters: number;
+  adapter_mb: number;
+  base_mb: number;
+  activations_mb: number;
+  vram_mb: number;
+  cap_mb: number;
   fits_nfr1: boolean;
   suggestions: string[];
-  files: { path: string; size: number; sha256?: string | null; git_oid?: string | null }[];
 }
 
-export interface UploadInitResponse {
-  session_id: string;
+export interface ModelProposalView {
+  source_kind: string;
   name: string;
-  role: string;
-  family: string;
   display: string;
+  repo_id: string;
+  revision: string;
   licence: string;
+  gated: boolean;
+  model_type: string;
+  family: string;
+  role: string;
+  purpose: string;
+  approved_for_catalog: boolean;
   total_bytes: number;
-  vram_estimate_mb: number | null;
-  fits_nfr1: boolean;
+  weights_bytes: number;
+  included_files: { path: string; size: number; sha256?: string | null; git_oid?: string | null }[];
+  refused_files: RefusedFile[];
+  issues: ProposalIssue[];
+  vram_estimate: ProposalVramEstimate | null;
+  config_summary: Record<string, unknown>;
+  catalog_snippet: string;
+  pull_command: string;
+  registered?: boolean;
+  imported_name?: string;
+}
+
+export interface PreflightUploadResponse extends ModelProposalView {
+  session_id: string | null;
 }
 
 export interface AdapterEvalReport {
@@ -108,17 +121,42 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export function useLocalFolders(enabled: boolean) {
   return useQuery({
-    queryKey: ["pretrained-models", "local-folders"],
-    queryFn: () => fetchJson<{ items: LocalModelFolder[] }>("/api/v1/pretrained-models/local-folders"),
+    queryKey: ["pretrained-models", "local", "folders"],
+    queryFn: () => fetchJson<LocalFoldersResponse>("/api/v1/pretrained-models/local/folders"),
     enabled,
+  });
+}
+
+export function useScanLocalFolder() {
+  return useMutation({
+    mutationFn: (body: {
+      source_root: "local_models" | "inspect";
+      rel_path: string;
+      name?: string;
+      display?: string;
+      role?: string;
+      licence?: string;
+    }) =>
+      fetchJson<ModelProposalView>("/api/v1/pretrained-models/local/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
   });
 }
 
 export function useImportLocalFolder() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (body: { folder_name: string; root?: string; name?: string; display?: string }) =>
-      fetchJson<ExternalModelSummary>("/api/v1/pretrained-models/import-local", {
+    mutationFn: (body: {
+      source_root: "local_models" | "inspect";
+      rel_path: string;
+      name?: string;
+      display?: string;
+      role?: string;
+      licence?: string;
+    }) =>
+      fetchJson<ModelProposalView>("/api/v1/pretrained-models/local/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -126,18 +164,18 @@ export function useImportLocalFolder() {
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: purgeKeys.pretrained });
       void client.invalidateQueries({ queryKey: ["fine-tune-bases"] });
-      void client.invalidateQueries({ queryKey: ["pretrained-models", "local-folders"] });
+      void client.invalidateQueries({ queryKey: ["pretrained-models", "local", "folders"] });
     },
   });
 }
 
 export function useProposeModel() {
   return useMutation({
-    mutationFn: (body: { repo_id: string; revision?: string; name?: string }) =>
-      fetchJson<ProposalPreview>("/api/v1/pretrained-models/propose", {
+    mutationFn: (body: { repo_id: string; revision?: string; name?: string; role?: string }) =>
+      fetchJson<ModelProposalView>("/api/v1/pretrained-models/propose", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, approve: false }),
       }),
   });
 }
@@ -145,11 +183,11 @@ export function useProposeModel() {
 export function useApproveProposal() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (body: { repo_id: string; revision: string; name?: string }) =>
-      fetchJson<ExternalModelSummary>("/api/v1/pretrained-models/propose/approve", {
+    mutationFn: (body: { repo_id: string; revision?: string; name?: string; role?: string }) =>
+      fetchJson<ModelProposalView>("/api/v1/pretrained-models/propose", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, approve: true }),
       }),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: purgeKeys.pretrained });
@@ -158,14 +196,18 @@ export function useApproveProposal() {
   });
 }
 
-export async function initBrowserUpload(body: {
+export async function preflightBrowserUpload(body: {
+  folder_name: string;
+  files: { path: string; size: number; head_b64?: string | null }[];
+  config_json?: Record<string, unknown> | null;
+  license_text?: string | null;
+  readme_text?: string | null;
   name?: string;
   display?: string;
-  files: { relpath: string; size: number }[];
-  config_json?: Record<string, unknown> | null;
-  licence?: string | null;
-}): Promise<UploadInitResponse> {
-  return fetchJson<UploadInitResponse>("/api/v1/pretrained-models/upload/init", {
+  role?: string;
+  licence?: string;
+}): Promise<PreflightUploadResponse> {
+  return fetchJson<PreflightUploadResponse>("/api/v1/pretrained-models/local/preflight", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -174,12 +216,12 @@ export async function initBrowserUpload(body: {
 
 export async function uploadBrowserFile(
   sessionId: string,
-  relpath: string,
+  path: string,
   file: File,
 ): Promise<void> {
-  const params = new URLSearchParams({ relpath });
+  const params = new URLSearchParams({ path });
   await fetchJson<unknown>(
-    `/api/v1/pretrained-models/upload/${encodeURIComponent(sessionId)}/file?${params.toString()}`,
+    `/api/v1/pretrained-models/local/sessions/${encodeURIComponent(sessionId)}/files?${params.toString()}`,
     {
       method: "PUT",
       headers: { "Content-Type": "application/octet-stream" },
@@ -188,9 +230,9 @@ export async function uploadBrowserFile(
   );
 }
 
-export async function commitBrowserUpload(sessionId: string): Promise<ExternalModelSummary> {
-  return fetchJson<ExternalModelSummary>(
-    `/api/v1/pretrained-models/upload/${encodeURIComponent(sessionId)}/commit`,
+export async function commitBrowserUpload(sessionId: string): Promise<ModelProposalView> {
+  return fetchJson<ModelProposalView>(
+    `/api/v1/pretrained-models/local/sessions/${encodeURIComponent(sessionId)}/commit`,
     { method: "POST" },
   );
 }
