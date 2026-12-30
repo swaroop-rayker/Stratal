@@ -1507,7 +1507,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 - [x] `test_EVAL_1_5_*`: `adapter_eval` migration & report persists base vs adapter metrics, paired delta, 95 % bootstrap CI verified against reference implementation (AC1), better/same/worse counts, rendered on SCR-11 (*`576f6df`, `bc86401`, `8918ac0`, `bbe6094`: `test_M20_owner_units.py`, `test_RUN_1_12_adapter_stage.py`, `test_RUN_1_13_builder_lora.py`, `M20.test.tsx`*)
 - [x] G3 approved for M20 UI screens (SCR-11 *Add external model…*, remote HF inspector, `adapter_eval` card & adapter *Try it*; SCR-09 adapter/builder-LoRA/warm-start setup; SCR-04 adapter telemetry) (*2026-12-30, `docs/design/g3/M20.md`, logged in `docs/design/APPROVALS.md`*)
 - [x] Docs updated (`SPEC.md`, `MILESTONES.md`, `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `ADR-0012`, `ADR-0034` + addenda, `SCREENS.md`, `APPROVALS.md`, `docs/learning/`); `tests/meta` updated for 168 requirements & Phase 10 (*2026-12-30*)
-- [ ] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed
+- [x] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed (*2026-12-30: format 789, lint 0, pyright 0, unit+meta 1,097 passed, ml 97 passed, frontend 368 passed + no-raw-hex + build, integration 360 passed across 4 shards, integration-ml 16 passed across 2 shards, torch-unit 267 passed across 4 shards, torch-integration 145 passed across 3 containers — 54 GPU + 45 CPU + 45 CPU + `test_M12_llm_holder.py` 8/8 after fixing cross-DB `pg_locks` filter `a.datname = current_database()` in `gpu_lease.py` — and gpu 29 passed in 88 s; total 2,379 passed*)
 - [ ] Owner's OK to merge into `main` (`--no-ff`) and tag `phase-10`
 
 ---
