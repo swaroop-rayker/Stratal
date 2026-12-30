@@ -123,17 +123,26 @@ export function useInspectFiles() {
 }
 
 export function useInspectModel(
-  kind: "pretrained" | "file",
+  kind: "pretrained" | "file" | "huggingface",
   id: string,
   component: string | null,
+  revision?: string | null,
 ) {
-  const qs = component ? `?component=${encodeURIComponent(component)}` : "";
-  const path =
-    kind === "pretrained"
-      ? `/api/v1/pretrained-models/${encodeURIComponent(id)}/inspect${qs}`
-      : `/api/v1/inspect-files/${encodeURI(id)}/inspect${qs}`;
+  let path: string;
+  if (kind === "huggingface") {
+    const params = new URLSearchParams({ repo_id: id });
+    if (revision) params.set("revision", revision);
+    if (component) params.set("component", component);
+    path = `/api/v1/pretrained-models/inspect-hf?${params.toString()}`;
+  } else {
+    const qs = component ? `?component=${encodeURIComponent(component)}` : "";
+    path =
+      kind === "pretrained"
+        ? `/api/v1/pretrained-models/${encodeURIComponent(id)}/inspect${qs}`
+        : `/api/v1/inspect-files/${encodeURI(id)}/inspect${qs}`;
+  }
   return useQuery({
-    queryKey: ["inspect", kind, id, component ?? ""] as const,
+    queryKey: ["inspect", kind, id, revision ?? "", component ?? ""] as const,
     queryFn: () => getJson<InspectReport>(path),
     enabled: id.length > 0,
   });

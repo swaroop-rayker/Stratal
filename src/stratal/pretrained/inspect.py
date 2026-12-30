@@ -46,13 +46,14 @@ MAX_GGUF_STR = 65_536
 MAX_GGUF_ARRAY_STORE = 4_096
 
 PICKLE_SUFFIXES: frozenset[str] = frozenset({".bin", ".pt", ".pth", ".ckpt", ".pkl", ".pickle"})
-_PICKLE_MAGIC_PREFIXES: tuple[bytes, ...] = (
+PICKLE_MAGIC_PREFIXES: tuple[bytes, ...] = (
     b"PK\x03\x04",
     b"\x80\x02",
     b"\x80\x03",
     b"\x80\x04",
     b"\x80\x05",
 )
+_PICKLE_MAGIC_PREFIXES = PICKLE_MAGIC_PREFIXES
 
 # GGUF value type codes (spec v2/v3)
 _GGUF_SCALAR_FMT: dict[int, tuple[str, int]] = {
@@ -280,6 +281,66 @@ class SafetensorsHeader:
     header_bytes_read: int
 
 
+def parse_safetensors_header_bytes(
+    raw_header: bytes, *, file_size: int, name: str
+) -> SafetensorsHeader:
+    """Parse already-extracted safetensors JSON header bytes with NFR-8 bounds checks."""
+    header_len = len(raw_header)
+    try:
+        parsed = json.loads(raw_header.decode("utf-8"), parse_constant=_reject_nan)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        raise MalformedHeader(f"'{name}' header is not valid UTF-8 JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise MalformedHeader(f"'{name}' header root must be a JSON object.")
+
+    parsed_dict = cast(dict[str, Any], parsed)
+    body_size = file_size - 8 - header_len
+    meta: dict[str, Any] = {}
+    tensors: list[TensorInfo] = []
+    for tensor_name, entry in parsed_dict.items():
+        if tensor_name == "__metadata__":
+            if isinstance(entry, dict):
+                entry_meta = cast(dict[str, Any], entry)
+                meta = {str(k): v for k, v in entry_meta.items()}
+            continue
+        if not isinstance(entry, dict):
+            raise MalformedHeader(f"Tensor entry '{tensor_name}' in '{name}' is not an object.")
+        entry_d = cast(dict[str, Any], entry)
+        dtype = entry_d.get("dtype")
+        shape = entry_d.get("shape")
+        offsets = entry_d.get("data_offsets")
+        if not isinstance(dtype, str) or not isinstance(shape, list):
+            raise MalformedHeader(f"Tensor '{tensor_name}' in '{name}' has invalid dtype or shape.")
+        shape_list = cast(list[Any], shape)
+        if not all(isinstance(d, int) and not isinstance(d, bool) and d >= 0 for d in shape_list):
+            raise MalformedHeader(f"Tensor '{tensor_name}' in '{name}' has invalid dtype or shape.")
+        if not isinstance(offsets, list):
+            raise MalformedHeader(
+                f"Tensor '{tensor_name}' in '{name}' has out-of-range data_offsets."
+            )
+        off_list = cast(list[Any], offsets)
+        if (
+            len(off_list) != 2
+            or not all(isinstance(o, int) and not isinstance(o, bool) for o in off_list)
+            or int(off_list[0]) < 0
+            or int(off_list[1]) < int(off_list[0])
+            or int(off_list[1]) > body_size
+        ):
+            raise MalformedHeader(
+                f"Tensor '{tensor_name}' in '{name}' has out-of-range data_offsets."
+            )
+        int_shape = [int(d) for d in shape_list]
+        tensors.append(
+            TensorInfo(
+                name=str(tensor_name),
+                dtype=dtype,
+                shape=int_shape,
+                parameters=int(math.prod(int_shape)) if int_shape else 1,
+            )
+        )
+    return SafetensorsHeader(tensors=tensors, metadata=meta, header_bytes_read=8 + header_len)
+
+
 def read_safetensors_header(path: Path) -> SafetensorsHeader:
     """Read ONLY the JSON header of a ``.safetensors`` file (capped at 100 MiB, NFR-8)."""
     _check_not_pickle(path)
@@ -302,59 +363,7 @@ def read_safetensors_header(path: Path) -> SafetensorsHeader:
             )
         raw_header = fh.read(header_len)
 
-    try:
-        parsed = json.loads(raw_header.decode("utf-8"), parse_constant=_reject_nan)
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
-        raise MalformedHeader(f"'{path.name}' header is not valid UTF-8 JSON: {exc}") from exc
-    if not isinstance(parsed, dict):
-        raise MalformedHeader(f"'{path.name}' header root must be a JSON object.")
-
-    parsed_dict = cast(dict[str, Any], parsed)
-    body_size = file_size - 8 - header_len
-    meta: dict[str, Any] = {}
-    tensors: list[TensorInfo] = []
-    for name, entry in parsed_dict.items():
-        if name == "__metadata__":
-            if isinstance(entry, dict):
-                entry_meta = cast(dict[str, Any], entry)
-                meta = {str(k): v for k, v in entry_meta.items()}
-            continue
-        if not isinstance(entry, dict):
-            raise MalformedHeader(f"Tensor entry '{name}' in '{path.name}' is not an object.")
-        entry_d = cast(dict[str, Any], entry)
-        dtype = entry_d.get("dtype")
-        shape = entry_d.get("shape")
-        offsets = entry_d.get("data_offsets")
-        if not isinstance(dtype, str) or not isinstance(shape, list):
-            raise MalformedHeader(f"Tensor '{name}' in '{path.name}' has invalid dtype or shape.")
-        shape_list = cast(list[Any], shape)
-        if not all(isinstance(d, int) and not isinstance(d, bool) and d >= 0 for d in shape_list):
-            raise MalformedHeader(f"Tensor '{name}' in '{path.name}' has invalid dtype or shape.")
-        if not isinstance(offsets, list):
-            raise MalformedHeader(
-                f"Tensor '{name}' in '{path.name}' has out-of-range data_offsets."
-            )
-        off_list = cast(list[Any], offsets)
-        if (
-            len(off_list) != 2
-            or not all(isinstance(o, int) and not isinstance(o, bool) for o in off_list)
-            or int(off_list[0]) < 0
-            or int(off_list[1]) < int(off_list[0])
-            or int(off_list[1]) > body_size
-        ):
-            raise MalformedHeader(
-                f"Tensor '{name}' in '{path.name}' has out-of-range data_offsets."
-            )
-        int_shape = [int(d) for d in shape_list]
-        tensors.append(
-            TensorInfo(
-                name=str(name),
-                dtype=dtype,
-                shape=int_shape,
-                parameters=int(math.prod(int_shape)) if int_shape else 1,
-            )
-        )
-    return SafetensorsHeader(tensors=tensors, metadata=meta, header_bytes_read=8 + header_len)
+    return parse_safetensors_header_bytes(raw_header, file_size=file_size, name=path.name)
 
 
 def read_json_config(path: Path) -> tuple[dict[str, Any], int]:
@@ -460,53 +469,60 @@ class GGUFHeader:
     header_bytes_read: int
 
 
+def read_gguf_header_stream(
+    fh: BinaryIO, *, name: str, limit: int = MAX_HEADER_BYTES
+) -> GGUFHeader:
+    """Read ONLY the metadata and tensor table from a GGUF v2/v3 binary stream."""
+    r = _BoundedReader(fh, limit)
+    magic = r.read(4)
+    if magic != b"GGUF":
+        raise MalformedHeader(f"'{name}' does not start with GGUF magic bytes.")
+    version = r.read_u32()
+    if version not in (2, 3):
+        raise MalformedHeader(f"Unsupported GGUF version {version} (expected 2 or 3).")
+    tensor_count = r.read_u64()
+    kv_count = r.read_u64()
+    if tensor_count > MAX_GGUF_TENSORS:
+        raise HeaderTooLarge(f"GGUF tensor count {tensor_count:,} exceeds cap.")
+    if kv_count > MAX_GGUF_KV:
+        raise HeaderTooLarge(f"GGUF metadata key count {kv_count:,} exceeds cap.")
+
+    metadata: dict[str, Any] = {}
+    for _ in range(kv_count):
+        key = r.read_str()
+        vtype = r.read_u32()
+        metadata[key] = r.read_value(vtype)
+
+    tensors: list[TensorInfo] = []
+    for _ in range(tensor_count):
+        tname = r.read_str()
+        n_dims = r.read_u32()
+        if n_dims > 8:
+            raise MalformedHeader(f"GGUF tensor '{tname}' has invalid rank {n_dims}.")
+        dims = [r.read_u64() for _ in range(n_dims)]
+        ggml_type = r.read_u32()
+        _offset = r.read_u64()
+        dtype = _GGML_TYPES.get(ggml_type, f"GGML_{ggml_type}")
+        tensors.append(
+            TensorInfo(
+                name=tname,
+                dtype=dtype,
+                shape=dims,
+                parameters=int(math.prod(dims)) if dims else 1,
+            )
+        )
+    return GGUFHeader(
+        version=version,
+        tensors=tensors,
+        metadata=metadata,
+        header_bytes_read=r.bytes_read,
+    )
+
+
 def read_gguf_header(path: Path) -> GGUFHeader:
     """Read ONLY the metadata and tensor table of a GGUF v2/v3 file (ADR-0030 rule 2)."""
     with path.open("rb") as fh:
-        r = _BoundedReader(fh, MAX_HEADER_BYTES)
-        magic = r.read(4)
-        if magic != b"GGUF":
-            raise MalformedHeader(f"'{path.name}' does not start with GGUF magic bytes.")
-        version = r.read_u32()
-        if version not in (2, 3):
-            raise MalformedHeader(f"Unsupported GGUF version {version} (expected 2 or 3).")
-        tensor_count = r.read_u64()
-        kv_count = r.read_u64()
-        if tensor_count > MAX_GGUF_TENSORS:
-            raise HeaderTooLarge(f"GGUF tensor count {tensor_count:,} exceeds cap.")
-        if kv_count > MAX_GGUF_KV:
-            raise HeaderTooLarge(f"GGUF metadata key count {kv_count:,} exceeds cap.")
-
-        metadata: dict[str, Any] = {}
-        for _ in range(kv_count):
-            key = r.read_str()
-            vtype = r.read_u32()
-            metadata[key] = r.read_value(vtype)
-
-        tensors: list[TensorInfo] = []
-        for _ in range(tensor_count):
-            name = r.read_str()
-            n_dims = r.read_u32()
-            if n_dims > 8:
-                raise MalformedHeader(f"GGUF tensor '{name}' has invalid rank {n_dims}.")
-            dims = [r.read_u64() for _ in range(n_dims)]
-            ggml_type = r.read_u32()
-            _offset = r.read_u64()
-            dtype = _GGML_TYPES.get(ggml_type, f"GGML_{ggml_type}")
-            tensors.append(
-                TensorInfo(
-                    name=name,
-                    dtype=dtype,
-                    shape=dims,
-                    parameters=int(math.prod(dims)) if dims else 1,
-                )
-            )
-        return GGUFHeader(
-            version=version,
-            tensors=tensors,
-            metadata=metadata,
-            header_bytes_read=r.bytes_read,
-        )
+        return read_gguf_header_stream(fh, name=path.name, limit=MAX_HEADER_BYTES)
 
 
 # ------------------------------------------------------------------ Grouping & tied weights
@@ -1834,6 +1850,20 @@ def _finalize_report(
     meta_out = dict(extra_metadata or {})
     if gguf_meta:
         meta_out["gguf_keys"] = len(gguf_meta)
+    if config is not None and "raw_config" not in meta_out:
+        # Expose a bounded summary of config.json keys so models without a matching template
+        # still show their complete architecture config on SCR-11 Inspect.
+        safe_cfg: dict[str, Any] = {}
+        for k, v in list(config.items())[:120]:
+            if (
+                v is None
+                or isinstance(v, (str, int, float, bool))
+                or (isinstance(v, list) and len(cast(list[Any], v)) <= 16)
+                or (isinstance(v, dict) and len(cast(dict[str, Any], v)) <= 12)
+            ):
+                safe_cfg[str(k)] = v
+        if safe_cfg:
+            meta_out["raw_config"] = safe_cfg
     return InspectReport(
         source_kind=source_kind,
         source_id=source_id,
@@ -2147,9 +2177,12 @@ def list_inspect_files(inspect_dir: Path) -> list[InspectFileEntry]:
     return entries
 
 
+finalize_report = _finalize_report
+
 __all__ = [
     "MAX_CONFIG_BYTES",
     "MAX_HEADER_BYTES",
+    "PICKLE_MAGIC_PREFIXES",
     "BuilderTemplateRef",
     "ComponentSummary",
     "ConfigMappingRow",
@@ -2163,11 +2196,14 @@ __all__ = [
     "TensorInfo",
     "build_module_tree",
     "detect_tied_adjustments",
+    "finalize_report",
     "group_tensors",
     "inspect_path",
     "inspect_pretrained_model",
     "list_inspect_files",
+    "parse_safetensors_header_bytes",
     "read_gguf_header",
+    "read_gguf_header_stream",
     "read_json_config",
     "read_safetensors_header",
     "resolve_contained",

@@ -569,6 +569,11 @@ def _extract_hf_licence(info: Mapping[str, Any]) -> str:
     return "unknown"
 
 
+extract_hf_licence = _extract_hf_licence
+open_url = _open_url
+read_bounded = _read_bounded
+
+
 def propose_hf_model(
     repo_id: str,
     *,

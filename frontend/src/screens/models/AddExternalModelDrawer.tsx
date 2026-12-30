@@ -3,6 +3,7 @@
 // preflight & streamed upload), and (3) Hugging Face online (metadata-only propose + approve).
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import { useNavigate } from "react-router";
 
 import {
   commitBrowserUpload,
@@ -48,11 +49,13 @@ function ProposalSummaryCard({
   actionLabel,
   actionPending,
   onAction,
+  onInspectRemote,
 }: {
   proposal: ModelProposalView;
   actionLabel: string;
   actionPending: boolean;
   onAction: () => void;
+  onInspectRemote?: () => void;
 }) {
   const vram = proposal.vram_estimate;
   const pipelineClass =
@@ -142,7 +145,7 @@ function ProposalSummaryCard({
           <span>{vram.suggestions.join(" · ")}</span>
         </div>
       ) : null}
-      <div>
+      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
         {proposal.approved_for_catalog ? (
           <Button
             size="sm"
@@ -152,11 +155,21 @@ function ProposalSummaryCard({
           >
             {actionLabel}
           </Button>
-        ) : (
+        ) : null}
+        {onInspectRemote && !proposal.gated ? (
+          <Button
+            size="sm"
+            variant={proposal.approved_for_catalog ? "ghost" : "primary"}
+            onClick={onInspectRemote}
+          >
+            Inspect architecture &amp; diagram →
+          </Button>
+        ) : null}
+        {!proposal.approved_for_catalog ? (
           <span className="note2">
-            Download &amp; registration are disabled for this repository — metadata preview only.
+            Download &amp; registration are disabled for this repository — headers &amp; architecture preview only.
           </span>
-        )}
+        ) : null}
       </div>
     </div>
   );
@@ -169,6 +182,7 @@ export function AddExternalModelDrawer({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>("local_folder");
   const [success, setSuccess] = useState<ModelProposalView | null>(null);
@@ -695,6 +709,11 @@ export function AddExternalModelDrawer({
                 actionLabel={approve.isPending ? "Approving…" : "Approve & add to allow-list"}
                 actionPending={approve.isPending}
                 onAction={handleApprove}
+                onInspectRemote={() => {
+                  onOpenChange(false);
+                  const qs = preview.revision ? `?revision=${encodeURIComponent(preview.revision)}` : "";
+                  void navigate(`/models/inspect/hf/${preview.repo_id}${qs}`);
+                }}
               />
             ) : null}
           </div>

@@ -31,6 +31,7 @@ from stratal.pretrained.local_import import (
     scan_local_folder,
 )
 from stratal.pretrained.propose import propose_hf_model, register_external_model
+from stratal.pretrained.remote_inspect import inspect_hf_repo
 
 router = APIRouter(tags=["models"])
 Json = dict[str, Any]
@@ -77,6 +78,17 @@ def propose_pretrained_model(body: ProposeHubRequest, session: Db) -> Json:
             register_external_model(session, get_settings().data_dir, proposal)
         registered = True
     return {**proposal.view(), "registered": registered}
+
+
+@router.get("/pretrained-models/inspect-hf")
+def inspect_remote_hf_model(
+    repo_id: str = Query(min_length=2, max_length=200),
+    revision: str | None = Query(default=None, max_length=128),
+    component: str | None = Query(default=None, max_length=120),
+) -> Json:
+    """Header-only remote Hugging Face inspection via HTTP Range (0 weight bytes, REG-1.9/1.11)."""
+    report = inspect_hf_repo(repo_id, revision=revision, component=component)
+    return report.model_dump(mode="json")
 
 
 @router.get("/pretrained-models/local/folders")

@@ -1,6 +1,6 @@
 // SCR-11 Inspect: header-only model inspection (REG-1.9, REG-1.10; SCR-08templates_v1 frames E & E2).
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 
 import { useInspectModel } from "../../api/inspect";
 import { ErrorState } from "../../components/states";
@@ -15,20 +15,30 @@ function formatVal(v: unknown): string {
   return JSON.stringify(v);
 }
 
-export function InspectScreen({ kind }: { kind: "pretrained" | "file" }) {
+export function InspectScreen({ kind }: { kind: "pretrained" | "file" | "huggingface" }) {
   const navigate = useNavigate();
   const params = useParams();
+  const [searchParams] = useSearchParams();
   const rawId = kind === "pretrained" ? (params.name ?? "") : (params["*"] ?? "");
+  const revision = kind === "huggingface" ? searchParams.get("revision") : null;
   const [component, setComponent] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [diagramView, setDiagramView] = useState<"canvas" | "list">("canvas");
 
-  const query = useInspectModel(kind, rawId, component);
+  const query = useInspectModel(kind, rawId, component, revision);
   const rep = query.data;
 
   useCrumbs([
     { label: "Models", to: "/models" },
-    { label: kind === "pretrained" ? "Downloaded" : "Inspect folder", to: "/models" },
+    {
+      label:
+        kind === "pretrained"
+          ? "Downloaded"
+          : kind === "huggingface"
+            ? "Hugging Face (remote)"
+            : "Inspect folder",
+      to: "/models",
+    },
     { label: rep?.display_name ?? rawId },
     { label: "Inspect" },
   ]);
@@ -77,9 +87,11 @@ export function InspectScreen({ kind }: { kind: "pretrained" | "file" }) {
         <h1>
           {rep.display_name} ({rep.format})
         </h1>
+        {kind === "huggingface" ? <Badge tone="info">Remote · inspect only</Badge> : null}
         <span className="sub">
-          Read from headers and metadata only: {count(rep.header_bytes_read)} bytes. No weights were
-          loaded (REG-1.9).
+          {kind === "huggingface"
+            ? `Read from remote Hugging Face headers via HTTP Range only: ${bytes(rep.header_bytes_read)} (${count(rep.header_bytes_read)} bytes) — 0 weight bytes downloaded out of ${bytes(rep.disk_bytes)} (REG-1.9, REG-1.11).`
+            : `Read from headers and metadata only: ${count(rep.header_bytes_read)} bytes. No weights were loaded (REG-1.9).`}
         </span>
       </div>
 
@@ -135,7 +147,13 @@ export function InspectScreen({ kind }: { kind: "pretrained" | "file" }) {
                     <span>{rep.metadata.licence}</span>
                   </>
                 ) : null}
-                <span>On disk</span>
+                {typeof rep.metadata.pipeline_class === "string" ? (
+                  <>
+                    <span>Pipeline</span>
+                    <span className="mono">{rep.metadata.pipeline_class}</span>
+                  </>
+                ) : null}
+                <span>{kind === "huggingface" ? "Remote repo size" : "On disk"}</span>
                 <span>
                   {bytes(rep.disk_bytes)} · {count(rep.file_count)}{" "}
                   {rep.file_count === 1 ? "file" : "files"}
@@ -185,6 +203,37 @@ export function InspectScreen({ kind }: { kind: "pretrained" | "file" }) {
                           </td>
                         </tr>
                       ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+          ) : rep.metadata.raw_config &&
+            typeof rep.metadata.raw_config === "object" &&
+            !Array.isArray(rep.metadata.raw_config) &&
+            Object.keys(rep.metadata.raw_config).length > 0 ? (
+            <section className="card">
+              <header>
+                <h2>Model config (config.json)</h2>
+                <Badge>REG-1.9</Badge>
+              </header>
+              <div className="b">
+                <div className="table-wrap" style={{ maxHeight: 320 }}>
+                  <table className="t dense">
+                    <thead>
+                      <tr>
+                        <th>key</th>
+                        <th>value</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Object.entries(rep.metadata.raw_config).map(([k, v]) => (
+                          <tr key={k}>
+                            <td className="mono">{k}</td>
+                            <td className="mono">{formatVal(v)}</td>
+                          </tr>
+                        ),
+                      )}
                     </tbody>
                   </table>
                 </div>
