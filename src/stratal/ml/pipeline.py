@@ -382,3 +382,69 @@ def fit(pipeline: Any, data: TabularData, spec: SklearnSpec) -> Any:
         )
         return pipeline.fit(data.arrow("train"), target)
     return pipeline.fit(data.arrow("train"))
+
+
+def continue_pipeline(
+    parent_pipeline: Any,
+    data: TabularData,
+    spec: SklearnSpec,
+    parent_spec: SklearnSpec,
+    seed: int,
+) -> tuple[Any, str, str]:
+    """Continue a fitted classical pipeline via ``warm_start`` or ``partial_fit`` (ML-1.6).
+
+    Reuses the parent's fitted ``ColumnTransformer`` preprocessor so feature indices and
+    scaling stay aligned with the parent's fitted estimator state. Unsupported estimators
+    fall back to a fresh fit and return ``("refit", reason)``.
+    """
+    from stratal.ml.params import continuation_capability
+
+    mode, reason = continuation_capability(spec, parent_spec)
+    if mode == "refit":
+        fresh = fit(build_pipeline(spec, data, seed), data, spec)
+        return fresh, "refit", reason
+
+    task = task_for(spec.estimator, data.task)
+    train = data.splits["train"]
+    target = (
+        [str(v) for v in train.target]
+        if task == "classification"
+        else [float(v) for v in train.target]
+    )
+    parent_prep = parent_pipeline.named_steps["preprocess"]
+    parent_model = parent_pipeline.named_steps["model"]
+    X_train = parent_prep.transform(data.arrow("train"))
+    p = spec.typed_params().model_dump()
+
+    if mode == "warm_start":
+        if spec.estimator == "random_forest":
+            parent_model.set_params(
+                warm_start=True,
+                n_estimators=p["n_estimators"],
+                random_state=seed,
+            )
+            parent_model.fit(X_train, target)
+        elif spec.estimator == "gradient_boosting":
+            parent_model.set_params(
+                warm_start=True,
+                max_iter=p["max_iter"],
+                learning_rate=p["learning_rate"],
+                l2_regularization=p["l2_regularization"],
+                random_state=seed,
+            )
+            parent_model.fit(X_train, target)
+        elif spec.estimator == "logistic_regression":
+            penalty = p["penalty"]
+            parent_model.set_params(
+                warm_start=True,
+                C=math.inf if penalty == "none" else p["C"],
+                max_iter=p["max_iter"],
+                random_state=seed,
+            )
+            parent_model.fit(X_train, target)
+    elif mode == "partial_fit":
+        # Reuse existing classes on GaussianNB if already fitted
+        parent_model.partial_fit(X_train, target)
+
+    continued = _sk("pipeline").Pipeline([("preprocess", parent_prep), ("model", parent_model)])
+    return continued, mode, reason

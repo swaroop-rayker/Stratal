@@ -601,6 +601,46 @@ def check_fine_tune(session: Session, version: DatasetVersion, config: TrainConf
             suggested_action="Freeze only layers with weights, and leave something to train.",
             errors=problems,
         )
+    if config.lora is not None:
+        if config.model.graph is None:
+            raise ValidationFailed(
+                "Builder LoRA applies only to GraphSpec builder models, not reference models.",
+                suggested_action="Use full fine-tuning (RUN-1.10) for reference models.",
+                errors=[
+                    FieldProblem(
+                        loc=["config", "lora"],
+                        msg="builder graphs only",
+                        code="builder_lora_graph_only",
+                    )
+                ],
+            )
+        if fine.parent.version.weights_kind != "full":
+            raise ValidationFailed(
+                f"{fine.parent.version.id} is not a full trained builder version.",
+                suggested_action="Select a full trained builder version to adapt with LoRA.",
+                errors=[
+                    FieldProblem(
+                        loc=["config", "init_from"],
+                        msg="must be a full trained version",
+                        code="invalid",
+                    )
+                ],
+            )
+        parent_params = int(fine.parent.lineage.parameters or 0)
+        if parent_params <= 1_000_000:
+            raise ValidationFailed(
+                f"Builder LoRA requires a model above 1,000,000 parameters (1 M); "
+                f"{fine.parent.version.id} has {parent_params:,}. Use full fine-tuning "
+                "(RUN-1.10) instead.",
+                suggested_action="Leave lora unset to run full fine-tuning on small models.",
+                errors=[
+                    FieldProblem(
+                        loc=["config", "lora"],
+                        msg=f"model has {parent_params:,} parameters (must be > 1,000,000)",
+                        code="builder_lora_too_small",
+                    )
+                ],
+            )
     return fine
 
 
@@ -731,18 +771,93 @@ def _classical_problems(config: ClassicalConfig, data: Any) -> list[FieldProblem
     return problems
 
 
+def check_classical_continuation(
+    session: Session, config: ClassicalConfig, version: DatasetVersion, data: Any
+) -> tuple[str, str, dict[str, Any]]:
+    """Validate ``classical.init_from`` (ML-1.6): parent exists, trained, sklearn, weights
+    present, same estimator and task. Returns ``(mode, reason, parent_params)``."""
+    from stratal.core.errors import WeightsDeleted
+    from stratal.db.models import ModelLineage
+    from stratal.ml.params import SklearnSpec, continuation_capability, task_for
+
+    assert config.init_from is not None
+    parent = session.get(ModelVersion, config.init_from)
+    if parent is None:
+        raise ValidationFailed(
+            f"init_from {config.init_from!r} is not a registered model version.",
+            suggested_action="Choose a trained classical version from SCR-11.",
+            errors=[
+                FieldProblem(
+                    loc=["classical", "init_from"], msg="unknown version", code="not_found"
+                )
+            ],
+        )
+    if parent.state != "trained":
+        raise ValidationFailed(
+            f"{config.init_from} is {parent.state}, not trained.",
+            suggested_action="Choose a trained classical version to continue.",
+            errors=[
+                FieldProblem(loc=["classical", "init_from"], msg="not trained", code="invalid")
+            ],
+        )
+    if parent.weights_status != "present" or parent.weights_path is None:
+        raise WeightsDeleted(
+            f"Weights of {config.init_from} were deleted by retention.",
+            suggested_action="Re-train the parent version before continuing from it.",
+        )
+    lineage = session.get(ModelLineage, parent.lineage_id)
+    if lineage is None or lineage.model_spec.get("kind") != "sklearn":
+        raise ValidationFailed(
+            f"{config.init_from} is not a classical (sklearn) model version.",
+            suggested_action="Pick a classical model version with the same estimator.",
+            errors=[
+                FieldProblem(loc=["classical", "init_from"], msg="not classical", code="invalid")
+            ],
+        )
+    parent_est = str(lineage.model_spec.get("estimator") or "")
+    spec = config.model.resolved()
+    if parent_est != spec.estimator:
+        raise ValidationFailed(
+            f"{config.init_from} is a {parent_est} model, not {spec.estimator}.",
+            suggested_action=f"Select {parent_est} or clear init_from.",
+            errors=[
+                FieldProblem(
+                    loc=["classical", "init_from"],
+                    msg=f"estimator mismatch ({parent_est} != {spec.estimator})",
+                    code="invalid",
+                )
+            ],
+        )
+    here_task = task_for(spec.estimator, data.task)
+    if lineage.task != here_task:
+        raise ValidationFailed(
+            f"{config.init_from} was trained for {lineage.task}, not {here_task}.",
+            suggested_action="Continue on a split with the same task.",
+            errors=[
+                FieldProblem(loc=["classical", "init_from"], msg="task mismatch", code="invalid")
+            ],
+        )
+    parent_cfg: dict[str, Any] = dict(parent.config or {})
+    parent_spec = SklearnSpec.model_validate(parent_cfg.get("model") or {"estimator": parent_est})
+    mode, reason = continuation_capability(spec, parent_spec)
+    return mode, reason, dict(parent_spec.resolved().params)
+
+
 def _create_classical_job(
     session: Session, config: ClassicalConfig, version: DatasetVersion
 ) -> tuple[Job, Enqueue]:
-    """A classical model's run on a tabular split, on the CPU queue (ML-1.1, ML-1.4)."""
+    """A classical model's run on a tabular split, on the CPU queue (ML-1.1, ML-1.4, ML-1.6)."""
     version_id = version.version_id
-    problems = _classical_problems(config, _tabular_data(session, version))
+    data = _tabular_data(session, version)
+    problems = _classical_problems(config, data)
     if problems:
         raise ValidationFailed(
             "The classical model does not fit this dataset (ML-1.4).",
             suggested_action="Fix the fields listed in 'errors'.",
             errors=problems,
         )
+    if config.init_from is not None:
+        check_classical_continuation(session, config, version, data)
     spec = config.model.resolved()
     resolved = config.model_copy(update={"model": spec}).model_dump(mode="json")
     dataset = session.get(Dataset, version.dataset_id)

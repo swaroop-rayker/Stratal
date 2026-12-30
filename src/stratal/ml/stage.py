@@ -21,14 +21,14 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from stratal.core.errors import ValidationFailed
+from stratal.core.errors import ValidationFailed, WeightsDeleted
 from stratal.data import registry
 from stratal.data.records import schema_to_json
-from stratal.db.models import Dataset
+from stratal.db.models import Dataset, ModelLineage, ModelVersion
 from stratal.ml import persist
 from stratal.ml.data import TabularData, load_tabular
-from stratal.ml.params import ClassicalConfig, check_data, task_for
-from stratal.ml.pipeline import build_pipeline, fit, score
+from stratal.ml.params import ClassicalConfig, SklearnSpec, check_data, task_for
+from stratal.ml.pipeline import build_pipeline, continue_pipeline, fit, score
 from stratal.mon.events import MetricValue, utc_now
 from stratal.registry import store
 from stratal.runtime.jobs import config_hash
@@ -167,13 +167,55 @@ class _Classical:
         )
         self.attach_lineage(data)
         started = time.monotonic()
-        self.ctx.emit(stage=STAGE, substage="fit", message="Fitting on the train split")
-        pipeline = fit(build_pipeline(self.spec, data, self.config.seed), data, self.spec)
+        continuation_mode: str | None = None
+        continuation_reason: str | None = None
+        if self.config.init_from is not None:
+            with Session(self.run.engine) as session:
+                parent_row = session.get(ModelVersion, self.config.init_from)
+                if parent_row is None or parent_row.state != "trained":
+                    raise ValidationFailed(
+                        f"Classical continuation parent {self.config.init_from!r} is not a "
+                        "trained model version."
+                    )
+                if parent_row.weights_status != "present" or parent_row.weights_path is None:
+                    raise WeightsDeleted(
+                        f"Weights of {self.config.init_from} were deleted and cannot be continued."
+                    )
+                parent_lineage = session.get(ModelLineage, parent_row.lineage_id)
+                if parent_lineage is None or parent_lineage.model_spec.get("kind") != "sklearn":
+                    raise ValidationFailed(
+                        f"{self.config.init_from} is not a classical (sklearn) model."
+                    )
+                parent_weights_dir = self.run.data_dir / parent_row.weights_path
+                parent_cfg: dict[str, Any] = dict(parent_row.config or {})
+            parent_spec = SklearnSpec.model_validate(parent_cfg.get("model") or {})
+            parent_pipeline = persist.load(parent_weights_dir / persist.MODEL_FILE)
+            self.ctx.emit(
+                stage=STAGE,
+                substage="fit",
+                message=f"Continuing {self.spec.estimator} from {self.config.init_from}",
+            )
+            pipeline, continuation_mode, continuation_reason = continue_pipeline(
+                parent_pipeline, data, self.spec, parent_spec, self.config.seed
+            )
+            self.ctx.emit(
+                stage=STAGE,
+                substage="fit",
+                message=f"Continuation mode: {continuation_mode} — {continuation_reason}",
+                metrics={"continuation_mode": continuation_mode},
+            )
+        else:
+            self.ctx.emit(stage=STAGE, substage="fit", message="Fitting on the train split")
+            pipeline = fit(build_pipeline(self.spec, data, self.config.seed), data, self.spec)
         fit_s = round(time.monotonic() - started, 3)
         self.ctx.raise_if_cancelled()
         splits = ("val", "test") if self.task in ("classification", "regression") else ("train",)
         scores = score(pipeline, data, self.spec, splits)
         metrics: dict[str, MetricValue] = {**scores.scalars, "fit_s": fit_s}
+        if continuation_mode is not None:
+            metrics["continuation_mode"] = continuation_mode
+        if continuation_reason is not None:
+            metrics["continuation_reason"] = continuation_reason
         self.ctx.emit(
             stage=STAGE,
             substage="score",
@@ -181,7 +223,14 @@ class _Classical:
             + ", ".join(f"{k} {v}" for k, v in scores.scalars.items() if k != "task"),
             metrics=metrics,
         )
-        version_id = self.register(pipeline, data, metrics, scores.detail)
+        version_id = self.register(
+            pipeline,
+            data,
+            metrics,
+            scores.detail,
+            continuation_mode=continuation_mode,
+            continuation_reason=continuation_reason,
+        )
         metrics["model_version_id"] = version_id
         return StageResult(metrics=metrics)
 
@@ -191,6 +240,9 @@ class _Classical:
         data: TabularData,
         metrics: dict[str, MetricValue],
         detail: dict[str, Any],
+        *,
+        continuation_mode: str | None = None,
+        continuation_reason: str | None = None,
     ) -> str:
         with Session(self.run.engine) as session, session.begin():
             store.lock_lineage(session, self.lineage_id)
@@ -198,7 +250,11 @@ class _Classical:
             version_id = existing.id if existing is not None else store.new_version_id()
             folder = self.run.data_dir / store.version_folder(self.lineage_id, version_id)
             persist.save(pipeline, folder)
-            _write_meta(folder, self.meta(data, version_id, "trained", {"metrics": detail}))
+            extra_meta: dict[str, Any] = {"metrics": detail}
+            if continuation_mode is not None:
+                extra_meta["continuation_mode"] = continuation_mode
+                extra_meta["continuation_reason"] = continuation_reason
+            _write_meta(folder, self.meta(data, version_id, "trained", extra_meta))
             size = _folder_bytes(folder)
             metrics["weights_bytes"] = size
             store.record_run(
@@ -206,7 +262,7 @@ class _Classical:
                 lineage_id=self.lineage_id,
                 job_id=self.ctx.job_id,
                 state="trained",
-                parent_version_id=self.base_id,
+                parent_version_id=self.config.init_from or self.base_id,
                 dataset_version_id=self.run.input_version_id,
                 config=self.config.model_dump(mode="json"),
                 config_hash=self.hash,

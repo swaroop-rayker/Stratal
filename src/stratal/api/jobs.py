@@ -298,9 +298,19 @@ class AdapterEstimateView(BaseModel):
     updates: int
 
 
+class ClassicalContinuationView(BaseModel):
+    """Pre-run continuation check for classical ML (ML-1.6, SCR-09)."""
+
+    estimator: str
+    parent_version_id: str | None
+    continuation_mode: Literal["fresh", "warm_start", "partial_fit", "refit"]
+    continuation_reason: str
+    parent_params: dict[str, Any] = Field(default_factory=dict)
+
+
 class TrainValidation(BaseModel):
     """What ``POST /jobs`` would make of a network's run, or an image LoRA's, without making
-    it (RUN-1.10, ADR-0014 Addendum A rule 12; IMG-1.2; RUN-1.12)."""
+    it (RUN-1.10, ADR-0014 Addendum A rule 12; IMG-1.2; RUN-1.12; ML-1.6)."""
 
     parent_version_id: str | None
     checks: list[FineTuneCheck]
@@ -320,6 +330,8 @@ class TrainValidation(BaseModel):
     """Set for a QLoRA run: its trainable parameters, VRAM and rough time (LLM-5.1)."""
     adapter: AdapterEstimateView | None = None
     """Set for an encoder/vision/seq2seq adapter run: VRAM, targets, and fit (RUN-1.12)."""
+    classical: ClassicalContinuationView | None = None
+    """Set for a classical model run: warm_start / partial_fit / refit status (ML-1.6)."""
 
 
 def _validate_lora(request: TrainRequest, session: Db) -> TrainValidation:
@@ -646,10 +658,56 @@ def _validate_adapter(request: TrainRequest, session: Db) -> TrainValidation:
     )
 
 
+def _validate_classical(request: TrainRequest, session: Db) -> TrainValidation:
+    """Validate a classical run and report warm_start / partial_fit / refit mode (ML-1.6)."""
+    from stratal.data import registry
+
+    config = request.classical
+    assert config is not None
+    try:
+        version = registry.get_version(session, request.dataset_version)
+    except NotFound as exc:
+        raise ValidationFailed(
+            f"dataset_version {request.dataset_version!r} is not a known dataset version.",
+            suggested_action="List versions with GET /datasets/{slug}/versions and use one.",
+            errors=[{"loc": ["dataset_version"], "msg": "unknown version", "code": "not_found"}],
+        ) from exc
+    data = job_service._tabular_data(session, version)  # pyright: ignore[reportPrivateUsage]
+    problems = job_service._classical_problems(config, data)  # pyright: ignore[reportPrivateUsage]
+    if problems:
+        raise ValidationFailed(
+            "The classical model does not fit this dataset (ML-1.4).",
+            suggested_action="Fix the fields listed in 'errors'.",
+            errors=problems,
+        )
+    if config.init_from is not None:
+        mode, reason, parent_params = job_service.check_classical_continuation(
+            session, config, version, data
+        )
+    else:
+        mode, reason, parent_params = "fresh", "Training fresh classical model from scratch.", {}
+    return TrainValidation(
+        parent_version_id=config.init_from,
+        checks=[],
+        lineage=None,
+        freeze_problems=[],
+        trainable_parameters=None,
+        frozen_parameters=0,
+        memory=None,
+        classical=ClassicalContinuationView(
+            estimator=config.model.estimator,
+            parent_version_id=config.init_from,
+            continuation_mode=mode,  # type: ignore[arg-type]
+            continuation_reason=reason,
+            parent_params=parent_params,
+        ),
+    )
+
+
 @router.post("/jobs/validate", tags=["jobs"], response_model=TrainValidation)
 def validate_train(request: TrainRequest, session: Db) -> TrainValidation:
     """Check a network's run, or an image LoRA's, as ``POST /jobs`` would, and create nothing
-    (RUN-1.10, IMG-1.2, RUN-1.12). A fine-tune's mismatches come back in ``checks`` and
+    (RUN-1.10, IMG-1.2, RUN-1.12, ML-1.6). A fine-tune's mismatches come back in ``checks`` and
     ``freeze_problems``, all at once; an image LoRA's estimate in ``lora``; any other problem
     is the same ``422`` as ``POST /jobs``."""
     from stratal.build.io import graph_report, version_io
@@ -665,18 +723,9 @@ def validate_train(request: TrainRequest, session: Db) -> TrainValidation:
         return _validate_qlora(request, session)
     if request.adapter is not None:
         return _validate_adapter(request, session)
-    if request.config is None:
-        raise ValidationFailed(
-            "A classical model is not validated here: it always starts fresh.",
-            suggested_action="Send 'config', 'lora', 'qlora' or 'seq2seq', not 'classical'.",
-            errors=[
-                {
-                    "loc": ["classical" if request.classical is not None else "qlora"],
-                    "msg": "not validated here",
-                    "code": "invalid",
-                }
-            ],
-        )
+    if request.classical is not None:
+        return _validate_classical(request, session)
+    assert request.config is not None
     config = request.config
     try:
         version = registry.get_version(session, request.dataset_version)
@@ -686,7 +735,9 @@ def validate_train(request: TrainRequest, session: Db) -> TrainValidation:
             suggested_action="List versions with GET /datasets/{slug}/versions and use one.",
             errors=[{"loc": ["dataset_version"], "msg": "unknown version", "code": "not_found"}],
         ) from exc
-    fresh = config.model_copy(update={"init_from": None, "reset_head": False, "freeze": []})
+    fresh = config.model_copy(
+        update={"init_from": None, "reset_head": False, "freeze": [], "lora": None}
+    )
     job_service.check_network(session, version, fresh)
     engine, data_dir = get_engine(), get_settings().data_dir
     optimizer = (
@@ -704,6 +755,25 @@ def validate_train(request: TrainRequest, session: Db) -> TrainValidation:
     if config.init_from is not None:
         fine = finetune.check(session, engine, data_dir, config=config, version=version)
         checks = [FineTuneCheck(**vars(c)) for c in fine.checks]
+        if config.lora is not None:
+            parent_params = int(fine.parent.lineage.parameters or 0)
+            size_ok = parent_params > 1_000_000 and config.model.graph is not None
+            checks.append(
+                FineTuneCheck(
+                    rule="Builder LoRA size",
+                    ok=size_ok,
+                    parent=f"{parent_params:,} params",
+                    here="> 1,000,000 params required",
+                    message=(
+                        f"Builder LoRA enabled on {parent_params:,}-parameter model."
+                        if size_ok
+                        else f"Builder LoRA requires > 1,000,000 parameters; "
+                        f"{fine.parent.version.id} has {parent_params:,}. "
+                        "Use full fine-tuning (RUN-1.10)."
+                    ),
+                    code="builder_lora_too_small",
+                )
+            )
         lineage = LineagePlace(id=fine.lineage_id, name=fine.lineage_name, joins=fine.joins)
         problems = [FreezeProblem(**p) for p in finetune.freeze_problems(config, report)]
     else:

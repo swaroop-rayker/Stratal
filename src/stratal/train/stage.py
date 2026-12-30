@@ -200,6 +200,10 @@ class _Run:
         self.frozen: list[nn.Module] = []
         self.parent_id: str | None = None
         """The version this run's version names as parent: ``init_from``, else the base."""
+        self.builder_attached: Any = None
+        """For RUN-1.13 opt-in builder LoRA: the AttachedAdapter wrapping the parent model."""
+        self.base_test_preds: tuple[list[Any], list[Any]] | None = None
+        """For RUN-1.13 + EVAL-1.5: (truth, base_preds) captured before step 1 on test split."""
         self.v2_spec: GraphSpecV2 | None = (
             config.model.graph if isinstance(config.model.graph, GraphSpecV2) else None
         )
@@ -719,7 +723,7 @@ class _Run:
         model = with_table_input(build_model(config.model, model_input, self.outputs), self.prep)
         self.parameters = parameter_count(model)
         if self.parent is not None:
-            self._start_from_parent(model)
+            model = self._start_from_parent(model)
         self.ctx.emit(
             stage=STAGE,
             substage="setup",
@@ -803,6 +807,13 @@ class _Run:
         loss_fn: nn.Module = nn.MSELoss() if regression else nn.CrossEntropyLoss()
         if self.parent is not None and not state.history and state.position.global_step == 0:
             state = ckpt.Checkpoint(state.position, self.hash, [self._epoch_zero(model, loss_fn)])
+        if (
+            self.builder_attached is not None
+            and len(self.test) > 0
+            and self.base_test_preds is None
+        ):
+            with model.disable_adapter():
+                self.base_test_preds = self._predict(model, self.test)
         self._train_mode(model)
         last_checkpoint = time.monotonic()
         checkpoint_bytes = 0
@@ -933,6 +944,21 @@ class _Run:
         if cuda:
             metrics["peak_vram_allocated_mb"] = round(torch.cuda.max_memory_allocated() / MB, 1)
             metrics["peak_vram_reserved_mb"] = round(torch.cuda.max_memory_reserved() / MB, 1)
+        if self.builder_attached is not None:
+            from stratal.train.adapter_core import verify_base_weights_unchanged
+
+            if not verify_base_weights_unchanged(
+                model,
+                self.builder_attached.base_fingerprint,
+                exclude_prefixes=self.builder_attached.modules_to_save,
+            ):
+                raise StratalError(
+                    "Frozen parent base weights changed during builder LoRA training "
+                    "(RUN-1.13.AC2).",
+                    suggested_action="Report this bug: base weights must remain byte-identical.",
+                )
+            metrics["trainable_parameters"] = self.builder_attached.trainable_parameters
+            metrics["frozen_parameters"] = self.builder_attached.frozen_parameters
         version_id = self._register(model, state.history, metrics, detail)
         freed = self._remove_checkpoints()
         if self.trial is not None:
@@ -1570,10 +1596,10 @@ class _Run:
         )
         return record
 
-    def _start_from_parent(self, model: nn.Module) -> None:
+    def _start_from_parent(self, model: nn.Module) -> nn.Module:
         """Load the parent's weights, all but the head when it is reset, then freeze the
-        chosen nodes (ADR-0014 Addendum A rules 5 and 7). A reset head keeps its
-        initialisation from the run's seed."""
+        chosen nodes (ADR-0014 Addendum A rules 5 and 7) or attach opt-in builder LoRA
+        (RUN-1.13). A reset head keeps its initialisation from the run's seed."""
         from stratal.registry.store import WEIGHTS_FILE
 
         assert self.parent is not None and self.parent.weights_path is not None
@@ -1590,6 +1616,34 @@ class _Run:
                 f"{wrong[:5]}, unexpected {list(unexpected)[:5]}.",
                 suggested_action="Fine-tune with the parent's own model spec.",
             )
+        if self.config.lora is not None:
+            from stratal.train.adapter_core import attach_builder_lora
+
+            lora_cfg = self.config.lora
+            attached = attach_builder_lora(
+                model,
+                total_parameters=self.parameters,
+                rank=lora_cfg.rank,
+                alpha=lora_cfg.alpha,
+                dropout=lora_cfg.dropout,
+                target_kinds=lora_cfg.target_kinds,
+                reset_head=self.config.reset_head,
+            )
+            self.builder_attached = attached
+            self.ctx.emit(
+                stage=STAGE,
+                substage="setup",
+                message=f"Attached builder LoRA (r={lora_cfg.rank}, alpha={lora_cfg.alpha}) "
+                f"to {self.parent.id}: {attached.trainable_parameters:,} trainable / "
+                f"{attached.frozen_parameters:,} frozen parameters across "
+                f"{len(attached.target_modules)} layers",
+                metrics={
+                    "init_from": str(self.parent.id),
+                    "trainable_parameters": attached.trainable_parameters,
+                    "frozen_parameters": attached.frozen_parameters,
+                },
+            )
+            return cast(nn.Module, attached.model)
         for node_id in self.config.freeze:
             graph = graph_of(model)
             module = graph.get_submodule("head" if node_id == "head" else f"nodes.{node_id}")
@@ -1607,6 +1661,7 @@ class _Run:
             ),
             metrics={"init_from": str(self.parent.id), "frozen_parameters": frozen},
         )
+        return model
 
     def _rmse(self, standardised_mse: float) -> float:
         """An MSE on the standardised target, as an RMSE on the target's own scale."""
@@ -1910,12 +1965,47 @@ class _Run:
             store.lock_lineage(session, self.lineage_id)
             existing = store.run_version(session, self.ctx.job_id)
             version_id = existing.id if existing is not None else store.new_version_id()
-            size = weights.write(
-                self.run.data_dir / store.version_folder(self.lineage_id, version_id),
-                model,
-                self._meta(version_id, "trained", history),
-                self._extra_files(),
-            )
+            folder = self.run.data_dir / store.version_folder(self.lineage_id, version_id)
+            adapter_of: str | None = None
+            if self.builder_attached is not None and self.parent is not None:
+                from peft.utils import get_peft_model_state_dict
+                from safetensors.torch import save_file
+
+                adapter_of = f"version:{self.parent.id}"
+                partial = folder.with_name(folder.name + ".part")
+                shutil.rmtree(partial, ignore_errors=True)
+                partial.mkdir(parents=True)
+                tensors = {
+                    k: v.detach().cpu().contiguous()
+                    for k, v in get_peft_model_state_dict(model).items()
+                }
+                save_file(tensors, str(partial / "adapter_model.safetensors"))
+                acfg = model.peft_config["default"].to_dict()
+                acfg["base_model_name_or_path"] = adapter_of
+                (partial / "adapter_config.json").write_text(
+                    json.dumps(acfg, indent=2, default=str), encoding="utf-8"
+                )
+                meta = {
+                    **self._meta(version_id, "trained", history),
+                    "kind": "builder_adapter",
+                    "base_model": adapter_of,
+                    "target_modules": list(self.builder_attached.target_modules),
+                    "modules_to_save": list(self.builder_attached.modules_to_save),
+                }
+                (partial / store.META_FILE).write_text(json.dumps(meta, indent=2), encoding="utf-8")
+                for extra_name, extra_body in self._extra_files().items():
+                    (partial / extra_name).write_text(extra_body, encoding="utf-8")
+                shutil.rmtree(folder, ignore_errors=True)
+                os.replace(partial, folder)
+                size = sum(p.stat().st_size for p in folder.iterdir() if p.is_file())
+                metrics["adapter_bytes"] = size
+            else:
+                size = weights.write(
+                    folder,
+                    model,
+                    self._meta(version_id, "trained", history),
+                    self._extra_files(),
+                )
             metrics["weights_bytes"] = size
             store.record_run(
                 session,
@@ -1931,7 +2021,48 @@ class _Run:
                 version_id=version_id,
                 weights_bytes=size,
                 trained_at=utc_now(),
+                adapter_of=adapter_of,
             )
+            if (
+                self.builder_attached is not None
+                and self.base_test_preds is not None
+                and self.run.input_version_id is not None
+                and len(self.test) > 0
+            ):
+                from stratal.db.models import EvalReport
+                from stratal.eval.adapter_eval import compare_classification, compare_regression
+
+                truth, base_guess = self.base_test_preds
+                _, adapter_guess = self._predict(model, self.test)
+                if self.task == "regression":
+                    comp = compare_regression(
+                        truth,
+                        base_guess,
+                        adapter_guess,
+                        base_head_untrained=self.config.reset_head,
+                    )
+                else:
+                    comp = compare_classification(
+                        truth,
+                        base_guess,
+                        adapter_guess,
+                        labels=self.classes,
+                        base_head_untrained=self.config.reset_head,
+                    )
+                session.add(
+                    EvalReport(
+                        version_id=self.run.input_version_id,
+                        kind="adapter_eval",
+                        report={
+                            **comp.to_report(),
+                            "base_model": adapter_of,
+                            "family": "builder",
+                            "role": "builder_lora",
+                        },
+                        job_id=self.ctx.job_id,
+                        model_version_id=version_id,
+                    )
+                )
         return version_id
 
     def _remove_checkpoints(self) -> int:

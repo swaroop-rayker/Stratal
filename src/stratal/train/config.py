@@ -78,6 +78,28 @@ class ModelSpec(BaseModel):
         return {"name": "graph", "graph": identity(self.graph)}
 
 
+class BuilderLoraConfig(BaseModel):
+    """Opt-in LoRA configuration for builder models with > 1 M parameters (RUN-1.13)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    rank: int = Field(default=8, ge=1, le=64, description="LoRA rank.")
+    alpha: int = Field(default=16, ge=1, le=256, description="LoRA scaling numerator.")
+    dropout: float = Field(default=0.05, ge=0.0, le=0.5, description="Dropout on LoRA inputs.")
+    target_kinds: list[Literal["linear", "conv2d", "embedding"]] = Field(
+        default=["linear"],
+        min_length=1,
+        description="Layer kinds in the builder graph to wrap with LoRA.",
+    )
+
+    @field_validator("target_kinds")
+    @classmethod
+    def _kinds_unique(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("Each target kind once.")
+        return value
+
+
 class TrainConfig(BaseModel):
     """Settings for the train stage. Every field is recorded with the run (NFR-4)."""
 
@@ -139,6 +161,11 @@ class TrainConfig(BaseModel):
         max_length=500,
         description="With init_from: graph node IDs (or 'head') whose weights stay as the "
         "parent's; they are held in eval mode, so BatchNorm statistics stay too (RUN-1.10.AC2).",
+    )
+    lora: BuilderLoraConfig | None = Field(
+        default=None,
+        description="Opt-in LoRA adapter for builder models > 1 M parameters (RUN-1.13). "
+        "Requires init_from; mutually exclusive with freeze.",
     )
     precision: Literal["fp32", "bf16", "fp16"] = Field(
         default="fp32",
@@ -276,8 +303,10 @@ class TrainConfig(BaseModel):
 
     @model_validator(mode="after")
     def _needs_a_parent(self) -> "TrainConfig":
-        if self.init_from is None and (self.reset_head or self.freeze):
-            raise ValueError("reset_head and freeze need init_from (RUN-1.10)")
+        if self.init_from is None and (self.reset_head or self.freeze or self.lora is not None):
+            raise ValueError("reset_head, freeze, and lora need init_from (RUN-1.10, RUN-1.13)")
+        if self.lora is not None and self.freeze:
+            raise ValueError("lora and freeze are mutually exclusive (RUN-1.13)")
         return self
 
     @model_serializer(mode="wrap")
@@ -286,8 +315,10 @@ class TrainConfig(BaseModel):
         of earlier runs, and of every run without ``init_from``, do not change."""
         data: dict[str, Any] = handler(self)
         if data.get("init_from") is None:
-            for name in ("init_from", "reset_head", "freeze"):
+            for name in ("init_from", "reset_head", "freeze", "lora"):
                 data.pop(name, None)
+        elif data.get("lora") is None:
+            data.pop("lora", None)
         for opt_name in (
             "gan_lr_d",
             "gan_beta1",
