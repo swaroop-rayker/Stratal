@@ -55,22 +55,56 @@ function ProposalSummaryCard({
   onAction: () => void;
 }) {
   const vram = proposal.vram_estimate;
+  const pipelineClass =
+    typeof proposal.config_summary.pipeline_class === "string"
+      ? proposal.config_summary.pipeline_class
+      : null;
+  const libraryName =
+    typeof proposal.config_summary.library_name === "string"
+      ? proposal.config_summary.library_name
+      : null;
+  const pipelineTag =
+    typeof proposal.config_summary.pipeline_tag === "string"
+      ? proposal.config_summary.pipeline_tag
+      : null;
+  const components = Array.isArray(proposal.config_summary.components)
+    ? (proposal.config_summary.components as string[])
+    : [];
+
   return (
     <div className="card" style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <b>{proposal.display}</b>
         {proposal.role ? <Badge>{proposal.role}</Badge> : null}
         {proposal.family ? <Badge>{proposal.family}</Badge> : null}
+        {!proposal.family && pipelineClass ? <Badge>{pipelineClass}</Badge> : null}
+        {!proposal.family && !pipelineClass && proposal.model_type ? (
+          <Badge>{proposal.model_type}</Badge>
+        ) : null}
         {proposal.approved_for_catalog ? (
           <Badge tone="ok">Verified safe</Badge>
         ) : (
-          <Badge tone="err">Refused</Badge>
+          <Badge tone="warn">Inspect only · cannot download</Badge>
         )}
       </div>
       <div className="kv">
         <span>Slug</span><span className="mono">{proposal.name}</span>
         {proposal.revision ? <><span>Revision</span><span className="mono">{proposal.revision.slice(0, 12)}</span></> : null}
         <span>Licence</span><span>{proposal.licence}</span>
+        {libraryName || pipelineTag ? (
+          <>
+            <span>Hub type</span>
+            <span className="mono">
+              {[libraryName, pipelineTag].filter(Boolean).join(" · ")}
+            </span>
+          </>
+        ) : null}
+        {components.length > 0 ? (
+          <>
+            <span>Components</span>
+            <span className="mono">{components.join(", ")}</span>
+          </>
+        ) : null}
         <span>Safe files</span>
         <span className="mono">
           {bytes(proposal.weights_bytes)} weights · {String(proposal.included_files.length)} files
@@ -95,8 +129,8 @@ function ProposalSummaryCard({
         </div>
       ) : null}
       {proposal.issues.map((issue) => (
-        <div key={`${issue.code}:${issue.detail}`} className="callout err" role="alert">
-          <Icon name="alert" />
+        <div key={`${issue.code}:${issue.detail}`} className="callout warn" role="status">
+          <Icon name="info" />
           <span>
             <b className="mono">{issue.code}</b>: {issue.detail} {issue.suggested_action}
           </span>
@@ -109,14 +143,20 @@ function ProposalSummaryCard({
         </div>
       ) : null}
       <div>
-        <Button
-          size="sm"
-          variant="primary"
-          disabled={!proposal.approved_for_catalog || actionPending}
-          onClick={onAction}
-        >
-          {actionLabel}
-        </Button>
+        {proposal.approved_for_catalog ? (
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={actionPending}
+            onClick={onAction}
+          >
+            {actionLabel}
+          </Button>
+        ) : (
+          <span className="note2">
+            Download &amp; registration are disabled for this repository — metadata preview only.
+          </span>
+        )}
       </div>
     </div>
   );

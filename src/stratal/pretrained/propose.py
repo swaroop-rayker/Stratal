@@ -310,6 +310,7 @@ def evaluate_model_candidate(
     role_override: str | None = None,
     extra_issues: Sequence[ProposalIssue] = (),
     gguf_meta: Mapping[str, Any] | None = None,
+    extra_summary: Mapping[str, Any] | None = None,
 ) -> ModelProposal:
     """Shared security, architecture, and NFR-1 VRAM evaluator for Hub and Local PC imports."""
     issues: list[ProposalIssue] = list(extra_issues)
@@ -365,18 +366,29 @@ def evaluate_model_candidate(
         "gguf" if is_gguf_only else str((config_json or {}).get("model_type") or "").strip().lower()
     )
     family_obj: ModelFamily | None = family_for_model_type(model_type)
-    if family_obj is None:
+    already_explained_missing = any(
+        i.code
+        in {
+            "missing_config",
+            "invalid_config",
+            "diffusers_pipeline_not_supported",
+            "gated_repo",
+        }
+        for i in issues
+    )
+    if family_obj is None and not (not model_type and already_explained_missing):
         issues.append(
             ProposalIssue(
                 "unsupported_architecture",
-                f"Architecture model_type={model_type or 'missing'!r} is not in Stratal's "
-                f"supported families ({', '.join(supported_model_types())}).",
+                f"Architecture model_type={model_type or 'missing'!r} is inspectable here, "
+                f"but cannot be downloaded or trained — Stratal supports "
+                f"{', '.join(supported_model_types())}.",
                 "Choose a supported decoder LLM, seq2seq, text encoder, vision encoder, "
-                "or GGUF LLM.",
+                "or GGUF LLM to download and fine-tune.",
             )
         )
 
-    role = role_override or (family_obj.role if family_obj is not None else "encoder_base")
+    role = role_override or (family_obj.role if family_obj is not None else "")
     if family_obj is not None and role_override is not None and role_override != family_obj.role:
         # Allow translator <-> seq2seq_base equivalence only.
         seq_roles = {"translator", "seq2seq_base"}
@@ -500,6 +512,8 @@ def evaluate_model_candidate(
                 config_summary[k] = config_json[k]
     if gguf_meta:
         config_summary["gguf"] = dict(gguf_meta)
+    if extra_summary:
+        config_summary.update(extra_summary)
 
     approved = len(issues) == 0
     snippet = (
@@ -596,6 +610,7 @@ def propose_hf_model(
     included: list[ModelFile] = []
     refused: list[RefusedFile] = []
     has_config = False
+    has_model_index = False
     for entry in sorted(tree_entries, key=lambda e: str(e.get("path", ""))):
         if entry.get("type") != "file":
             continue
@@ -618,9 +633,17 @@ def propose_hf_model(
             included.append(ModelFile(path=path, size=size, sha256=sha256, git_oid=git_oid))
             if path == "config.json":
                 has_config = True
+            elif path == "model_index.json":
+                has_model_index = True
 
     config_json: dict[str, Any] | None = None
     extra_issues: list[ProposalIssue] = []
+    extra_summary: dict[str, Any] = {}
+    if isinstance(info.get("pipeline_tag"), str) and info["pipeline_tag"]:
+        extra_summary["pipeline_tag"] = str(info["pipeline_tag"])
+    if isinstance(info.get("library_name"), str) and info["library_name"]:
+        extra_summary["library_name"] = str(info["library_name"])
+
     if has_config and not gated:
         cfg_url = f"{HUB}/{encoded_repo}/resolve/{urllib.parse.quote(sha, safe='')}/config.json"
         cfg_raw = _read_bounded(opener, cfg_url, MAX_CONFIG_BYTES)
@@ -634,12 +657,58 @@ def propose_hf_model(
                     "Inspect the repository on Hugging Face.",
                 )
             )
+    elif has_model_index and not gated:
+        idx_url = (
+            f"{HUB}/{encoded_repo}/resolve/{urllib.parse.quote(sha, safe='')}/model_index.json"
+        )
+        idx_raw = _read_bounded(opener, idx_url, MAX_CONFIG_BYTES)
+        pipeline_class = "DiffusersPipeline"
+        components: list[str] = []
+        try:
+            idx_json = dict(json.loads(idx_raw.decode("utf-8")))
+            if isinstance(idx_json.get("_class_name"), str) and idx_json["_class_name"]:
+                pipeline_class = str(idx_json["_class_name"])
+            components = sorted(
+                k for k, v in idx_json.items() if not k.startswith("_") and v is not None
+            )
+        except ValueError:
+            pass
+        extra_summary["pipeline_class"] = pipeline_class
+        if components:
+            extra_summary["components"] = components
+        weight_gb = sum(
+            f.size for f in included if f.path.lower().endswith((".safetensors", ".gguf"))
+        ) / float(2**30)
+        size_note = f", ~{weight_gb:.1f} GB of weights" if weight_gb >= 0.05 else ""
+        vram_note = (
+            " Its weights also exceed this laptop's 5.1 GB NFR-1 VRAM cap (6 GB RTX 4050)."
+            if weight_gb > 5.1
+            else ""
+        )
+        comp_note = (
+            f" across {len(components)} components ({', '.join(components[:5])})"
+            if components
+            else ""
+        )
+        extra_issues.append(
+            ProposalIssue(
+                "diffusers_pipeline_not_supported",
+                f"Multi-component diffusers pipeline ({pipeline_class}{size_note}{comp_note}). "
+                f"Metadata is inspectable here, but it cannot be downloaded or trained.{vram_note}",
+                "Stratal supports downloading single-model transformers (decoder LLM, seq2seq, "
+                "text encoder, vision encoder) and GGUF LLMs that fit the 5.1 GB VRAM cap.",
+            )
+        )
     elif not has_config and not any(f.path.endswith(".gguf") for f in included):
+        lib = extra_summary.get("library_name")
+        lib_note = f" (library: {lib})" if lib else ""
         extra_issues.append(
             ProposalIssue(
                 "missing_config",
-                "Repository has no config.json and no .gguf file.",
-                "Choose a standard Hugging Face transformers repository or a GGUF file.",
+                f"Repository{lib_note} has no root config.json and no .gguf file. "
+                "Metadata is inspectable here, but it cannot be downloaded or trained.",
+                "Choose a standard single-model Hugging Face transformers repository "
+                "or a GGUF file.",
             )
         )
 
@@ -655,6 +724,7 @@ def propose_hf_model(
         name=name,
         role_override=role,
         extra_issues=extra_issues,
+        extra_summary=extra_summary,
     )
 
 

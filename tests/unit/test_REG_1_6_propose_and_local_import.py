@@ -171,6 +171,56 @@ def test_REG_1_6_AC1_hf_refuses_pickle_remote_code_gated_unsupported_and_oversiz
     assert any(i.code == "exceeds_vram_budget" for i in prop3.issues)
 
 
+def test_REG_1_6_diffusers_pipeline_is_inspectable_only_with_clear_reason() -> None:
+    """Multi-component diffusers repos (e.g. Qwen/Qwen-Image-2.1) can be inspected without
+    downloading, reporting real pipeline metadata and disabling download with one clear reason."""
+    sha = "3" * 40
+    info = {
+        "sha": sha,
+        "gated": False,
+        "library_name": "diffusers",
+        "pipeline_tag": "text-to-image",
+        "cardData": {"license": "apache-2.0"},
+    }
+    tree = [
+        {"type": "file", "path": "model_index.json", "size": 420, "oid": "a" * 40},
+        {
+            "type": "file",
+            "path": "transformer/diffusion_pytorch_model.safetensors",
+            "size": 12_000_000_000,
+            "lfs": {"oid": "b" * 64, "size": 12_000_000_000},
+        },
+        {
+            "type": "file",
+            "path": "vae/diffusion_pytorch_model.safetensors",
+            "size": 335_000_000,
+            "lfs": {"oid": "c" * 64, "size": 335_000_000},
+        },
+    ]
+    model_index = {
+        "_class_name": "QwenImagePipeline",
+        "_diffusers_version": "0.35.0",
+        "transformer": ["diffusers", "QwenImageTransformer2DModel"],
+        "vae": ["diffusers", "AutoencoderKL"],
+        "text_encoder": ["transformers", "Qwen2_5_VLForConditionalGeneration"],
+    }
+    opener = _fake_hub(
+        {
+            "/tree/": json.dumps(tree).encode(),
+            "/api/models/Qwen/Qwen-Image-2.1": json.dumps(info).encode(),
+            "model_index.json": json.dumps(model_index).encode(),
+        }
+    )
+    prop = propose_hf_model("Qwen/Qwen-Image-2.1", opener=opener)
+    assert prop.approved_for_catalog is False
+    assert prop.role == ""
+    assert prop.weights_bytes == 12_335_000_000
+    assert prop.config_summary["pipeline_class"] == "QwenImagePipeline"
+    assert prop.config_summary["components"] == ["text_encoder", "transformer", "vae"]
+    assert [i.code for i in prop.issues] == ["diffusers_pipeline_not_supported"]
+    assert "5.1 GB" in prop.issues[0].detail
+
+
 def test_REG_1_6_local_folder_scan_and_disguised_pickle_refusal(tmp_path: Path) -> None:
     root = tmp_path / "local-models"
     good = root / "my-vit"
