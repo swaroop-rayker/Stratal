@@ -1,13 +1,18 @@
 """Shared fixtures for tests that use the real PostgreSQL and Redis (SPEC §8.1: no mocking).
 
-The tests get their own database (``stratal_test``), their own Redis database
-(number 15) and their own data folder. Job tests commit rows and start real
-processes, so they must not share the development stack's database or its
-event stream, where a running monitor would consume their events.
+By default tests get their own database (``stratal_test``), their own Redis
+database (number 15) and their own data folder. Setting ``STRATAL_TEST_SHARD``
+to an integer ``0..7`` isolates parallel shards onto ``stratal_test_<k>``,
+Redis database ``15 - k`` and separate temporary data folders so sharded gate
+runs never collide. Job tests commit rows and start real processes, so they
+must not share the development stack's database or its event stream, where a
+running monitor would consume their events.
 """
 
+import atexit
 import importlib.util
 import os
+import shutil
 import tempfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -22,6 +27,17 @@ from sqlalchemy.orm import Session
 from stratal.core.settings import get_settings
 
 _HAS_TEST_CLIENT = importlib.util.find_spec("httpx2") is not None
+
+
+def _resolve_shard() -> tuple[str, int, str]:
+    """Return ``(db_name, redis_db, tmp_prefix)`` for this process's test shard."""
+    raw = os.environ.get("STRATAL_TEST_SHARD", "").strip()
+    if not raw:
+        return "stratal_test", 15, "stratal-test-"
+    if not raw.isdigit() or not (0 <= int(raw) <= 7):
+        raise ValueError(f"STRATAL_TEST_SHARD must be an integer 0..7, got {raw!r}")
+    idx = int(raw)
+    return f"stratal_test_{idx}", 15 - idx, f"stratal-test-s{idx}-"
 
 
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
@@ -42,14 +58,16 @@ def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool 
     return None
 
 
+_db_name, _redis_db, _tmp_prefix = _resolve_shard()
+_session_data_dir = tempfile.mkdtemp(prefix=_tmp_prefix)
+atexit.register(shutil.rmtree, _session_data_dir, True)
+
 _main_url = make_url(get_settings().database_url)
 _redis_base = get_settings().redis_url.rsplit("/", 1)[0]
 os.environ.update(
-    STRATAL_DATABASE_URL=_main_url.set(database="stratal_test").render_as_string(
-        hide_password=False
-    ),
-    STRATAL_REDIS_URL=f"{_redis_base}/15",
-    STRATAL_DATA_DIR=tempfile.mkdtemp(prefix="stratal-test-"),
+    STRATAL_DATABASE_URL=_main_url.set(database=_db_name).render_as_string(hide_password=False),
+    STRATAL_REDIS_URL=f"{_redis_base}/{_redis_db}",
+    STRATAL_DATA_DIR=_session_data_dir,
     STRATAL_EXTRA_STAGES="stratal.testing.stages",
     STRATAL_HEARTBEAT_INTERVAL_S="0.3",
     STRATAL_CANCEL_GRACE_S="1.0",
@@ -71,17 +89,43 @@ _TABLES = (
     "chat_messages, inference_requests, chat_sessions, model_templates, model_blocks"
 )
 
+# Per-test data subdirectories wiped alongside Postgres/Redis in ``bus`` (E-045).
+# ``models/`` is deliberately excluded because pretrained test fixtures (e.g.
+# ``tiny_sd``) may populate it before ``bus`` runs and clean it up themselves.
+_PER_TEST_DATA_SUBDIRS = (
+    "manifests",
+    "blobs",
+    "jobs",
+    "registry",
+    "reports",
+    "bundles",
+    "converted",
+    "generated",
+    "tmp",
+)
+
+
+def _clean_per_test_data_dir() -> None:
+    data_dir = get_settings().data_dir
+    for name in _PER_TEST_DATA_SUBDIRS:
+        target = data_dir / name
+        if target.exists():
+            shutil.rmtree(target, ignore_errors=True)
+
 
 @pytest.fixture(scope="session")
 def migrated() -> None:
     """Create the test database if needed and bring it to the newest migration."""
+    if os.environ.get("STRATAL_TEST_PREMIGRATED") == "1":
+        return
     admin = create_engine(_main_url, isolation_level="AUTOCOMMIT")
     with admin.connect() as connection:
         exists = connection.execute(
-            text("SELECT 1 FROM pg_database WHERE datname = 'stratal_test'")
+            text("SELECT 1 FROM pg_database WHERE datname = :name"),
+            {"name": _db_name},
         ).first()
         if exists is None:
-            connection.execute(text("CREATE DATABASE stratal_test"))
+            connection.execute(text(f"CREATE DATABASE {_db_name}"))
     admin.dispose()
     command.upgrade(Config("alembic.ini"), "head")
 
@@ -98,14 +142,16 @@ def session(migrated: None) -> Iterator[Session]:
 
 @pytest.fixture
 def bus(migrated: None) -> Iterator[Bus]:
-    """An empty database and an empty Redis, for tests that commit and start processes."""
+    """An empty database, Redis and test data folder, for tests that start processes."""
     client = Bus(get_settings().redis_url)
     client.flush_all()
+    _clean_per_test_data_dir()
     with get_engine().begin() as connection:
         connection.execute(text(f"TRUNCATE {_TABLES} RESTART IDENTITY CASCADE"))
     yield client
     client.flush_all()
     client.close()
+    _clean_per_test_data_dir()
 
 
 @pytest.fixture
