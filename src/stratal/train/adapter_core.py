@@ -51,6 +51,8 @@ def _is_excluded(raw_name: str, canonical: str, exclude_prefixes: Sequence[str])
 
 def fingerprint_base_weights(model: Any, *, exclude_prefixes: Sequence[str] = ()) -> str:
     """Deterministic SHA-256 over all frozen base parameter tensors (excluding LoRA/head)."""
+    import torch
+
     entries: list[tuple[str, Any]] = []
     for raw_name, param in model.named_parameters():
         canonical = _canonical_base_name(raw_name)
@@ -67,16 +69,9 @@ def fingerprint_base_weights(model: Any, *, exclude_prefixes: Sequence[str] = ()
         digest.update(b"\0")
         digest.update(str(tensor.dtype).encode("utf-8"))
         digest.update(b"\0")
-        # Convert bf16/fp16 to raw uint8 view so numpy() works on every dtype.
-        digest.update(
-            tensor.view(tensor.new_empty(0, dtype=tensor.dtype).dtype)
-            .untyped_storage()
-            .tolist()
-            .__repr__()
-            .encode("utf-8")
-            if tensor.numel() == 0
-            else bytes(tensor.untyped_storage())
-        )
+        if tensor.numel() > 0:
+            raw = tensor.reshape(-1).view(torch.uint8).numpy().tobytes()
+            digest.update(raw)
     return digest.hexdigest()
 
 

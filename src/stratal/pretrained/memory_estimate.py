@@ -297,14 +297,14 @@ def estimate_adapter_memory(
             else:
                 seq = (dims.image_size // max(1, dims.patch_size)) ** 2 + 1
             tokens = batch_size * seq
-            # Activation footprint per layer: hidden states + MLP + attention buffers in bf16/fp32.
-            act_bytes = tokens * dims.hidden_size * dims.num_layers * (bytes_per_w * 5.0)
+            # S-24 calibrated: vit-base r=8 bs=16 measured 1,426 MiB reserved + ctx.
+            act_bytes = tokens * dims.hidden_size * dims.num_layers * (bytes_per_w * 10.5)
             attn_bytes = (
-                batch_size * dims.num_attention_heads * seq * seq * bytes_per_w * 0.5
+                batch_size * dims.num_attention_heads * seq * seq * bytes_per_w * 1.2
                 if dims.model_type != "convnext"
                 else 0.0
             )
-            activations_mb = ((act_bytes + attn_bytes) * ckpt_scale) / MB + 180.0
+            activations_mb = ((act_bytes + attn_bytes) * ckpt_scale) / MB + 260.0
         elif role in ("translator", "seq2seq_base"):
             tokens = batch_size * max_tokens
             # Logits dominate seq2seq peak VRAM (E-040: NLLB 256k vocab).
@@ -312,13 +312,13 @@ def estimate_adapter_memory(
             act_bytes = tokens * dims.hidden_size * dims.num_layers * (bytes_per_w * 6.0)
             activations_mb = (logits_bytes + act_bytes * ckpt_scale) / MB + 240.0
         else:
-            # encoder_base (BERT / DistilBERT / RoBERTa / DeBERTa / ModernBERT)
+            # S-24 calibrated: distilbert r=8 bs=16 seq=128 measured 624 MiB reserved + ctx.
             tokens = batch_size * max_tokens
-            act_bytes = tokens * dims.hidden_size * dims.num_layers * (bytes_per_w * 5.0)
+            act_bytes = tokens * dims.hidden_size * dims.num_layers * (bytes_per_w * 7.5)
             attn_bytes = (
-                batch_size * dims.num_attention_heads * max_tokens * max_tokens * bytes_per_w * 0.5
+                batch_size * dims.num_attention_heads * max_tokens * max_tokens * bytes_per_w * 0.8
             )
-            activations_mb = ((act_bytes + attn_bytes) * ckpt_scale) / MB + 140.0
+            activations_mb = ((act_bytes + attn_bytes) * ckpt_scale) / MB + 220.0
 
     vram_mb = round(base_mb + adapter_mb + activations_mb + CUDA_CONTEXT_MB, 1)
     fits = vram_mb <= cap_mb

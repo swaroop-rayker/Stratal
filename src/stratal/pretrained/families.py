@@ -41,7 +41,7 @@ _BERT_TARGETS = ("query", "key", "value")
 _DISTILBERT_TARGETS = ("q_lin", "k_lin", "v_lin", "out_lin")
 _DEBERTA_TARGETS = ("query_proj", "key_proj", "value_proj")
 _MODERNBERT_TARGETS = ("Wqkv", "Wo")
-_VIT_TARGETS = ("query", "key", "value", "dense")
+_VIT_TARGETS = ("q_proj", "k_proj", "v_proj", "o_proj")
 _CONVNEXT_TARGETS = ("pwconv1", "pwconv2")
 
 FAMILIES_BY_MODEL_TYPE: dict[str, ModelFamily] = {
