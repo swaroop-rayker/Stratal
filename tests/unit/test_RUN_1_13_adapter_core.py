@@ -3,7 +3,7 @@
 
 import pytest
 
-pytestmark = [pytest.mark.torch, pytest.mark.xfail(strict=True, reason="owner unit stub")]
+pytestmark = pytest.mark.torch
 
 
 def test_RUN_1_13_builder_lora_refuses_small_model() -> None:

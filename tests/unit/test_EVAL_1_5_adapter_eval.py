@@ -2,16 +2,12 @@
 
 import math
 
-import pytest
-
 from stratal.eval.adapter_eval import (
     compare_classification,
     compare_regression,
     compare_token_loss,
     paired_bootstrap_ci,
 )
-
-pytestmark = pytest.mark.xfail(strict=True, reason="owner unit stub")
 
 
 def test_EVAL_1_5_paired_bootstrap_deterministic_and_exact() -> None:

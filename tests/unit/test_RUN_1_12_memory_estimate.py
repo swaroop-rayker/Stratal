@@ -1,10 +1,6 @@
 """Contract tests for owner unit ``adapter_memory_estimate`` (RUN-1.12.AC2, REG-1.6)."""
 
-import pytest
-
 from stratal.pretrained.memory_estimate import ConfigDims, estimate_adapter_memory
-
-pytestmark = pytest.mark.xfail(strict=True, reason="owner unit stub")
 
 
 def test_RUN_1_12_memory_estimate_distilbert_fits_nfr1() -> None:
