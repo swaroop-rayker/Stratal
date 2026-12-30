@@ -364,3 +364,13 @@ Q6. **The estimate** (the owner's VRAM unit, rule 15) gains the quantisation (`f
 
 - `QloraConfig` and the QLoRA state change; both are owner units by rule 15 (who writes them: ADR-0028 Addendum C, *Consequences*).
 - Existing runs and adapter `mv_a7d8c997ffb6` are unchanged; continuing it is the first test of C3 here.
+
+## Addendum D — Generalized `llm_base` QLoRA and opt-in builder LoRA (RUN-1.12, RUN-1.13; M20), proposed 2026-12-30
+
+**Status:** Accepted by the owner on 2026-12-30 ("approved") alongside [ADR-0034](ADR-0034-adapters-and-external-models.md).
+
+### Decision
+
+1. **Any allow-listed `llm_base` in `QloraConfig`.** `QloraConfig.base` widens from `Literal["qwen3-1.7b"]` to `str = "qwen3-1.7b"`, validated against `CATALOG` entries with `role == "llm_base"` and `families.py`. `qlora_estimate_mb()` delegates to `adapter_memory_estimate` (`config.json` dimensions), preserving `qwen3-1.7b`'s measured S-12 formula exactly.
+2. **Opt-in builder LoRA (`TrainConfig.lora`).** `TrainConfig` gains optional `lora: BuilderLoraConfig | None = None` (omitted when `None` so existing config hashes are unchanged). Allowed only with `init_from` on a `GraphSpec` v1/v2 parent with `parameters > 1_000_000` (refused `≤ 1 M` pointing to `RUN-1.10` full continuation). Mutually exclusive with `freeze` (all non-LoRA base tensors are frozen and verified unchanged before/after training, `RUN-1.13.AC2`).
+3. **New `adapter` stage in `TrainRequest`.** `TrainRequest` gains `adapter: AdapterConfig | None = None` for `encoder_base` and `vision_base` pretrained adapters (`RUN-1.12`, ADR-0034 §3).

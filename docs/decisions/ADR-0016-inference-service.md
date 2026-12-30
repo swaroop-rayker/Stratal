@@ -49,3 +49,17 @@
 - `/predict` keeps working during training for small models, more slowly on the CPU, and says so.
 - One more long-lived GPU process. Unloads are verified, and the lease is released whenever a job needs the card.
 - In phase 3 Ollama takes the lease through the same rules; in phase 4 adapters load on top of a base held by this service.
+
+## Addendum A — Serving encoder, vision, seq2seq, and builder adapters via `/predict` (REG-1.7; M20), proposed 2026-12-30
+
+**Status:** Accepted by the owner on 2026-12-30 ("approved") alongside [ADR-0034](ADR-0034-adapters-and-external-models.md).
+
+### Decision
+
+1. **Family-aware `/predict` routing in `api/models.py`.** `POST /api/v1/models/{version_id}/predict` no longer refuses all `weights_kind != "full"` versions uniformly:
+   - **`encoder_base` and `vision_base` adapters:** forwarded to `inference` (`ModelHolder`), which loads the pulled base (`local_files_only=True`) + PEFT `adapter_model.safetensors` (+ `modules_to_save` head) under `gpu_lease` (or CPU fallback when `parameters <= inference_cpu_max_parameters`), verifies GPU unload back to baseline (`RUN-1.4`, `BUG5`), and returns standard `Prediction` JSON (`top` classes or regression `value`, `device`, `load_ms`, `total_ms`).
+   - **Builder LoRA adapters (`base_model = "version:<mv_id>"`):** forwarded to `inference`, which rebuilds the parent `GraphModule` from the parent's weights + applies the PEFT adapter on top under the same GPU/CPU and unload rules.
+   - **`translator` and `seq2seq_base` adapters:** bases whose weights fit `inference`'s `1,800 MiB` cap (`weights_bytes <= 500 MB`, e.g. MarianMT, T5-small) load base + adapter directly in `inference` and return `{text, device, load_ms, total_ms}`. Larger bases (e.g. `nllb-200-distilled-600m`, 2.46 GB) dispatch a short GPU job (`adapter_predict`) so process exit frees VRAM without raising `inference`'s memory limit (`NFR-2`).
+   - **`llm_base` adapters:** remain `422 adapter_not_servable` explaining Ollama serves GGUF and GGUF LoRA conversion is not built.
+   - **`image_gen` adapters:** remain `422 adapter_not_servable` pointing to Chat *Generate*.
+2. **Retention lock & deleted weights.** Loading an adapter acquires the lineage lock (and for builder LoRA, checks the parent's weights too), returning `409 weights_deleted` if either is purged.

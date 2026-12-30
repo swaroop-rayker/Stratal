@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>M20 — Adapters Across Pretrained Families &amp; External Models (Gate 2 Hi-Fi Mockup v1)</title>
+  <style>
+    :root {
+      --bg: #0e1116; --surface: #161a22; --surface-raised: #1d222c; --surface-sunken: #0a0d11;
+      --border: #2a313d; --border-strong: #66728a;
+      --text-primary: #e6e9ef; --text-secondary: #a9b1bf; --text-muted: #8a93a3;
+      --accent: #a596ff; --accent-hover: #b9adff; --accent-soft: #a596ff24; --on-accent: #14102e;
+      --success: #3fb97f; --warning: #e0a23a; --danger: #f4737b; --info: #58a6f0;
+      --success-soft: #3fb97f22; --warning-soft: #e0a23a22; --danger-soft: #f4737b22; --info-soft: #58a6f022;
+      --cat-1: #5aa9f5; --cat-2: #f29e4c; --cat-3: #3cc4b4; --cat-4: #e58ad6;
+      --font-ui: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", Consolas, monospace;
+      --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-6: 24px;
+      --r-sm: 4px; --r-md: 6px; --r-pill: 999px; --bw: 1px;
+    }
+    [data-theme="light"] {
+      --bg: #f5f6f8; --surface: #ffffff; --surface-raised: #ffffff; --surface-sunken: #eceef2;
+      --border: #d9dde4; --border-strong: #79828f;
+      --text-primary: #171b22; --text-secondary: #4a5361; --text-muted: #5f6877;
+      --accent: #5a45d6; --accent-hover: #4a36c2; --accent-soft: #5a45d61a; --on-accent: #ffffff;
+      --success: #177a4b; --warning: #8a5800; --danger: #c22f3d; --info: #1c69bd;
+      --success-soft: #177a4b1a; --warning-soft: #8a58001a; --danger-soft: #c22f3d1a; --info-soft: #1c69bd1a;
+      --cat-1: #1f6fc4; --cat-2: #b0560a; --cat-3: #0b7d70; --cat-4: #a8348f;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: var(--font-ui); background: var(--bg); color: var(--text-primary); font-size: 13px; line-height: 1.5; }
+    .topbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: var(--surface); border-bottom: var(--bw) solid var(--border); flex-wrap: wrap; }
+    .topbar h1 { margin: 0; font-size: 14px; font-weight: 600; }
+    .spacer { flex: 1; }
+    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--r-md); border: var(--bw) solid var(--border); background: var(--surface-raised); color: var(--text-primary); font: inherit; cursor: pointer; }
+    .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 500; }
+    .btn.sm { padding: 4px 10px; font-size: 12px; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .wrap { max-width: 1260px; margin: 0 auto; padding: 20px; display: grid; gap: 24px; }
+    .frame { border: var(--bw) solid var(--border); border-radius: 10px; background: var(--surface); padding: 20px; display: grid; gap: 16px; }
+    .frame-head { display: flex; align-items: center; justify-content: space-between; border-bottom: var(--bw) solid var(--border); padding-bottom: 10px; flex-wrap: wrap; gap: 8px; }
+    .frame-head h2 { margin: 0; font-size: 15px; }
+    .sub { color: var(--text-secondary); font-size: 12px; }
+    .muted { color: var(--text-muted); font-size: 12px; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .card { border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--bg); padding: 14px; display: grid; gap: 12px; align-content: start; }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+    .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .kpi { border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface-sunken); padding: 10px 12px; }
+    .kpi .val { font-family: var(--font-mono); font-size: 18px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: var(--r-pill); font-size: 11px; font-weight: 500; border: var(--bw) solid var(--border); background: var(--surface-sunken); white-space: nowrap; }
+    .pill.ok { color: var(--success); background: var(--success-soft); border-color: var(--success); }
+    .pill.warn { color: var(--warning); background: var(--warning-soft); border-color: var(--warning); }
+    .pill.err { color: var(--danger); background: var(--danger-soft); border-color: var(--danger); }
+    .pill.info { color: var(--info); background: var(--info-soft); border-color: var(--info); }
+    .pill.accent { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+    label { display: grid; gap: 4px; font-size: 12px; }
+    input[type="text"], input[type="number"], select, textarea { width: 100%; padding: 6px 8px; border-radius: var(--r-sm); border: var(--bw) solid var(--border); background: var(--surface-sunken); color: var(--text-primary); font: inherit; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: var(--bw) solid var(--border); }
+    th.num, td.num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    pre { margin: 0; padding: 10px 12px; border-radius: var(--r-sm); border: var(--bw) solid var(--border); background: var(--surface-sunken); font-family: var(--font-mono); font-size: 11.5px; overflow-x: auto; }
+    .callout { padding: 10px 12px; border-radius: var(--r-md); border: var(--bw) solid var(--border); background: var(--info-soft); font-size: 12px; }
+    .callout.ok { background: var(--success-soft); border-color: var(--success); }
+    .callout.warn { background: var(--warning-soft); border-color: var(--warning); }
+    .callout.err { background: var(--danger-soft); border-color: var(--danger); }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .bar { display: flex; height: 10px; border-radius: var(--r-pill); overflow: hidden; background: var(--surface-sunken); border: var(--bw) solid var(--border); }
+    .bar > .b-ok { background: var(--success); }
+    .bar > .b-same { background: var(--border-strong); }
+    .bar > .b-bad { background: var(--danger); }
+    .seg { display: inline-flex; border: var(--bw) solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+    .seg button { border: 0; border-right: var(--bw) solid var(--border); padding: 5px 10px; background: var(--surface-sunken); color: var(--text-secondary); font: inherit; font-size: 12px; cursor: pointer; }
+    .seg button:last-child { border-right: 0; }
+    .seg button.active { background: var(--accent); color: var(--on-accent); font-weight: 500; }
+    .skeleton { height: 14px; border-radius: var(--r-sm); background: var(--border); opacity: 0.45; }
+    .chart { height: 130px; border: var(--bw) solid var(--border); border-radius: var(--r-sm); background: var(--surface-sunken); padding: 8px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <h1>M20 Gate 2 Hi-Fi Mockup — Adapters Across Pretrained Families &amp; External Models (v1)</h1>
+    <span class="pill accent">RUN-1.12 · RUN-1.13 · ML-1.6 · REG-1.6 · REG-1.7 · EVAL-1.5</span>
+    <span class="spacer"></span>
+    <button type="button" class="btn sm" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'">Toggle dark / light theme</button>
+  </header>
+
+  <main class="wrap">
+    <!-- Frame A: SCR-11 Add external model... drawer (REG-1.6: Local folder + Browse PC + Hugging Face) -->
+    <section class="frame" aria-label="Frame A: SCR-11 Add external model drawer">
+      <div class="frame-head">
+        <h2>Frame A — SCR-11 Downloaded Models: <em>Add external model…</em> — Local PC &amp; Online (REG-1.6)</h2>
+        <span class="sub">APIs: <span class="mono">GET /pretrained-models/local/folders</span> · <span class="mono">POST /pretrained-models/local/scan|import|preflight</span> · <span class="mono">POST /pretrained-models/propose</span></span>
+      </div>
+      <div class="row">
+        <span class="sub">Source tab:</span>
+        <div class="seg" role="tablist" aria-label="External model source">
+          <button type="button" class="active" role="tab" aria-selected="true">Local folder (.\local-models\)</button>
+          <button type="button" role="tab" aria-selected="false">Browse PC folder / files</button>
+          <button type="button" role="tab" aria-selected="false">Hugging Face (online)</button>
+        </div>
+        <span class="pill ok">✓ Auto-configures for fine-tuning, /predict &amp; serving (no rebuild)</span>
+      </div>
+      <div class="grid2">
+        <!-- Local folder & Browse PC auto-config preview -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <strong>Auto-Detected Local Model Review</strong>
+            <span class="pill ok">✓ Safe · Ready to import</span>
+          </div>
+          <div class="grid2">
+            <label><span class="sub">Option 1 — Drop folder (<span class="mono">.\local-models\</span>)</span>
+              <select>
+                <option>.\local-models\distilbert-base-uncased (268.9 MB · 5 files)</option>
+                <option>.\local-models\vit-base-patch16-224 (346.4 MB · 4 files)</option>
+                <option>.\inspect\qwen3-4b-q4km-gguf (2.51 GB · GGUF)</option>
+              </select>
+            </label>
+            <label><span class="sub">Option 2 — Or browse any folder on your PC</span>
+              <button type="button" class="btn sm">Choose folder / files from PC…</button>
+            </label>
+          </div>
+          <div class="row">
+            <span class="pill accent">role: encoder_base (auto)</span>
+            <span class="pill info">family: distilbert</span>
+            <span class="pill ok">licence: Apache-2.0 (from LICENSE)</span>
+            <span class="pill ok">est. VRAM 1.4 / 5.1 GB</span>
+          </div>
+          <table>
+            <thead><tr><th>Safe file to import &amp; SHA-256 verify</th><th>Validation</th><th class="num">Size</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">model.safetensors</td><td>safetensors header OK · 0 pickle magic</td><td class="num">268.0 MB</td></tr>
+              <tr><td class="mono">config.json, tokenizer*.json, vocab.txt, LICENSE</td><td>JSON/text OK (5 files)</td><td class="num">0.9 MB</td></tr>
+            </tbody>
+          </table>
+          <div class="callout warn">
+            <strong>Skipped unsafe/unused files (never copied):</strong> <span class="mono">pytorch_model.bin</span> (pickle), <span class="mono">tf_model.h5</span>
+          </div>
+          <div class="callout ok">
+            <strong>Auto-configured targets &amp; readiness:</strong> LoRA <span class="mono">q_lin, k_lin, v_lin, out_lin</span> + head <span class="mono">classifier</span> → immediately enabled in <strong>SCR-09 Fine-tune</strong>, <strong>SCR-11 Inspector &amp; /predict</strong> (and <strong>SCR-12 Chat</strong> for GGUF LLMs).
+          </div>
+          <div class="row">
+            <button type="button" class="btn primary sm">Approve &amp; Import to Stratal</button>
+            <button type="button" class="btn sm">Copy catalog.py snippet</button>
+          </div>
+        </div>
+
+        <!-- Refused proposal / upload -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <strong>Automatic Refusal Checks (REG-1.6.AC1 · Local &amp; Online)</strong>
+            <span class="pill err">✕ Refused before copy / download</span>
+          </div>
+          <label><span class="sub">Scanned source</span><input type="text" value=".\local-models\deberta-v3-small (or HF microsoft/deberta-v3-small)" readonly /></label>
+          <div class="callout err">
+            <strong>no_safetensors</strong> — Folder/repo has no <span class="mono">.safetensors</span> or <span class="mono">.gguf</span> weight files. Refused files: <span class="mono">pytorch_model.bin</span> (286.4 MB, pickle).<br />
+            <span class="sub">Suggested action: Download the safetensors weights (or pin an <span class="mono">SFconvertbot</span> safetensors PR revision per ADR-0009 Addendum A).</span>
+          </div>
+          <div class="callout err">
+            <strong>Enforced on both Local PC imports &amp; Hugging Face proposals:</strong>
+            <ul style="margin:6px 0 0 18px;padding:0">
+              <li><span class="mono">pickle_disguised</span> — File ending in <span class="mono">.safetensors</span> contains pickle magic bytes (<span class="mono">PK\x03\x04</span> / <span class="mono">\x80\x02..</span>).</li>
+              <li><span class="mono">remote_code_required</span> — <span class="mono">auto_map</span> in <span class="mono">config.json</span> (<span class="mono">trust_remote_code</span> banned, NFR-8).</li>
+              <li><span class="mono">path_outside_root</span> — Symlink pointing outside <span class="mono">.\local-models\</span> refused.</li>
+              <li><span class="mono">unsupported_architecture</span> / <span class="mono">gated_repo</span> / <span class="mono">exceeds_vram_budget</span> (&gt; 5.1 GB).</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Frame B: SCR-09 Pretrained Adapter, Builder LoRA & Classical Continuation -->
+    <section class="frame" aria-label="Frame B: SCR-09 Training & Fine-tune Setup">
+      <div class="frame-head">
+        <h2>Frame B — SCR-09 Setup: Pretrained Encoders/Vision (RUN-1.12), Builder LoRA (RUN-1.13) &amp; Classical Continuation (ML-1.6)</h2>
+        <span class="sub">APIs: <span class="mono">GET /fine-tune/bases</span> · <span class="mono">POST /jobs/validate</span> · <span class="mono">POST /jobs</span></span>
+      </div>
+      <div class="grid3">
+        <!-- Pretrained encoder/vision -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <strong>Pretrained Adapter (RUN-1.12)</strong>
+            <span class="pill accent">encoder_base / vision_base</span>
+          </div>
+          <label><span class="sub">Base model</span>
+            <select>
+              <option>DistilBERT base uncased (encoder_base · 66M · pulled)</option>
+              <option>ViT-Base patch16-224 (vision_base · 86M · pulled)</option>
+              <option>Qwen3-1.7B (llm_base · 1.7B · QLoRA)</option>
+              <option>MarianMT EN→HI (translator · 76M · LoRA)</option>
+            </select>
+          </label>
+          <label><span class="sub">Dataset split</span>
+            <select><option>coco-text-cats · ds_91c2a01b3f10 (labelled_text · 80 classes)</option></select>
+          </label>
+          <div class="grid2">
+            <label><span class="sub">LoRA rank</span><input type="number" value="8" /></label>
+            <label><span class="sub">Batch size</span><input type="number" value="16" /></label>
+          </div>
+          <div class="callout ok">
+            <strong>VRAM estimate (NFR-1):</strong> <span class="mono">1.42 / 5.10 GB</span> · trainable <span class="mono">0.74 M</span> (LoRA + <span class="mono">classifier</span> head) · ~3.0 MB adapter.
+          </div>
+          <div class="callout err">
+            <strong>Pre-run refusal preview (AC2):</strong> At <span class="mono">batch_size=256, max_tokens=512</span>: est. <span class="mono">6.20 GB &gt; 5.10 GB</span>. Suggested: lower <span class="mono">batch_size → 32</span>, <span class="mono">max_tokens → 256</span>, or enable <span class="mono">grad_checkpointing</span>.
+          </div>
+        </div>
+
+        <!-- Builder LoRA (> 1M) -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <strong>Builder Fine-tune (RUN-1.13)</strong>
+            <span class="pill info">Opt-in LoRA &gt; 1 M</span>
+          </div>
+          <label><span class="sub">Parent version (init_from)</span>
+            <select>
+              <option>Small ViT · mv_7b90c31e2a41 (5.4 M params · trained)</option>
+              <option>Small CNN · mv_102a8f40cc19 (0.28 M params · ≤ 1 M)</option>
+            </select>
+          </label>
+          <div class="row">
+            <span class="sub">Method:</span>
+            <div class="seg" role="group" aria-label="Builder fine-tune method">
+              <button type="button">Full (RUN-1.10)</button>
+              <button type="button" class="active">LoRA adapter (RUN-1.13)</button>
+            </div>
+          </div>
+          <div class="grid2">
+            <label><span class="sub">Rank</span><input type="number" value="8" /></label>
+            <label><span class="sub">Target layer kinds</span><select><option>Linear (attention + MLP)</option><option>Linear + Conv2d</option></select></label>
+          </div>
+          <div class="callout">
+            Stores <strong>adapter delta only (~0.9 MB)</strong>; parent <span class="mono">mv_7b90c31e2a41</span> weights stay frozen and protected by <span class="mono">REG-2.8b</span>. (For <span class="mono">≤ 1 M</span> models, LoRA is disabled with note: full continuation is cheaper.)
+          </div>
+        </div>
+
+        <!-- Classical ML continuation -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <strong>Classical Continuation (ML-1.6)</strong>
+            <span class="pill ok">warm_start / partial_fit</span>
+          </div>
+          <label><span class="sub">Estimator</span>
+            <select>
+              <option>Random Forest (warm_start: adds trees)</option>
+              <option>Gradient Boosting (warm_start: adds rounds)</option>
+              <option>Naive Bayes (partial_fit: online update)</option>
+              <option>KNN (unsupported → re-fit fallback)</option>
+            </select>
+          </label>
+          <label><span class="sub">Continue from version (optional)</span>
+            <select><option>mv_44e9b210d803 (100 trees · test F1 0.912)</option></select>
+          </label>
+          <label><span class="sub">New total trees (n_estimators)</span><input type="number" value="200" /></label>
+          <div class="callout ok">
+            <strong>warm_start active:</strong> reuses parent's fitted preprocessor and keeps 100 existing trees, training <strong>+100 new trees</strong> on the new split.
+          </div>
+          <div class="callout warn">
+            <strong>Unsupported estimator preview (KNN):</strong> <span class="mono">continuation_mode = refit</span> — KNN cannot continue incrementally; this run will re-fit from scratch and log the reason.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Frame C: SCR-04 Adapter Live View & SCR-11 Base-vs-Adapter Report + Try it -->
+    <section class="frame" aria-label="Frame C: SCR-04 Live View and SCR-11 Adapter Eval + Try it">
+      <div class="frame-head">
+        <h2>Frame C — SCR-04 Live Adapter Telemetry &amp; SCR-11 Base-vs-Adapter Report (EVAL-1.5) + <em>Try it</em> (REG-1.7)</h2>
+        <span class="sub">APIs: <span class="mono">GET /jobs/:id/events</span> · <span class="mono">GET /model-versions/:id/reports</span> · <span class="mono">POST /models/:id/predict</span></span>
+      </div>
+      <div class="grid2">
+        <!-- SCR-11 adapter_eval card -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <strong>Base vs Adapter Evaluation (EVAL-1.5 · <span class="mono">adapter_eval</span>)</strong>
+            <span class="pill ok">▲ +0.712 macro F1 (95% CI +0.674 to +0.748)</span>
+          </div>
+          <div class="sub">Version <span class="mono">mv_c82a10f9e341</span> · delta on <span class="mono">distilbert-base-uncased @12040acc</span> · <strong>3.1 MB</strong> · test split <span class="mono">ds_91c2a01b3f10</span> (1,000 rows)</div>
+          <div class="grid4">
+            <div class="kpi"><span class="sub">Base macro F1</span><div class="val">0.084</div></div>
+            <div class="kpi"><span class="sub">Adapter macro F1</span><div class="val" style="color:var(--success)">0.796</div></div>
+            <div class="kpi"><span class="sub">Adapter accuracy</span><div class="val">0.824</div></div>
+            <div class="kpi"><span class="sub">Adapter size</span><div class="val">3.1 MB</div></div>
+          </div>
+          <div>
+            <div class="row" style="justify-content:space-between;margin-bottom:4px">
+              <span class="sub">Per-item test comparison (1,000 rows)</span>
+              <span class="mono" style="font-size:11.5px">Better: 748 · Same: 238 · Worse: 14</span>
+            </div>
+            <div class="bar" role="img" aria-label="748 better, 238 same, 14 worse">
+              <span class="b-ok" style="width:74.8%"></span>
+              <span class="b-same" style="width:23.8%"></span>
+              <span class="b-bad" style="width:1.4%"></span>
+            </div>
+          </div>
+          <div class="muted">Note: <span class="mono">base_head_untrained = true</span> — pretrained encoder base was evaluated at epoch 0 with its freshly initialized classification head on the identical test split.</div>
+        </div>
+
+        <!-- SCR-11 Try it (/predict) + SCR-04 telemetry -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <strong>Try it — Adapter <span class="mono">/predict</span> (REG-1.7)</strong>
+            <span class="pill ok">GPU · inference 1,120 / 1,800 MiB · 14.2 ms</span>
+          </div>
+          <label><span class="sub">Text input (encoder_base adapter)</span>
+            <textarea rows="2">A golden retriever running across a snowy park at dusk</textarea>
+          </label>
+          <div class="row">
+            <button type="button" class="btn primary sm">Predict with adapter</button>
+            <span class="sub">Top prediction: <strong class="mono">dog (94.2%)</strong> · animal (4.1%) · outdoor (1.2%)</span>
+          </div>
+          <div class="callout" style="margin-top:4px">
+            <strong>SCR-04 Live Adapter Telemetry (RUN-1.12):</strong> Epoch 2/3 · step 180/240 · loss <span class="mono">0.412</span> · val macro F1 <span class="mono">0.796</span> (epoch-0 base dashed line: <span class="mono">0.084</span>) · VRAM <span class="mono">1.44 / 5.10 GB</span> · RssAnon <span class="mono">1,190 / 2,400 MiB</span>.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Frame D: Required States (Empty, Loading, Error, LLM non-servable) -->
+    <section class="frame" aria-label="Frame D: Empty, Loading, and Error states">
+      <div class="frame-head">
+        <h2>Frame D — Empty, Loading &amp; Error States (DESIGN-SYSTEM Principle 8)</h2>
+        <span class="sub">All states verified in dark &amp; light themes; status never shown by colour alone</span>
+      </div>
+      <div class="grid3">
+        <div class="card">
+          <span class="pill info">Empty state</span>
+          <strong>No external encoder or vision bases yet</strong>
+          <p class="sub" style="margin:0">Propose a Hugging Face safetensors repository to inspect its licence, architecture, and VRAM fit before adding it to <span class="mono">catalog.py</span>.</p>
+          <div><button type="button" class="btn primary sm">Propose a model…</button></div>
+        </div>
+        <div class="card">
+          <span class="pill info">Loading state</span>
+          <strong>Fetching Hugging Face metadata…</strong>
+          <div class="skeleton" style="width:85%"></div>
+          <div class="skeleton" style="width:65%"></div>
+          <div class="skeleton" style="width:92%"></div>
+          <span class="muted">Reading <span class="mono">/api/models</span>, <span class="mono">/tree</span>, and <span class="mono">config.json</span> only (weights are never downloaded).</span>
+        </div>
+        <div class="card">
+          <span class="pill err">Error / Non-servable states</span>
+          <div class="callout err">
+            <strong>422 adapter_not_servable</strong> — <span class="mono">mv_a7d8c997ffb6</span> is an <span class="mono">llm_base</span> QLoRA adapter. Ollama serves GGUF; inspect its <span class="mono">adapter_eval</span> held-out loss instead.
+          </div>
+          <div class="callout err">
+            <strong>409 weights_deleted</strong> — Adapter weights were removed by retention. Use <em>Re-train</em> to reproduce them.
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

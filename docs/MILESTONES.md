@@ -1450,6 +1450,68 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 
 ---
 
+## Phase 10 in detail (M20)
+
+| | |
+|---|---|
+| Status | **Approved by the owner on 2026-12-30** ("Approved, you write owner units"): K1 to K10 as below, `distilbert/distilbert-base-uncased` (~268 MB) + `google/vit-base-patch16-224` (~346 MB) approved for download after `models propose`, zero new Python or npm dependencies. Draft: `docs/drafts/M20-kickoff-plan-v1.md` (untracked). Runs on `m20-adapters-and-external-models`, from `main` `00f28be` |
+| Done when | External Hugging Face models can be proposed via Hub-metadata-only review (`REG-1.6`); allow-listed pretrained transformers across `llm_base`, `translator`/`seq2seq_base`, `encoder_base`, and `vision_base` fine-tune with LoRA/QLoRA within NFR-1 (`RUN-1.12`); builder models `> 1 M` parameters offer opt-in LoRA (`RUN-1.13`); compatible classical ML models continue via `warm_start`/`partial_fit` while unsupported ones re-fit with an explicit note (`ML-1.6`); encoder, vision, seq2seq, and builder adapters serve via `/predict` (`REG-1.7`); and every adapter run produces a base-vs-adapter `adapter_eval` report on the same held-out test split rendered on SCR-11 (`EVAL-1.5`) |
+| Requirements | RUN-1.12 (P1), RUN-1.13 (P2), ML-1.6 (P2), REG-1.6 (P1), REG-1.7 (P1), EVAL-1.5 (P1), plus REG-1.3 (amended) — phase 10, approved 2026-12-30 in SPEC (`162 → 168`) |
+| Owner units 👤 | `adapter_memory_estimate` (`RUN-1.12.AC2`, `REG-1.6`), `adapter_train_and_head` (`RUN-1.12`, `RUN-1.13`), `adapter_compare_metrics` (`EVAL-1.5`). All three handed to the agent on 2026-12-30 (recorded in ADR-0012). Stubs, contracts, strict expected-failure tests and fakes still come first |
+
+### Decisions (approved 2026-12-30)
+
+| # | Decision |
+|---|---|
+| K1 | Add `RUN-1.12`, `RUN-1.13`, `ML-1.6`, `REG-1.6`, `REG-1.7`, `EVAL-1.5` as Phase 10 and amend `REG-1.3` in `SPEC.md` (`162 → 168`); widen `test_NFR_9_traceability.py` regex to `(?P<phase>\d+)` and add phase-10 check |
+| K2 | Add `encoder_base`, `vision_base`, and `seq2seq_base` to `catalog.Role` and `status.py` (`USES`, `STOPS`, `ROLE_STAGES` — E-034 guard); pure-Python family table `pretrained/families.py` covering Decoder LLMs, Seq2Seq, Text Encoders, and Vision Encoders |
+| K3 | Dual external-model onboarding (`REG-1.6`): **(a) Hub metadata-only `models propose`** (never downloads weights pre-approval) AND **(b) Local PC import** via both a host drop folder (`.\local-models\` → `/local-models:ro`, plus `.\inspect\`) and a browser folder/file picker (preflight check + streamed 1 MiB chunk upload). Pure-Python `inspect.py` safetensors/GGUF + pickle-magic validation, `auto_map`/remote-code refusal, auto-detection of family/role/licence/targets/VRAM, stored in `/data/models/` + PostgreSQL `external_models` table (mirrored to `/data/models/external-registry.json`) so approved models are immediately ready for fine-tuning, inferencing, and serving with zero image rebuilds (`NFR-7`, `NFR-8`) |
+| K4 | Widen `qlora` (`QloraConfig.base` + dynamic `config.json` VRAM estimator) and `seq2seq` (`t5`/`bart`); add unified `adapter` stage (`adapter_stage.py`, `AdapterConfig`, `TrainRequest.adapter`) for `encoder_base` (`labelled_text` / tabular text column) and `vision_base` (`labelled_images`) with PEFT `modules_to_save` heads, exact pause/resume, thermal safety (E-039), `init_from` continuation, and pre-run NFR-1 refusal |
+| K5 | Opt-in builder LoRA (`TrainConfig.lora`) for `GraphSpec` v1/v2 `init_from` parents `> 1 M` params, storing `weights_kind="adapter"` + `base_model="version:<mv_id>"` (zero breaking table migration, `REG-2.8b` parent guard active) and checking frozen base tensor invariance (`AC2`) |
+| K6 | Classical continuation (`ClassicalConfig.init_from`) reusing parent's fitted `ColumnTransformer`: `warm_start` on `random_forest`, `gradient_boosting` (`HistGradientBoosting`), and compatible `logistic_regression`; `partial_fit` on `naive_bayes` (`ChunkedGaussianNB`); explicit re-fit fallback with event & metadata for unsupported estimators |
+| K7 | Family-aware `/predict` routing (`REG-1.7`): `encoder_base`, `vision_base`, builder LoRA, and small seq2seq served in `inference` under GPU lease + CPU fallback + verified unload; heavy seq2seq (`nllb-200-distilled-600m`) runs as a short GPU job; `llm_base` stays `422 adapter_not_servable` |
+| K8 | Alembic migration widening `eval_reports.kind` with `'adapter_eval'`; base-vs-adapter evaluation on identical test split rows with paired delta, 95 % bootstrap CI, and better/same/worse counts rendered on SCR-11 (`EVAL-1.5`) |
+| K9 | Zero new Python or npm dependencies; container memory limits (`NFR-2`) unchanged; approved test downloads `distilbert/distilbert-base-uncased` (~268 MB) + `google/vit-base-patch16-224` (~346 MB) |
+| K10 | Full UI/UX gate (G1 `SCREENS.md` v19 → G2 `M20-adapters-external_v1.html` → G3) and 4-part delivery on `m20-adapters-and-external-models` |
+
+### Spike
+
+- **S-24 — Encoder, vision, and builder LoRA sizing & convergence on RTX 4050 (before Part 2).** Measure VRAM (`< 5.0 GB`), `RssAnon` (`< 2,100 MiB`), ms/step, adapter MB, convergence, and `inference` (`< 1,800 MiB`) load/unload for `distilbert-base-uncased`, `vit-base-patch16-224`, builder LoRA (`> 1 M`), and generalized QLoRA estimator calibration. Report in `docs/spikes/S-24-adapters.md`.
+
+### Architecture to settle first
+
+| ADR / Addendum | Covers |
+|---|---|
+| ADR-0034 Adapters across pretrained model families, external model proposals, builder LoRA, and classical continuation | K2–K8: family registry & roles; `models propose` Hub metadata & security checks; unified `adapter` stage & `modules_to_save`; builder LoRA; classical continuation; `adapter_eval` report & DB migration |
+| ADR-0014 Addendum D | Widening `QloraConfig.base` + dynamic `config.json` VRAM estimator; `TrainConfig.lora` |
+| ADR-0015 Addendum C | Builder-model adapters (`base_model="version:<mv_id>"`) & `REG-2.8b` parent guard; `adapter_eval` in-use guard |
+| ADR-0016 Addendum A | Serving encoder, vision, seq2seq, and builder adapters via `/predict` in `inference` + short-GPU-job fallback |
+
+---
+
+## M20 — Adapters for every pretrained model type & external models
+
+**Size** L · **Branch** `m20-adapters-and-external-models` (from `main` `00f28be`) · **Serves** RUN-1.12, RUN-1.13, ML-1.6, REG-1.6, REG-1.7, EVAL-1.5, REG-1.3 (amended)
+
+**Done when**
+
+- [x] ADR-0034 (+ ADR-0014 D, ADR-0015 C, ADR-0016 A) accepted by the owner before code that depends on them (*2026-12-30*)
+- [x] G1 (`SCREENS.md` v19) and G2 (`docs/design/screens/M20-adapters-external_v1.html`) approved before frontend code (*2026-12-30, logged in `docs/design/APPROVALS.md`*)
+- [ ] S-24 reported (`docs/spikes/S-24-adapters.md`), stop rules checked
+- [ ] Owner units 👤: stubs, contracts, strict expected-failure tests and fakes delivered first; then all 3 units implemented (`memory_estimate.py`, `adapter_core.py`, `adapter_eval.py`) and explained in `docs/learning/`
+- [ ] `test_REG_1_6_*`: external model onboarding (Hub `models propose` + local PC drop-folder & browser-upload import) validates safetensors/GGUF headers & rejects pickle/renamed-pickle, `auto_map`/remote code, symlink escapes, unsupported `model_type`, gated repos, and > NFR-1 estimates (AC1); approved local & Hub models register in `external_models` + `/data/models/` and are immediately ready for fine-tuning and serving without rebuild; `USES`/`STOPS`/`ROLE_STAGES` E-034 guards pass
+- [ ] `test_RUN_1_12_*`: pretrained adapter training across `encoder_base`, `vision_base`, widened `llm_base`, and `seq2seq_base` within NFR-1/NFR-2; `modules_to_save` heads; held-out metric beats base (AC1); > 5.1 GB VRAM refused pre-run with smaller-setting suggestions (AC2); exact pause/resume and `init_from` continuation
+- [ ] `test_RUN_1_13_*`: opt-in builder LoRA (`> 1 M` params, refused `≤ 1 M`), stores adapter delta only (`weights_kind='adapter'`, AC1), frozen base weights unchanged (AC2), `REG-2.8b` parent protection active
+- [ ] `test_ML_1_6_*`: classical continuation (`warm_start` on `random_forest`/`gradient_boosting`/`logistic_regression`, `partial_fit` on `naive_bayes`) preserves prior state and fitted preprocessor; unsupported estimators re-fit with explicit `continuation_mode='refit'` event and metadata (AC1)
+- [ ] `test_REG_1_7_*`: `/predict` serves encoder, vision, seq2seq (in `inference` or short GPU job), and builder-LoRA adapters; verified GPU unload to baseline (`RUN-1.4`); `409 weights_deleted`; `llm_base` stays `422 adapter_not_servable` (AC1)
+- [ ] `test_EVAL_1_5_*`: `adapter_eval` migration & report persists base vs adapter metrics, paired delta, 95 % bootstrap CI verified against reference implementation (AC1), better/same/worse counts, rendered on SCR-11
+- [ ] G3 approved for M20 UI screens (SCR-11 *Propose a model…*, `adapter_eval` card & adapter *Try it*; SCR-09 adapter/builder-LoRA/warm-start setup; SCR-04 adapter telemetry)
+- [ ] Docs updated (`SPEC.md`, `MILESTONES.md`, `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `ADR-0012`, `ADR-0034` + addenda, `SCREENS.md`, `APPROVALS.md`, `docs/learning/`); `tests/meta` updated for 168 requirements & Phase 10
+- [ ] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed
+- [ ] Owner's OK to merge into `main` (`--no-ff`) and tag `phase-10`
+
+---
+
 ## Later phases (outline)
 
 Every numbered requirement is assigned to exactly one milestone. Scope and checklists are written at each phase kickoff. M8–M17 are detailed above, replacing their outline rows.
@@ -1467,5 +1529,5 @@ Every numbered requirement is assigned to exactly one milestone. Scope and check
 | M18 | *Detailed above (approved 2026-12-27):* generative: GAN, DiT and UNet training (diffusion + flow matching), sampling and generative evaluation (CLIP-FID + optional Inception-v3 FID) | RUN-1.17, 1.18; IMG-1.5; EVAL-1.8 |
 | M19 | *Detailed above (merged 2026-12-29, tag `phase-9`):* dense prediction and multimodal: `boxes_masks` dataset type, FCOS/CenterNet detection & semantic segmentation, CLIP-style dual encoder & captioner, `mAP`/`mIoU`/`Recall@k`/`CIDEr-D` evaluation | DATA-5.7; RUN-1.19, 1.20; EVAL-1.9 |
 | M19b | *Detailed above (merged 2026-12-30, tag `phase-9b`):* hybrid text/knowledge + image–caption VLM training (Mode A scratch + optional Mode B CLIP+Qwen3), forgetting guard, `hybrid_eval` & unified *Try it* | RUN-1.22; EVAL-1.10 |
-| M20 | *Proposed, not approved:* adapters for every pretrained model type and adding external models (the earlier M16 draft's part (a), `docs/drafts/M15-finetuning-proposal-v1.md` §2–§5) | to be proposed (draft: RUN-1.12, 1.13; ML-1.6; REG-1.6, 1.7; EVAL-1.5) |
+| M20 | *Detailed above (approved 2026-12-30):* adapters for every pretrained model type (`encoder_base`, `vision_base`, widened `llm_base`/`seq2seq_base`), builder LoRA (`> 1 M`), classical `warm_start`/`partial_fit`, metadata-only `models propose`, `/predict` adapter serving, and base-vs-adapter `adapter_eval` | RUN-1.12, 1.13; ML-1.6; REG-1.6, 1.7, 1.3 (amended); EVAL-1.5 |
 | M21 | *Proposed, not approved:* remote compute for training, evaluation and batch inference (the same draft's §6) | to be proposed (draft: RUN-1.14, 1.15; EVAL-1.6; REG-1.8; DATA-1.6) |
