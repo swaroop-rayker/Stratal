@@ -108,6 +108,17 @@ _GROUPS = {
     "feed_forward": ("fc1", "fc2"),
 }
 """MarianMT and NLLB (M2M-100) name their layers alike (Addendum D1)."""
+_T5_PROJECTIONS = ("q", "k", "v", "o")
+_T5_GROUPS = {
+    "self_attn": ("SelfAttention.q", "SelfAttention.k", "SelfAttention.v", "SelfAttention.o"),
+    "cross_attn": (
+        "EncDecAttention.q",
+        "EncDecAttention.k",
+        "EncDecAttention.v",
+        "EncDecAttention.o",
+    ),
+    "feed_forward": ("wi", "wi_0", "wi_1", "wo"),
+}
 FAMILIES: dict[str, Family] = {
     "marian": Family(
         "marian",
@@ -132,6 +143,32 @@ FAMILIES: dict[str, Family] = {
         vram_mb=4490.0,  # C9, D3: job_0336, 4,401 MiB reserved + 90 context (S-17b: 3,032 alloc.)
         default_trainable=4_718_592,
         step_seconds=0.163,  # job_0336's mean (S-17b: 0.105)
+    ),
+    "t5": Family(
+        "t5",
+        "seq2seq_base",
+        _T5_PROJECTIONS,
+        "T5 / Flan-T5",
+        _T5_GROUPS,
+        weights="bf16",
+        max_batch=8,
+        default_batch=8,
+        vram_mb=2800.0,
+        default_trainable=1_769_472,
+        step_seconds=0.12,
+    ),
+    "bart": Family(
+        "bart",
+        "seq2seq_base",
+        _PROJECTIONS,
+        "BART",
+        _GROUPS,
+        weights="bf16",
+        max_batch=8,
+        default_batch=8,
+        vram_mb=3100.0,
+        default_trainable=2_359_296,
+        step_seconds=0.13,
     ),
 }
 """Rule 17: one row per family; MarianMT first (K1), NLLB second (Addendum D1)."""
@@ -192,10 +229,14 @@ class Seq2SeqConfig(BaseModel):
         description="lora: an adapter on the pulled MarianMT base. scratch: a small "
         "Transformer from random weights with the base's tokenizer (EVAL-1.4).",
     )
-    family: Literal["marian", "nllb"] = Field(
+    family: Literal["marian", "nllb", "t5", "bart"] = Field(
         default="marian",
-        description="The base a LoRA adapts: MarianMT for the split's direction, or NLLB-200 "
-        "for any pair of its languages (Addendum D).",
+        description="The base a LoRA adapts: MarianMT for the split's direction, NLLB-200 "
+        "for any pair of its languages, or an approved external T5/BART seq2seq_base.",
+    )
+    base: str | None = Field(
+        default=None,
+        description="Optional external seq2seq_base name (for t5/bart families, RUN-1.12).",
     )
     rank: int = Field(default=16, ge=1, le=64, description="LoRA rank (S-17: 16).")
     alpha: int = Field(default=16, ge=1, le=256, description="LoRA's scale is alpha / rank.")
@@ -320,7 +361,7 @@ class Seq2SeqStageConfig(Seq2SeqConfig):
 
     seed: int = Field(ge=0, le=2**31 - 1)  # type: ignore[assignment]
     split_version_id: str
-    base: str
+    base: str  # type: ignore[assignment]
     """The allow-list name of the base, e.g. ``opus-mt-en-hi``."""
     source_lang: str
     target_lang: str

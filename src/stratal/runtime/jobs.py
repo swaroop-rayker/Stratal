@@ -27,6 +27,7 @@ from stratal.core.errors import (
     SourceNotFound,
     StratalError,
     ValidationFailed,
+    VramExceedsNfr1,
 )
 from stratal.data import registry, transform, transform_stage
 from stratal.db.models import Checkpoint, Dataset, DatasetVersion, Job, JobStage, ModelVersion
@@ -43,11 +44,14 @@ from stratal.runtime.states import (
     transition,
 )
 from stratal.train.config import (
+    AdapterConfig,
     LoraConfig,
     LoraStageConfig,
     QloraConfig,
     TrainConfig,
     TrainRequest,
+    adapter_estimate_for_model,
+    qlora_estimate_for_model,
 )
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{1,62}$")
@@ -434,6 +438,8 @@ def create_train_job(session: Session, request: TrainRequest) -> tuple[Job, Enqu
         return _create_lora_job(session, request.lora, version)
     if request.seq2seq is not None:
         return _create_seq2seq_job(session, request.seq2seq, version)
+    if request.adapter is not None:
+        return _create_adapter_job(session, request.adapter, version)
     assert request.config is not None
     resolved = check_network(session, version, request.config)
     return _create_network_job(session, version, resolved, kind="train", spec={"kind": "train"})
@@ -758,11 +764,12 @@ def _create_classical_job(
 
 
 def check_qlora(config: QloraConfig, version: DatasetVersion) -> None:
-    """Refuse QLoRA on anything but a split of instruction pairs, or on a base that is not
-    pulled: a run never downloads (NFR-7). Shared by ``POST /jobs`` and ``/jobs/validate``."""
-    from stratal.core.errors import ModelNotPulled
+    """Refuse QLoRA on anything but a split of instruction pairs, on a base that is not
+    an allow-listed/external ``llm_base``, or on a base that is not pulled (NFR-7). Also
+    checks pre-run NFR-1 VRAM cap for external bases (RUN-1.12.AC2)."""
+    from stratal.core.errors import ModelNotAllowed, ModelNotPulled
     from stratal.core.settings import get_settings
-    from stratal.pretrained.catalog import local_path
+    from stratal.pretrained.catalog import get_model, local_path
     from stratal.pretrained.status import models_dir
 
     version_id = version.version_id
@@ -778,28 +785,59 @@ def check_qlora(config: QloraConfig, version: DatasetVersion) -> None:
                 )
             ],
         )
+    mdir = models_dir(get_settings().data_dir)
     try:
-        local_path(models_dir(get_settings().data_dir), config.base)
+        model = get_model(config.base, models_dir=mdir)
+    except ModelNotAllowed as exc:
+        raise ValidationFailed(
+            exc.detail,
+            suggested_action=exc.suggested_action,
+            errors=[FieldProblem(loc=["qlora", "base"], msg="not allowed", code="not_allowed")],
+        ) from exc
+    if model.role != "llm_base":
+        raise ValidationFailed(
+            f"{config.base!r} has role {model.role!r}; QLoRA requires an llm_base model.",
+            suggested_action="Choose an llm_base model or use the 'adapter' train config.",
+            errors=[FieldProblem(loc=["qlora", "base"], msg="wrong role", code="invalid")],
+        )
+    try:
+        local_path(mdir, config.base)
     except ModelNotPulled as exc:
         raise ValidationFailed(
             exc.detail,
             suggested_action=exc.suggested_action,
             errors=[FieldProblem(loc=["qlora", "base"], msg="not pulled", code="not_pulled")],
         ) from exc
+    if config.base != "qwen3-1.7b":
+        est = qlora_estimate_for_model(config, mdir)
+        if not est.fits_nfr1:
+            raise VramExceedsNfr1(
+                f"Estimated peak VRAM {est.vram_mb:.0f} MiB exceeds the {est.cap_mb:.0f} MiB "
+                f"NFR-1 cap for {config.base}.",
+                suggested_action="; ".join(est.suggestions)
+                or "Lower token_budget or rank, or choose a smaller base.",
+                extensions={
+                    "vram_mb": est.vram_mb,
+                    "cap_mb": est.cap_mb,
+                    "suggestions": list(est.suggestions),
+                },
+            )
 
 
 def _create_qlora_job(
     session: Session, config: QloraConfig, version: DatasetVersion
 ) -> tuple[Job, Enqueue]:
-    """QLoRA of the LLM on a split of instruction pairs, on the GPU queue (LLM-5.1, ADR-0014
-    Addendum B rule 5). The base must be pulled: a run never downloads (NFR-7)."""
+    """QLoRA of an allow-listed LLM on a split of instruction pairs, on the GPU queue (LLM-5.1,
+    RUN-1.12). The base must be pulled: a run never downloads (NFR-7)."""
     check_qlora(config, version)
     version_id = version.version_id
     resolved = config.model_dump(mode="json")
     if config.init_from is not None:  # Addendum C3, ADR-0014 Q4, RUN-1.10.AC4
+        from stratal.core.settings import get_settings
         from stratal.pretrained.catalog import get_model
+        from stratal.pretrained.status import models_dir
 
-        base = get_model(config.base)
+        base = get_model(config.base, models_dir=models_dir(get_settings().data_dir))
         resolved = QloraConfig.model_validate(
             continue_adapter(session, "qlora", config, base_model=f"{base.name}@{base.revision}")
         ).model_dump(mode="json")
@@ -818,6 +856,215 @@ def _create_qlora_job(
         dataset_id=version.dataset_id,
         input_version_id=version_id,
         queues={"qlora": "gpu"},
+    )
+
+
+def check_adapter(
+    session: Session, config: AdapterConfig, version: DatasetVersion, *, check_vram: bool = True
+) -> tuple[Any, Any, int]:
+    """Validate an ``adapter`` request (RUN-1.12): base pulled & right role, dataset version
+    compatible (including tabular ``text_column``), and pre-run NFR-1 VRAM cap (AC2).
+
+    Returns ``(PretrainedModel, MemoryEstimate, num_labels)``.
+    """
+    from stratal.core.errors import ModelNotAllowed, ModelNotPulled
+    from stratal.core.settings import get_settings
+    from stratal.data.records import table_schema_of, table_task
+    from stratal.pretrained.catalog import get_model, local_path
+    from stratal.pretrained.status import models_dir
+
+    data_dir = get_settings().data_dir
+    mdir = models_dir(data_dir)
+    try:
+        model = get_model(config.base, models_dir=mdir)
+    except ModelNotAllowed as exc:
+        raise ValidationFailed(
+            exc.detail,
+            suggested_action=exc.suggested_action,
+            errors=[FieldProblem(loc=["adapter", "base"], msg="not allowed", code="not_allowed")],
+        ) from exc
+    if model.role not in ("encoder_base", "vision_base", "seq2seq_base"):
+        raise ValidationFailed(
+            f"{config.base!r} has role {model.role!r}; the adapter stage supports encoder_base, "
+            "vision_base, and seq2seq_base models.",
+            suggested_action="Use qlora for llm_base, lora for image_gen, or seq2seq for "
+            "translator models.",
+            errors=[FieldProblem(loc=["adapter", "base"], msg="unsupported role", code="invalid")],
+        )
+    try:
+        local_path(mdir, config.base)
+    except ModelNotPulled as exc:
+        raise ValidationFailed(
+            exc.detail,
+            suggested_action=exc.suggested_action,
+            errors=[FieldProblem(loc=["adapter", "base"], msg="not pulled", code="not_pulled")],
+        ) from exc
+
+    version_id = version.version_id
+    num_labels = 2
+    if model.role == "encoder_base":
+        if version.dtype == stage_registry.LABELLED_TEXT and version.stage in ("split", "tokenize"):
+            counts: dict[str, Any] = dict(version.counts or {})
+            classes: Any = counts.get("classes") or counts.get("labels")
+            if isinstance(classes, list | dict):
+                num_labels = max(2, len(classes))  # pyright: ignore[reportUnknownArgumentType]
+        elif version.dtype == stage_registry.TABULAR and version.stage == "split":
+            _, manifest = registry.manifest_for(session, data_dir, version_id)
+            schema = table_schema_of(manifest)
+            if schema is None:
+                raise ValidationFailed(
+                    f"Tabular split {version_id} is missing schema metadata.",
+                    suggested_action="Re-run the tabular pipeline from ingest.",
+                    errors=[
+                        FieldProblem(loc=["dataset_version"], msg="missing schema", code="invalid")
+                    ],
+                )
+            feature_cols = [c for c in schema.columns if c.role == "feature"]
+            str_cols = [c.name for c in feature_cols if c.kind in ("text", "string", "categorical")]
+            if not config.text_column:
+                cols_hint = ", ".join(str_cols) or "(none)"
+                raise ValidationFailed(
+                    f"Tabular split {version_id} requires adapter.text_column to pick which "
+                    "text column the encoder reads.",
+                    suggested_action=f"Set text_column to one of: {cols_hint}.",
+                    errors=[
+                        FieldProblem(
+                            loc=["adapter", "text_column"],
+                            msg="required for tabular split",
+                            code="required",
+                        )
+                    ],
+                )
+            all_feature_names = {c.name for c in feature_cols}
+            if config.text_column not in all_feature_names:
+                raise ValidationFailed(
+                    f"Column {config.text_column!r} is not a feature column of {version_id}.",
+                    suggested_action=f"Choose one of: {', '.join(sorted(all_feature_names))}.",
+                    errors=[
+                        FieldProblem(
+                            loc=["adapter", "text_column"],
+                            msg="unknown column",
+                            code="invalid",
+                        )
+                    ],
+                )
+            num_labels = 1 if table_task(schema) == "regression" else 2
+        else:
+            raise ValidationFailed(
+                f"Version {version_id} is {version.stage} ({version.dtype or 'none'}); "
+                "encoder_base requires a labelled_text split/tokenize version or a tabular split.",
+                suggested_action="Choose a labelled_text or tabular split version.",
+                errors=[
+                    FieldProblem(
+                        loc=["dataset_version"],
+                        msg="not compatible with encoder_base",
+                        code="invalid",
+                    )
+                ],
+            )
+    elif model.role == "vision_base":
+        if version.dtype != stage_registry.LABELLED_IMAGES or version.stage != "split":
+            raise ValidationFailed(
+                f"Version {version_id} is {version.stage} ({version.dtype or 'none'}); "
+                "vision_base requires a split of labelled_images.",
+                suggested_action="Run a labelled_images pipeline through split and train on it.",
+                errors=[
+                    FieldProblem(
+                        loc=["dataset_version"],
+                        msg="not a labelled_images split",
+                        code="invalid",
+                    )
+                ],
+            )
+        counts2: dict[str, Any] = dict(version.counts or {})
+        classes2: Any = counts2.get("classes") or counts2.get("labels")
+        if isinstance(classes2, list | dict):
+            num_labels = max(2, len(classes2))  # pyright: ignore[reportUnknownArgumentType]
+    else:  # seq2seq_base
+        if (
+            version.dtype
+            not in (
+                stage_registry.PARALLEL_TEXT,
+                stage_registry.INSTRUCTION_PAIRS,
+            )
+            or version.stage != "split"
+        ):
+            raise ValidationFailed(
+                f"Version {version_id} is {version.stage} ({version.dtype or 'none'}); "
+                "seq2seq_base requires a parallel_text or instruction_pairs split.",
+                suggested_action="Train on a split of parallel_text or instruction_pairs.",
+                errors=[
+                    FieldProblem(
+                        loc=["dataset_version"],
+                        msg="not compatible with seq2seq_base",
+                        code="invalid",
+                    )
+                ],
+            )
+
+    est = adapter_estimate_for_model(config, mdir, num_labels=num_labels)
+    if check_vram and not est.fits_nfr1:
+        raise VramExceedsNfr1(
+            f"Estimated peak VRAM {est.vram_mb:.0f} MiB exceeds the {est.cap_mb:.0f} MiB "
+            f"NFR-1 cap for {config.base}.",
+            suggested_action="; ".join(est.suggestions)
+            or "Lower batch_size, enable grad_checkpointing, or lower rank.",
+            extensions={
+                "vram_mb": est.vram_mb,
+                "cap_mb": est.cap_mb,
+                "suggestions": list(est.suggestions),
+            },
+        )
+    return model, est, num_labels
+
+
+def _create_adapter_job(
+    session: Session, config: AdapterConfig, version: DatasetVersion
+) -> tuple[Job, Enqueue]:
+    """Queue a unified pretrained ``adapter`` stage on the GPU queue (RUN-1.12)."""
+    from stratal.core.settings import get_settings
+    from stratal.pretrained.catalog import local_path
+    from stratal.pretrained.families import family_for_model_type
+    from stratal.pretrained.status import models_dir
+
+    model, _, _ = check_adapter(session, config, version, check_vram=True)
+    mdir = models_dir(get_settings().data_dir)
+    resolved_cfg = config
+    if resolved_cfg.target_modules is None:
+        cfg_path = local_path(mdir, model.name) / "config.json"
+        raw: dict[str, Any] = (
+            json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+        )
+        fam = family_for_model_type(str(raw.get("model_type") or model.family))
+        if fam is not None and fam.default_targets:
+            resolved_cfg = resolved_cfg.model_copy(
+                update={"target_modules": list(fam.default_targets)}
+            )
+    resolved = resolved_cfg.model_dump(mode="json")
+    if resolved_cfg.init_from is not None:
+        resolved = AdapterConfig.model_validate(
+            continue_adapter(
+                session,
+                "adapter",
+                resolved_cfg,
+                base_model=f"{model.name}@{model.revision}",
+            )
+        ).model_dump(mode="json")
+    dataset = session.get(Dataset, version.dataset_id)
+    spec_json: dict[str, Any] = {
+        "kind": "train",
+        "dataset": dataset.slug if dataset is not None else None,
+        "dataset_version": version.version_id,
+        "stages": {"adapter": resolved},
+    }
+    return create_job_from_plan(
+        session,
+        kind="train",
+        spec=spec_json,
+        plan=[("adapter", resolved)],
+        dataset_id=version.dataset_id,
+        input_version_id=version.version_id,
+        queues={"adapter": "gpu"},
     )
 
 
@@ -1045,7 +1292,10 @@ def continue_adapter(
     locked to it filled in. ``422`` at ``[shape, field]`` naming why it cannot continue."""
     from stratal.train import adapter_parent
 
-    defaults = type(config)().model_dump(mode="json")
+    try:
+        defaults = type(config)().model_dump(mode="json")
+    except ValidationError:
+        defaults = type(config)(base=config.base).model_dump(mode="json")
     try:
         parent = adapter_parent.find_parent(
             session, config.init_from, shape=shape, base_model=base_model, direction=direction

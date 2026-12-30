@@ -41,7 +41,8 @@ from sqlalchemy.orm import Session
 from stratal.core.errors import GpuOom, StratalError
 from stratal.data import registry
 from stratal.data.corpus import chat_messages
-from stratal.db.models import Dataset, ModelVersion
+from stratal.db.models import Dataset, EvalReport, ModelVersion
+from stratal.eval.adapter_eval import compare_token_loss
 from stratal.label.models import ModelInfo
 from stratal.mon.events import MetricValue, utc_now
 from stratal.pretrained.catalog import PretrainedModel, get_model, local_path
@@ -364,7 +365,7 @@ class _QloraRun:
         self.units = units
         self.hash = config_hash(config.model_dump(mode="json"))
         self.folder = ckpt.checkpoint_dir(run.data_dir, run.ctx.job_id)
-        self.base: PretrainedModel = get_model(config.base)
+        self.base: PretrainedModel = get_model(config.base, models_dir=models_dir(run.data_dir))
         self.model_dir = local_path(models_dir(run.data_dir), config.base)
         self.base_model = f"{self.base.name}@{self.base.revision}"
         self.lineage_id = ""
@@ -815,6 +816,28 @@ class _QloraRun:
             "peak_anon_mb": round(max(self.peak_anon_mb, anon_mb()), 1),
         }
         version_id = self.register(model, history, metrics)
+        if self.run.input_version_id is not None:
+            comp = compare_token_loss(
+                [float(base_loss["loss"])],
+                [float(measured.loss)],
+                token_counts=[max(1, int(measured.tokens))],
+            )
+            with Session(self.run.engine) as session, session.begin():
+                session.add(
+                    EvalReport(
+                        version_id=self.run.input_version_id,
+                        kind="adapter_eval",
+                        report={
+                            **comp.to_report(),
+                            "base_model": self.base_model,
+                            "family": self.base.family or "qwen3",
+                            "role": self.base.role,
+                            "pairs": measured.pairs,
+                        },
+                        job_id=self.ctx.job_id,
+                        model_version_id=version_id,
+                    )
+                )
         freed = self.remove_checkpoints()
         self.ctx.emit(
             stage=STAGE,

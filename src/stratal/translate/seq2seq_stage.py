@@ -150,7 +150,7 @@ class _Seq2SeqRun:
         self.config = config
         self.hash = config_hash(config.model_dump(mode="json"))
         self.folder = ckpt.checkpoint_dir(run.data_dir, run.ctx.job_id)
-        self.base: PretrainedModel = get_model(config.base)
+        self.base: PretrainedModel = get_model(config.base, models_dir=models_dir(run.data_dir))
         self.family = FAMILIES[config.family]
         self.model_dir = local_path(models_dir(run.data_dir), config.base)
         self.base_model = f"{self.base.name}@{self.base.revision}"
@@ -582,6 +582,15 @@ class _Seq2SeqRun:
                         src_lang=NLLB_CODES[config.source_lang],
                         tgt_lang=NLLB_CODES[config.target_lang],
                         local_files_only=True,
+                    )
+                    base_model = AutoModelForSeq2SeqLM.from_pretrained(
+                        self.model_dir, dtype=torch.bfloat16, local_files_only=True
+                    ).to("cuda")
+                elif self.family.name in ("t5", "bart"):
+                    from transformers import AutoModelForSeq2SeqLM
+
+                    self.tokenizer = AutoTokenizer.from_pretrained(
+                        self.model_dir, local_files_only=True
                     )
                     base_model = AutoModelForSeq2SeqLM.from_pretrained(
                         self.model_dir, dtype=torch.bfloat16, local_files_only=True

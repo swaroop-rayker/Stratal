@@ -256,9 +256,7 @@ class Seq2SeqEstimateView(BaseModel):
 
 
 class QloraEstimateView(BaseModel):
-    """A QLoRA run before it starts (LLM-5.1, ADR-0014 Addendum C Q6; SCR-09's estimate).
-    The pairs' token lengths are measured when the run starts, so the steps and time here
-    assume dolly's mean of about 140 tokens a pair; the VRAM is S-12's fit."""
+    """A QLoRA run before it starts (LLM-5.1, RUN-1.12, ADR-0014 Addendum C Q6)."""
 
     base: str
     base_revision: str
@@ -269,15 +267,40 @@ class QloraEstimateView(BaseModel):
     vram_estimate_mb: float
     cap_mb: float
     fits: bool
+    suggestions: list[str] = Field(default_factory=list)
     steps: int
     updates: int
     step_seconds: float
     seconds: float
 
 
+class AdapterEstimateView(BaseModel):
+    """Pre-run check and VRAM estimate for an ``adapter`` job (RUN-1.12.AC2, SCR-09)."""
+
+    base: str
+    base_revision: str
+    role: str
+    family: str
+    target_modules: list[str]
+    modules_to_save: list[str]
+    train_rows: int
+    eval_rows: int
+    num_labels: int
+    trainable_parameters: int
+    adapter_bytes: int
+    base_mb: float
+    activations_mb: float
+    vram_estimate_mb: float
+    cap_mb: float
+    fits: bool
+    suggestions: list[str] = Field(default_factory=list)
+    steps: int
+    updates: int
+
+
 class TrainValidation(BaseModel):
     """What ``POST /jobs`` would make of a network's run, or an image LoRA's, without making
-    it (RUN-1.10, ADR-0014 Addendum A rule 12; IMG-1.2)."""
+    it (RUN-1.10, ADR-0014 Addendum A rule 12; IMG-1.2; RUN-1.12)."""
 
     parent_version_id: str | None
     checks: list[FineTuneCheck]
@@ -295,6 +318,8 @@ class TrainValidation(BaseModel):
     """Set for a translation fine-tune: its pairs, steps, VRAM and time (TRANS-1.2)."""
     qlora: QloraEstimateView | None = None
     """Set for a QLoRA run: its trainable parameters, VRAM and rough time (LLM-5.1)."""
+    adapter: AdapterEstimateView | None = None
+    """Set for an encoder/vision/seq2seq adapter run: VRAM, targets, and fit (RUN-1.12)."""
 
 
 def _validate_lora(request: TrainRequest, session: Db) -> TrainValidation:
@@ -478,13 +503,13 @@ QLORA_STEP_SECONDS = 0.39
 
 
 def _validate_qlora(request: TrainRequest, session: Db) -> TrainValidation:
-    """A QLoRA run's checks and estimate (LLM-5.1, ADR-0014 Addendum C Q6): the same refusals
-    as ``POST /jobs``, a continued adapter's locked settings filled in."""
+    """A QLoRA run's checks and estimate (LLM-5.1, RUN-1.12, ADR-0014 Addendum C Q6)."""
     import math
 
     from stratal.data import registry
     from stratal.pretrained.catalog import get_model
-    from stratal.train.config import QloraConfig, qlora_estimate_mb, qlora_trainable
+    from stratal.pretrained.status import models_dir
+    from stratal.train.config import QloraConfig, qlora_estimate_for_model
 
     config = request.qlora
     assert config is not None
@@ -497,7 +522,8 @@ def _validate_qlora(request: TrainRequest, session: Db) -> TrainValidation:
             errors=[{"loc": ["dataset_version"], "msg": "unknown version", "code": "not_found"}],
         ) from exc
     job_service.check_qlora(config, version)
-    base = get_model(config.base)
+    mdir = models_dir(get_settings().data_dir)
+    base = get_model(config.base, models_dir=mdir)
     if config.init_from is not None:
         config = QloraConfig.model_validate(
             job_service.continue_adapter(
@@ -511,8 +537,7 @@ def _validate_qlora(request: TrainRequest, session: Db) -> TrainValidation:
         return int(found.get("rows", 0))
 
     train_rows, test_rows = rows("train"), rows("test")
-    trainable = qlora_trainable(config.rank, config.target_modules)
-    vram = qlora_estimate_mb(config)
+    est = qlora_estimate_for_model(config, mdir)
     steps = math.ceil(train_rows * QLORA_MEAN_PAIR_TOKENS / config.token_budget) * config.epochs
     step_seconds = round(QLORA_STEP_SECONDS * config.token_budget / 512, 3)
     return TrainValidation(
@@ -520,7 +545,7 @@ def _validate_qlora(request: TrainRequest, session: Db) -> TrainValidation:
         checks=[],
         lineage=None,
         freeze_problems=[],
-        trainable_parameters=trainable,
+        trainable_parameters=est.trainable_parameters,
         frozen_parameters=0,
         memory=None,
         qlora=QloraEstimateView(
@@ -528,11 +553,12 @@ def _validate_qlora(request: TrainRequest, session: Db) -> TrainValidation:
             base_revision=base.revision,
             train_rows=train_rows,
             test_rows=test_rows,
-            trainable_parameters=trainable,
-            adapter_bytes=trainable * 4 + 4096,
-            vram_estimate_mb=vram,
-            cap_mb=QLORA_CAP_MB,
-            fits=vram <= QLORA_CAP_MB,
+            trainable_parameters=est.trainable_parameters,
+            adapter_bytes=est.trainable_parameters * 4 + 4096,
+            vram_estimate_mb=est.vram_mb,
+            cap_mb=est.cap_mb,
+            fits=est.fits_nfr1,
+            suggestions=list(est.suggestions),
             steps=steps,
             updates=math.ceil(steps / config.accumulate),
             step_seconds=step_seconds,
@@ -541,10 +567,89 @@ def _validate_qlora(request: TrainRequest, session: Db) -> TrainValidation:
     )
 
 
+def _validate_adapter(request: TrainRequest, session: Db) -> TrainValidation:
+    """Pre-run validation and VRAM estimate for an ``adapter`` job (RUN-1.12.AC2)."""
+    import json as jsonlib
+    import math
+
+    from stratal.data import registry
+    from stratal.pretrained.catalog import local_path
+    from stratal.pretrained.families import family_for_model_type
+    from stratal.pretrained.status import models_dir
+    from stratal.train.config import AdapterConfig
+
+    config = request.adapter
+    assert config is not None
+    try:
+        version = registry.get_version(session, request.dataset_version)
+    except NotFound as exc:
+        raise ValidationFailed(
+            f"dataset_version {request.dataset_version!r} is not a known dataset version.",
+            suggested_action="List versions with GET /datasets/{slug}/versions and use one.",
+            errors=[{"loc": ["dataset_version"], "msg": "unknown version", "code": "not_found"}],
+        ) from exc
+    model, est, num_labels = job_service.check_adapter(session, config, version, check_vram=False)
+    if config.init_from is not None:
+        config = AdapterConfig.model_validate(
+            job_service.continue_adapter(
+                session, "adapter", config, base_model=f"{model.name}@{model.revision}"
+            )
+        )
+    mdir = models_dir(get_settings().data_dir)
+    cfg_path = local_path(mdir, model.name) / "config.json"
+    raw: dict[str, Any] = (
+        jsonlib.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+    )
+    fam_key = str(raw.get("model_type") or model.family or "")
+    fam = family_for_model_type(fam_key)
+    targets = list(config.target_modules or (fam.default_targets if fam is not None else ()))
+    save_mods = list(fam.modules_to_save) if fam is not None else []
+
+    def _split_rows(name: str) -> int:
+        split: dict[str, Any] = dict(version.counts.get("split") or {}) if version.counts else {}
+        found: dict[str, Any] = dict(dict(split.get("splits") or {}).get(name) or {})
+        return int(found.get("rows", 0))
+
+    train_rows = _split_rows("train")
+    eval_rows = _split_rows("test") or _split_rows("val")
+    steps = math.ceil(max(1, train_rows) / config.batch_size) * config.epochs
+    updates = math.ceil(steps / config.accumulate)
+    return TrainValidation(
+        parent_version_id=config.init_from,
+        checks=[],
+        lineage=None,
+        freeze_problems=[],
+        trainable_parameters=est.trainable_parameters,
+        frozen_parameters=0,
+        memory=None,
+        adapter=AdapterEstimateView(
+            base=model.name,
+            base_revision=model.revision,
+            role=model.role,
+            family=fam_key,
+            target_modules=targets,
+            modules_to_save=save_mods,
+            train_rows=train_rows,
+            eval_rows=eval_rows,
+            num_labels=num_labels,
+            trainable_parameters=est.trainable_parameters,
+            adapter_bytes=est.trainable_parameters * 4 + 4096,
+            base_mb=est.base_mb,
+            activations_mb=est.activations_mb,
+            vram_estimate_mb=est.vram_mb,
+            cap_mb=est.cap_mb,
+            fits=est.fits_nfr1,
+            suggestions=list(est.suggestions),
+            steps=steps,
+            updates=updates,
+        ),
+    )
+
+
 @router.post("/jobs/validate", tags=["jobs"], response_model=TrainValidation)
 def validate_train(request: TrainRequest, session: Db) -> TrainValidation:
     """Check a network's run, or an image LoRA's, as ``POST /jobs`` would, and create nothing
-    (RUN-1.10, IMG-1.2). A fine-tune's mismatches come back in ``checks`` and
+    (RUN-1.10, IMG-1.2, RUN-1.12). A fine-tune's mismatches come back in ``checks`` and
     ``freeze_problems``, all at once; an image LoRA's estimate in ``lora``; any other problem
     is the same ``422`` as ``POST /jobs``."""
     from stratal.build.io import graph_report, version_io
@@ -558,6 +663,8 @@ def validate_train(request: TrainRequest, session: Db) -> TrainValidation:
         return _validate_seq2seq(request, session)
     if request.qlora is not None:
         return _validate_qlora(request, session)
+    if request.adapter is not None:
+        return _validate_adapter(request, session)
     if request.config is None:
         raise ValidationFailed(
             "A classical model is not validated here: it always starts fresh.",
