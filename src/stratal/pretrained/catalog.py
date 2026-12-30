@@ -16,17 +16,33 @@ LLMs (LLM-1.1, M12 decision 2) are single 4-bit GGUF files, which Ollama builds
 its model from; GGUF, like safetensors, holds tensors and metadata, no code.
 """
 
+import json
+import os
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal, cast
 
 from stratal.core.errors import ModelNotAllowed, ModelNotPulled
 
-Role = Literal["captioner", "clip", "llm", "embedding", "llm_base", "image_gen", "translator"]
+Role = Literal[
+    "captioner",
+    "clip",
+    "llm",
+    "embedding",
+    "llm_base",
+    "image_gen",
+    "translator",
+    "encoder_base",
+    "vision_base",
+    "seq2seq_base",
+]
 WEIGHT_SUFFIXES = (".safetensors", ".gguf")
 """The weight formats allowed: neither can carry code (NFR-8)."""
 STAMP = "stratal-model.json"
 """Written last by a successful pull; its presence means every file was verified."""
+EXTERNAL_REGISTRY_FILE = "external-registry.json"
+"""Atomic mirror of approved external models under ``/data/models/`` (REG-1.6, ADR-0034 §2)."""
 
 
 @dataclass(frozen=True)
@@ -51,6 +67,10 @@ class PretrainedModel:
     licence: str
     purpose: str
     files: tuple[ModelFile, ...]
+    source_kind: str = "catalog"
+    """``catalog``, ``huggingface``, ``local_folder``, or ``local_upload``."""
+    family: str = ""
+    """Auto-detected HF ``model_type`` or ``gguf`` for external models."""
 
     @property
     def total_bytes(self) -> int:
@@ -502,14 +522,128 @@ CATALOG = _catalog(
 )
 
 
-def get_model(name: str) -> PretrainedModel:
+def _external_registry_path(models_dir: Path) -> Path:
+    return models_dir / EXTERNAL_REGISTRY_FILE
+
+
+def _model_from_dict(data: Mapping[str, Any]) -> PretrainedModel:
+    raw_files = cast(list[dict[str, Any]], data.get("files") or [])
+    files = tuple(
+        ModelFile(
+            path=str(f["path"]),
+            size=int(f["size"]),
+            sha256=str(f["sha256"]) if f.get("sha256") is not None else None,
+            git_oid=str(f["git_oid"]) if f.get("git_oid") is not None else None,
+        )
+        for f in raw_files
+    )
+    return PretrainedModel(
+        name=str(data["name"]),
+        repo_id=str(data["repo_id"]),
+        revision=str(data["revision"]),
+        role=cast(Role, str(data["role"])),
+        display=str(data["display"]),
+        licence=str(data["licence"]),
+        purpose=str(data["purpose"]),
+        files=files,
+        source_kind=str(data.get("source_kind") or "huggingface"),
+        family=str(data.get("family") or ""),
+    )
+
+
+def _model_to_dict(
+    model: PretrainedModel, *, config_summary: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    return {
+        "name": model.name,
+        "repo_id": model.repo_id,
+        "revision": model.revision,
+        "role": model.role,
+        "display": model.display,
+        "licence": model.licence,
+        "purpose": model.purpose,
+        "source_kind": model.source_kind,
+        "family": model.family,
+        "files": [
+            {"path": f.path, "size": f.size, "sha256": f.sha256, "git_oid": f.git_oid}
+            for f in model.files
+        ],
+        "config_summary": dict(config_summary or {}),
+    }
+
+
+def _read_external_entries(models_dir: Path) -> list[dict[str, Any]]:
+    path = _external_registry_path(models_dir)
+    if not path.is_file():
+        return []
+    try:
+        raw: Any = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            entries = cast(dict[str, Any], raw).get("models")
+            if isinstance(entries, list):
+                return [
+                    dict(cast(dict[str, Any], e))
+                    for e in cast(list[Any], entries)
+                    if isinstance(e, dict)
+                ]
+    except (OSError, ValueError, TypeError):
+        return []
+    return []
+
+
+def load_external_models(models_dir: Path) -> dict[str, PretrainedModel]:
+    """Read approved external models from ``models_dir/external-registry.json``."""
+    found: dict[str, PretrainedModel] = {}
+    for entry in _read_external_entries(models_dir):
+        try:
+            model = _model_from_dict(entry)
+        except (KeyError, ValueError, TypeError):
+            continue
+        if model.name not in CATALOG:
+            found[model.name] = model
+    return found
+
+
+def external_config_summary(models_dir: Path, name: str) -> dict[str, Any]:
+    """Return the stored ``config_summary`` for an external model, or empty dict."""
+    for entry in _read_external_entries(models_dir):
+        if str(entry.get("name")) == name and isinstance(entry.get("config_summary"), dict):
+            return dict(cast(dict[str, Any], entry["config_summary"]))
+    return {}
+
+
+def save_external_registry(
+    models_dir: Path,
+    entries: Sequence[tuple[PretrainedModel, Mapping[str, Any]]],
+) -> None:
+    """Atomically write ``models_dir/external-registry.json`` (ADR-0034 §2)."""
+    models_dir.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "version": 1,
+        "models": [_model_to_dict(m, config_summary=cfg) for m, cfg in entries],
+    }
+    target = _external_registry_path(models_dir)
+    partial = target.with_name(target.name + ".part")
+    partial.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    os.replace(partial, target)
+
+
+def all_models(models_dir: Path | None = None) -> dict[str, PretrainedModel]:
+    """Built-in allow-list merged with owner-approved external models (REG-1.6)."""
+    if models_dir is None:
+        return dict(CATALOG)
+    return {**CATALOG, **load_external_models(models_dir)}
+
+
+def get_model(name: str, *, models_dir: Path | None = None) -> PretrainedModel:
     """The allowed model called ``name``; anything else is refused (NFR-8)."""
-    model = CATALOG.get(name)
+    available = all_models(models_dir)
+    model = available.get(name)
     if model is None:
         raise ModelNotAllowed(
             f"{name!r} is not on the model allow-list.",
-            suggested_action=f"Use one of: {', '.join(sorted(CATALOG))}, or add it to "
-            "stratal/pretrained/catalog.py in a reviewed change.",
+            suggested_action=f"Use one of: {', '.join(sorted(available))}, or add it via "
+            "SCR-11 Add external model / `python -m stratal.cli models propose`.",
         )
     return model
 
@@ -520,8 +654,8 @@ def model_dir(models_dir: Path, model: PretrainedModel) -> Path:
 
 
 def local_path(models_dir: Path, name: str) -> Path:
-    """The folder of a pulled, verified model. Never downloads (NFR-7)."""
-    model = get_model(name)
+    """The folder of a pulled/imported, verified model. Never downloads (NFR-7)."""
+    model = get_model(name, models_dir=models_dir)
     folder = model_dir(models_dir, model)
     if not (folder / STAMP).is_file():
         raise ModelNotPulled(

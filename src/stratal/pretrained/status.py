@@ -12,17 +12,29 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from stratal.pretrained.catalog import CATALOG, STAMP, PretrainedModel, Role, model_dir
+from stratal.pretrained.catalog import (
+    STAMP,
+    PretrainedModel,
+    Role,
+    all_models,
+    model_dir,
+)
 
 USES: dict[Role, str] = {
     "captioner": "Captions images in the label stage (LABEL-1.1)",
     "clip": "Scores captions in the label stage and finds images in chat (LABEL-1.3, LLM-2.4)",
     "llm": "Answers in chat, with and without retrieval (LLM-1.1, LLM-2.1)",
     "embedding": "Builds RAG indexes and embeds chat questions (LLM-2.1)",
-    "llm_base": "The base QLoRA fine-tunes in 4-bit; adapters are stored on it (LLM-5.1)",
+    "llm_base": "The base QLoRA fine-tunes in 4-bit; adapters are stored on it (LLM-5.1, RUN-1.12)",
     "image_gen": "Generates images, and the base image LoRAs train on (IMG-1.1, IMG-1.2)",
     "translator": "Fast in chat, and the base translation fine-tunes start from (TRANS-1.1, "
     "TRANS-1.2)",
+    "encoder_base": "Text encoder fine-tuned with LoRA for classification or regression "
+    "(RUN-1.12, REG-1.7)",
+    "vision_base": "Vision encoder fine-tuned with LoRA for image classification or regression "
+    "(RUN-1.12, REG-1.7)",
+    "seq2seq_base": "Seq2seq transformer fine-tuned with LoRA and served via /predict "
+    "(RUN-1.12, REG-1.7)",
 }
 """What each role is used for, in Stratal's words."""
 USES_BY_NAME: dict[str, str] = {
@@ -36,9 +48,15 @@ STOPS: dict[Role, str] = {
     "clip": "label stages, and image search in chat",
     "llm": "chat answers (LLM and RAG), and refining captions",
     "embedding": "building RAG indexes, and RAG questions in chat",
-    "llm_base": "QLoRA fine-tuning of the LLM (LLM-5.1)",
+    "llm_base": "QLoRA fine-tuning of the LLM (LLM-5.1, RUN-1.12)",
     "image_gen": "image generation, and training image LoRAs (IMG-1.1, IMG-1.2)",
-    "translator": "translation in chat (TRANS-1.1)",
+    "translator": "translation in chat and seq2seq fine-tuning (TRANS-1.1, TRANS-1.2)",
+    "encoder_base": "text encoder LoRA training and /predict serving on its adapters "
+    "(RUN-1.12, REG-1.7)",
+    "vision_base": "vision encoder LoRA training and /predict serving on its adapters "
+    "(RUN-1.12, REG-1.7)",
+    "seq2seq_base": "seq2seq LoRA training and /predict serving on its adapters "
+    "(RUN-1.12, REG-1.7)",
 }
 """What stops working while a model's files are gone."""
 
@@ -47,9 +65,12 @@ ROLE_STAGES: dict[Role, tuple[str, ...]] = {
     "clip": ("label", "filter", "caption_compare"),
     "llm": ("refine",),
     "embedding": ("chunk", "index"),
-    "llm_base": ("qlora",),  # ADR-0014 Addendum B rule 5
+    "llm_base": ("qlora", "adapter_eval"),  # ADR-0014 Addendum B rule 5; M20 EVAL-1.5
     "image_gen": ("generate", "encode", "lora", "img_compare"),  # ADR-0026; ADR-0015 B rule 4
-    "translator": ("translate",),  # NLLB's job (ADR-0028 Addendum A); M15 adds training
+    "translator": ("translate", "seq2seq", "adapter_eval"),  # ADR-0028; M20 REG-1.7/EVAL-1.5
+    "encoder_base": ("adapter", "adapter_eval"),  # ADR-0034 §1 (E-034 guard)
+    "vision_base": ("adapter", "adapter_eval"),  # ADR-0034 §1 (E-034 guard)
+    "seq2seq_base": ("seq2seq", "adapter_eval"),  # ADR-0034 §1 (E-034 guard)
 }
 """Pipeline stages that load a model of each role: an active job with one of them uses it."""
 
@@ -97,6 +118,9 @@ class PulledState:
             "folder": self.folder.relative_to(data_dir).as_posix(),
             "pull_command": f"docker compose run --rm dev python -m stratal.cli models pull "
             f"{model.name}",
+            "source_kind": model.source_kind,
+            "family": model.family,
+            "external": model.source_kind != "catalog",
         }
 
 
@@ -118,6 +142,6 @@ def state_of(data_dir: Path, model: PretrainedModel) -> PulledState:
 
 
 def states(data_dir: Path) -> Iterator[PulledState]:
-    """Every catalog entry, in the catalog's order."""
-    for model in CATALOG.values():
+    """Every catalog entry plus approved external models (REG-1.5, REG-1.6)."""
+    for model in all_models(models_dir(data_dir)).values():
         yield state_of(data_dir, model)

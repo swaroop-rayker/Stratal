@@ -39,8 +39,8 @@ from stratal.db.models import (
     Study,
     StudyTrial,
 )
-from stratal.pretrained.catalog import CATALOG
-from stratal.pretrained.status import ROLE_STAGES, STOPS, state_of, tree_bytes
+from stratal.pretrained.catalog import CATALOG, all_models
+from stratal.pretrained.status import ROLE_STAGES, STOPS, models_dir, state_of, tree_bytes
 from stratal.registry import store
 from stratal.registry.retention import ACTIVE_JOB_STATES, InUse
 
@@ -682,8 +682,9 @@ def _plan_pretrained(session: Session, request: PurgeRequest, plan: Plan, data_d
         .where(Job.state.in_(ACTIVE_JOB_STATES))
     ):
         stages[str(name)].add(str(job_id))
+    available = all_models(models_dir(data_dir))
     for name in names:
-        model = CATALOG.get(name)
+        model = available.get(name)
         if model is None:
             plan.blocked.append(Blocked("pretrained", name, name, "not on the allow-list"))
             continue

@@ -227,6 +227,9 @@ class PretrainedModel(BaseModel):
     disk_bytes: int
     folder: str
     pull_command: str
+    source_kind: str = "catalog"
+    family: str = ""
+    external: bool = False
     adapters: list[AdapterOn] = []
     """Adapter versions trained on it that still hold weights; its files cannot be removed
     while there are any (REG-1.3, ADR-0015 Addendum B)."""

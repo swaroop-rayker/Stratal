@@ -36,7 +36,7 @@ from stratal.core.errors import (
     PathOutsideRoot,
     PickleRefused,
 )
-from stratal.pretrained.catalog import CATALOG, PretrainedModel
+from stratal.pretrained.catalog import PretrainedModel
 
 MAX_HEADER_BYTES = 100 * 1024 * 1024  # 100 MiB (REG-1.9.AC1)
 MAX_CONFIG_BYTES = 10 * 1024 * 1024  # 10 MiB
@@ -1986,10 +1986,10 @@ def inspect_pretrained_model(
 ) -> InspectReport:
     """Inspect a pulled allow-list model under ``models_dir(data_dir)`` (REG-1.9)."""
     from stratal.core.errors import ModelNotPulled
-    from stratal.pretrained.catalog import STAMP, local_path
+    from stratal.pretrained.catalog import STAMP, all_models, local_path
     from stratal.pretrained.status import models_dir
 
-    model: PretrainedModel | None = CATALOG.get(name)
+    model: PretrainedModel | None = all_models(models_dir(data_dir)).get(name)
     if model is None:
         raise NotFound(f"Unknown pretrained model '{name}'.")
     folder = local_path(models_dir(data_dir), name)

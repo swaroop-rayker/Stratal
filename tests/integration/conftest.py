@@ -86,7 +86,8 @@ _TABLES = (
     "events, resource_samples, process_samples, resource_samples_1m, process_samples_1m, "
     "job_transitions, job_stages, "
     "review_items, review_sessions, dataset_versions, jobs, datasets, derivations, settings, "
-    "chat_messages, inference_requests, chat_sessions, model_templates, model_blocks"
+    "chat_messages, inference_requests, chat_sessions, model_templates, model_blocks, "
+    "external_models"
 )
 
 # Per-test data subdirectories wiped alongside Postgres/Redis in ``bus`` (E-045).
