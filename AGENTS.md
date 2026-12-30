@@ -101,7 +101,7 @@ Domain code in `data/`, `label/` and `eval/` must not import Celery, Redis or Fa
 |---|---|
 | All gates | `.\scripts\check.ps1` |
 | Without integration tests | `.\scripts\check.ps1 -Fast` |
-| With GPU tests (the milestone gate; took 2 h 39 min on 2026-12-24) | `.\scripts\check.ps1 -Gpu` |
+| With GPU tests (the milestone gate; took 59 min on 2026-12-30 after sharding, down from 2 h 39 min) | `.\scripts\check.ps1 -Gpu` |
 | With timing benchmarks (quiet machine) | `.\scripts\check.ps1 -Bench` |
 | Format, lint, types | `docker compose run --rm --no-deps dev ruff format .`, `… dev ruff check .`, `… dev pyright` |
 | Unit and meta tests | `docker compose run --rm --no-deps dev pytest -q` |
@@ -132,7 +132,7 @@ The `ml` unit-test command names its files one by one: copy it from `scripts/che
 - **Tuning:** any field of `src/stratal/core/settings.py`, prefixed `STRATAL_`.
 - **Frontend:** `STRATAL_API_URL`.
 - **Offline guards, never relax:** `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`, `LANGSMITH_TRACING`, `LANGCHAIN_TRACING_V2`, `OLLAMA_NO_CLOUD`.
-- **Tests only:** `STRATAL_ACCEPTANCE_*`, `STRATAL_TEST_*`, `STRATAL_EXTRA_STAGES`.
+- **Tests only:** `STRATAL_ACCEPTANCE_*`, `STRATAL_TEST_*`, `STRATAL_EXTRA_STAGES`, `STRATAL_UNIT_WORKERS`, `STRATAL_INTEGRATION_WORKERS`, `STRATAL_ML_INTEGRATION_WORKERS`, `STRATAL_TORCH_UNIT_WORKERS`, `STRATAL_TORCH_INTEGRATION_WORKERS`.
 
 ## 3. Codebase Quirks & Gotchas
 
@@ -146,7 +146,8 @@ The `ml` unit-test command names its files one by one: copy it from `scripts/che
 
 ### Tests
 
-- **Never run two database-backed suites at once.** They share the `stratal_test` database and Redis database 15. Steps run with `--no-deps` may run side by side.
+- **Never run two unsharded database-backed suites at once.** By default they share `stratal_test` and Redis DB 15. `scripts/check.ps1` runs integration suites in parallel shards via `scripts/run_sharded_integration.py` (`STRATAL_TEST_SHARD=0..7` → `stratal_test_<k>`, Redis `15 - k`, separate temp `STRATAL_DATA_DIR`, pre-migrated serially) and copies Python code/tests to Linux `/tmp/work` inside containers to avoid Windows bind-mount import overhead. Steps run with `--no-deps` may run side by side (`check.ps1` runs `dev`, `ml (unit)`, and `frontend` concurrently in Phase 1, and `integration (ml)` alongside `torch (unit)` in Phase 2). `torch (integration)` splits across 3 separate `worker-gpu` containers (shard 0 runs all CUDA/pretrained files serially with exclusive GPU access; shards 1–2 run CPU-only files with `CUDA_VISIBLE_DEVICES=""` so each container keeps its 2,400 MiB memory limit and never contends on VRAM).
+- `bus` in `tests/integration/conftest.py` clears per-test data subdirectories (`manifests/`, `blobs/`, `jobs/`, `registry/`, etc.) between tests while keeping `models/` (E-045).
 - Do not edit `src/` while a suite that mounts it is running.
 - `pytest` deselects `integration`, `gpu` and `acceptance` by default; pass `-m` to select them.
 - `tests/meta/test_NFR_9_traceability.py` parses SPEC and MILESTONES. Keep their line formats, and update its requirement count when the owner approves new requirements.

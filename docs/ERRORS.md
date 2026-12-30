@@ -35,6 +35,16 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-045 — Stale manifests in shared `STRATAL_DATA_DIR` broke `test_IMG_1_3_a_lora_run_reports_before_and_after`
+
+- **Date:** 2026-12-30
+- **Seen:** In the full `torch (integration)` gate run, `test_IMG_1_3_a_lora_run_reports_before_and_after` failed in `preprocess` with `The manifest of ds_57bc43a67fc3 does not match its registration: {'stratal.parent_version_id': 'ds_db9ea9639a5f'}.`, while passing in isolation.
+- **Where:** `tests/integration/conftest.py` (`bus` fixture)
+- **Cause:** `conftest.py` created one `STRATAL_DATA_DIR` per pytest session, while `bus` truncated PostgreSQL and flushed Redis between tests without clearing stale per-test files (`manifests/`, `blobs/`, `jobs/`, `registry/`, etc.). An earlier test wrote `manifests/ds_57bc43a67fc3.parquet` with a different `stratal.parent_version_id`; `commit_version` skipped overwriting the existing file on disk, and `manifest_for` then rejected the mismatch against the freshly registered row.
+- **Fix:** `bus` now wipes per-test data subdirectories (`manifests`, `blobs`, `jobs`, `registry`, `reports`, `bundles`, `converted`, `generated`, `tmp`) on setup and teardown while preserving `models/` for pretrained model fixtures (`tiny_sd`, etc.). Also added `atexit` cleanup of the session temp folder.
+- **Guard:** `tests/integration/test_E045_data_dir_isolation.py::test_E045_bus_clears_stale_manifests_and_preserves_models` and the full `torch (integration)` gate run.
+- **Status:** verified (2026-12-30: full `-Gpu` gate passed 142/142 `torch (integration)` tests including `test_IMG_1_3_a_lora_run_reports_before_and_after` and `test_E045_bus_clears_stale_manifests_and_preserves_models`)
+
 ### E-044 — `train_tokenizer` OOM-killed (`host_oom_killed`, 1,921 MB > 1,900 MB) on a large corpus
 
 - **Date:** 2026-12-27
