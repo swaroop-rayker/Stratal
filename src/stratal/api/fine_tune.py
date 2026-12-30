@@ -16,8 +16,9 @@ from sqlalchemy import select
 from stratal.api.jobs import Db
 from stratal.core.settings import get_settings
 from stratal.db.models import ModelLineage, ModelVersion
-from stratal.pretrained.catalog import CATALOG, PretrainedModel
-from stratal.pretrained.status import state_of
+from stratal.pretrained.catalog import PretrainedModel, all_models
+from stratal.pretrained.families import family_for_model_type
+from stratal.pretrained.status import models_dir, state_of
 from stratal.train.adapter_parent import SHAPES
 from stratal.train.config import QLORA_CONTEXT_MB, QLORA_MB_PER_TOKEN
 from stratal.translate.pairs import DIRECTIONS, NLLB, NLLB_CODES
@@ -35,7 +36,7 @@ CAP_GB = 5.1
 class MethodView(BaseModel):
     method: Method
     allowed: bool
-    shape: Literal["seq2seq", "lora", "qlora", "scratch", "network"] | None
+    shape: Literal["seq2seq", "lora", "qlora", "scratch", "network", "adapter"] | None
     """The request field ``POST /jobs`` takes for it (C1); ``None`` when refused."""
     reason: str | None
 
@@ -62,8 +63,10 @@ class LineageView(BaseModel):
 class BaseView(BaseModel):
     name: str
     display: str
-    family: Literal["marian", "qwen", "sd", "nllb", "network", "scratch"]
-    group: Literal["translation", "language", "images", "trained"]
+    family: Literal[
+        "marian", "qwen", "sd", "nllb", "network", "scratch", "encoder", "vision", "seq2seq"
+    ]
+    group: Literal["translation", "language", "images", "encoders", "vision", "trained"]
     pulled: bool
     pull_command: str
     weights_bytes: int
@@ -77,6 +80,11 @@ class BaseView(BaseModel):
     """What to know before choosing it, shown in step 1 (Addendum D6)."""
     task: str | None = None
     """A model trained here: its task (classification, regression, translation)."""
+    role: str | None = None
+    source_kind: str = "catalog"
+    model_type: str | None = None
+    default_targets: list[str] = []
+    modules_to_save: list[str] = []
     methods: list[MethodView]
     lineages: list[LineageView]
 
@@ -94,6 +102,12 @@ def _family(model: PretrainedModel) -> str | None:
         return "qwen"
     if model.role == "image_gen":
         return "sd"
+    if model.role == "encoder_base":
+        return "encoder"
+    if model.role == "vision_base":
+        return "vision"
+    if model.role == "seq2seq_base":
+        return "seq2seq"
     return None
 
 
@@ -109,10 +123,21 @@ def _methods(model: PretrainedModel, family: str, pulled: bool) -> list[MethodVi
     def refused(method: Method, reason: str) -> MethodView:
         return MethodView(method=method, allowed=False, shape=None, reason=reason)
 
-    def allowed(method: Method, shape: Literal["seq2seq", "lora", "qlora"]) -> MethodView:
+    def allowed(
+        method: Method, shape: Literal["seq2seq", "lora", "qlora", "adapter"]
+    ) -> MethodView:
         if not pulled:
             return refused(method, f"Download {model.display} first.")
         return MethodView(method=method, allowed=True, shape=shape, reason=None)
+
+    if family in ("encoder", "vision", "seq2seq"):
+        return [
+            allowed("lora", "adapter"),
+            refused(
+                "qlora",
+                "Base fits comfortably in bf16 LoRA on this 6 GB card; 4-bit QLoRA is unnecessary.",
+            ),
+        ]
 
     if family == "nllb":  # Addendum D1, D4
         return [
@@ -285,25 +310,38 @@ def _lineages(session: Db, model: PretrainedModel) -> list[LineageView]:
 
 @router.get("/fine-tune/bases", tags=["models"], response_model=BasesView)
 def fine_tune_bases(session: Db) -> BasesView:
-    """Every base a fine-tune adapts, pulled or not, with its methods and its adapters
-    (ADR-0028 Addendum C2). NLLB is listed, refused with its reason (C4)."""
+    """Every base a fine-tune adapts (built-in allow-list + approved external models),
+    pulled or not, with its methods and its adapters (ADR-0028 C2, RUN-1.12, REG-1.6)."""
     data_dir = get_settings().data_dir
+    mdir = models_dir(data_dir)
     items: list[BaseView] = []
-    for model in CATALOG.values():
+    for model in all_models(mdir).values():
         family = _family(model)
         if family is None:
             continue
         pulled = state_of(data_dir, model).pulled
         directions = [[d.source, d.target] for d in DIRECTIONS.values() if d.model == model.name]
         languages = sorted(NLLB_CODES) if family == "nllb" else []
-        group: Literal["translation", "language", "images"] = (
+        group: Literal["translation", "language", "images", "encoders", "vision"] = (
             "translation"
-            if family in ("marian", "nllb")
+            if family in ("marian", "nllb", "seq2seq")
             else "language"
             if family == "qwen"
+            else "encoders"
+            if family == "encoder"
+            else "vision"
+            if family == "vision"
             else "images"
         )
-        data = {"marian": "parallel_text", "nllb": "parallel_text", "qwen": "instruction_pairs"}
+        data = {
+            "marian": "parallel_text",
+            "nllb": "parallel_text",
+            "seq2seq": "parallel_text",
+            "qwen": "instruction_pairs",
+            "encoder": "labelled_text",
+            "vision": "labelled_images",
+        }
+        fam_info = family_for_model_type(model.family)
         items.append(
             BaseView(
                 name=model.name,
@@ -319,8 +357,13 @@ def fine_tune_bases(session: Db) -> BasesView:
                 lineages=_lineages(session, model),
                 languages=languages,
                 note=NLLB_NOTE if family == "nllb" else None,
+                role=model.role,
+                source_kind=model.source_kind,
+                model_type=model.family or None,
+                default_targets=list(fam_info.default_targets) if fam_info else [],
+                modules_to_save=list(fam_info.modules_to_save) if fam_info else [],
             )
         )
-    order = {"translation": 0, "language": 1, "images": 2, "trained": 3}
+    order = {"translation": 0, "language": 1, "encoders": 2, "vision": 3, "images": 4, "trained": 5}
     items.sort(key=lambda b: (order[b.group], b.name))
     return BasesView(items=[*items, *_trained(session)])

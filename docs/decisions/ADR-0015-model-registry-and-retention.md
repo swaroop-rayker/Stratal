@@ -120,3 +120,13 @@
 - No schema change: M13b's migration already has the columns and checks. `retention.in_use` reads two more job kinds; `/predict`'s message and the lineage naming become general.
 - `test_REG_1_3_*`: an SD 1.5 adapter version is MBs with no copy of the base; `test_REG_2_8_*` gains: a queued generation's adapter is blocked; SD 1.5's removal and purge are refused while an adapter on it has weights; an adapter of another revision is refused by generation.
 - SCR-11 shows an adapter as "delta on SD 1.5 @451f4fe · 6.4 MB" (M14's K13, with its G1 and G2).
+
+## Addendum C — Builder-model adapters and `adapter_eval` guards (RUN-1.13, EVAL-1.5; M20), proposed 2026-12-30
+
+**Status:** Accepted by the owner on 2026-12-30 ("approved") alongside [ADR-0034](ADR-0034-adapters-and-external-models.md).
+
+### Decision
+
+1. **Builder-model adapters (`RUN-1.13`).** A LoRA fine-tune on a trained builder model (`GraphSpec` v1/v2 `> 1 M` params) registers as `weights_kind = "adapter"`, `parent_version_id = parent.id`, and `base_model = f"version:{parent.id}"`. This satisfies `ck_model_versions_base_model_named` without changing `model_versions`, stores only adapter weights (+ reset head if `reset_head=true`) under `registry/<lineage>/<version>/` (`REG-1.3`), and engages `REG-2.8b` so retention and purge refuse deleting the parent's weights while any adapter child has weights `present`, `deleting`, or `partial`.
+2. **In-use guard for `adapter_eval` (`REG-2.8a`).** `retention.in_use` treats an adapter version (and its parent version for builder LoRA) as in use while an `adapter_eval` or `adapter_predict` job naming it is queued, running, paused, or stalled.
+3. **Pulled-model removal guard (`REG-1.5`).** Existing `base_model == f"{model.name}@{model.revision}"` checks automatically cover `encoder_base`, `vision_base`, and `seq2seq_base` adapters; builder adapters (`version:<mv_id>`) never block pulled-model removal.

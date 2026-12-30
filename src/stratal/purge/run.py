@@ -28,6 +28,7 @@ from stratal.db.models import (
     DatasetVersion,
     EvalReport,
     Event,
+    ExternalModel,
     Generation,
     Job,
     JobStage,
@@ -46,7 +47,14 @@ from stratal.db.models import (
     StudyTrial,
 )
 from stratal.mon.events import MetricValue, utc_now
-from stratal.pretrained.catalog import CATALOG, model_dir
+from stratal.pretrained.catalog import (
+    CATALOG,
+    all_models,
+    external_config_summary,
+    load_external_models,
+    model_dir,
+    save_external_registry,
+)
 from stratal.pretrained.status import models_dir, tree_bytes
 from stratal.purge.plan import Plan, PurgeRequest, build_plan
 from stratal.purge.sweep import sweep
@@ -304,11 +312,35 @@ def run(
         removed.bytes_freed += _remove(data_dir / "jobs" / job_id)
     for path in manifests.values():
         removed.bytes_freed += _remove(data_dir / path)
+    available_models = all_models(models_dir(data_dir))
+    removed_external: list[str] = []
     for name in plan.pretrained:
-        folder = model_dir(models_dir(data_dir), CATALOG[name])
+        entry = available_models.get(name)
+        if entry is None:
+            continue
+        folder = model_dir(models_dir(data_dir), entry)
         removed.bytes_freed += _remove(folder)
         with contextlib.suppress(OSError):
             folder.parent.rmdir()  # the model's own folder, if no other revision is there
+        if name not in CATALOG:
+            removed_external.append(name)
+    if removed_external:
+        with Session(engine) as session, session.begin():
+            session.execute(
+                delete(ExternalModel).where(ExternalModel.name.in_(sorted(removed_external)))
+            )
+        remaining = {
+            k: v
+            for k, v in load_external_models(models_dir(data_dir)).items()
+            if k not in removed_external
+        }
+        save_external_registry(
+            models_dir(data_dir),
+            [
+                (m, external_config_summary(models_dir(data_dir), m.name))
+                for m in remaining.values()
+            ],
+        )
     for generation_id in sorted(plan.generation_ids):
         removed.bytes_freed += _remove(data_dir / "generated" / generation_id)
     for relative in sorted(plan.cache_files):

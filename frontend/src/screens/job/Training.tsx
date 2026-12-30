@@ -200,7 +200,7 @@ export function deriveTraining(events: StreamEvent[]): TrainingData {
       }
       continue;
     }
-    if (e.stage !== "train") continue;
+    if (e.stage !== "train" && e.stage !== "adapter") continue;
     if (e.type === "stage_progress" && e.substage === "train" && e.step !== null) {
       const stepLosses = prefixedNums(m, "loss_");
       for (const name of Object.keys(stepLosses)) lossNameSet.add(name);

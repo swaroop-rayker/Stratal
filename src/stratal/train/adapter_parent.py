@@ -19,6 +19,7 @@ SHAPES: dict[str, str] = {
     "lora": "lora",
     "qlora": "qlora",
     "seq2seq-scratch": "scratch",
+    "adapter": "adapter",
 }
 """A lineage's ``model_spec`` name → the request shape that trains its adapters (C1)."""
 SHAPE_NAMES: dict[str, str] = {
@@ -26,12 +27,14 @@ SHAPE_NAMES: dict[str, str] = {
     "lora": "image LoRA",
     "qlora": "QLoRA",
     "scratch": "seq2seq model from scratch",
+    "adapter": "pretrained adapter",
 }
 LOCKED: dict[str, tuple[str, ...]] = {
     "seq2seq": ("rank", "alpha", "target_modules"),
     "lora": ("rank", "alpha", "target_modules"),
     "qlora": ("rank", "alpha", "target_modules", "quant_type", "double_quant", "compute_dtype"),
     "scratch": ("layers", "width", "heads"),
+    "adapter": ("rank", "alpha", "target_modules"),
 }
 """C3, ADR-0014 Q4: the settings a continued adapter keeps; its weights need them."""
 

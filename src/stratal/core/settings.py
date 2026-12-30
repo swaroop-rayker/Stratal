@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     # REG-1.9, ADR-0030: read-only folder for inspecting user-supplied model files.
     inspect_dir: Path = Path("/inspect")
     inspect_dir_shown: str = ".\\inspect"
+    # REG-1.6, ADR-0034 §2: read-only folder for importing user-downloaded external models.
+    local_models_dir: Path = Path("/local-models")
+    local_models_dir_shown: str = ".\\local-models"
     # REG-1.4, ADR-0016: the inference service, reached by the API on the Compose network.
     inference_url: str = "http://inference:8100"
     inference_port: int = 8100

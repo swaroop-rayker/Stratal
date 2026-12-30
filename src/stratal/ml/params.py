@@ -14,7 +14,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    model_serializer,
+    model_validator,
+)
 
 Task = Literal["classification", "regression", "clustering", "projection"]
 SupervisedTask = Literal["classification", "regression"]
@@ -256,12 +264,102 @@ class SklearnSpec(BaseModel):
 
 
 class ClassicalConfig(BaseModel):
-    """A classical model's run (ML-1.1, ML-1.2). It runs on the CPU queue (ADR-0019 rule 15)."""
+    """A classical model's run (ML-1.1, ML-1.2, ML-1.6). Runs on the CPU queue."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     model: SklearnSpec
     seed: int = Field(default=0, ge=0, le=2**31 - 1, description="random_state where it applies.")
+    init_from: str | None = Field(
+        default=None,
+        pattern=r"^mv_[0-9a-f]{12}$",
+        description="Optional trained classical version to continue via warm_start or "
+        "partial_fit (ML-1.6).",
+    )
+
+    @model_serializer(mode="wrap")
+    def _without_fresh_start(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Fresh runs serialize identically to pre-M20 so existing config hashes never change."""
+        data: dict[str, Any] = handler(self)
+        if data.get("init_from") is None:
+            data.pop("init_from", None)
+        return data
+
+
+ContinuationMode = Literal["warm_start", "partial_fit", "refit"]
+
+
+def continuation_capability(
+    spec: SklearnSpec, parent_spec: SklearnSpec
+) -> tuple[ContinuationMode, str]:
+    """Determine how a classical continuation runs (ML-1.6, ADR-0034 §4)."""
+    new_p = spec.resolved().params
+    old_p = parent_spec.resolved().params
+    est = spec.estimator
+
+    if est == "random_forest":
+        old_n = int(old_p.get("n_estimators", 100))
+        new_n = int(new_p.get("n_estimators", 100))
+        if new_n > old_n:
+            return (
+                "warm_start",
+                f"Reusing parent's {old_n} trees and growing {new_n - old_n} additional trees "
+                f"(total {new_n}) with warm_start=True.",
+            )
+        return (
+            "refit",
+            f"n_estimators ({new_n}) must exceed parent's {old_n} to add trees via warm_start; "
+            "re-fitting from scratch.",
+        )
+
+    if est == "gradient_boosting":
+        old_n = int(old_p.get("max_iter", 100))
+        new_n = int(new_p.get("max_iter", 100))
+        if new_n > old_n:
+            return (
+                "warm_start",
+                f"Reusing parent's {old_n} boosting rounds and adding {new_n - old_n} rounds "
+                f"(total {new_n}) with warm_start=True.",
+            )
+        return (
+            "refit",
+            f"max_iter ({new_n}) must exceed parent's {old_n} to add rounds via warm_start; "
+            "re-fitting from scratch.",
+        )
+
+    if est == "logistic_regression":
+        solver = str(new_p.get("solver", "lbfgs"))
+        old_solver = str(old_p.get("solver", "lbfgs"))
+        penalty = str(new_p.get("penalty", "l2"))
+        old_penalty = str(old_p.get("penalty", "l2"))
+        if solver == "liblinear":
+            return (
+                "refit",
+                "logistic_regression with solver 'liblinear' does not support warm_start; "
+                "re-fitting from scratch.",
+            )
+        if solver != old_solver or penalty != old_penalty:
+            return (
+                "refit",
+                f"Solver/penalty changed ({old_solver}/{old_penalty} → {solver}/{penalty}); "
+                "re-fitting from scratch.",
+            )
+        return (
+            "warm_start",
+            f"Continuing logistic_regression ({solver}, {penalty}) from parent's fitted "
+            "coefficients with warm_start=True.",
+        )
+
+    if est == "naive_bayes":
+        return (
+            "partial_fit",
+            "Updating parent's GaussianNB class statistics incrementally with partial_fit.",
+        )
+
+    return (
+        "refit",
+        f"{est} does not support warm_start or partial_fit; re-fitting from scratch.",
+    )
 
 
 def task_for(estimator: str, data_task: SupervisedTask) -> Task:

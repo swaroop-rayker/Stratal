@@ -73,7 +73,13 @@ from stratal.mon.sink import EventSink
 from stratal.runtime.context import JobContext
 from stratal.runtime.gpu_lease import gpu_lease
 from stratal.storage.derivations import KIND_CLIP_IMAGE, PgDerivationCache
-from stratal.train.config import GenEncodeConfig, LoraStageConfig, QloraConfig, TrainConfig
+from stratal.train.config import (
+    AdapterConfig,
+    GenEncodeConfig,
+    LoraStageConfig,
+    QloraConfig,
+    TrainConfig,
+)
 from stratal.translate.compare_config import TranslateCompareConfig
 from stratal.translate.config import TranslateStageConfig
 from stratal.translate.seq2seq_config import Seq2SeqStageConfig
@@ -1059,6 +1065,17 @@ def _run_qlora(run: StageRun) -> StageResult:
 
 
 register(StageDef("qlora", "gpu", QloraConfig, _run_qlora))
+
+
+def _run_adapter(run: StageRun) -> StageResult:
+    """Unified pretrained transformer LoRA adapter stage (RUN-1.12, ADR-0034). PyTorch,
+    transformers and PEFT load only here, in the GPU worker."""
+    from stratal.train import adapter_stage
+
+    return adapter_stage.run_adapter(run)
+
+
+register(StageDef("adapter", "gpu", AdapterConfig, _run_adapter))
 
 
 def _run_generate(run: StageRun) -> StageResult:

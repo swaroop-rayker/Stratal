@@ -6,6 +6,7 @@ images that have PyTorch.
 """
 
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import (
@@ -77,6 +78,28 @@ class ModelSpec(BaseModel):
         return {"name": "graph", "graph": identity(self.graph)}
 
 
+class BuilderLoraConfig(BaseModel):
+    """Opt-in LoRA configuration for builder models with > 1 M parameters (RUN-1.13)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    rank: int = Field(default=8, ge=1, le=64, description="LoRA rank.")
+    alpha: int = Field(default=16, ge=1, le=256, description="LoRA scaling numerator.")
+    dropout: float = Field(default=0.05, ge=0.0, le=0.5, description="Dropout on LoRA inputs.")
+    target_kinds: list[Literal["linear", "conv2d", "embedding"]] = Field(
+        default=["linear"],
+        min_length=1,
+        description="Layer kinds in the builder graph to wrap with LoRA.",
+    )
+
+    @field_validator("target_kinds")
+    @classmethod
+    def _kinds_unique(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("Each target kind once.")
+        return value
+
+
 class TrainConfig(BaseModel):
     """Settings for the train stage. Every field is recorded with the run (NFR-4)."""
 
@@ -138,6 +161,11 @@ class TrainConfig(BaseModel):
         max_length=500,
         description="With init_from: graph node IDs (or 'head') whose weights stay as the "
         "parent's; they are held in eval mode, so BatchNorm statistics stay too (RUN-1.10.AC2).",
+    )
+    lora: BuilderLoraConfig | None = Field(
+        default=None,
+        description="Opt-in LoRA adapter for builder models > 1 M parameters (RUN-1.13). "
+        "Requires init_from; mutually exclusive with freeze.",
     )
     precision: Literal["fp32", "bf16", "fp16"] = Field(
         default="fp32",
@@ -275,8 +303,10 @@ class TrainConfig(BaseModel):
 
     @model_validator(mode="after")
     def _needs_a_parent(self) -> "TrainConfig":
-        if self.init_from is None and (self.reset_head or self.freeze):
-            raise ValueError("reset_head and freeze need init_from (RUN-1.10)")
+        if self.init_from is None and (self.reset_head or self.freeze or self.lora is not None):
+            raise ValueError("reset_head, freeze, and lora need init_from (RUN-1.10, RUN-1.13)")
+        if self.lora is not None and self.freeze:
+            raise ValueError("lora and freeze are mutually exclusive (RUN-1.13)")
         return self
 
     @model_serializer(mode="wrap")
@@ -285,8 +315,10 @@ class TrainConfig(BaseModel):
         of earlier runs, and of every run without ``init_from``, do not change."""
         data: dict[str, Any] = handler(self)
         if data.get("init_from") is None:
-            for name in ("init_from", "reset_head", "freeze"):
+            for name in ("init_from", "reset_head", "freeze", "lora"):
                 data.pop(name, None)
+        elif data.get("lora") is None:
+            data.pop("lora", None)
         for opt_name in (
             "gan_lr_d",
             "gan_beta1",
@@ -325,7 +357,17 @@ QLORA_TARGETS = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj",
 QLORA_ALGORITHM_VERSION = 1
 """Bumped whenever the QLoRA loop changes what a run with the same config produces."""
 
-QloraTarget = Literal["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+QloraTarget = Literal[
+    "q_proj",
+    "k_proj",
+    "v_proj",
+    "o_proj",
+    "gate_proj",
+    "up_proj",
+    "down_proj",
+    "qkv_proj",
+    "gate_up_proj",
+]
 QWEN3_1_7B_SHAPES: dict[str, tuple[int, int]] = {
     "q_proj": (2048, 2048),
     "k_proj": (2048, 1024),
@@ -350,7 +392,7 @@ the context and the LoRA's own share, spread over the 512 tokens: activations an
 
 def qlora_trainable(rank: int, targets: Sequence[str]) -> int:
     """A QLoRA's trainable parameters on Qwen3-1.7B: rank × (in + out) per wrapped matrix."""
-    per_block = sum(sum(QWEN3_1_7B_SHAPES[t]) for t in targets)
+    per_block = sum(sum(QWEN3_1_7B_SHAPES.get(t, (2048, 2048))) for t in targets)
     return rank * per_block * QWEN3_1_7B_LAYERS
 
 
@@ -362,17 +404,80 @@ def qlora_estimate_mb(config: "QloraConfig") -> float:
     return round(base_mb + QLORA_CONTEXT_MB + lora_mb + QLORA_MB_PER_TOKEN * config.token_budget, 1)
 
 
+def qlora_estimate_for_model(config: "QloraConfig", models_dir: Path) -> Any:
+    """Pre-run VRAM estimate for built-in or external ``llm_base`` models (RUN-1.12.AC2)."""
+    import json
+
+    from stratal.pretrained.catalog import get_model, local_path
+    from stratal.pretrained.memory_estimate import (
+        NFR1_CAP_MB,
+        ConfigDims,
+        MemoryEstimate,
+        estimate_adapter_memory,
+    )
+
+    if config.base == "qwen3-1.7b":
+        vram = qlora_estimate_mb(config)
+        trainable = qlora_trainable(config.rank, config.target_modules)
+        base_mb = QLORA_BASE_MB + (0.0 if config.double_quant else QLORA_NO_DOUBLE_QUANT_MB)
+        lora_mb = round(trainable * 10 / 2**20, 1)
+        act_mb = round(QLORA_MB_PER_TOKEN * config.token_budget, 1)
+        fits = vram <= 5.5 * 1024
+        suggestions: list[str] = []
+        if not fits:
+            if config.token_budget > 128:
+                suggestions.append(
+                    f"Lower token_budget from {config.token_budget} to {config.token_budget // 2}"
+                )
+            if config.rank > 4:
+                suggestions.append(
+                    f"Lower LoRA rank from {config.rank} to {max(4, config.rank // 2)}"
+                )
+            if not config.double_quant:
+                suggestions.append("Enable double_quant to save ~76 MiB")
+        return MemoryEstimate(
+            trainable_parameters=trainable,
+            adapter_mb=lora_mb,
+            base_mb=base_mb,
+            activations_mb=act_mb,
+            vram_mb=vram,
+            cap_mb=5.5 * 1024,
+            fits_nfr1=fits,
+            suggestions=tuple(suggestions),
+        )
+
+    model = get_model(config.base, models_dir=models_dir)
+    folder = local_path(models_dir, config.base)
+    cfg_path = folder / "config.json"
+    raw: dict[str, Any] = (
+        json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+    )
+    dims = ConfigDims.from_config_json(raw, weights_bytes=model.weights_bytes)
+    return estimate_adapter_memory(
+        dims,
+        role=model.role,
+        method="qlora",
+        rank=config.rank,
+        target_modules=config.target_modules,
+        max_tokens=config.max_tokens,
+        token_budget=config.token_budget,
+        double_quant=config.double_quant,
+        cap_mb=NFR1_CAP_MB,
+    )
+
+
 class QloraConfig(BaseModel):
-    """Settings for the ``qlora`` stage (LLM-5.1, ADR-0014 Addendum B rule 6; Addendum C Q1).
-    Every field is recorded with the run (NFR-4). Each field Addendum C added defaults to what
-    the run did before it, so a run with defaults trains as it did."""
+    """Settings for the ``qlora`` stage (LLM-5.1, RUN-1.12, ADR-0014 Addendum B/C).
+    Every field is recorded with the run (NFR-4). Supports ``qwen3-1.7b`` and any
+    approved external ``llm_base`` model."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    base: Literal["qwen3-1.7b"] = Field(
+    base: str = Field(
         default="qwen3-1.7b",
-        json_schema_extra={"readOnly": True},
-        description="The allow-listed base (role llm_base), loaded in 4-bit NF4.",
+        min_length=1,
+        max_length=120,
+        description="The allow-listed or approved external base (role llm_base), loaded in 4-bit.",
     )
     rank: int = Field(default=8, ge=1, le=64, description="LoRA rank.")
     target_modules: list[QloraTarget] = Field(
@@ -527,6 +632,120 @@ class LoraStageConfig(LoraConfig):
     split_version_id: str
 
 
+ADAPTER_ALGORITHM_VERSION = 1
+"""Bumped whenever the unified pretrained adapter stage changes what a run produces (RUN-1.12)."""
+
+
+class AdapterConfig(BaseModel):
+    """Settings for the unified ``adapter`` stage: LoRA on allow-listed or external
+    ``encoder_base``, ``vision_base``, or ``seq2seq_base`` transformers (RUN-1.12, ADR-0034)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    base: str = Field(
+        min_length=1,
+        max_length=120,
+        description="Allow-listed or external model name (role encoder_base, vision_base, "
+        "or seq2seq_base).",
+    )
+    rank: int = Field(default=8, ge=1, le=64, description="LoRA rank.")
+    alpha: int = Field(default=16, ge=1, le=256, description="LoRA scaling numerator.")
+    dropout: float = Field(default=0.05, ge=0.0, le=0.5, description="Dropout on LoRA inputs.")
+    target_modules: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        description="Module names to wrap with LoRA; null uses the model family's defaults.",
+    )
+    epochs: int = Field(default=3, ge=1, le=30, description="Passes over the train split.")
+    batch_size: int = Field(default=16, ge=1, le=128, description="Examples per micro-step.")
+    accumulate: int = Field(default=1, ge=1, le=64, description="Micro-steps per optimizer step.")
+    learning_rate: float = Field(default=2e-4, gt=0.0, le=1e-2, description="Peak learning rate.")
+    weight_decay: float = Field(default=0.01, ge=0.0, le=0.2, description="AdamW weight decay.")
+    schedule: Literal["constant", "linear", "cosine"] = Field(
+        default="cosine", description="Learning rate schedule after warm-up."
+    )
+    warmup_steps: int = Field(default=20, ge=0, le=10_000, description="Linear warm-up updates.")
+    max_tokens: int = Field(
+        default=128,
+        ge=32,
+        le=512,
+        description="Maximum sequence length for text encoders / seq2seq models.",
+    )
+    precision: Literal["bf16", "fp32"] = Field(
+        default="bf16", description="Frozen base and autocast precision."
+    )
+    grad_checkpointing: bool = Field(
+        default=False, description="Enable gradient checkpointing to lower activation VRAM."
+    )
+    grad_clip: float = Field(default=1.0, ge=0.0, le=10.0, description="Max gradient L2 norm.")
+    text_column: str | None = Field(
+        default=None,
+        max_length=128,
+        description="For tabular splits with encoder_base: the string feature column to fine-tune.",
+    )
+    seed: int = Field(default=0, ge=0, le=2**31 - 1, description="Random seed.")
+    checkpoint_every_s: int = Field(
+        default=300, ge=1, le=3600, description="Periodic checkpoint interval in seconds."
+    )
+    init_from: str | None = Field(
+        default=None,
+        pattern=r"^mv_[0-9a-f]{12}$",
+        description="An earlier adapter version on the same base to continue (RUN-1.10.AC4).",
+    )
+    algorithm_version: int = Field(
+        default=ADAPTER_ALGORITHM_VERSION, json_schema_extra={"readOnly": True}
+    )
+
+    @field_validator("target_modules")
+    @classmethod
+    def _targets_unique(cls, value: list[str] | None) -> list[str] | None:
+        if value is not None and len(set(value)) != len(value):
+            raise ValueError("Each target module once.")
+        return value
+
+
+def adapter_estimate_for_model(
+    config: AdapterConfig, models_dir: Path, *, num_labels: int = 2
+) -> Any:
+    """Pre-run VRAM and trainable-parameter estimate for ``AdapterConfig`` (RUN-1.12.AC2)."""
+    import json
+
+    from stratal.pretrained.catalog import get_model, local_path
+    from stratal.pretrained.families import family_for_model_type
+    from stratal.pretrained.memory_estimate import (
+        NFR1_CAP_MB,
+        ConfigDims,
+        estimate_adapter_memory,
+    )
+
+    model = get_model(config.base, models_dir=models_dir)
+    folder = local_path(models_dir, config.base)
+    cfg_path = folder / "config.json"
+    raw: dict[str, Any] = (
+        json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+    )
+    dims = ConfigDims.from_config_json(raw, weights_bytes=model.weights_bytes)
+    fam = family_for_model_type(dims.model_type) or family_for_model_type(model.family)
+    targets = (
+        tuple(config.target_modules)
+        if config.target_modules
+        else (fam.default_targets if fam is not None else ())
+    )
+    return estimate_adapter_memory(
+        dims,
+        role=model.role,
+        method="lora",
+        rank=config.rank,
+        target_modules=targets,
+        batch_size=config.batch_size,
+        max_tokens=config.max_tokens,
+        precision=config.precision,
+        grad_checkpointing=config.grad_checkpointing,
+        num_labels=num_labels,
+        cap_mb=NFR1_CAP_MB,
+    )
+
+
 class TrainRequest(BaseModel):
     """``POST /jobs`` with ``kind: train`` (RUN-1.1, ADR-0014 rule 1)."""
 
@@ -547,8 +766,8 @@ class TrainRequest(BaseModel):
     )
     qlora: QloraConfig | None = Field(
         default=None,
-        description="QLoRA of the LLM on a split of instruction pairs (LLM-5.1, ADR-0014 "
-        "Addendum B); it runs on the GPU queue. Give this, 'config' or 'classical'.",
+        description="QLoRA of an allow-listed LLM on a split of instruction pairs (LLM-5.1, "
+        "RUN-1.12); runs on the GPU queue.",
     )
     lora: LoraConfig | None = Field(
         default=None,
@@ -558,17 +777,23 @@ class TrainRequest(BaseModel):
 
     seq2seq: Seq2SeqConfig | None = Field(
         default=None,
-        description="A translation fine-tune: a LoRA of the pulled MarianMT base on a split of "
-        "parallel text (TRANS-1.2, ADR-0028 rules 15-24): one stage seq2seq, on the GPU queue.",
+        description="A translation fine-tune: a LoRA of the pulled MarianMT/NLLB/T5/BART base "
+        "on a split of parallel text (TRANS-1.2, RUN-1.12): one stage seq2seq, on the GPU queue.",
+    )
+
+    adapter: AdapterConfig | None = Field(
+        default=None,
+        description="LoRA adapter of an encoder_base, vision_base, or seq2seq_base pretrained "
+        "transformer (RUN-1.12, ADR-0034): one stage adapter, on the GPU queue.",
     )
 
     @model_validator(mode="after")
     def _one_kind(self) -> "TrainRequest":
-        kinds = (self.config, self.classical, self.qlora, self.lora, self.seq2seq)
+        kinds = (self.config, self.classical, self.qlora, self.lora, self.seq2seq, self.adapter)
         given = [x for x in kinds if x is not None]
         if len(given) != 1:
             raise ValueError(
-                "give exactly one of 'config' (a network), 'classical', 'qlora', 'lora' and "
-                "'seq2seq'"
+                "give exactly one of 'config' (a network), 'classical', 'qlora', 'lora', "
+                "'seq2seq' and 'adapter'"
             )
         return self

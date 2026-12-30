@@ -150,6 +150,14 @@ class VramInsufficient(StratalError):
     http_status = 409
 
 
+class VramExceedsNfr1(StratalError):
+    """A training run's pre-run VRAM estimate exceeds the 5.1 GB NFR-1 cap (RUN-1.12.AC2)."""
+
+    code = "vram_exceeds_nfr1"
+    title = "Estimated VRAM exceeds NFR-1 cap"
+    http_status = 422
+
+
 class WeightsDeleted(StratalError):
     """A version's weights were deleted by retention; its metadata remains (REG-2.7)."""
 

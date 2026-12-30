@@ -105,7 +105,7 @@ def _events_backfill(args: argparse.Namespace) -> list[dict[str, Any]]:
 def _models_list(_args: argparse.Namespace) -> list[dict[str, Any]]:
     models_dir = get_settings().data_dir / "models"
     rows: list[dict[str, Any]] = []
-    for model in catalog.CATALOG.values():
+    for model in catalog.all_models(models_dir).values():
         try:
             folder: str | None = str(catalog.local_path(models_dir, model.name))
         except StratalError:
@@ -116,12 +116,48 @@ def _models_list(_args: argparse.Namespace) -> list[dict[str, Any]]:
                 "repo_id": model.repo_id,
                 "revision": model.revision,
                 "role": model.role,
+                "source_kind": model.source_kind,
                 "licence": model.licence,
                 "size_mb": round(model.total_bytes / 1e6),
                 "pulled": folder,
             }
         )
     return rows
+
+
+def _models_propose(args: argparse.Namespace) -> dict[str, Any]:
+    from stratal.pretrained.propose import propose_hf_model, register_external_model
+
+    proposal = propose_hf_model(args.repo, revision=args.revision, role=args.role, name=args.name)
+    registered = False
+    if args.approve:
+        with Session(get_engine()) as session, session.begin():
+            register_external_model(session, get_settings().data_dir, proposal)
+        registered = True
+    return {**proposal.view(), "registered": registered}
+
+
+def _models_import_local(args: argparse.Namespace) -> dict[str, Any]:
+    from stratal.pretrained.local_import import import_local_folder, scan_local_folder
+
+    target = Path(args.path).resolve()
+    root = target.parent
+    rel = target.name
+    if not args.approve:
+        return scan_local_folder(
+            root, rel, name=args.name, role=args.role, licence=args.licence
+        ).view()
+    with Session(get_engine()) as session, session.begin():
+        model, proposal = import_local_folder(
+            session,
+            get_settings().data_dir,
+            root,
+            rel,
+            name=args.name,
+            role=args.role,
+            licence=args.licence,
+        )
+    return {**proposal.view(), "registered": True, "imported_name": model.name}
 
 
 def _registry_backfill(args: argparse.Namespace) -> list[dict[str, Any]]:
@@ -137,11 +173,14 @@ def _registry_backfill(args: argparse.Namespace) -> list[dict[str, Any]]:
 
 
 def _models_pull(args: argparse.Namespace) -> list[dict[str, Any]]:
-    names: list[str] = list(catalog.CATALOG) if args.all else list(args.names)
+    models_dir = get_settings().data_dir / "models"
+    available = catalog.all_models(models_dir)
+    names: list[str] = list(available) if args.all else list(args.names)
     if not names:
         raise ValidationFailed("Name at least one model, or pass --all.")
-    models = [catalog.get_model(name) for name in names]  # refuse before downloading anything
-    models_dir = get_settings().data_dir / "models"
+    models = [
+        catalog.get_model(name, models_dir=models_dir) for name in names
+    ]  # refuse before downloading anything
     results: list[dict[str, Any]] = []
     for model in models:
         result = pull(model, models_dir, progress=lambda message: print(message, file=sys.stderr))
@@ -198,6 +237,26 @@ def main(argv: list[str] | None = None) -> int:
     pulling.add_argument("names", nargs="*")
     pulling.add_argument("--all", action="store_true")
     pulling.set_defaults(run=_models_pull)
+    proposing = model_commands.add_parser(
+        "propose", help="inspect a Hugging Face repo's metadata only and build a candidate entry"
+    )
+    proposing.add_argument(
+        "repo", help="Hugging Face repo_id, e.g. distilbert/distilbert-base-uncased"
+    )
+    proposing.add_argument("--revision", default=None)
+    proposing.add_argument("--role", default=None)
+    proposing.add_argument("--name", default=None)
+    proposing.add_argument("--approve", action="store_true")
+    proposing.set_defaults(run=_models_propose)
+    importing = model_commands.add_parser(
+        "import-local", help="scan or import a local PC model folder (safetensors or GGUF)"
+    )
+    importing.add_argument("path", help="local folder or GGUF file path")
+    importing.add_argument("--name", default=None)
+    importing.add_argument("--role", default=None)
+    importing.add_argument("--licence", default=None)
+    importing.add_argument("--approve", action="store_true")
+    importing.set_defaults(run=_models_import_local)
 
     registry_cmd = commands.add_parser("registry", help="the model registry (ADR-0015)")
     registry_commands = registry_cmd.add_subparsers(dest="registry_command", required=True)

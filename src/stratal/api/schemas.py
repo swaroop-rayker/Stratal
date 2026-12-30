@@ -962,12 +962,16 @@ class Prediction(_Model):
     """Which device served it (ADR-0016 rule 4)."""
     fallback_reason: str | None
     """Why the CPU served it, when it did: the GPU's holder, or why inference avoids it."""
-    task: Literal["classification", "regression", "clustering", "projection"] = "classification"
-    """What the version predicts (M10, ADR-0019 rule 21)."""
+    task: Literal[
+        "classification", "regression", "clustering", "projection", "translation", "lm"
+    ] = "classification"
+    """What the version predicts (M10, M20 REG-1.7)."""
     top: list[PredictedClass] | None = None
     """Classification: up to five classes, most probable first."""
     value: float | None = None
     """Regression: the prediction on the target's scale."""
+    text: str | None = None
+    """Seq2seq / translation adapter: generated output text (REG-1.7)."""
     cluster: int | None = None
     """k-means: the record's cluster."""
     components: list[float] | None = None

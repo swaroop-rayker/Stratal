@@ -65,6 +65,26 @@ class ChunkedGaussianNB(GaussianNB):
         self.epsilon_ = epsilon
         return self
 
+    def partial_fit(
+        self, X: Any, y: Any, classes: Any = None, sample_weight: Any = None
+    ) -> "ChunkedGaussianNB":
+        """Incremental update supporting sparse matrices chunk-by-chunk (ML-1.6, NFR-2)."""
+        if not sparse.issparse(X):
+            return super().partial_fit(X, y, classes=classes, sample_weight=sample_weight)
+        X = sparse.csr_matrix(X)
+        y = np.asarray(y)
+        weight = None if sample_weight is None else np.asarray(sample_weight)
+        rows = X.shape[0]
+        for start in range(0, max(rows, 1), self.chunk_rows):
+            stop = start + self.chunk_rows
+            super().partial_fit(
+                X[start:stop].toarray(),
+                y[start:stop],
+                classes=classes if start == 0 else None,
+                sample_weight=None if weight is None else weight[start:stop],
+            )
+        return self
+
     def _by_chunks(self, method: str, X: Any) -> Any:
         call = getattr(super(), method)
         if not sparse.issparse(X):

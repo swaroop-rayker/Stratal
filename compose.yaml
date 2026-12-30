@@ -25,6 +25,9 @@ x-stratal-env: &stratal-env
   # REG-1.9 (ADR-0030 rule 4): the read-only inspect folder, as the screens show it.
   STRATAL_INSPECT_DIR: /inspect
   STRATAL_INSPECT_DIR_SHOWN: ${STRATAL_INSPECT_DIR:-.\inspect}
+  # REG-1.6 (ADR-0034 §2): read-only local folder for importing user-downloaded external models.
+  STRATAL_LOCAL_MODELS_DIR: /local-models
+  STRATAL_LOCAL_MODELS_DIR_SHOWN: ${STRATAL_LOCAL_MODELS_DIR:-.\local-models}
 
 # The api, monitor and beat services run the same image (worker-cpu adds PyTorch CPU).
 x-stratal-build: &stratal-build
@@ -42,6 +45,9 @@ x-imports: &imports "${STRATAL_IMPORTS_DIR:-./imports}:/imports"
 
 # Read-only folder for header-only model inspection (REG-1.9, ADR-0030 rule 4).
 x-inspect: &inspect "${STRATAL_INSPECT_DIR:-./inspect}:/inspect:ro"
+
+# Read-only folder for importing external models already on disk (REG-1.6, ADR-0034 §2).
+x-local-models: &local-models "${STRATAL_LOCAL_MODELS_DIR:-./local-models}:/local-models:ro"
 
 services:
   postgres:
@@ -83,6 +89,7 @@ services:
       - stratal-data:/data
       - *sources
       - *inspect
+      - *local-models
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -225,6 +232,7 @@ services:
       - stratal-data:/data
       - *sources
       - *inspect
+      - *local-models
     depends_on:
       postgres:
         condition: service_healthy

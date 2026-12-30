@@ -386,6 +386,7 @@ REPORT_KINDS = (
     "dense_eval",
     "multimodal_eval",
     "hybrid_eval",
+    "adapter_eval",
 )
 
 
@@ -881,3 +882,35 @@ class RemoteRun(Base):
     """The last refused import: ``{reason, detail, suggested_action}``."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     imported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+EXTERNAL_MODEL_SOURCES = ("local_folder", "local_upload", "huggingface")
+
+
+class ExternalModel(Base):
+    """An owner-approved external pretrained model registered without image rebuild (REG-1.6,
+    ADR-0034 §2). Mirrored atomically to ``/data/models/external-registry.json``."""
+
+    __tablename__ = "external_models"
+    __table_args__ = (
+        CheckConstraint(
+            _one_of("source_kind", EXTERNAL_MODEL_SOURCES),
+            name="ck_external_models_source_kind",
+        ),
+    )
+
+    name: Mapped[str] = mapped_column(Text, primary_key=True)
+    display: Mapped[str] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(Text)
+    family: Mapped[str] = mapped_column(Text)
+    source_kind: Mapped[str] = mapped_column(Text)
+    repo_id: Mapped[str] = mapped_column(Text)
+    revision: Mapped[str] = mapped_column(Text)
+    licence: Mapped[str] = mapped_column(Text)
+    purpose: Mapped[str] = mapped_column(Text)
+    files: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    config_summary: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    approved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

@@ -187,6 +187,13 @@ class _Loaded:
     lm_ctx_len: int = 256
     lm_eos_id: int | None = None
     """A from-scratch LM's subword tokenizer, context length, and EOS ID (LLM-6.1, ADR-0031)."""
+    adapter_role: str | None = None
+    """For REG-1.7 adapters: encoder_base, vision_base, seq2seq_base, or translator."""
+    hf_tokenizer: Any = None
+    hf_image_processor: Any = None
+    hf_max_tokens: int = 128
+    hf_image_size: int = 224
+    hf_prefix: str = ""
 
 
 def decode_image(*, image_b64: str | None, blob: str | None, data_dir: Path) -> Image.Image:
@@ -527,13 +534,23 @@ class ModelHolder:
             version, _ = self._check(version_id)
             self._refuse_input(version_id, self._meta(version), "image")
             loaded, fallback, load_ms = self._place(version_id)
-            x = prepare_input(image, loaded.shape)
             model = loaded.model if loaded.device == "cpu" else self._gpu_model()
             assert model is not None
             device = "cpu" if loaded.device == "cpu" else self._gpu.tensor_device
-            with torch.no_grad():
-                logits = model(x.to(device))
-                probabilities = torch.softmax(logits.float(), dim=1)[0].cpu()
+            if loaded.adapter_role == "vision_base":
+                from stratal.train.adapter_stage import _preprocess_pil_images
+
+                pixel_values = _preprocess_pil_images(
+                    [image], loaded.hf_image_processor, fallback_size=loaded.hf_image_size
+                ).to(device)
+                with torch.no_grad():
+                    logits = model(pixel_values=pixel_values).logits
+                    probabilities = torch.softmax(logits.float(), dim=1)[0].cpu()
+            else:
+                x = prepare_input(image, loaded.shape)
+                with torch.no_grad():
+                    logits = model(x.to(device))
+                    probabilities = torch.softmax(logits.float(), dim=1)[0].cpu()
             del model
             if loaded.device == "gpu":
                 self._last_gpu_use = time.monotonic()
@@ -569,6 +586,56 @@ class ModelHolder:
                 assert loaded.classical is not None
                 result = loaded.classical.predict(values)
                 fallback: str | None = None
+            elif meta.get("kind") in ("pretrained_adapter", "seq2seq_adapter"):
+                loaded, fallback, load_ms = self._place(version_id)
+                assert text is not None
+                model = loaded.model if loaded.device == "cpu" else self._gpu_model()
+                assert model is not None
+                device = "cpu" if loaded.device == "cpu" else self._gpu.tensor_device
+                if loaded.adapter_role == "encoder_base":
+                    enc = loaded.hf_tokenizer(
+                        [text],
+                        return_tensors="pt",
+                        padding=True,
+                        truncation=True,
+                        max_length=loaded.hf_max_tokens,
+                    )
+                    enc = {k: v.to(device) for k, v in enc.items()}
+                    with torch.no_grad():
+                        logits = model(**enc).logits.float().cpu()
+                    del model
+                    if loaded.device == "gpu":
+                        self._last_gpu_use = time.monotonic()
+                    if loaded.task == "regression":
+                        result = {"task": "regression", "value": round(float(logits.squeeze()), 6)}
+                    else:
+                        probs = torch.softmax(logits, dim=1)[0]
+                        k = min(TOP_K, len(loaded.classes))
+                        top = torch.topk(probs, k)
+                        result = {
+                            "task": "classification",
+                            "top": [
+                                {"class": loaded.classes[int(i)], "probability": round(float(p), 6)}
+                                for p, i in zip(top.values, top.indices, strict=True)
+                            ],
+                        }
+                else:
+                    # seq2seq_base or translator adapter
+                    enc = loaded.hf_tokenizer(
+                        [loaded.hf_prefix + text],
+                        return_tensors="pt",
+                        padding=True,
+                        truncation=True,
+                        max_length=loaded.hf_max_tokens,
+                    )
+                    enc = {k: v.to(device) for k, v in enc.items()}
+                    with torch.no_grad():
+                        gen_ids = model.generate(**enc, max_new_tokens=256)
+                    decoded = loaded.hf_tokenizer.batch_decode(gen_ids, skip_special_tokens=True)[0]
+                    del model
+                    if loaded.device == "gpu":
+                        self._last_gpu_use = time.monotonic()
+                    result = {"task": loaded.task or "translation", "text": str(decoded)}
             else:
                 loaded, fallback, load_ms = self._place(version_id)
                 if record is not None:
@@ -850,13 +917,35 @@ class ModelHolder:
 
     def _meta(self, version: Any) -> dict[str, Any]:
         folder = self._settings.data_dir / str(version.weights_path)
-        return dict(json.loads((folder / store.META_FILE).read_text(encoding="utf-8")))
+        meta_path = folder / store.META_FILE
+        if meta_path.is_file():
+            return dict(json.loads(meta_path.read_text(encoding="utf-8")))
+        run_path = folder / "run.json"
+        if run_path.is_file() and (folder / "adapter_config.json").is_file():
+            run_data = json.loads(run_path.read_text(encoding="utf-8"))
+            base_ref = str(run_data.get("base_model") or version.base_model or "")
+            return {
+                "kind": "seq2seq_adapter",
+                "role": "translator",
+                "base_name": base_ref.split("@")[0],
+                "base_model": base_ref,
+                "family": str(run_data.get("family") or "marian"),
+                "prefix": str(run_data.get("prefix") or ""),
+                "task": "translation",
+                "input_kind": "text",
+                "classes": [],
+                "input_shape": [],
+                "max_tokens": int((run_data.get("config") or {}).get("max_tokens") or 128),
+            }
+        raise NotFound(f"No model metadata found for {version.id}.")
 
     @staticmethod
     def _takes(meta: dict[str, Any]) -> str:
         """What a version predicts from: ``image``, ``record`` or ``text``."""
         if meta.get("kind") == "sklearn":
             return "record"
+        if meta.get("kind") in ("pretrained_adapter", "seq2seq_adapter"):
+            return "image" if meta.get("input_kind") == "image" else "text"
         kind = (meta.get("input") or {}).get("kind", "image")
         return {"vector": "record", "tokens": "text"}.get(kind, "image")
 
@@ -942,9 +1031,42 @@ class ModelHolder:
         return self._loaded, reason, round(1000 * (time.monotonic() - started), 1)
 
     # ------------------------------------------------------------------ load / unload
+    def _load_peft_adapter_offline(
+        self, base_model: nn.Module, folder: Path, meta: dict[str, Any] | None = None
+    ) -> nn.Module:
+        """Attach safetensors LoRA weights offline without contacting HF Hub (REG-1.7, NFR-8)."""
+        from peft import LoraConfig, get_peft_model
+        from peft.utils import set_peft_model_state_dict
+        from safetensors.torch import load_file
+
+        raw_cfg = json.loads((folder / "adapter_config.json").read_text(encoding="utf-8"))
+        targets = raw_cfg.get("target_modules")
+        if isinstance(targets, str) and meta and isinstance(meta.get("target_modules"), list):
+            targets = list(meta["target_modules"])
+        modules_to_save = raw_cfg.get("modules_to_save")
+        if (
+            isinstance(modules_to_save, str)
+            and meta
+            and isinstance(meta.get("modules_to_save"), list)
+        ):
+            modules_to_save = list(meta["modules_to_save"])
+        lora_cfg = LoraConfig(
+            r=int(raw_cfg["r"]),
+            lora_alpha=int(raw_cfg["lora_alpha"]),
+            lora_dropout=float(raw_cfg.get("lora_dropout", 0.0)),
+            target_modules=targets,
+            modules_to_save=modules_to_save or None,
+            bias=str(raw_cfg.get("bias", "none")),
+        )
+        peft_model = get_peft_model(base_model, lora_cfg)
+        state = load_file(str(folder / "adapter_model.safetensors"), device="cpu")
+        set_peft_model_state_dict(peft_model, state)
+        return peft_model.eval()
+
     def _read_weights(self, version: Any, lineage: Any) -> tuple[nn.Module, dict[str, Any]]:
         """Rebuild the model from its spec and load its safetensors, under the lineage's
         lock, after announcing what we hold (so retention keeps it)."""
+        parent_folder: Path | None = None
         with Session(self._engine) as session, session.begin():
             store.lock_lineage(session, lineage.id)
             current = store.get_version(session, version.id)
@@ -954,16 +1076,96 @@ class ModelHolder:
                     suggested_action="Re-train it, then predict with the new version.",
                 )
             folder = self._settings.data_dir / current.weights_path
-            meta = json.loads((folder / store.META_FILE).read_text(encoding="utf-8"))
-            tensors = read_tensors(
-                folder / store.WEIGHTS_FILE, suggested_action="Re-train the version (REG-2.7)."
+            meta = self._meta(current)
+            if meta.get("kind") == "builder_adapter":
+                parent_id = str(
+                    meta.get("parent_version_id")
+                    or str(current.base_model or "").removeprefix("version:")
+                )
+                parent_row = store.get_version(session, parent_id)
+                if parent_row.weights_status != "present" or parent_row.weights_path is None:
+                    raise WeightsDeleted(
+                        f"Parent model {parent_id} of builder adapter {version.id} has no weights.",
+                        suggested_action="Re-train the parent model, then fine-tune again.",
+                    )
+                parent_folder = self._settings.data_dir / parent_row.weights_path
+                tensors = read_tensors(
+                    parent_folder / store.WEIGHTS_FILE,
+                    suggested_action="Re-train the parent version (REG-2.7).",
+                )
+            elif meta.get("kind") in ("pretrained_adapter", "seq2seq_adapter"):
+                tensors = {}
+            else:
+                tensors = read_tensors(
+                    folder / store.WEIGHTS_FILE,
+                    suggested_action="Re-train the version (REG-2.7).",
+                )
+
+        if meta.get("kind") in ("pretrained_adapter", "seq2seq_adapter"):
+            from transformers import (
+                AutoImageProcessor,
+                AutoModelForImageClassification,
+                AutoModelForSeq2SeqLM,
+                AutoModelForSequenceClassification,
+                AutoTokenizer,
             )
+
+            from stratal.pretrained.catalog import local_path
+            from stratal.pretrained.status import models_dir
+
+            mdir = models_dir(self._settings.data_dir)
+            base_name = str(meta["base_name"])
+            base_dir = local_path(mdir, base_name)
+            role = str(meta.get("role") or "encoder_base")
+            meta["_adapter_role"] = role
+            if role == "vision_base":
+                try:
+                    meta["_hf_image_processor"] = AutoImageProcessor.from_pretrained(
+                        base_dir, local_files_only=True
+                    )
+                except Exception:
+                    meta["_hf_image_processor"] = None
+                num_labels = max(1, len(meta.get("classes") or []))
+                base_model = AutoModelForImageClassification.from_pretrained(
+                    base_dir,
+                    num_labels=num_labels,
+                    ignore_mismatched_sizes=True,
+                    local_files_only=True,
+                )
+            elif role in ("seq2seq_base", "translator"):
+                meta["_hf_tokenizer"] = AutoTokenizer.from_pretrained(
+                    base_dir, local_files_only=True
+                )
+                base_model = AutoModelForSeq2SeqLM.from_pretrained(base_dir, local_files_only=True)
+            else:
+                tok = AutoTokenizer.from_pretrained(base_dir, local_files_only=True)
+                if tok.pad_token is None and tok.eos_token is not None:
+                    tok.pad_token = tok.eos_token
+                meta["_hf_tokenizer"] = tok
+                num_labels = (
+                    1
+                    if meta.get("task") == "regression"
+                    else max(1, len(meta.get("classes") or []))
+                )
+                base_model = AutoModelForSequenceClassification.from_pretrained(
+                    base_dir,
+                    num_labels=num_labels,
+                    ignore_mismatched_sizes=True,
+                    local_files_only=True,
+                )
+            peft_model = self._load_peft_adapter_offline(base_model, folder)
+            return peft_model, meta
+
         shape: Any = (
             Shape.from_json(meta["input"]) if meta.get("input") else tuple(meta["input_shape"])
         )
         outputs = 1 if meta.get("task") == "regression" else len(meta.get("classes") or [])
         if (folder / PREPROCESS_FILE).exists():
             meta["_prep"] = TablePrep.from_json((folder / PREPROCESS_FILE).read_text("utf-8"))
+        elif parent_folder is not None and (parent_folder / PREPROCESS_FILE).exists():
+            meta["_prep"] = TablePrep.from_json(
+                (parent_folder / PREPROCESS_FILE).read_text("utf-8")
+            )
         model_spec = ModelSpec.model_validate(meta["model"])
         if meta.get("task") == "language_modeling" or meta.get("tokenizer_sha256"):
             from stratal.build.compile_v2 import compile_graph_v2
@@ -988,8 +1190,13 @@ class ModelHolder:
             )
             return model.eval(), meta
         model = with_table_input(build_model(model_spec, shape, outputs), meta.get("_prep"))
-        model.load_state_dict(tensors, strict=True)
-        del tensors
+        if meta.get("kind") == "builder_adapter":
+            model.load_state_dict(tensors, strict=False)
+            del tensors
+            model = self._load_peft_adapter_offline(model, folder)
+        else:
+            model.load_state_dict(tensors, strict=True)
+            del tensors
         if (meta.get("input") or {}).get("kind") == "tokens":
             meta["_vocab"] = self._vocabulary(str(meta["dataset_version"]))
         return model.eval(), meta
@@ -1030,17 +1237,29 @@ class ModelHolder:
         except BaseException:
             self._announce(None)
             raise
+        raw_shape = meta.get("input_shape")
+        shape: tuple[int, int, int] = (
+            (int(raw_shape[0]), int(raw_shape[1]), int(raw_shape[2]))
+            if isinstance(raw_shape, (list, tuple)) and len(raw_shape) == 3
+            else (0, 0, 0)
+        )
         loaded = _Loaded(
             version_id=version.id,
             lineage_id=lineage.id,
             name=f"{lineage.name} {version.id}",
             device=device,
-            classes=list(meta["classes"]),
-            shape=tuple(meta["input_shape"]),
+            classes=list(meta.get("classes") or []),
+            shape=shape,
             parameters=int(lineage.parameters),
             since=since,
             task=str(meta.get("task") or "classification"),
             prep=meta.get("_prep"),
+            adapter_role=meta.get("_adapter_role"),
+            hf_tokenizer=meta.get("_hf_tokenizer"),
+            hf_image_processor=meta.get("_hf_image_processor"),
+            hf_max_tokens=int(meta.get("max_tokens") or 128),
+            hf_image_size=int(meta.get("image_size") or 224),
+            hf_prefix=str(meta.get("prefix") or ""),
         )
         if "_vocab" in meta:
             loaded.vocab, loaded.length = meta["_vocab"]

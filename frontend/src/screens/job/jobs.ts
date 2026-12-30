@@ -88,6 +88,11 @@ export function isTraining(job: Pick<Job, "kind">): boolean {
 export function trainingModel(job: Job): string | null {
   if (!isTraining(job)) return null;
   if (job.stages.some((s) => s.name === "lora")) return "Image LoRA";
+  const adapter = job.stages.find((s) => s.name === "adapter");
+  if (adapter) {
+    const base = (adapter.config as { base?: unknown } | undefined)?.base;
+    return typeof base === "string" ? `Adapter (${base})` : "Adapter";
+  }
   const st = job.stages.find((s) => s.name === "train" || s.name === "train_classical") ?? job.stages[0];
   const model = (st?.config as { model?: { name?: unknown } } | undefined)?.model;
   return typeof model?.name === "string" ? model.name : null;

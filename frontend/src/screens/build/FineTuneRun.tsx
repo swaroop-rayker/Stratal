@@ -29,11 +29,38 @@ import { useCrumbs } from "../../shell/hooks";
 import { plain } from "./LoraRun";
 import { CopyCommand, FINETUNE_DATA } from "./TrainDrawer";
 
-type Base = Schemas["BaseView"];
+type Base = Schemas["BaseView"] & {
+  role?: string | null;
+  source_kind?: string;
+  model_type?: string | null;
+  default_targets?: string[];
+  modules_to_save?: string[];
+};
 type Adapter = Schemas["AdapterView"];
-type Validation = Schemas["TrainValidation"];
+type AdapterEstimate = {
+  base: string;
+  base_revision: string;
+  role: string;
+  family: string;
+  target_modules: string[];
+  modules_to_save: string[];
+  train_rows: number;
+  eval_rows: number;
+  num_labels: number;
+  trainable_parameters: number;
+  adapter_bytes: number;
+  base_mb: number;
+  activations_mb: number;
+  vram_estimate_mb: number;
+  cap_mb: number;
+  fits: boolean;
+  suggestions: string[];
+  steps: number;
+  updates: number;
+};
+type Validation = Schemas["TrainValidation"] & { adapter?: AdapterEstimate | null };
 type Version = Schemas["Version"];
-type Shape = "seq2seq" | "lora" | "qlora" | "scratch";
+type Shape = "seq2seq" | "lora" | "qlora" | "scratch" | "adapter";
 type Values = Record<string, unknown>;
 
 /** Each shape's settings, grouped as the mockup groups them (frames C and D). */
@@ -62,6 +89,12 @@ export const SECTIONS: Record<Shape, [string, string[]][]> = {
     ["Schedule and optimizer", ["schedule", "warmup_steps"]],
     ["Run", ["seed", "validate_every_steps", "sample_every_steps", "checkpoint_every_steps", "checkpoint_every_s"]],
   ],
+  adapter: [
+    ["Adapter", ["rank", "alpha", "dropout"]],
+    ["Training", ["epochs", "learning_rate", "batch_size", "accumulate", "max_tokens", "precision", "grad_checkpointing", "text_column"]],
+    ["Schedule and optimizer", ["schedule", "warmup_steps", "weight_decay", "grad_clip"]],
+    ["Run", ["seed", "checkpoint_every_s"]],
+  ],
 };
 
 /** The settings a continued adapter keeps (ADR-0028 C3, ADR-0014 Q4): shown, not changed. */
@@ -70,6 +103,7 @@ export const LOCKED: Record<Shape, string[]> = {
   lora: ["rank", "alpha", "target_modules"],
   qlora: ["rank", "alpha", "target_modules", "quant_type", "double_quant", "compute_dtype"],
   scratch: ["layers", "width", "heads"],
+  adapter: ["rank", "alpha", "target_modules"],
 };
 
 const FACTS: Record<Shape, string> = {
@@ -77,10 +111,18 @@ const FACTS: Record<Shape, string> = {
   qlora: "frozen base in 4-bit · LoRA in fp32 · 8-bit AdamW · gradient checkpointing",
   lora: "UNet frozen in fp16 · gradient checkpointing · 8-bit AdamW · nothing on the text encoder",
   scratch: "fp32 · AdamW · MarianMT's tokenizer · starts from the chosen version's weights",
+  adapter: "frozen pretrained base · PEFT LoRA + trainable task head (modules_to_save) · EVAL-1.5 base vs adapter report",
 };
 const NLLB_FACTS = "frozen base in bf16 · LoRA in fp32 · bf16 autocast · AdamW · NLLB's tokenizer, the pair's codes";
-const SCHEMA_OF: Record<Shape, string> = { seq2seq: "seq2seq", lora: "lora", qlora: "qlora", scratch: "seq2seq" };
-const GROUP_TITLE: Record<Base["group"], string> = { translation: "Translation", language: "Language model", images: "Images", trained: "Trained here" };
+const SCHEMA_OF: Record<Shape, string> = { seq2seq: "seq2seq", lora: "lora", qlora: "qlora", scratch: "seq2seq", adapter: "adapter" };
+const GROUP_TITLE: Record<string, string> = {
+  translation: "Translation",
+  language: "Language model",
+  encoders: "Text encoders",
+  vision: "Vision encoders",
+  images: "Images",
+  trained: "Trained here",
+};
 const METHOD_NAME: Record<Schemas["MethodView"]["method"], string> = { lora: "LoRA", qlora: "QLoRA", full: "Full fine-tune", continue: "Continue training" };
 const METHOD_WHAT: Record<Schemas["MethodView"]["method"], string> = {
   lora: "Trains small matrices beside the frozen weights, kept in their own precision.",
@@ -137,7 +179,7 @@ function same(a: unknown, b: unknown): boolean {
 
 /** What POST /jobs takes (C1): the settings, the seed only when given, a continued adapter's
  * locked settings left to the server, which fills them from the adapter (C3). */
-export function requestOf(shape: Shape, values: Values, from: string | null, family?: string): Values {
+export function requestOf(shape: Shape, values: Values, from: string | null, family?: string, baseName?: string | null): Values {
   const out: Values = {};
   for (const [name, value] of Object.entries(values)) {
     if (value === null || value === "" || (from && LOCKED[shape].includes(name))) continue;
@@ -146,6 +188,7 @@ export function requestOf(shape: Shape, values: Values, from: string | null, fam
   if (shape === "seq2seq") out.method = "lora";
   if (shape === "seq2seq" && family === "nllb") out.family = "nllb";
   if (shape === "scratch") out.method = "scratch";
+  if ((shape === "adapter" || shape === "qlora") && baseName) out.base = baseName;
   if (from) out.init_from = from;
   return out;
 }
@@ -272,7 +315,10 @@ function StepMark({ n, done }: { n: number; done: boolean }) {
 /** Why a base cannot learn from the chosen split, or null when it can. */
 function misfit(base: Base, version: Version | null): string | null {
   if (!version || base.family === "network") return null;
-  if (version.dtype !== base.data) return `Learns from ${FINETUNE_DATA[base.data] ?? base.data}; this split is ${FINETUNE_DATA[version.dtype ?? ""] ?? version.dtype ?? "another type"}.`;
+  const encoderTabular = base.role === "encoder_base" && version.dtype === "tabular";
+  if (!encoderTabular && version.dtype !== base.data) {
+    return `Learns from ${FINETUNE_DATA[base.data] ?? base.data}; this split is ${FINETUNE_DATA[version.dtype ?? ""] ?? version.dtype ?? "another type"}.`;
+  }
   const langs = version.languages;
   if (base.directions.length && langs && !base.directions.some(([s, t]) => s === langs.source && t === langs.target)) {
     return `Translates ${base.directions.map(([s, t]) => `${s} → ${t}`).join(", ")}; this split is ${langs.source} → ${langs.target}.`;
@@ -310,7 +356,15 @@ export function FineTuneRunScreen() {
     })),
   });
   const splits = useMemo(
-    () => versionLists.flatMap((q) => q.data?.items ?? []).filter((v) => v.stage === "split" && v.dtype !== null && v.dtype in FINETUNE_DATA),
+    () =>
+      versionLists
+        .flatMap((q) => q.data?.items ?? [])
+        .filter(
+          (v) =>
+            (v.stage === "split" || (v.stage === "tokenize" && v.dtype === "labelled_text")) &&
+            v.dtype !== null &&
+            (v.dtype in FINETUNE_DATA || v.dtype === "tabular"),
+        ),
     [versionLists],
   );
   const version = splits.find((v) => v.version_id === versionId) ?? null;
@@ -324,7 +378,8 @@ export function FineTuneRunScreen() {
   const allowedMethods = base?.methods.filter((m) => m.allowed) ?? [];
   const chosen = base?.methods.find((m) => m.method === method && m.allowed) ?? allowedMethods[0] ?? null;
   // A network is fine-tuned on its own page (D7), so it never reaches step 3 here.
-  const shape: Shape | null = chosen?.shape && chosen.shape !== "network" ? chosen.shape : null;
+  const rawShape = chosen?.shape as (Shape | "network" | null | undefined);
+  const shape: Shape | null = rawShape && rawShape !== "network" ? rawShape : null;
   const schema = useStageSchema(shape ? SCHEMA_OF[shape] : "seq2seq", shape !== null);
   const adapterInfo = useQuery({
     queryKey: ["model-versions", from],
@@ -340,7 +395,7 @@ export function FineTuneRunScreen() {
   const values = initial ? { ...initial, ...(edits ?? {}), ...lockedValues } : null;
 
   const ready = modelDone && dataDone && base !== null && version !== null && shape !== null && values !== null && misfit(base, version) === null;
-  const body = ready ? requestOf(shape, values, from, family) : null;
+  const body = ready ? requestOf(shape, values, from, family, base.name) : null;
   const debounced = useDebounced(body, 300);
   const estimate = useQuery({
     queryKey: ["fine-tune-validate", shape, version?.version_id, debounced],
@@ -404,7 +459,9 @@ export function FineTuneRunScreen() {
   }
 
   // ------------------------------------------------------------------ step 1: the model
-  const groups = (["translation", "language", "images", "trained"] as const).map((g) => [g, items.filter((b) => b.group === g)] as const).filter(([, list]) => list.length);
+  const groups = (["translation", "language", "encoders", "vision", "images", "trained"] as const)
+    .map((g) => [g, items.filter((b) => (b.group as string) === g)] as const)
+    .filter(([, list]) => list.length);
   const lineages = base ? base.lineages.filter((l) => base.group === "trained" || chosen === null || l.method === chosen.method) : [];
   const methodCards = base ? (
     <>
@@ -523,7 +580,9 @@ export function FineTuneRunScreen() {
 
   // ------------------------------------------------------------------ step 2: the dataset
   const langs = (v: Version) => (v.languages ? `pairs ${v.languages.source} → ${v.languages.target}` : FINETUNE_DATA[v.dtype ?? ""] ?? v.dtype);
-  const offered = base ? splits.filter((v) => v.dtype === base.data) : [];
+  const offered = base
+    ? splits.filter((v) => v.dtype === base.data || ((base.group as string) === "encoders" && v.dtype === "tabular"))
+    : [];
   const directions = base?.directions.length ? (base.directions as [string, string][]) : NO_DIRECTION;
   const dataCard = !modelDone || !base ? (
     <section className="card collapsed"><header><StepMark n={2} done={false} /><h2>Dataset</h2></header></section>
@@ -629,9 +688,19 @@ export function FineTuneRunScreen() {
   const card = (system.data?.vram_total_mb ?? 6144) * 2 ** 20;
   const capFraction = system.data?.vram_cap_fraction ?? 0.85;
   let total = 0, cap = card * capFraction, steps = 0, seconds = 0, trainable = 0, stepSeconds = 0;
+  let suggestions: string[] = [];
   if (found?.seq2seq) { total = found.seq2seq.vram_estimate_mb * 2 ** 20; steps = found.seq2seq.steps; seconds = found.seq2seq.seconds; trainable = found.seq2seq.trainable_parameters; stepSeconds = found.seq2seq.step_seconds; }
   if (found?.qlora) { total = found.qlora.vram_estimate_mb * 2 ** 20; cap = found.qlora.cap_mb * 2 ** 20; steps = found.qlora.steps; seconds = found.qlora.seconds; trainable = found.qlora.trainable_parameters; stepSeconds = found.qlora.step_seconds; }
   if (found?.lora) { total = found.lora.vram.total_bytes; cap = found.lora.vram.cap_bytes; steps = found.lora.steps; seconds = found.lora.seconds; trainable = found.lora.trainable_parameters; stepSeconds = found.lora.step_seconds; }
+  if (found?.adapter) {
+    total = found.adapter.vram_estimate_mb * 2 ** 20;
+    cap = found.adapter.cap_mb * 2 ** 20;
+    steps = found.adapter.steps;
+    seconds = Math.max(10, found.adapter.steps * 0.15);
+    trainable = found.adapter.trainable_parameters;
+    stepSeconds = 0.15;
+    suggestions = found.adapter.suggestions;
+  }
   const fits = found !== undefined && total <= cap;
   const pct = (n: number) => `${String(Math.min(100, (100 * n) / card))}%`;
   const canStart = ready && fits && !estimate.isFetching && Object.keys(serverErrors).length === 0 && refusal === null && !starting;
@@ -658,7 +727,7 @@ export function FineTuneRunScreen() {
             </div>
             {fits
               ? <div className="callout ok" role="status"><Icon name="check" /><span>Fits under the cap.</span></div>
-              : <div className="callout err" role="alert"><Icon name="alert" /><span><b>Over the {bytes(cap)} cap.</b> Lower the rank, the tokens a step or the batch.</span></div>}
+              : <div className="callout err" role="alert"><Icon name="alert" /><span><b>Over the {bytes(cap)} cap.</b> {suggestions.length > 0 ? suggestions.join(" · ") : "Lower the rank, the tokens a step or the batch."}</span></div>}
             <div className="plan">
               Will run <b>{count(steps)} steps</b> on the <b>GPU queue</b> at about <b>{stepSeconds.toFixed(2)} s a step</b>: about <b>{duration(seconds)}</b>.
               {found.parent_version_id ? <> It continues <span className="mono">{found.parent_version_id}</span>.</> : null}

@@ -44,7 +44,7 @@ def current_holder(engine: Engine) -> str | None:
     """Who holds the lease now, or ``None`` if nobody does."""
     query = text(
         "SELECT a.application_name FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid"
-        " WHERE l.locktype = 'advisory' AND l.granted"
+        " WHERE l.locktype = 'advisory' AND l.granted AND a.datname = current_database()"
         " AND l.classid::bigint = :high AND l.objid::bigint = :low AND l.objsubid = 1"
     )
     with engine.connect() as connection:

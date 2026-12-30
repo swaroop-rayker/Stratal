@@ -45,6 +45,7 @@ export const router = createBrowserRouter([
           { path: "models/compare", element: <CompareScreen /> },
           { path: "models/inspect/pretrained/:name", element: <InspectScreen kind="pretrained" /> },
           { path: "models/inspect/file/*", element: <InspectScreen kind="file" /> },
+          { path: "models/inspect/hf/*", element: <InspectScreen kind="huggingface" /> },
           { path: "models/:lineageId", element: <LineageScreen /> },
           { path: "runs/new", element: <RunScreen /> },
           { path: "studies/:studyId", element: <StudyScreen /> },

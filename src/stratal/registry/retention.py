@@ -159,12 +159,15 @@ def in_use(session: Session, loaded: dict[str, Any] | None, *, redis_ok: bool) -
     ).all()
     for parent, job_id in active:
         reasons.setdefault(str(parent), f"{job_id} started from it")
-    # A fine-tune that has no version row yet: queued, or a study between trials
-    # (ADR-0015 Addendum A rule 2). Its parent is read before step 1.
+    # A fine-tune, adapter, or classical continuation that has no version row yet:
+    # queued, or a study between trials (ADR-0015 Addendum A rule 2, REG-2.8b).
     for config, job_id in session.execute(
         select(JobStage.config, Job.id)
         .join(Job, Job.id == JobStage.job_id)
-        .where(Job.state.in_(ACTIVE_JOB_STATES), JobStage.name == "train")
+        .where(
+            Job.state.in_(ACTIVE_JOB_STATES),
+            JobStage.name.in_(("train", "adapter", "qlora", "seq2seq", "lora", "train_classical")),
+        )
     ):
         stage_config: dict[str, Any] = dict(config or {})
         if stage_config.get("init_from"):

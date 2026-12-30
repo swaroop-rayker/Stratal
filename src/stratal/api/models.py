@@ -311,14 +311,41 @@ def predict(
     image (``image_b64`` or ``blob``), a table ``record`` or a ``text``; another is
     ``wrong_input``. Classical models run on the CPU (ADR-0019 rules 20 and 21)."""
     version = store.get_version(session, version_id)  # 404 here, before the service
-    if version.weights_kind != "full":
-        what = "an adapter" if version.weights_kind == "adapter" else "a pulled base"
+    if version.weights_kind == "pulled":
         raise AdapterNotServable(
-            f"{version_id} is {what} of the LLM ({version.base_model}); /predict serves "
-            "models trained in Stratal, and the LLM is served by Ollama from a GGUF file.",
-            suggested_action="Read the adapter's held-out loss on its version page; chat uses "
-            "the base LLM. Serving an adapter needs converting it first, which is not built.",
+            f"{version_id} is a pulled base ({version.base_model}); /predict serves trained "
+            "models and fine-tuned adapters.",
+            suggested_action="Fine-tune an adapter on this base or use Chat for the base LLM.",
         )
+    if version.weights_kind == "adapter":
+        base_ref = str(version.base_model or "")
+        if not base_ref.startswith("version:"):
+            from stratal.core.errors import ModelNotAllowed
+            from stratal.pretrained.catalog import get_model as get_pretrained
+            from stratal.pretrained.status import models_dir
+
+            base_name = base_ref.split("@")[0]
+            try:
+                base_entry = get_pretrained(
+                    base_name, models_dir=models_dir(get_settings().data_dir)
+                )
+                role = base_entry.role
+            except ModelNotAllowed:
+                role = "llm_base"
+            if role == "llm_base":
+                raise AdapterNotServable(
+                    f"{version_id} is an adapter of the LLM ({version.base_model}); /predict "
+                    "serves models and encoder/vision/seq2seq/builder adapters, while the LLM "
+                    "is served by Ollama from a GGUF file.",
+                    suggested_action="Read the adapter's held-out loss and adapter_eval report on "
+                    "its version page; chat uses the base LLM.",
+                )
+            if role == "image_gen":
+                raise AdapterNotServable(
+                    f"{version_id} is an image-generation LoRA ({version.base_model}); use Chat "
+                    "or POST /generations instead of /predict.",
+                    suggested_action="Generate images on the Chat or Images screen with this LoRA.",
+                )
     status, payload = forward({"version_id": version_id, **body.model_dump(exclude_none=True)})
     if status >= 400:
         return JSONResponse(status_code=status, content=payload, media_type=PROBLEM_JSON)

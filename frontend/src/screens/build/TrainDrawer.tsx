@@ -29,6 +29,8 @@ export const FINETUNE_DATA: Record<string, string> = {
   parallel_text: "parallel text",
   image_caption: "image–caption pairs",
   instruction_pairs: "instruction pairs",
+  labelled_text: "labelled text",
+  labelled_images: "labelled images",
 };
 export const QLORA_BASE = "qwen3-1.7b";
 
