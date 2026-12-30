@@ -17,6 +17,7 @@ import { useActiveJobs } from "../../shell/JobIndicator";
 import { useCrumbs, useShortcuts } from "../../shell/hooks";
 import { useRemoteRuns } from "../../api/bundles";
 import { TrainDrawer } from "../build/TrainDrawer";
+import { AddExternalModelDrawer } from "./AddExternalModelDrawer";
 import { ImportDialog } from "./ImportDialog";
 import { mainMetric, VersionLabel } from "./parts";
 
@@ -34,6 +35,10 @@ const ROLE_STAGES: Record<string, string[]> = {
   llm: [],
   llm_base: ["qlora"],
   image_gen: ["generate", "encode", "lora", "img_compare"],
+  translator: ["seq2seq", "translate", "translate_compare"],
+  encoder_base: ["adapter"],
+  vision_base: ["adapter"],
+  seq2seq_base: ["adapter", "seq2seq"],
 };
 
 /** Lineages with a version in ``state`` (the API's filter), counted from the full list. */
@@ -226,6 +231,7 @@ export function ModelsScreen() {
   const [training, setTraining] = useState(false);
   // IMG-1.4 (M14-sheets_v1 frame E): ?import opens Import LoRA…, ?import=rr_… with that run first.
   const importParam = params.get("import");
+  const addModelOpen = params.get("add-model") !== null;
   const remote = useRemoteRuns("exported");
   const refusedRuns = useRemoteRuns("refused");
   const waitingCount = (remote.data?.items.length ?? 0) + (refusedRuns.data?.items.length ?? 0);
@@ -268,6 +274,10 @@ export function ModelsScreen() {
           <Icon name="grid" />
           Compare…
         </button>
+        <button type="button" className="btn" onClick={() => { set("add-model", "1"); }}>
+          <Icon name="down" />
+          Add external model…
+        </button>
         <button type="button" className="btn" onClick={() => { set("import", "1"); }}
           aria-label={waitingCount ? `Import LoRA, ${String(waitingCount)} waiting` : "Import LoRA"}>
           <Icon name="package" />
@@ -279,6 +289,7 @@ export function ModelsScreen() {
           Train a model…
         </button>
       </div>
+      <AddExternalModelDrawer open={addModelOpen} onOpenChange={(o) => { if (!o) set("add-model", null); }} />
       <ImportDialog open={importParam !== null} onOpenChange={(o) => { if (!o) set("import", null); }} focusId={importParam?.startsWith("rr_") ? importParam : null} />
       {all.isPending ? (
         <div className="mm-disk" aria-busy="true">

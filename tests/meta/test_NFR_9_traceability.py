@@ -16,7 +16,7 @@ MILESTONES = ROOT / "docs" / "MILESTONES.md"
 TESTS = ROOT / "tests"
 
 REQUIREMENT = re.compile(
-    r"^- \*\*(?P<id>[A-Z]+-\d+\.\d+)\*\* `\[(?P<priority>P\d)\]\[(?P<phase>\d)\]`", re.M
+    r"^- \*\*(?P<id>[A-Z]+-\d+\.\d+)\*\* `\[(?P<priority>P\d)\]\[(?P<phase>\d+)\]`", re.M
 )
 TICKED_TEST = re.compile(r"^- \[x\] .*?`(?P<prefix>test_[A-Za-z0-9_]+?)_\*`", re.M)
 TEST_FUNCTION = re.compile(r"^\s*def (test_\w+)\(", re.M)
@@ -42,14 +42,15 @@ def _test_names() -> set[str]:
 def test_NFR_9_spec_requirements_are_machine_readable() -> None:
     requirements = _requirements()
 
-    assert len(requirements) == 162, (
+    assert len(requirements) == 168, (
         "111 from the input, DATA-6.1, DATA-4.1 to DATA-4.8, DATA-1.5, RUN-1.10, "
         "DATA-7.1 to DATA-7.5; M12c (CL-19): DATA-3.6, DATA-3.7, RUN-1.11, REG-1.5, REG-3.1, "
         "LLM-1.2; 2026-12-23 (T-E, for M16): BUILD-2.1 to BUILD-2.10, REG-1.9, REG-1.10; "
         "2026-12-26: REG-1.11; M17 (phase 7): DATA-4.9, DATA-4.10, RUN-1.16, RUN-1.21, LLM-6.1, "
         "EVAL-1.7; M18 (phase 8): RUN-1.17, RUN-1.18, IMG-1.5, EVAL-1.8; "
         "M19 (phase 9): DATA-5.7, RUN-1.19, RUN-1.20, EVAL-1.9; "
-        "M19b (phase 9 extension): RUN-1.22, EVAL-1.10"
+        "M19b (phase 9 extension): RUN-1.22, EVAL-1.10; "
+        "M20 (phase 10): RUN-1.12, RUN-1.13, ML-1.6, REG-1.6, REG-1.7, EVAL-1.5"
     )
     assert requirements["DATA-3.6"] == ("P1", "2")
     assert requirements["LLM-1.2"] == ("P2", "3")
@@ -278,3 +279,22 @@ def test_NFR_9_every_phase_9_requirement_has_a_named_test() -> None:
 
     assert phase_9 == ["DATA-5.7", "EVAL-1.10", "EVAL-1.9", "RUN-1.19", "RUN-1.20", "RUN-1.22"]
     assert not untested, f"phase-9 requirements with no named test: {untested}"
+
+
+def test_NFR_9_every_phase_10_requirement_has_a_named_test() -> None:
+    """M20's acceptance check (MILESTONES.md, M20): no phase-10 requirement (RUN-1.12,
+    RUN-1.13, ML-1.6, REG-1.6, REG-1.7, EVAL-1.5) without a ``test_<ID>_*`` test."""
+    requirements = _requirements()
+    names = _test_names()
+    phase_10 = sorted(r for r, (_, phase) in requirements.items() if phase == "10")
+
+    untested = [
+        rid
+        for rid in phase_10
+        if not any(
+            name.startswith(f"test_{rid.replace('-', '_').replace('.', '_')}_") for name in names
+        )
+    ]
+
+    assert phase_10 == ["EVAL-1.5", "ML-1.6", "REG-1.6", "REG-1.7", "RUN-1.12", "RUN-1.13"]
+    assert not untested, f"phase-10 requirements with no named test: {untested}"

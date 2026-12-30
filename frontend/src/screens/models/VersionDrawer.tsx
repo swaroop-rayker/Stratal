@@ -9,6 +9,7 @@ import { Drawer } from "../../components/Drawer";
 import { ErrorState } from "../../components/states";
 import { Badge, Button, Icon, Skeleton } from "../../components/ui";
 import { bytes, clock, DASH } from "../../lib/format";
+import { AdapterEvalCard } from "./AdapterEvalCard";
 import { GenEvalSection } from "./GenPanel";
 import { ImgReport } from "./ImgReport";
 import { LmEvalSection } from "./LmPanel";
@@ -43,10 +44,16 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
   const imageLora = v?.weights_kind === "adapter" && (v.base_model ?? "").startsWith("sd-1.5@");
   // A translation adapter (M15, M15-sheets_v1 frame G): a delta on MarianMT, with its report.
   const translation = v?.weights_kind === "adapter" && (v.base_model ?? "").startsWith("opus-mt-");
+  // An LLM QLoRA adapter (cannot be served directly via /predict; Ollama serves GGUF).
+  const llmAdapter = v?.weights_kind === "adapter" && (v.base_model ?? "").startsWith("qwen");
+  // Any M20 adapter (encoder, vision, seq2seq, builder LoRA, QLoRA) shows its EVAL-1.5 base-vs-adapter card.
+  const isAdapter = v?.weights_kind === "adapter";
   // A translation model from scratch (EVAL-1.4): full weights, the same report, not in chat.
   const scratch = (v?.config as { method?: unknown } | null | undefined)?.method === "scratch";
   const usable = v?.state === "trained" && v.weights_status === "present";
   const metrics = (v?.metrics ?? {}) as Record<string, unknown>;
+  const continuationMode = typeof metrics.continuation_mode === "string" ? metrics.continuation_mode : null;
+  const continuationReason = typeof metrics.continuation_reason === "string" ? metrics.continuation_reason : null;
   const generative = typeof metrics.gen_family === "string";
   const m19Task = isM19Task(metrics.task) ? metrics.task : null;
   const languageModeling =
@@ -159,6 +166,21 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
                   <span className="mono">{loss("val_loss")}</span>
                 </>
               ) : null}
+              {isAdapter && !imageLora ? (
+                <>
+                  <span>Adapter delta</span>
+                  <span className="mono">{(v.base_model ?? "").replace(/@(.{7}).*/, "@$1")} · {bytes(v.weights_bytes)}</span>
+                </>
+              ) : null}
+              {continuationMode ? (
+                <>
+                  <span>Continuation</span>
+                  <span>
+                    <Badge tone={continuationMode === "refit" ? "warn" : "ok"}>{continuationMode}</Badge>
+                    {continuationReason ? <span className="note2"> {continuationReason}</span> : null}
+                  </span>
+                </>
+              ) : null}
               <span>Config hash</span>
               <span className="mono" title={v.config_hash}>{short(v.config_hash)}</span>
               {v.study_id ? (
@@ -170,6 +192,7 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
               <span>Retention</span>
               <span>{v.retention_reason}</span>
             </div>
+            {isAdapter && !imageLora && !translation ? <AdapterEvalCard versionId={v.id} /> : null}
             {translation || scratch ? (
               <TranslateReport versionId={v.id} canBuild={usable} />
             ) : imageLora ? (
@@ -207,6 +230,8 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
                 v.state === "trained" && v.weights_status === "present" ? (
                   <Link className="btn sm primary" to={`/chat?lora=${v.id}`}><Icon name="wand" />Generate with this LoRA</Link>
                 ) : null
+              ) : llmAdapter ? (
+                <span className="note2">LLM QLoRA adapters are evaluated via held-out loss; Chat serves GGUF models through Ollama.</span>
               ) : (
                 <Button
                   size="sm"

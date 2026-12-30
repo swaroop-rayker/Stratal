@@ -27,7 +27,14 @@ import { useCrumbs } from "../../shell/hooks";
 import { inputVersion } from "../job/jobs";
 import { layerTypes } from "./layers";
 import { AddParameter, type LayerField, StudyCard, type StudyLimits, type SpaceRow, TuneButton, TuneEditor, tuneHelper } from "./StudyParts";
-import { FreezeCard, StartFromCard, useCandidates, useTrainValidate } from "./FineTune";
+import {
+  type BuilderLoraValue,
+  type ClassicalContinuationInfo,
+  FreezeCard,
+  StartFromCard,
+  useCandidates,
+  useTrainValidate,
+} from "./FineTune";
 import { isLoraJob, LoraRunScreen } from "./LoraRun";
 import { FineTuneRunScreen } from "./FineTuneRun";
 import { isSeq2SeqJob, Seq2SeqRunScreen } from "./Seq2SeqRun";
@@ -48,6 +55,7 @@ const HIDDEN = new Set([
   "init_from",
   "reset_head",
   "freeze",
+  "lora",
   "secondary_dataset_version",
   "text_mix_ratio",
   "hybrid_mode",
@@ -347,10 +355,13 @@ function ModelRunScreen() {
   const [failure, setFailure] = useState<unknown>(null);
   const [starting, setStarting] = useState(false);
 
-  // Classical: the estimator and its parameters.
+  // Classical: the estimator and its parameters, plus optional ML-1.6 continuation parent.
   const [estimatorChoice, setEstimator] = useState<string | null>(null);
   const [paramEdits, setParams] = useState<Values | null>(null);
   const [classicalSeedValue, setClassicalSeed] = useState<number | null>(null);
+  const [classicalInitFrom, setClassicalInitFrom] = useState<string | null>(null);
+  // Builder LoRA (M20, RUN-1.13): opt-in adapter deltas for builder networks > 1 M params.
+  const [builderLora, setBuilderLora] = useState<BuilderLoraValue | null>(null);
 
   // Hybrid VLM (M19b, RUN-1.22): optional secondary text/knowledge split for image_caption.
   const isHybridTemplate =
@@ -412,7 +423,13 @@ function ModelRunScreen() {
   const batch = typeof values?.batch_size === "number" ? values.batch_size : 128;
   const worstBatch = batchSpec ? largest(batchSpec) ?? batch : batch;
   const model = reference ? { name: reference } : { name: "graph", graph };
-  const fineTuneFields = fineTune && parentId ? { init_from: parentId, reset_head: resetHead, freeze } : {};
+  const fineTuneFields = fineTune && parentId
+    ? {
+        init_from: parentId,
+        reset_head: resetHead,
+        ...(builderLora ? { lora: builderLora } : { freeze }),
+      }
+    : {};
   const ftValidation = useTrainValidate(
     mode === "network" && fineTune && parentId && version && values && (graph || reference) && parent?.weights_status === "present"
       ? { kind: "train", dataset_version: version, config: { ...values, model, device, ...fineTuneFields } }
@@ -421,6 +438,22 @@ function ModelRunScreen() {
   const ft = fineTune && parentId ? ftValidation.data ?? null : null;
   const ftBlocked = fineTune && (!parent || parent.weights_status !== "present" || !ft || ft.checks.some((c) => !c.ok) || ft.freeze_problems.length > 0);
   const candidates = useCandidates(model, mode === "network" && fineTune && (graph !== null || reference !== null));
+  const classicalModelSpec = estimator ? { kind: "sklearn", estimator } : null;
+  const classicalCandidates = useCandidates(classicalModelSpec, mode === "classical" && estimator !== null);
+  const classicalValidation = useTrainValidate(
+    mode === "classical" && classicalInitFrom && estimator && version
+      ? {
+          kind: "train",
+          dataset_version: version,
+          classical: {
+            model: { kind: "sklearn", estimator, params: paramValues },
+            seed: classicalSeedValue ?? classicalSeed?.seed ?? 0,
+            init_from: classicalInitFrom,
+          },
+        }
+      : null,
+  );
+  const classicalInfo = ((classicalValidation.data as { classical?: ClassicalContinuationInfo } | undefined)?.classical) ?? null;
   const parentInfo = useVersion(parent?.dataset_version_id ?? "", fineTune && Boolean(parent?.dataset_version_id));
   const datasets = useDatasets();
   const [ftDataset, setFtDataset] = useState<string | null>(null);
@@ -528,7 +561,13 @@ function ModelRunScreen() {
         }
       : {};
     const base = mode === "classical"
-      ? { classical: { model: { kind: "sklearn", estimator, params: paramValues }, seed: classicalSeedValue ?? classicalSeed?.seed ?? 0 } }
+      ? {
+          classical: {
+            model: { kind: "sklearn", estimator, params: paramValues },
+            seed: classicalSeedValue ?? classicalSeed?.seed ?? 0,
+            ...(classicalInitFrom ? { init_from: classicalInitFrom } : {}),
+          },
+        }
       : { config: { ...cleanValues, model, device, ...fineTuneFields, ...hybridFields } };
     const body = studyOn && markers.length
       ? { kind: "hpo_study", dataset_version: version, ...base, space: markers, objective, n_trials: limitsNow.n_trials, timeout_s: Math.round(limitsNow.minutes * 60), pruning: limitsNow.pruning, seed: limitsNow.seed, ...(mode === "classical" ? { cv_folds: limitsNow.cv_folds } : {}) }
@@ -830,11 +869,11 @@ function ModelRunScreen() {
             <>
               <StartFromCard
                 fineTune={fineTune}
-                onMode={(on) => { setFineTune(on); }}
+                onMode={(on) => { setFineTune(on); if (!on) setBuilderLora(null); }}
                 parent={fineTune ? parent : null}
                 candidates={candidates.items}
                 candidatesLoading={candidates.loading}
-                onPick={(id) => { const next = new URLSearchParams(params); next.set("init_from", id); next.delete("from"); next.delete("study"); setSearchParams(next, { replace: true }); setValues(null); setFineTune(true); setReset(null); setFreeze(null); }}
+                onPick={(id) => { const next = new URLSearchParams(params); next.set("init_from", id); next.delete("from"); next.delete("study"); setSearchParams(next, { replace: true }); setValues(null); setFineTune(true); setReset(null); setFreeze(null); setBuilderLora(null); }}
                 resetHead={resetHead}
                 onReset={(on) => { setReset(on); if (on) setFreeze(freeze.filter((f) => f !== "head")); }}
                 validation={ft}
@@ -844,8 +883,11 @@ function ModelRunScreen() {
                 classical={false}
                 serverError={serverErrors.init_from}
                 version={version}
+                builderLora={builderLora}
+                onBuilderLora={(next) => { setBuilderLora(next); if (next) setFreeze([]); }}
+                totalParams={report?.total_parameters ?? 0}
               />
-              {fineTune && parent && parent.weights_status === "present" ? (
+              {fineTune && !builderLora && parent && parent.weights_status === "present" ? (
                 <FreezeCard report={report} graph={graph} freeze={freeze} onChange={setFreeze} resetHead={resetHead} problems={ft?.freeze_problems ?? []} reference={reference} />
               ) : null}
               <section className="card">
@@ -862,7 +904,28 @@ function ModelRunScreen() {
                 </div>
               </section>
             </>
-          ) : null}
+          ) : (
+            <StartFromCard
+              fineTune={false}
+              onMode={() => { /* handled by classicalInitFrom */ }}
+              parent={null}
+              candidates={classicalCandidates.items}
+              candidatesLoading={classicalCandidates.loading}
+              onPick={() => { /* handled by classicalInitFrom */ }}
+              resetHead={false}
+              onReset={() => { /* not used */ }}
+              validation={null}
+              validating={classicalValidation.isFetching}
+              headText=""
+              isStudy={isStudy}
+              classical
+              serverError={serverErrors.init_from}
+              version={version}
+              classicalInitFrom={classicalInitFrom}
+              onClassicalInitFrom={setClassicalInitFrom}
+              classicalInfo={classicalInfo}
+            />
+          )}
           {studyOn ? (
             <StudyCard
               classical={mode === "classical"}

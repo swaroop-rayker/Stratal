@@ -97,9 +97,23 @@ function lineText(c: Check, headText: string, reset: boolean): string {
   return `${c.here}, as the parent's`;
 }
 
+export interface BuilderLoraValue {
+  rank: number;
+  alpha: number;
+  dropout: number;
+  target_kinds: ("linear" | "conv2d" | "embedding")[];
+}
+
+export interface ClassicalContinuationInfo {
+  continuation_mode: "fresh" | "warm_start" | "partial_fit" | "refit";
+  continuation_reason: string;
+}
+
 export function StartFromCard({
   fineTune, onMode, parent, candidates, candidatesLoading, onPick, resetHead, onReset, validation, validating,
   headText, isStudy, classical, serverError, version,
+  builderLora, onBuilderLora, totalParams,
+  classicalInitFrom, onClassicalInitFrom, classicalInfo,
 }: {
   fineTune: boolean;
   onMode: (fineTune: boolean) => void;
@@ -116,17 +130,79 @@ export function StartFromCard({
   classical: boolean;
   serverError: string | undefined;
   version: string | null;
+  builderLora?: BuilderLoraValue | null;
+  onBuilderLora?: (next: BuilderLoraValue | null) => void;
+  totalParams?: number;
+  classicalInitFrom?: string | null;
+  onClassicalInitFrom?: (id: string | null) => void;
+  classicalInfo?: ClassicalContinuationInfo | null;
 }) {
   const navigate = useNavigate();
   const retrain = useRetrain();
   if (classical) {
+    const activeParent = classicalInitFrom ?? "";
     return (
       <section className="card">
-        <header><h2>Start from</h2><span className="req">RUN-1.10</span></header>
-        <div className="b"><div className="callout info"><Icon name="info" /><span><b>Classical models always start fresh.</b> Starting from a trained version is for networks (RUN-1.10).</span></div></div>
+        <header>
+          <h2>Start from</h2>
+          <span className="req">ML-1.6</span>
+          <span className="spacer" />
+          {onClassicalInitFrom ? (
+            <span className="group-btns" role="group" aria-label="Classical start from">
+              <Button size="sm" aria-pressed={!classicalInitFrom} onClick={() => { onClassicalInitFrom(null); }}>Fresh fit</Button>
+              <Button
+                size="sm"
+                aria-pressed={Boolean(classicalInitFrom)}
+                disabled={candidates.length === 0 && !classicalInitFrom}
+                onClick={() => { onClassicalInitFrom(candidates[0]?.id ?? null); }}
+              >
+                Continue from version
+              </Button>
+            </span>
+          ) : null}
+        </header>
+        <div className="b">
+          {!classicalInitFrom ? (
+            <div className="callout info">
+              <Icon name="info" />
+              <span>
+                <b>Fresh fit on this split.</b>{" "}
+                {candidates.length > 0
+                  ? "Or switch to Continue from version to warm-start random forest / gradient boosting / logistic regression or partial-fit naive Bayes (ML-1.6)."
+                  : "Train a version of this estimator first to enable warm_start / partial_fit continuation."}
+              </span>
+            </div>
+          ) : (
+            <>
+              <div className="ft-row">
+                <label className="sr-only" htmlFor="classical-init-from">Classical version to continue</label>
+                <select
+                  id="classical-init-from"
+                  className="select mono ft-pick"
+                  value={activeParent}
+                  onChange={(e) => { onClassicalInitFrom?.(e.target.value || null); }}
+                >
+                  {candidates.map((c) => <option key={c.id} value={c.id}>{candidateText(c)}</option>)}
+                </select>
+              </div>
+              {classicalInfo ? (
+                <div className={classicalInfo.continuation_mode === "refit" ? "callout warn" : "callout ok"} role="status">
+                  <Icon name={classicalInfo.continuation_mode === "refit" ? "alert" : "check"} />
+                  <span>
+                    <Badge tone={classicalInfo.continuation_mode === "refit" ? "warn" : "ok"}>
+                      {classicalInfo.continuation_mode}
+                    </Badge>{" "}
+                    {classicalInfo.continuation_reason}
+                  </span>
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
       </section>
     );
   }
+  const canBuilderLora = (totalParams ?? 0) > 1_000_000;
   const checks = validation?.checks ?? [];
   const shown = checks.filter((c) => c.rule === "Dataset type" || c.rule === "Input" || c.rule === "Output" || !c.ok);
   const output = checks.find((c) => c.rule === "Output");
@@ -191,6 +267,54 @@ export function StartFromCard({
                     <label className="toggle"><input type="checkbox" checked={resetHead} onChange={(e) => { onReset(e.target.checked); }} /><i />Reset the head</label>
                     <span>Re-initialises only the output node ({headText}).{!outputMismatch && !resetHead ? " Not needed here." : ""}</span>
                   </div>
+                  {onBuilderLora ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", paddingTop: "var(--sp-1)" }}>
+                      <div className="ft-row">
+                        <span className="group-btns" role="group" aria-label="Builder fine-tuning method">
+                          <Button size="sm" aria-pressed={!builderLora} onClick={() => { onBuilderLora(null); }}>Full weights</Button>
+                          <Button
+                            size="sm"
+                            aria-pressed={Boolean(builderLora)}
+                            disabled={!canBuilderLora}
+                            title={canBuilderLora ? "Attach LoRA adapters and freeze parent weights (RUN-1.13)" : "Builder LoRA requires > 1,000,000 parameters"}
+                            onClick={() => { onBuilderLora({ rank: 8, alpha: 16, dropout: 0.05, target_kinds: ["linear"] }); }}
+                          >
+                            LoRA adapter (RUN-1.13)
+                          </Button>
+                        </span>
+                        <span className="note2">
+                          {canBuilderLora
+                            ? "Stores only adapter deltas; parent weights stay frozen and byte-identical."
+                            : `Model has ${count(totalParams ?? 0)} parameters (≤ 1 M); use full fine-tuning (RUN-1.10).`}
+                        </span>
+                      </div>
+                      {builderLora ? (
+                        <div className="ft-row" style={{ gap: "var(--sp-3)" }}>
+                          <label className="field small" style={{ margin: 0 }}>
+                            <span className="mono">rank</span>
+                            <select
+                              aria-label="Builder LoRA rank"
+                              className="select mono"
+                              value={String(builderLora.rank)}
+                              onChange={(e) => { onBuilderLora({ ...builderLora, rank: Number(e.target.value) }); }}
+                            >
+                              {[4, 8, 16, 32].map((r) => <option key={r} value={String(r)}>{String(r)}</option>)}
+                            </select>
+                          </label>
+                          <label className="field small" style={{ margin: 0 }}>
+                            <span className="mono">alpha</span>
+                            <input
+                              aria-label="Builder LoRA alpha"
+                              className="input mono"
+                              inputMode="numeric"
+                              value={String(builderLora.alpha)}
+                              onChange={(e) => { onBuilderLora({ ...builderLora, alpha: Math.max(1, Number(e.target.value) || 16) }); }}
+                            />
+                          </label>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {lineage ? (
                     <div className="callout info"><Icon name="info" /><span>
                       {lineage.joins

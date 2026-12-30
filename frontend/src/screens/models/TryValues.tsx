@@ -76,6 +76,8 @@ export function Answer({ result, truth, target }: { result: Prediction; truth: s
           </span>
         )) : result.task === "regression" ? (
           <><b>{target ?? "value"}</b><span /><span className="try-p">{result.value === null || result.value === undefined ? "–" : result.value.toFixed(places)}</span></>
+        ) : (result as unknown as { text?: string }).text !== undefined ? (
+          <><b>output</b><span /><span className="mono">{(result as unknown as { text?: string }).text}</span></>
         ) : result.task === "clustering" ? (
           <><b>cluster</b><span /><span className="try-p">{String(result.cluster)}</span></>
         ) : (
