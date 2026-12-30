@@ -417,8 +417,11 @@ def create_inference_app(
         cached data. A model an answer is using right now is ``busy``: the purge refuses."""
         released: list[str] = []
         busy: list[str] = []
+        from stratal.core.settings import get_settings
+
+        mdir = get_settings().data_dir / "models"
         for name in body.models:
-            role = get_model(name).role
+            role = get_model(name, models_dir=mdir).role
             if role == "llm":
                 if llm is not None and not llm.release(name):
                     busy.append(name)

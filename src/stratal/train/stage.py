@@ -1980,7 +1980,10 @@ class _Run:
                     for k, v in get_peft_model_state_dict(model).items()
                 }
                 save_file(tensors, str(partial / "adapter_model.safetensors"))
-                acfg = model.peft_config["default"].to_dict()
+                acfg = {
+                    k: sorted(v) if isinstance(v, set) else v
+                    for k, v in model.peft_config["default"].to_dict().items()
+                }
                 acfg["base_model_name_or_path"] = adapter_of
                 (partial / "adapter_config.json").write_text(
                     json.dumps(acfg, indent=2, default=str), encoding="utf-8"

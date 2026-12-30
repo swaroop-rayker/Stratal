@@ -290,7 +290,7 @@ class LlmAdapter:
         self._settings = settings
         self._card = card
         self._sink: EventSink = sink or LogSink()
-        entry = get_model(settings.llm_model)
+        entry = get_model(settings.llm_model, models_dir=settings.data_dir / "models")
         self._entry = entry
         self._file = entry.files[0]
         self.name = ollama_name(entry)
@@ -327,7 +327,7 @@ class LlmAdapter:
         card's baseline first, then the next one is built and loaded as any first load."""
         if name == self._entry.name:
             return
-        entry = get_model(name)
+        entry = get_model(name, models_dir=self._settings.data_dir / "models")
         if entry.role != "llm":
             raise ModelNotAllowed(
                 f"{name!r} is not a language model.",
@@ -349,7 +349,7 @@ class LlmAdapter:
     def release(self, name: str) -> bool:
         """Let go of the LLM ``name`` before its files are removed (ADR-0024 rule 6): unload
         it if it is loaded, and delete Ollama's copy. ``False`` while an answer is running."""
-        entry = get_model(name)
+        entry = get_model(name, models_dir=self._settings.data_dir / "models")
         if not self._slot.acquire(blocking=False):
             return False
         try:

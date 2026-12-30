@@ -562,7 +562,10 @@ class _AdapterRun:
                 for k, v in get_peft_model_state_dict(model).items()
             }
             save_file(tensors, str(partial / ADAPTER_FILE))
-            adapter_cfg = model.peft_config["default"].to_dict()
+            adapter_cfg = {
+                k: sorted(v) if isinstance(v, set) else v
+                for k, v in model.peft_config["default"].to_dict().items()
+            }
             adapter_cfg["base_model_name_or_path"] = self.base_model
             (partial / ADAPTER_CONFIG).write_text(
                 json.dumps(adapter_cfg, indent=2, default=str), encoding="utf-8"
