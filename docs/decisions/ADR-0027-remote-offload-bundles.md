@@ -200,6 +200,22 @@ B4. **What it exposes:** an adapter of a few MB to a few hundred MB, which the o
 
 **Consequences.** The allow-list (`bundles/allow.py`) has one more pattern and its own checks, tested by `test_IMG_1_4_B_*`. The A4 round trip test is no longer an expected failure.
 
+## Addendum C — Connecting `image_lora` (`format: 1`) into generalized remote compute (RUN-1.14, REG-1.8; M21), accepted 2026-12-31
+
+**Status:** Accepted by the owner on 2026-12-31 ("Approved") alongside [ADR-0035](ADR-0035-remote-compute.md).
+
+**Context.** M21 generalizes remote compute across six model families and three bundle kinds (`train`, `eval`, `infer`), adding reusable Data/Weights Packs (`DATA-1.6`) and unlimited folder import under `.\remote\<id>\` (`REG-1.8`). Existing M14/M14b `image_lora` bundles and notebooks must remain 100% backward compatible.
+
+**Decision.**
+
+C1. **Format versioning.** M14's SD 1.5 LoRA bundle stays `format: 1` (`kind = "train"`, `family = "image_lora"`). Existing `format: 1` bundles, `stratal_lora/`, `allow.py` rules, and `IMG-1.4` tests continue working unchanged; new families and `eval`/`infer` bundles use `format: 2` (ADR-0035 §1).
+
+C2. **Drop-folder size cap lifted (`.\imports\`).** `DropFolder` (`src/stratal/bundles/drop_folder.py`) removes the 200 MB file-size limit when picking up `<rr_id>*.zip` locally from disk (streaming copy into staging or reading in place), while HTTP browser upload `POST /bundles/{id}/import` keeps its configurable 200 MB default cap (`STRATAL_BUNDLE_UPLOAD_MAX_MB`) so `api` stays within `400 MiB` RAM (`NFR-2`).
+
+C3. **Shared rule-7 leak scan.** `bundles/allow.py` exports reusable leak-scanning helpers (`scan_zip`, `scan_pack_zip`, `scan_text`) enforced across `format: 1` bundles, `format: 2` bundles, Data/Weights Packs, and Colab notebooks before any file is offered for download.
+
+**Consequences.** Zero breaking changes to M14/M14b endpoints, bundles, or tests; `IMG-1.4` is cleanly unified as the first family under `RUN-1.14` and `REG-1.8`.
+
 ## SPEC change (entered 2026-12-04)
 
 | ID | Changes | Proposed |

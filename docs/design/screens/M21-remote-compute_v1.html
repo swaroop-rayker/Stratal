@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>M21 — Remote Compute: Training, Evaluation &amp; Batch Inference (Gate 2 Hi-Fi Mockup v1)</title>
+  <style>
+    :root {
+      --bg: #0e1116; --surface: #161a22; --surface-raised: #1d222c; --surface-sunken: #0a0d11;
+      --border: #2a313d; --border-strong: #66728a;
+      --text-primary: #e6e9ef; --text-secondary: #a9b1bf; --text-muted: #8a93a3;
+      --accent: #a596ff; --accent-hover: #b9adff; --accent-soft: #a596ff24; --on-accent: #14102e;
+      --success: #3fb97f; --warning: #e0a23a; --danger: #f4737b; --info: #58a6f0;
+      --success-soft: #3fb97f22; --warning-soft: #e0a23a22; --danger-soft: #f4737b22; --info-soft: #58a6f022;
+      --res-vram: #e58ad6; --cat-1: #5aa9f5; --cat-2: #f29e4c; --cat-3: #3cc4b4;
+      --font-ui: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", Consolas, monospace;
+      --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-6: 24px;
+      --r-sm: 4px; --r-md: 6px; --r-pill: 999px; --bw: 1px;
+    }
+    [data-theme="light"] {
+      --bg: #f5f6f8; --surface: #ffffff; --surface-raised: #ffffff; --surface-sunken: #eceef2;
+      --border: #d9dde4; --border-strong: #79828f;
+      --text-primary: #171b22; --text-secondary: #4a5361; --text-muted: #5f6877;
+      --accent: #5a45d6; --accent-hover: #4a36c2; --accent-soft: #5a45d61a; --on-accent: #ffffff;
+      --success: #177a4b; --warning: #8a5800; --danger: #c22f3d; --info: #1c69bd;
+      --success-soft: #177a4b1a; --warning-soft: #8a58001a; --danger-soft: #c22f3d1a; --info-soft: #1c69bd1a;
+      --res-vram: #a8348f; --cat-1: #1f6fc4; --cat-2: #b0560a; --cat-3: #0b7d70;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: var(--font-ui); background: var(--bg); color: var(--text-primary); font-size: 13px; line-height: 1.5; }
+    .topbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: var(--surface); border-bottom: var(--bw) solid var(--border); flex-wrap: wrap; }
+    .topbar h1 { margin: 0; font-size: 14px; font-weight: 600; }
+    .spacer { flex: 1; }
+    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--r-md); border: var(--bw) solid var(--border); background: var(--surface-raised); color: var(--text-primary); font: inherit; cursor: pointer; }
+    .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 500; }
+    .btn.sm { padding: 4px 10px; font-size: 12px; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .wrap { max-width: 1260px; margin: 0 auto; padding: 20px; display: grid; gap: 24px; }
+    .frame { border: var(--bw) solid var(--border); border-radius: 10px; background: var(--surface); padding: 20px; display: grid; gap: 16px; }
+    .frame-head { display: flex; align-items: center; justify-content: space-between; border-bottom: var(--bw) solid var(--border); padding-bottom: 10px; flex-wrap: wrap; gap: 8px; }
+    .frame-head h2 { margin: 0; font-size: 15px; }
+    .sub { color: var(--text-secondary); font-size: 12px; }
+    .muted { color: var(--text-muted); font-size: 12px; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .card { border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--bg); padding: 14px; display: grid; gap: 12px; align-content: start; }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+    .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .kpi { border: var(--bw) solid var(--border); border-radius: var(--r-md); background: var(--surface-sunken); padding: 10px 12px; }
+    .kpi .val { font-family: var(--font-mono); font-size: 18px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: var(--r-pill); font-size: 11px; font-weight: 500; border: var(--bw) solid var(--border); background: var(--surface-sunken); white-space: nowrap; }
+    .pill.ok { color: var(--success); background: var(--success-soft); border-color: var(--success); }
+    .pill.warn { color: var(--warning); background: var(--warning-soft); border-color: var(--warning); }
+    .pill.err { color: var(--danger); background: var(--danger-soft); border-color: var(--danger); }
+    .pill.info { color: var(--info); background: var(--info-soft); border-color: var(--info); }
+    .pill.accent { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+    label { display: grid; gap: 4px; font-size: 12px; }
+    input[type="text"], input[type="number"], select { width: 100%; padding: 6px 8px; border-radius: var(--r-sm); border: var(--bw) solid var(--border); background: var(--surface-sunken); color: var(--text-primary); font: inherit; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: var(--bw) solid var(--border); }
+    th.num, td.num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .callout { padding: 10px 12px; border-radius: var(--r-md); border: var(--bw) solid var(--border); background: var(--info-soft); font-size: 12px; }
+    .callout.ok { background: var(--success-soft); border-color: var(--success); }
+    .callout.warn { background: var(--warning-soft); border-color: var(--warning); }
+    .callout.err { background: var(--danger-soft); border-color: var(--danger); }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .seg { display: inline-flex; border: var(--bw) solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+    .seg button { border: 0; border-right: var(--bw) solid var(--border); padding: 5px 10px; background: var(--surface-sunken); color: var(--text-secondary); font: inherit; font-size: 12px; cursor: pointer; }
+    .seg button:last-child { border-right: 0; }
+    .seg button.active { background: var(--accent); color: var(--on-accent); font-weight: 500; }
+    .meter { position: relative; height: 10px; border-radius: var(--r-pill); background: var(--surface-sunken); border: var(--bw) solid var(--border); overflow: hidden; }
+    .meter > .fill { height: 100%; background: var(--res-vram); }
+    .meter > .fill.over { background: var(--danger); }
+    .meter > .cap { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text-primary); }
+    .check-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: var(--r-sm); background: var(--surface-sunken); font-size: 12px; }
+    .skeleton { height: 14px; border-radius: var(--r-sm); background: var(--border); opacity: 0.45; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <h1>M21 Gate 2 Hi-Fi Mockup — Remote Compute: Training, Evaluation &amp; Batch Inference (v1)</h1>
+    <span class="pill accent">RUN-1.14 · RUN-1.15 · EVAL-1.6 · REG-1.8 · DATA-1.6</span>
+    <span class="spacer"></span>
+    <button type="button" class="btn sm" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'">Toggle dark / light theme</button>
+  </header>
+
+  <main class="wrap">
+    <!-- Frame A: SCR-09 Where to train + Remote GPU profiles + Data/Weights Packs (RUN-1.14, DATA-1.6) -->
+    <section class="frame" aria-label="Frame A: SCR-09 Where to train with remote GPU profiles and packs">
+      <div class="frame-head">
+        <h2>Frame A — SCR-09 Training Setup: <em>Where to train</em>, Remote GPU Profiles &amp; Packs (RUN-1.14, DATA-1.6)</h2>
+        <span class="sub">APIs: <span class="mono">GET /bundles/profiles</span> · <span class="mono">GET /packs</span> · <span class="mono">POST /bundles</span> · <span class="mono">POST /jobs/validate</span></span>
+      </div>
+      <div class="grid2">
+        <!-- Populated: fits T4 16 GB using a Data Pack -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <strong>Where to train — QLoRA (Qwen3-1.7B · dolly15k)</strong>
+            <div class="seg" role="radiogroup" aria-label="Execution target">
+              <button type="button">This laptop (RTX 4050 · 6 GB)</button>
+              <button type="button" class="active">Kaggle / Colab bundle</button>
+            </div>
+          </div>
+          <div class="grid2">
+            <label><span class="sub">Remote GPU profile</span>
+              <select>
+                <option selected>Kaggle / Colab T4 (16 GB · safe cap 12.8 GB · fp16)</option>
+                <option>Kaggle P100 (16 GB · safe cap 13.6 GB · no 4-bit)</option>
+                <option>Colab L4 (24 GB · safe cap 19.9 GB · bf16)</option>
+                <option>Colab A100 (40 GB · safe cap 34.0 GB · bf16)</option>
+              </select>
+            </label>
+            <label><span class="sub">Dataset transfer (<span class="mono">dolly15k · ds_a41c92e081f2</span>)</span>
+              <select>
+                <option selected>Reuse Data Pack pk_8f31c20a9d14 (18.4 MB · verified)</option>
+                <option>Inline in bundle zip (18.4 MB)</option>
+                <option>Export new Data Pack first…</option>
+              </select>
+            </label>
+          </div>
+          <div>
+            <div class="row" style="justify-content:space-between; margin-bottom:4px">
+              <span class="sub">Estimated peak VRAM on <strong>T4 16 GB</strong></span>
+              <span class="mono"><strong>5.42 GB</strong> / 12.75 GB safe cap (15.0 GB total)</span>
+            </div>
+            <div class="meter" aria-label="VRAM 5.42 of 15 GB"><div class="fill" style="width:36%"></div><div class="cap" style="left:85%" title="85% safe cap"></div></div>
+          </div>
+          <div class="callout ok">
+            <strong>✓ Fits T4 16 GB with 7.3 GB headroom.</strong> T4 (SM 7.5) auto-runs mixed precision in native <span class="mono">fp16</span> + GradScaler. Base weights (<span class="mono">Qwen/Qwen3-1.7B @ 70d244c</span>) are downloaded directly on the remote GPU and SHA-256 verified — never bundled. Checkpoints save every 10 min for <span class="mono">--resume</span>.
+          </div>
+          <div class="row" style="justify-content:space-between">
+            <span class="muted">Offline check: zero host paths, certs, or credentials leave this laptop.</span>
+            <button type="button" class="btn primary">Export training bundle…</button>
+          </div>
+        </div>
+
+        <!-- Refusal: exceeds remote GPU cap (RUN-1.14.AC2) + P100 incompatibility -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <strong>Over-Budget Refusal &amp; Weights Pack (Builder ViT · 86 M)</strong>
+            <span class="pill err">✕ Exceeds T4 16 GB cap</span>
+          </div>
+          <div class="grid2">
+            <label><span class="sub">Remote GPU profile</span>
+              <select>
+                <option selected>Kaggle / Colab T4 (16 GB · safe cap 12.8 GB)</option>
+              </select>
+            </label>
+            <label><span class="sub">Starting weights (<span class="mono">mv_91a20e4c8b11 · 612 MB</span>)</span>
+              <select>
+                <option selected>Weights Pack required (&gt; 500 MB) · pk_520b9c71e3a1</option>
+              </select>
+            </label>
+          </div>
+          <div>
+            <div class="row" style="justify-content:space-between; margin-bottom:4px">
+              <span class="sub">Estimated peak VRAM on <strong>T4 16 GB</strong></span>
+              <span class="mono" style="color:var(--danger)"><strong>14.80 GB</strong> / 12.75 GB safe cap</span>
+            </div>
+            <div class="meter"><div class="fill over" style="width:96%"></div><div class="cap" style="left:85%"></div></div>
+          </div>
+          <div class="callout err">
+            <strong>Refused at export (<span class="mono">vram_exceeds_remote_budget</span>):</strong> Estimated 14.80 GB exceeds T4's 12.75 GB safe cap.
+            <div class="row" style="margin-top:6px">
+              <button type="button" class="btn sm">Set batch_size 64 → 32 (9.9 GB)</button>
+              <button type="button" class="btn sm">Enable grad_checkpointing (8.1 GB)</button>
+              <button type="button" class="btn sm">Switch to L4 24 GB</button>
+            </div>
+          </div>
+          <div class="callout warn">
+            <strong>Note on Kaggle P100:</strong> P100 (SM 6.0) cannot run 4-bit/8-bit <span class="mono">bitsandbytes</span>; QLoRA &amp; SD 1.5 LoRA require T4 or newer.
+          </div>
+          <div class="row" style="justify-content:flex-end">
+            <button type="button" class="btn primary" disabled>Export training bundle…</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Frame B: SCR-03 Export data pack & Predict remotely + remote_infer lineage (DATA-1.6, RUN-1.15) -->
+    <section class="frame" aria-label="Frame B: SCR-03 Data packs and remote batch inference">
+      <div class="frame-head">
+        <h2>Frame B — SCR-03 Dataset Version: <em>Export data pack…</em> &amp; <em>Predict remotely…</em> (DATA-1.6, RUN-1.15)</h2>
+        <span class="sub">APIs: <span class="mono">POST /packs</span> · <span class="mono">GET /packs?dataset_version_id=…</span> · <span class="mono">POST /bundles (kind="infer")</span></span>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <strong>Split version <span class="mono">ds_7d02e9b14c3a</span></strong>
+              <span class="pill">labelled_images · cifar10</span>
+            </div>
+            <div class="row">
+              <button type="button" class="btn sm">Export data pack…</button>
+              <button type="button" class="btn sm primary">Predict remotely…</button>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Reusable Data Packs</th><th>Status</th><th class="num">Size</th><th class="num">SHA-256</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="mono">pk_41a8e7c20b9f</td>
+                <td><span class="pill ok">✓ Verified · 10,000 rows</span></td>
+                <td class="num">184.2 MB</td>
+                <td class="num">9c4e1a…82f0</td>
+                <td><button type="button" class="btn sm">Download zip</button></td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="callout">
+            <strong>Predict remotely (<span class="mono">kind="infer"</span>):</strong> Choose a compatible model (<span class="mono">ViT-base · LoRA · mv_c81a209f11de</span>), target GPU (<span class="mono">T4 16 GB</span>), and pack <span class="mono">pk_41a8e7c20b9f</span>. Imported predictions commit a new immutable version with full lineage.
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <strong>Imported Version <span class="mono">ds_f91e30b4c102</span></strong>
+              <span class="pill accent">stage: remote_infer</span>
+            </div>
+            <span class="pill ok">✓ Spot-check passed (16/16)</span>
+          </div>
+          <div class="callout ok">
+            <strong>Remote batch inference provenance:</strong> Generated from source <span class="mono">ds_7d02e9b14c3a</span> using model <span class="mono">mv_c81a209f11de</span> in remote run <span class="mono">rr_82bc4190a7e1</span> on <strong>Tesla T4</strong> (PyTorch 2.6.0, fp16). Local spot-check matched 16/16 labels (max prob Δ 0.008 ≤ 0.05).
+          </div>
+          <table>
+            <thead><tr><th>row_key</th><th>split</th><th>predicted_label</th><th class="num">confidence</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">img_000142</td><td>test</td><td>airplane</td><td class="num">0.984</td></tr>
+              <tr><td class="mono">img_000143</td><td>test</td><td>automobile</td><td class="num">0.961</td></tr>
+              <tr><td class="mono">img_000144</td><td>test</td><td>ship</td><td class="num">0.912</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Frame C: SCR-06 / SCR-11 Score remotely & Computed remotely provenance badges (EVAL-1.6) -->
+    <section class="frame" aria-label="Frame C: SCR-06 and SCR-11 remote evaluation and provenance">
+      <div class="frame-head">
+        <h2>Frame C — SCR-06 / SCR-11 Evaluation: <em>Score remotely…</em> &amp; <em>Computed remotely</em> Provenance (EVAL-1.6)</h2>
+        <span class="sub">APIs: <span class="mono">POST /bundles (kind="eval")</span> · <span class="mono">GET /model-versions/{id}/reports</span> · <span class="mono">POST /packs (kind="weights")</span></span>
+      </div>
+      <div class="grid2">
+        <!-- Spot-checked remote report -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <strong>Evaluation Report — <span class="mono">mv_c81a209f11de</span></strong>
+              <span class="pill info">☁ Computed remotely</span>
+              <span class="pill ok">✓ Spot-check passed (16/16)</span>
+            </div>
+            <div class="row">
+              <button type="button" class="btn sm">Score remotely…</button>
+              <button type="button" class="btn sm">Export weights pack…</button>
+            </div>
+          </div>
+          <div class="grid4">
+            <div class="kpi"><span class="sub">Test Accuracy</span><div class="val">0.941</div></div>
+            <div class="kpi"><span class="sub">Macro F1</span><div class="val">0.939</div></div>
+            <div class="kpi"><span class="sub">Rows Verified</span><div class="val">1,000</div></div>
+            <div class="kpi"><span class="sub">Spot-check Δ</span><div class="val">0.006</div></div>
+          </div>
+          <div class="callout">
+            <strong>Provenance (<span class="mono">rr_5a19f083d2c4</span>):</strong> Computed on <strong>Tesla T4</strong> · PyTorch <span class="mono">2.6.0+cu124</span> · transformers <span class="mono">5.23.0</span> · <span class="mono">fp16</span>. All 1,000 test <span class="mono">row_key</span>s verified and aggregate metrics <strong>recomputed locally</strong> from <span class="mono">per_row.parquet</span>.
+          </div>
+        </div>
+
+        <!-- Oversized remote-only model (spot-check skipped transparently) -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <strong>Evaluation Report — <span class="mono">mv_4b90d112a8ef</span> (Qwen3-4B QLoRA)</strong>
+              <span class="pill info">☁ Computed remotely</span>
+              <span class="pill warn">ℹ Not spot-checked · &gt; 6 GB local VRAM</span>
+            </div>
+          </div>
+          <div class="grid4">
+            <div class="kpi"><span class="sub">Held-out Loss</span><div class="val">1.412</div></div>
+            <div class="kpi"><span class="sub">Perplexity</span><div class="val">4.104</div></div>
+            <div class="kpi"><span class="sub">vs Base Δ</span><div class="val">-0.318</div></div>
+            <div class="kpi"><span class="sub">Rows Verified</span><div class="val">750</div></div>
+          </div>
+          <div class="callout warn">
+            <strong>Local spot-check skipped:</strong> Estimated VRAM (6.8 GB) exceeds this laptop's 5.1 GB cap (<span class="mono">NFR-1</span>). Per-row outputs (<span class="mono">750/750 row_key</span>s), finite values, and local metric recomputation all passed.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Frame D: SCR-11 Import remote result (3 tabs incl. unlimited folder) & SCR-04 BundleView (REG-1.8) -->
+    <section class="frame" aria-label="Frame D: SCR-11 Import remote result and SCR-04 live view">
+      <div class="frame-head">
+        <h2>Frame D — SCR-11 <em>Import remote result…</em> (3 Ingress Modes) &amp; SCR-04 Export/Import View (REG-1.8)</h2>
+        <span class="sub">APIs: <span class="mono">POST /bundles/{id}/import</span> · <span class="mono">GET /bundles/remote-folders</span> · <span class="mono">POST /bundles/{id}/import-folder</span> · <span class="mono">GET /bundles/{id}/colab.ipynb</span></span>
+      </div>
+      <div class="grid2">
+        <!-- SCR-11 3-tab Import dialog -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <strong>Import remote result…</strong>
+            <div class="seg" role="tablist" aria-label="Import source">
+              <button type="button" role="tab">Upload zip (≤ 200 MB)</button>
+              <button type="button" role="tab">Drop folder (.\imports\)</button>
+              <button type="button" class="active" role="tab" aria-selected="true">Folder (.\remote\ · unlimited)</button>
+            </div>
+          </div>
+          <label><span class="sub">Discovered result folders in <span class="mono">.\remote\</span> (read in place · zero browser upload)</span>
+            <select>
+              <option selected>.\remote\rr_91c4e208b3a1\ — builder full train · 1.42 GB · 4 files</option>
+              <option>.\remote\rr_5a19f083d2c4\ — eval per_row.parquet · 14.8 MB · 2 files</option>
+            </select>
+          </label>
+          <div style="display:grid; gap:4px">
+            <div class="check-row"><span>1 · <span class="mono">unsafe_folder</span> — root containment &amp; zero symlinks</span><span class="pill ok">✓ passed</span></div>
+            <div class="check-row"><span>2 · <span class="mono">unexpected_file</span> — 4 allow-listed files (zero .pkl/.pt/.py)</span><span class="pill ok">✓ passed</span></div>
+            <div class="check-row"><span>3 · <span class="mono">not_safetensors</span> — header + pickle-magic verified</span><span class="pill ok">✓ passed</span></div>
+            <div class="check-row"><span>4–5 · <span class="mono">unknown_bundle</span> &amp; <span class="mono">config_mismatch</span> — rr_91c4e208b3a1</span><span class="pill ok">✓ passed</span></div>
+            <div class="check-row"><span>6 · <span class="mono">shape_mismatch</span> — 214/214 tensors match GraphSpec (meta device)</span><span class="pill ok">✓ passed</span></div>
+            <div class="check-row"><span>7–8 · <span class="mono">bad_values</span> &amp; <span class="mono">smoke_failed</span> — finite fp32, 1-item pass OK</span><span class="pill info">● running (8/8)</span></div>
+          </div>
+          <div class="row" style="justify-content:flex-end">
+            <button type="button" class="btn primary">Import folder in place</button>
+          </div>
+        </div>
+
+        <!-- SCR-04 Export job view with Colab notebook v2 -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <strong>SCR-04 Export Job <span class="mono">job_0418</span></strong>
+              <span class="pill ok">✓ completed</span>
+              <span class="pill accent">train · qlora · T4 16 GB</span>
+            </div>
+            <div class="row">
+              <button type="button" class="btn sm primary">Download Colab notebook (.ipynb)</button>
+              <button type="button" class="btn sm">Download bundle (1.2 MB)</button>
+            </div>
+          </div>
+          <div class="callout">
+            <strong>Colab quick steps (with Data Pack <span class="mono">pk_8f31c20a9d14</span>):</strong>
+            <ol style="margin:6px 0 0 18px; padding:0">
+              <li>Upload <span class="mono">rr_82bc4190a7e1.zip</span> and <span class="mono">pk_8f31c20a9d14.zip</span> to Google Drive (once per pack).</li>
+              <li>Open <span class="mono">rr_82bc4190a7e1-colab.ipynb</span> in Colab and click <strong>Runtime → Run all</strong>.</li>
+              <li>Save <span class="mono">rr_82bc4190a7e1-output.zip</span> into <span class="mono">.\imports\</span> (or unzip large outputs into <span class="mono">.\remote\rr_82bc4190a7e1\</span>).</li>
+            </ol>
+          </div>
+          <div class="row">
+            <span class="pill ok">✓ Rule-7 leak scan clean</span>
+            <span class="pill ok">✓ Byte-identical stage code</span>
+            <span class="pill">SHA-256: <span class="mono">e31a90…44c1</span></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Frame E: Empty, Loading & Error states -->
+    <section class="frame" aria-label="Frame E: Empty, Loading and Error states">
+      <div class="frame-head">
+        <h2>Frame E — Empty, Loading &amp; Error States (All M21 Surfaces)</h2>
+        <span class="sub">Required by DESIGN-SYSTEM principle 8 &amp; SPEC §9.5</span>
+      </div>
+      <div class="grid3">
+        <div class="card">
+          <strong>Empty State — <span class="mono">.\remote\</span> Folder Picker</strong>
+          <p class="sub" style="margin:0">No unpacked result folders found in <span class="mono">.\remote\</span>. Extract a large remote <span class="mono">output/</span> into <span class="mono">.\remote\&lt;bundle_id&gt;\</span> and click Refresh, or use <em>Upload zip</em> / <span class="mono">.\imports\</span>.</p>
+          <div><button type="button" class="btn sm">Refresh folders</button></div>
+        </div>
+        <div class="card">
+          <strong>Loading State — Scanning &amp; Estimating</strong>
+          <div class="skeleton" style="width:70%"></div>
+          <div class="skeleton" style="width:100%; height:28px"></div>
+          <div class="skeleton" style="width:85%"></div>
+          <span class="muted">Calculating T4 16 GB VRAM budget &amp; checking existing packs…</span>
+        </div>
+        <div class="card">
+          <strong>Error State — Spot-Check Mismatch (<span class="mono">EVAL-1.6.AC1</span>)</strong>
+          <div class="callout err">
+            <strong>Refused (<span class="mono">bundle_invalid · spot_check_mismatch</span>):</strong> Local spot-check disagreed on 5 of 16 test rows (agreement 68.8% &lt; 90.0% tolerance). Report was not saved.
+            <div class="sub" style="margin-top:4px">Suggested action: Verify the remote run used model <span class="mono">mv_c81a209f11de</span> and split <span class="mono">ds_7d02e9b14c3a</span>, then re-run <span class="mono">run.py</span>.</div>
+          </div>
+          <div><button type="button" class="btn sm">Retry import</button></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
