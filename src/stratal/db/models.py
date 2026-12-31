@@ -833,21 +833,42 @@ class Generation(Base):
 
 
 REMOTE_RUN_STATES = ("exported", "imported", "refused")
+REMOTE_RUN_KINDS = ("train", "eval", "infer")
+REMOTE_RUN_FAMILIES = (
+    "image_lora",
+    "builder",
+    "encoder_adapter",
+    "vision_adapter",
+    "seq2seq_adapter",
+    "qlora",
+)
+DATA_PACK_KINDS = ("data", "weights")
 
 
 class RemoteRun(Base):
-    """One remote-offload bundle and what came back from it (IMG-1.4, ADR-0027 rule 9). The
-    export job completes when the zip exists; the run then waits here for its result. The row
-    outlives the zip (deleted by the purge), as REG-2.7 keeps metadata."""
+    """One remote-offload bundle and what came back from it (IMG-1.4, RUN-1.14, RUN-1.15,
+    EVAL-1.6, REG-1.8; ADR-0027 rule 9, ADR-0035 §1). The export job completes when the zip
+    exists; the run then waits here for its result. The row outlives the zip (deleted by the
+    purge), as REG-2.7 keeps metadata."""
 
     __tablename__ = "remote_runs"
     __table_args__ = (
         CheckConstraint(_one_of("state", REMOTE_RUN_STATES), name="ck_remote_runs_state"),
+        CheckConstraint(_one_of("kind", REMOTE_RUN_KINDS), name="ck_remote_runs_kind"),
+        CheckConstraint(_one_of("family", REMOTE_RUN_FAMILIES), name="ck_remote_runs_family"),
         Index("ix_remote_runs_created", text("created_at DESC")),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     """``rr_`` + 12 hex: the bundle's ID, in its manifest and its result."""
+    kind: Mapped[str] = mapped_column(Text, server_default="train", default="train")
+    """``train``, ``eval`` or ``infer`` (ADR-0035 §1)."""
+    family: Mapped[str] = mapped_column(Text, server_default="image_lora", default="image_lora")
+    """Model family exported in this bundle."""
+    target_profile: Mapped[str] = mapped_column(Text, server_default="t4_16gb", default="t4_16gb")
+    """Chosen remote GPU target profile (e.g. ``t4_16gb``)."""
+    format_version: Mapped[int] = mapped_column(Integer, server_default="1", default=1)
+    """``1`` for M14 SD 1.5 image_lora; ``2`` for M21 generalized bundles."""
     export_job_id: Mapped[str | None] = mapped_column(
         Text, ForeignKey("jobs.id", ondelete="SET NULL", name="fk_remote_runs_export_job")
     )
@@ -861,11 +882,22 @@ class RemoteRun(Base):
     )
     """The split it was exported from; null once the purge deleted that version (the row stays,
     ADR-0027 rule 10)."""
+    model_version_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "model_versions.id",
+            name="fk_remote_runs_model_version",
+            ondelete="SET NULL",
+        ),
+    )
+    """Target model for ``eval`` / ``infer``, or parent version continued by ``train``."""
+    pack_ids: Mapped[list[str]] = mapped_column(JSONB, server_default="[]", default=list)
+    """Referenced ``data_packs.id`` values, if any (DATA-1.6)."""
     config: Mapped[dict[str, Any]] = mapped_column(JSONB)
-    """The full ``LoraConfig``, seed drawn."""
+    """The resolved run/eval/infer config, seed drawn."""
     seed: Mapped[int] = mapped_column(BigInteger)
     base_model: Mapped[str] = mapped_column(Text)
-    """``<catalog name>@<revision>``."""
+    """``<catalog name>@<revision>`` or ``scratch:<family>``."""
     bundle_path: Mapped[str | None] = mapped_column(Text)
     """``bundles/<id>.zip`` under the data folder; null once the purge deleted it."""
     bundle_bytes: Mapped[int] = mapped_column(BigInteger)
@@ -877,11 +909,71 @@ class RemoteRun(Base):
     version_id: Mapped[str | None] = mapped_column(
         Text, ForeignKey("model_versions.id", ondelete="SET NULL", name="fk_remote_runs_version")
     )
-    """The imported adapter."""
+    """The imported model/adapter version (for ``kind == 'train'``)."""
+    output_dataset_version_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "dataset_versions.version_id",
+            name="fk_remote_runs_output_dataset_version",
+            ondelete="SET NULL",
+        ),
+    )
+    """The imported ``remote_infer`` dataset version (for ``kind == 'infer'``, RUN-1.15)."""
+    eval_report_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey(
+            "eval_reports.id",
+            name="fk_remote_runs_eval_report",
+            ondelete="SET NULL",
+        ),
+    )
+    """The persisted ``eval_reports`` row (for ``kind == 'eval'``, EVAL-1.6)."""
     refusal: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     """The last refused import: ``{reason, detail, suggested_action}``."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     imported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DataPack(Base):
+    """A reusable SHA-256-verified Data Pack or Weights Pack for remote bundles
+    (DATA-1.6, ADR-0035 §2). The row outlives ``pack_path`` when purged."""
+
+    __tablename__ = "data_packs"
+    __table_args__ = (
+        CheckConstraint(_one_of("kind", DATA_PACK_KINDS), name="ck_data_packs_kind"),
+        Index("ix_data_packs_created", text("created_at DESC")),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    """``pk_`` + 12 hex."""
+    kind: Mapped[str] = mapped_column(Text)
+    """``data`` or ``weights``."""
+    dataset_version_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "dataset_versions.version_id",
+            name="fk_data_packs_dataset_version",
+            ondelete="SET NULL",
+        ),
+    )
+    model_version_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "model_versions.id",
+            name="fk_data_packs_model_version",
+            ondelete="SET NULL",
+        ),
+    )
+    external_model_name: Mapped[str | None] = mapped_column(Text)
+    pack_path: Mapped[str | None] = mapped_column(Text)
+    """``packs/<id>.zip`` under the data folder; null once purged."""
+    pack_bytes: Mapped[int] = mapped_column(BigInteger)
+    pack_sha256: Mapped[str] = mapped_column(Text)
+    manifest_summary: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    export_job_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("jobs.id", ondelete="SET NULL", name="fk_data_packs_export_job")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 EXTERNAL_MODEL_SOURCES = ("local_folder", "local_upload", "huggingface")

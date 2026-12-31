@@ -28,6 +28,9 @@ x-stratal-env: &stratal-env
   # REG-1.6 (ADR-0034 §2): read-only local folder for importing user-downloaded external models.
   STRATAL_LOCAL_MODELS_DIR: /local-models
   STRATAL_LOCAL_MODELS_DIR_SHOWN: ${STRATAL_LOCAL_MODELS_DIR:-.\local-models}
+  # REG-1.8 (ADR-0035 §5): read-only local folder for unlimited in-place remote result import.
+  STRATAL_REMOTE_DIR: /remote
+  STRATAL_REMOTE_DIR_SHOWN: ${STRATAL_REMOTE_DIR:-.\remote}
 
 # The api, monitor and beat services run the same image (worker-cpu adds PyTorch CPU).
 x-stratal-build: &stratal-build
@@ -48,6 +51,9 @@ x-inspect: &inspect "${STRATAL_INSPECT_DIR:-./inspect}:/inspect:ro"
 
 # Read-only folder for importing external models already on disk (REG-1.6, ADR-0034 §2).
 x-local-models: &local-models "${STRATAL_LOCAL_MODELS_DIR:-./local-models}:/local-models:ro"
+
+# Read-only folder for unlimited in-place import of unpacked remote results (REG-1.8, ADR-0035 §5).
+x-remote: &remote "${STRATAL_REMOTE_DIR:-./remote}:/remote:ro"
 
 services:
   postgres:
@@ -90,6 +96,7 @@ services:
       - *sources
       - *inspect
       - *local-models
+      - *remote
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -129,6 +136,7 @@ services:
     volumes:
       - stratal-data:/data
       - *sources
+      - *remote
     depends_on:
       postgres:
         condition: service_healthy
@@ -233,6 +241,7 @@ services:
       - *sources
       - *inspect
       - *local-models
+      - *remote
     depends_on:
       postgres:
         condition: service_healthy
@@ -257,6 +266,7 @@ services:
       - ./tests:/app/tests:ro
       - ./pyproject.toml:/app/pyproject.toml:ro
       - *sources
+      - *remote
       - stratal-data:/data
     deploy:
       resources:

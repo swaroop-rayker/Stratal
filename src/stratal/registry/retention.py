@@ -172,6 +172,19 @@ def in_use(session: Session, loaded: dict[str, Any] | None, *, redis_ok: bool) -
         stage_config: dict[str, Any] = dict(config or {})
         if stage_config.get("init_from"):
             reasons.setdefault(str(stage_config["init_from"]), f"{job_id} starts from it")
+    # M21 (ADR-0015 Addendum D): active pack or remote export/import jobs hold target weights.
+    for config, job_id in session.execute(
+        select(JobStage.config, Job.id)
+        .join(Job, Job.id == JobStage.job_id)
+        .where(
+            Job.state.in_(ACTIVE_JOB_STATES),
+            JobStage.name.in_(("pack_export", "bundle", "lora_import", "remote_import")),
+        )
+    ):
+        stage_config = dict(config or {})
+        mv_id = stage_config.get("model_version_id")
+        if mv_id:
+            reasons.setdefault(str(mv_id), f"{job_id} is exporting or verifying it")
     for base, study_id in session.execute(
         select(Study.base, Study.id).where(Study.state == "running")
     ):

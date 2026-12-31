@@ -66,6 +66,11 @@ class Settings(BaseSettings):
     # REG-1.6, ADR-0034 §2: read-only folder for importing user-downloaded external models.
     local_models_dir: Path = Path("/local-models")
     local_models_dir_shown: str = ".\\local-models"
+    # REG-1.8, ADR-0035 §5: read-only folder for unlimited in-place remote result import,
+    # and configurable HTTP zip upload cap (default 200 MB).
+    remote_dir: Path = Path("/remote")
+    remote_dir_shown: str = ".\\remote"
+    bundle_upload_max_mb: int = 200
     # REG-1.4, ADR-0016: the inference service, reached by the API on the Compose network.
     inference_url: str = "http://inference:8100"
     inference_port: int = 8100

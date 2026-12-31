@@ -28,6 +28,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from stratal.db.models import (
+    DataPack,
     Dataset,
     DatasetVersion,
     Generation,
@@ -103,6 +104,11 @@ class PurgeRequest(BaseModel):
         description="Remote-offload bundle zips (M14, ADR-0027 rule 10): all, or those already "
         "imported. Their remote runs stay; a purged split's bundles go with it anyway.",
     )
+    packs: Literal["all"] | None = Field(
+        default=None,
+        description="Data & Weights Pack zips (M21, DATA-1.6, ADR-0015 Addendum D): all. "
+        "Their metadata rows stay; a purged version's packs go with it anyway.",
+    )
 
     @model_validator(mode="after")
     def _not_empty(self) -> "PurgeRequest":
@@ -110,6 +116,7 @@ class PurgeRequest(BaseModel):
             self.generations
             or self.encode_caches
             or self.bundles
+            or self.packs
             or self.datasets
             or self.versions
             or self.jobs
@@ -160,6 +167,8 @@ class Plan:
     """Encode caches, relative to the data folder."""
     bundle_ids: set[str] = field(default_factory=lambda: set[str]())
     """Remote runs whose zip (and any waiting upload) goes; the row stays."""
+    pack_ids: set[str] = field(default_factory=lambda: set[str]())
+    """Data/Weights packs whose zip goes; the row stays (ADR-0015 Addendum D)."""
     blocked: list[Blocked] = field(default_factory=lambda: list[Blocked]())
     items: dict[str, list[Json]] = field(default_factory=lambda: defaultdict(list))
     bytes_to_free: int = 0
@@ -179,6 +188,7 @@ class Plan:
                 "generations": sorted(self.generation_ids),
                 "encode_caches": sorted(self.cache_files),
                 "bundles": sorted(self.bundle_ids),
+                **(({"packs": sorted(self.pack_ids)}) if self.pack_ids else {}),
             },
             sort_keys=True,
             separators=(",", ":"),
@@ -197,6 +207,7 @@ class Plan:
             or self.generation_ids
             or self.cache_files
             or self.bundle_ids
+            or self.pack_ids
         )
 
     def view(self) -> Json:
@@ -210,6 +221,7 @@ class Plan:
             "generations": len(self.generation_ids),
             "encode_caches": len(self.cache_files),
             "bundles": len(self.bundle_ids),
+            "packs": len(self.pack_ids),
             "blocked": len(self.blocked),
         }
         return {
@@ -222,6 +234,7 @@ class Plan:
             "generations": self.items["generations"],
             "encode_caches": self.items["encode_caches"],
             "bundles": self.items["bundles"],
+            "packs": self.items["packs"],
             "blocked": [b.view() for b in self.blocked],
             "counts": counts,
             "bytes_to_free": self.bytes_to_free,
@@ -842,6 +855,50 @@ def _plan_bundles(session: Session, request: PurgeRequest, plan: Plan, data_dir:
         plan.bytes_to_free += size
 
 
+def _plan_packs(session: Session, request: PurgeRequest, plan: Plan, data_dir: Path) -> None:
+    """ADR-0015 Addendum D: pack zips, asked for (all), or belonging to purged versions."""
+    rows = session.scalars(select(DataPack).where(DataPack.pack_path.is_not(None))).all()
+    busy = set(
+        session.scalars(
+            select(Job.id).where(
+                Job.id.in_([r.export_job_id for r in rows if r.export_job_id]),
+                Job.state.in_(ACTIVE_JOB_STATES),
+            )
+        )
+    )
+    for row in rows:
+        if row.dataset_version_id is not None and row.dataset_version_id in plan.version_ids:
+            why = f"its dataset version {row.dataset_version_id} goes"
+        elif row.model_version_id is not None and row.model_version_id in plan.model_version_ids:
+            why = f"its model version {row.model_version_id} goes"
+        elif row.external_model_name is not None and row.external_model_name in plan.pretrained:
+            why = f"its external model {row.external_model_name} goes"
+        elif request.packs == "all":
+            why = "all packs"
+        else:
+            continue
+        if row.export_job_id in busy:
+            plan.blocked.append(
+                Blocked("packs", row.id, f"{row.id}.zip", f"{row.export_job_id} is building it")
+            )
+            continue
+        zip_path = data_dir / str(row.pack_path)
+        if not zip_path.is_file():
+            continue
+        plan.pack_ids.add(row.id)
+        size = zip_path.stat().st_size
+        plan.items["packs"].append(
+            {
+                "id": row.id,
+                "kind": row.kind,
+                "bytes": size,
+                "created_at": row.created_at,
+                "why": why,
+            }
+        )
+        plan.bytes_to_free += size
+
+
 def build_plan(session: Session, request: PurgeRequest, *, data_dir: Path, use: InUse) -> Plan:
     """What ``request`` deletes and refuses (ADR-0024 rules 1 to 3). Changes nothing."""
     plan = Plan()
@@ -852,6 +909,7 @@ def build_plan(session: Session, request: PurgeRequest, *, data_dir: Path, use: 
     _plan_generations(session, request, plan, data_dir)
     _plan_caches(session, request, plan, data_dir)
     _plan_bundles(session, request, plan, data_dir)
+    _plan_packs(session, request, plan, data_dir)
     return plan
 
 

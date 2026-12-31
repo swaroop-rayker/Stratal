@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from stratal.core.errors import ModelBusy, PlanChanged
 from stratal.db.models import (
     Checkpoint,
+    DataPack,
     Dataset,
     DatasetVersion,
     EvalReport,
@@ -82,6 +83,7 @@ class Removed:
     generations: int = 0
     encode_caches: int = 0
     bundles: int = 0
+    packs: int = 0
     bytes_freed: int = 0
 
     def metrics(self) -> dict[str, MetricValue]:
@@ -95,6 +97,7 @@ class Removed:
             "generations_deleted": self.generations,
             "encode_caches_deleted": self.encode_caches,
             "bundles_deleted": self.bundles,
+            "packs_deleted": self.packs,
             "bytes_freed": self.bytes_freed,
         }
 
@@ -300,6 +303,12 @@ def run(
                 .where(RemoteRun.id.in_(sorted(plan.bundle_ids)))
                 .values(bundle_path=None)
             )
+            if plan.pack_ids:
+                session.execute(
+                    update(DataPack)
+                    .where(DataPack.id.in_(sorted(plan.pack_ids)))
+                    .values(pack_path=None)
+                )
         # Files only after the rows are gone (rule 5).
         for lineage_id in lineages:
             removed.bytes_freed += _remove(data_dir / store.REGISTRY_DIR / lineage_id)
@@ -348,9 +357,12 @@ def run(
     for remote_run_id in sorted(plan.bundle_ids):
         removed.bytes_freed += _remove(data_dir / "bundles" / f"{remote_run_id}.zip")
         removed.bytes_freed += _remove(data_dir / "bundles" / f"{remote_run_id}-import.zip")
+    for pack_id in sorted(plan.pack_ids):
+        removed.bytes_freed += _remove(data_dir / "packs" / f"{pack_id}.zip")
     removed.generations = len(plan.generation_ids)
     removed.encode_caches = len(plan.cache_files)
     removed.bundles = len(plan.bundle_ids)
+    removed.packs = len(plan.pack_ids)
     removed.datasets = len(plan.dataset_ids)
     removed.versions = len(plan.version_ids)
     removed.jobs = len(plan.job_ids)
@@ -391,6 +403,7 @@ def _report(plan: Plan, emit: Emit) -> None:
         ("generated images", sorted(plan.generation_ids)),
         ("encode caches", sorted(p.rsplit("/", 1)[-1] for p in plan.cache_files)),
         ("bundles", sorted(plan.bundle_ids)),
+        ("packs", sorted(plan.pack_ids)),
     ]
     for kind, ids in lines:
         if ids:

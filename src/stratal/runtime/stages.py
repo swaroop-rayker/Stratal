@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from stratal.bundles.config import BundleStageConfig
 from stratal.bundles.import_config import ImportStageConfig
+from stratal.bundles.pack_stage import PackStageConfig
 from stratal.core.errors import StratalError, ValidationFailed
 from stratal.data import registry
 from stratal.data.chunk_stage import run_chunk
@@ -1378,3 +1379,12 @@ def _run_purge(run: StageRun) -> StageResult:
 
 
 register(StageDef("purge", "cpu", PurgeConfig, _run_purge))
+
+
+def _run_pack_export(run: StageRun) -> StageResult:
+    from stratal.bundles.pack_stage import run_pack_export
+
+    return run_pack_export(run)
+
+
+register(StageDef("pack_export", "cpu", PackStageConfig, _run_pack_export))

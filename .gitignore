@@ -51,3 +51,7 @@ Thumbs.db
 /sources/
 # The drop folder for remote LoRA results (ADR-0027 Addendum A3).
 /imports/
+# Read-only host folders for model inspection, local model import, and remote results.
+/inspect/
+/local-models/
+/remote/
