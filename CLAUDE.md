@@ -2,7 +2,7 @@
 
 Stratal is a local, end-to-end ML lifecycle platform for one laptop (RTX 4050 6 GB, about 15 GB RAM, Windows 11 with Docker on WSL2). It turns raw data into versioned datasets, trains and fine-tunes models, evaluates them, and serves them through a chat UI and an engineer dashboard. One developer owns it and is building it to learn.
 
-**Status (2026-12-30):** phases 1 to 10 (M0 to M20) are merged and tagged (`phase-10`). Next proposed milestone is M21 (remote compute; needs owner kickoff approval before any code).
+**Status (2027-01-02):** phases 1 to 11 (M0 to M21) are merged and tagged (`phase-11`, 173 requirements in `docs/SPEC.md`). Next milestone awaits owner kickoff approval before any code.
 
 ## Read first
 
