@@ -193,7 +193,7 @@ def _run_local_smoke_train(
         torch.cuda.set_per_process_memory_fraction(VRAM_FRACTION)
     try:
         if family == "builder":
-            from stratal.train.remote_runner import _build_builder_model
+            from stratal.train.remote_runner import _build_builder_model, _builder_forward
 
             model, meta = _build_builder_model(
                 {"config": config, "model_meta": model_meta}, None, device=device
@@ -216,9 +216,10 @@ def _run_local_smoke_train(
                 model.load_state_dict(state, strict=False)
             model.eval()
             shape = [int(x) for x in (meta.get("input_shape") or [3, 32, 32])]
+            dummy_dtype = torch.long if meta.get("input_kind") == "tokens" else torch.float32
             with torch.no_grad():
-                dummy = torch.zeros((1, *shape), dtype=torch.float32, device=device)
-                out = model(dummy)
+                dummy = torch.zeros((1, *shape), dtype=dummy_dtype, device=device)
+                out = _builder_forward(model, dummy)
             if not bool(torch.isfinite(out).all()):
                 raise Refused(
                     "smoke_failed",

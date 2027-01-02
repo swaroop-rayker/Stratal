@@ -91,7 +91,10 @@ def outside_allow_list(paths: Iterable[str], *, format_version: int = 1) -> list
 
 def scan_text(path: str, text: str, extra: Iterable[str] = ()) -> list[Problem]:
     """Forbidden strings in one text file; ``extra`` adds this machine's own paths."""
-    found = [s for s in (*FORBIDDEN_TEXT, *extra) if s and s in text]
+    # Allow the relative package path ``stratal/data/`` (never preceded by a path separator)
+    # inside format-2 manifests while still catching any host/container ``/data/`` path.
+    scrubbed = re.sub(r"(?<![/\\])stratal/data/", "stratal_pkg_data/", text)
+    found = [s for s in (*FORBIDDEN_TEXT, *extra) if s and s in scrubbed]
     return [Problem(path, f"contains {s!r}") for s in found]
 
 

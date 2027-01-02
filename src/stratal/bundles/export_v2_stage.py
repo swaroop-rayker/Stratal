@@ -79,11 +79,14 @@ REMOTE_CORE_MODULES: tuple[tuple[Path, str], ...] = (
 # Byte-identical pure builder modules copied when family == "builder".
 BUILDER_STANDALONE_MODULES: tuple[str, ...] = (
     "core/errors.py",
+    "storage/manifest.py",
+    "data/dataset_types.py",
     "build/__init__.py",
     "build/shapes.py",
     "build/layers.py",
     "build/spec.py",
     "build/spec_v2.py",
+    "build/fixes.py",
     "build/compile.py",
     "build/compile_v2.py",
     "build/compile_layers_v2.py",
@@ -127,7 +130,12 @@ def _copy_standalone_code(staging: Path, family: str) -> None:
         shutil.copyfile(src, dst)
 
     if family == "builder":
-        for pkg_init in ("stratal/__init__.py", "stratal/core/__init__.py"):
+        for pkg_init in (
+            "stratal/__init__.py",
+            "stratal/core/__init__.py",
+            "stratal/storage/__init__.py",
+            "stratal/data/__init__.py",
+        ):
             p = staging / pkg_init
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text("", encoding="utf-8")
@@ -474,9 +482,13 @@ def run_bundle_v2(run: StageRun) -> StageResult:
     expected_adapter: dict[str, Any] | None = None
 
     with Session(run.engine) as session:
-        version = data_registry.get_version(session, cfg.split_version_id)
+        version, split_manifest_path = data_registry.manifest_for(
+            session, run.data_dir, cfg.split_version_id
+        )
         dataset = session.get(Dataset, version.dataset_id)
         slug = dataset.slug if dataset is not None else "dataset"
+        split_dtype = str(version.dtype or "")
+        split_meta = read_metadata(split_manifest_path)
 
         if cfg.data_pack_id:
             dp = session.get(DataPack, cfg.data_pack_id)
@@ -596,6 +608,29 @@ def run_bundle_v2(run: StageRun) -> StageResult:
                 if cfg.family == "qlora"
                 else ("text" if cfg.family == "seq2seq_adapter" else "classification")
             )
+
+    # Record input_kind and vocab for builder models (image, vector, or tokenized text).
+    if cfg.family == "builder":
+        vocab_raw = split_meta.get("stratal.vocab")
+        if vocab_raw and not model_meta.get("vocab"):
+            try:
+                vocab_obj = json.loads(vocab_raw)
+                tokens_list = vocab_obj.get("tokens")
+                if isinstance(tokens_list, list) and tokens_list:
+                    model_meta["vocab"] = len(tokens_list)
+            except Exception:
+                pass
+        if not model_meta.get("input_kind"):
+            if model_meta.get("vocab") or split_dtype == "labelled_text":
+                model_meta["input_kind"] = "tokens"
+            elif len(model_meta.get("input_shape") or []) == 3 or split_dtype in (
+                "labelled_images",
+                "image_caption",
+                "boxes_masks",
+            ):
+                model_meta["input_kind"] = "image"
+            else:
+                model_meta["input_kind"] = "vector"
 
     # Adapter contract metadata for train (and eval/infer of adapters).
     if cfg.family in ("encoder_adapter", "vision_adapter", "seq2seq_adapter", "qlora"):

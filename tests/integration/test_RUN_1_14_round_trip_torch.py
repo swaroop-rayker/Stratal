@@ -206,3 +206,96 @@ def test_REG_1_8_torch_import_refuses_pickle_shape_mismatch_and_nan(
         rr = session.get(RemoteRun, rr_id)
         assert rr is not None and rr.refusal is not None
         assert rr.refusal["reason"] == "bad_values"
+
+
+def test_E046_builder_token_v1_and_v2_graphs_compile_inside_isolated_bundle(
+    tmp_path: Path,
+) -> None:
+    """Both tokenized v1 GraphSpec (embedding -> lstm) and v2 GraphSpecV2 compile and run
+    forward inside an isolated bundle directory without relying on installed ``stratal``."""
+    from stratal.bundles.export_v2_stage import _copy_standalone_code
+
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    _copy_standalone_code(bundle, "builder")
+
+    probe = """
+import sys
+from pathlib import Path
+import torch
+b = Path.cwd().resolve()
+sys.path.insert(0, str(b))
+from stratal_remote.remote_runner import _build_builder_model, _builder_forward
+
+v1_manifest = {
+    "config": {
+        "model": {
+            "name": "graph",
+            "graph": {
+                "spec_version": 1,
+                "label": "lstm_text",
+                "nodes": [
+                    {
+                        "id": "n1",
+                        "layer": {"type": "embedding", "padding_idx": 0, "embedding_dim": 16},
+                    },
+                    {
+                        "id": "n2",
+                        "layer": {
+                            "type": "lstm",
+                            "output": "last",
+                            "dropout": 0.0,
+                            "num_layers": 1,
+                            "hidden_size": 32,
+                            "bidirectional": False,
+                            "implementation": "torch",
+                        },
+                    },
+                ],
+                "edges": [["input", "n1"], ["n1", "n2"], ["n2", "output"]],
+            },
+        }
+    },
+    "model_meta": {
+        "task": "classification",
+        "classes": ["cat", "dog", "bird"],
+        "input_shape": [8],
+        "input_kind": "tokens",
+        "vocab": 128,
+    },
+}
+m1, meta1 = _build_builder_model(v1_manifest, None, device="cpu")
+assert meta1["input_kind"] == "tokens" and meta1["vocab"] == 128
+out1 = _builder_forward(m1, torch.randint(0, 128, (2, 8), dtype=torch.long))
+assert tuple(out1.shape) == (2, 3)
+
+v2_manifest = {
+    "config": {
+        "model": {
+            "name": "graph",
+            "graph": {
+                "spec_version": 2,
+                "label": "tiny_v2",
+                "inputs": {"x": {"kind": "vector", "dims": [4]}},
+                "nodes": [{"id": "h", "layer": {"type": "linear", "out_features": 3}}],
+                "edges": [{"src": "x", "src_port": "out", "dst": "h", "dst_port": "in"}],
+                "outputs": {"y": {"source": "h", "source_port": "out", "loss": "cross_entropy"}},
+            },
+        }
+    },
+    "model_meta": {"task": "classification", "classes": ["a", "b", "c"], "input_shape": [4]},
+}
+m2, _ = _build_builder_model(v2_manifest, None, device="cpu")
+out2 = _builder_forward(m2, torch.randn(2, 4))
+assert tuple(out2.shape) == (2, 3)
+print("ISOLATED_OK")
+"""
+    proc = subprocess.run(
+        [sys.executable, "-I", "-c", probe],
+        cwd=bundle,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "ISOLATED_OK" in proc.stdout

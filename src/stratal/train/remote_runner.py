@@ -432,11 +432,44 @@ def _build_builder_model(
     )
 
     raw_graph = model_spec.get("graph")
+    input_kind = str(meta.get("input_kind") or "")
+    vocab_val: int | None = int(meta["vocab"]) if meta.get("vocab") else None
+
+    if not input_kind:
+        has_embedding = isinstance(raw_graph, dict) and any(
+            isinstance(n, dict)
+            and isinstance(n.get("layer"), dict)
+            and n["layer"].get("type") == "embedding"
+            for n in (raw_graph.get("nodes") or [])
+        )
+        if vocab_val is not None or has_embedding:
+            input_kind = "tokens"
+        elif len(input_shape_list) == 3:
+            input_kind = "image"
+        else:
+            input_kind = "vector"
+
+    # If weights are present and vocab wasn't recorded in manifest metadata, infer from embedding.
+    if input_kind == "tokens" and vocab_val is None and weights_dir is not None:
+        w_probe = weights_dir / "model.safetensors"
+        if not w_probe.is_file() and (weights_dir / "weights" / "model.safetensors").is_file():
+            w_probe = weights_dir / "weights" / "model.safetensors"
+        if w_probe.is_file():
+            from safetensors import safe_open
+
+            with safe_open(str(w_probe), framework="pt", device="cpu") as sf:
+                for k in sf.keys():  # noqa: SIM118
+                    if k.endswith(".weight") and len(sf.get_slice(k).get_shape()) == 2:
+                        vocab_val = int(sf.get_slice(k).get_shape()[0])
+                        break
+    if input_kind == "tokens" and vocab_val is None:
+        vocab_val = 20_000
+
     if model_spec.get("name") == "graph" and isinstance(raw_graph, dict):
         graph_data: dict[str, Any] = raw_graph
         from stratal.build.shapes import Shape
 
-        if graph_data.get("version") == 2:
+        if graph_data.get("spec_version") == 2 or graph_data.get("version") == 2:
             from stratal.build.compile_v2 import compile_graph_v2
             from stratal.build.spec_v2 import GraphSpecV2
 
@@ -447,19 +480,25 @@ def _build_builder_model(
                     in_shapes[inp_name] = Shape(
                         inp_spec.kind,
                         tuple(int(x) for x in inp_spec.dims),
-                        vocab=inp_spec.vocab,
+                        vocab=inp_spec.vocab or (vocab_val if inp_spec.kind == "tokens" else None),
                     )
                 else:
-                    kind_s = "image" if len(input_shape_list) == 3 else "vector"
-                    in_shapes[inp_name] = Shape(kind_s, tuple(int(x) for x in input_shape_list))
+                    in_shapes[inp_name] = Shape(
+                        input_kind,  # type: ignore[arg-type]
+                        tuple(int(x) for x in input_shape_list),
+                        vocab=vocab_val if input_kind == "tokens" else None,
+                    )
             model: Any = compile_graph_v2(spec_v2, in_shapes)
         else:
             from stratal.build.compile import compile_graph
             from stratal.build.spec import GraphSpec
 
             spec_v1 = GraphSpec.model_validate(graph_data)
-            kind_s = "image" if len(input_shape_list) == 3 else "vector"
-            shape = Shape(kind_s, tuple(int(x) for x in input_shape_list))
+            shape = Shape(
+                input_kind,  # type: ignore[arg-type]
+                tuple(int(x) for x in input_shape_list),
+                vocab=vocab_val if input_kind == "tokens" else None,
+            )
             model = compile_graph(spec_v1, shape, num_out)
     else:
         from torch import nn
@@ -527,8 +566,54 @@ def _build_builder_model(
         "task": task,
         "classes": classes,
         "input_shape": input_shape_list,
+        "input_kind": input_kind,
+        "vocab": vocab_val,
         "num_outputs": num_out,
     }
+
+
+def _builder_forward(model: Any, x: Any) -> Any:
+    """Invoke v1 ``GraphModule``, single-input v2 ``GraphModuleV2``, or PEFT-wrapped builder."""
+    base = getattr(model, "base_model", None)
+    inner = getattr(base, "model", model)
+    input_names = getattr(inner, "input_names", None)
+    if isinstance(input_names, list | tuple) and len(input_names) == 1:
+        out = model({str(input_names[0]): x})
+    else:
+        out = model(x)
+    if isinstance(out, dict):
+        return next(iter(out.values()))
+    return out
+
+
+def _parse_token_ids(raw: Any, seq_len: int, vocab: int | None) -> list[int]:
+    """Decode space-separated or JSON-list integer token IDs, padded/truncated to ``seq_len``."""
+    ids: list[int] = []
+    if isinstance(raw, list):
+        ids = [int(v) for v in raw]
+    elif isinstance(raw, str) and raw.strip():
+        text = raw.strip()
+        if text.startswith("["):
+            try:
+                parsed = json.loads(text)
+                if isinstance(parsed, list):
+                    ids = [int(v) for v in parsed]
+            except Exception:
+                ids = []
+        else:
+            for tok in text.split():
+                try:
+                    ids.append(int(tok))
+                except ValueError:
+                    ids.append(1)
+    if vocab is not None and vocab > 0:
+        cap = vocab - 1
+        ids = [max(0, min(cap, v)) for v in ids]
+    else:
+        ids = [max(0, v) for v in ids]
+    if len(ids) < seq_len:
+        ids.extend([0] * (seq_len - len(ids)))
+    return ids[:seq_len]
 
 
 def _builder_batch(
@@ -539,18 +624,25 @@ def _builder_batch(
     task: str,
     classes: list[str],
     device: str,
+    input_kind: str = "vector",
+    vocab: int | None = None,
 ) -> tuple[Any, Any]:
     import torch
 
     xs = []
     ys = []
-    is_image = len(input_shape) == 3
+    is_tokens = input_kind == "tokens"
+    is_image = input_kind == "image" or (not is_tokens and len(input_shape) == 3)
     img_size = int(input_shape[1]) if is_image else 32
     vec_dim = int(input_shape[0]) if not is_image else 1
     class_idx = {c: i for i, c in enumerate(classes)}
 
     for row in batch_rows:
-        if is_image:
+        if is_tokens:
+            xs.append(
+                torch.tensor(_parse_token_ids(row.get("tokens"), vec_dim, vocab), dtype=torch.long)
+            )
+        elif is_image:
             xs.append(_load_image_tensor(data_root, row, img_size))
         else:
             xs.append(torch.tensor(_tabular_vector(row, vec_dim), dtype=torch.float32))
@@ -754,6 +846,8 @@ def run_train_v2(
     classes: list[str] = []
     task = "classification"
     input_shape: list[int] = [3, 32, 32]
+    input_kind = "vector"
+    builder_vocab: int | None = None
     img_size = 32
 
     if family == "builder":
@@ -761,6 +855,8 @@ def run_train_v2(
         task = meta["task"]
         classes = meta["classes"]
         input_shape = meta["input_shape"]
+        input_kind = str(meta.get("input_kind") or "vector")
+        builder_vocab = meta.get("vocab")
         if cfg.get("lora"):
             lora_cfg = dict(cfg["lora"])
             try:
@@ -855,9 +951,16 @@ def run_train_v2(
     def _compute_loss(batch: list[dict[str, Any]]) -> Any:
         if family == "builder":
             x, y = _builder_batch(
-                data_root, batch, input_shape=input_shape, task=task, classes=classes, device=device
+                data_root,
+                batch,
+                input_shape=input_shape,
+                task=task,
+                classes=classes,
+                device=device,
+                input_kind=input_kind,
+                vocab=builder_vocab,
             )
-            logits = model(x)
+            logits = _builder_forward(model, x)
             if task == "regression":
                 return F.mse_loss(logits.squeeze(-1), y)
             return F.cross_entropy(logits, y)
@@ -1142,6 +1245,8 @@ def run_eval_or_infer_v2(
     classes: list[str] = []
     task = "classification"
     input_shape: list[int] = [3, 32, 32]
+    input_kind = "vector"
+    builder_vocab: int | None = None
     img_size = 32
     has_adapter = False
 
@@ -1150,6 +1255,8 @@ def run_eval_or_infer_v2(
         task = meta["task"]
         classes = meta["classes"]
         input_shape = meta["input_shape"]
+        input_kind = str(meta.get("input_kind") or "vector")
+        builder_vocab = meta.get("vocab")
     else:
         assert base_dir is not None
         base_model, tokenizer, classes, task = _load_pretrained_for_family(
@@ -1194,8 +1301,10 @@ def run_eval_or_infer_v2(
                     task=task,
                     classes=classes,
                     device=device,
+                    input_kind=input_kind,
+                    vocab=builder_vocab,
                 )
-                logits = model(x).float()
+                logits = _builder_forward(model, x).float()
                 if task == "regression":
                     preds = logits.squeeze(-1).cpu().tolist()
                     if isinstance(preds, float):

@@ -228,3 +228,54 @@ def test_REG_1_8_checks_v2_zip_and_folder_safety(tmp_path: Path) -> None:
     with pytest.raises(Refused) as exc_pq:
         check_parquet_v2(bad_pq)
     assert exc_pq.value.reason == "not_safetensors"
+
+
+def test_E046_builder_standalone_bundle_imports_without_installed_stratal(
+    tmp_path: Path,
+) -> None:
+    """Every module imported by builder GraphSpec v1/v2 resolves inside the bundle itself
+    with zero dependency on an installed ``stratal`` package (Colab/Kaggle guard, E-046)."""
+    import subprocess
+    import sys
+
+    from stratal.bundles.allow import outside_allow_list
+    from stratal.bundles.export_v2_stage import (
+        _copy_standalone_code,  # pyright: ignore[reportPrivateUsage]
+    )
+    from stratal.train.remote_runner import (
+        _parse_token_ids,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    _copy_standalone_code(bundle, "builder")
+
+    rel_paths = [p.relative_to(bundle).as_posix() for p in bundle.rglob("*") if p.is_file()]
+    assert outside_allow_list(rel_paths, format_version=2) == []
+
+    # Because bundle/stratal/__init__.py sits first on sys.path, any missing transitive
+    # stratal.* module raises ModuleNotFoundError instead of silently falling back.
+    probe = (
+        "import sys; from pathlib import Path; "
+        "b = Path.cwd().resolve(); sys.path.insert(0, str(b)); "
+        "import stratal.build.spec, stratal.build.spec_v2, stratal.build.shapes, "
+        "stratal.build.fixes, stratal.data.dataset_types, stratal.storage.manifest, "
+        "stratal_remote.remote_runner, stratal_remote.packs, stratal_remote.adapter_core; "
+        "mods = [m for k, m in sys.modules.items() "
+        "if k.startswith('stratal.') and getattr(m, '__file__', None)]; "
+        "bad = [m.__file__ for m in mods if not Path(m.__file__).resolve().is_relative_to(b)]; "
+        "assert not bad, f'leaked outside bundle: {bad}'; "
+        "print('OK', len(mods))"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-I", "-c", probe],
+        cwd=bundle,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "OK" in proc.stdout
+
+    assert _parse_token_ids("2 132 57 3", seq_len=6, vocab=100) == [2, 99, 57, 3, 0, 0]
+    assert _parse_token_ids("[4, 5, 6, 7]", seq_len=3, vocab=50) == [4, 5, 6]
