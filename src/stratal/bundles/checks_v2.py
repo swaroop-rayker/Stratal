@@ -200,7 +200,7 @@ def allowed_files_for(kind: str, is_adapter: bool) -> tuple[frozenset[str], froz
         if is_adapter:
             return (
                 frozenset({"adapter_model.safetensors", "adapter_config.json", "result.json"}),
-                frozenset(),
+                frozenset({"model.json"}),
             )
         return (
             frozenset({"model.safetensors", "result.json"}),
@@ -367,6 +367,11 @@ def check_result_v2(path: Path, expected: ExpectedV2) -> ResultFileV2:
     return result
 
 
+_TARGET_GROUP_ALIASES = frozenset(
+    {"self_attn", "cross_attn", "ffn", "attention", "mlp", "qkv", "projections"}
+)
+
+
 def check_config_v2(
     result: ResultFileV2, adapter_cfg_path: Path | None, expected: ExpectedV2
 ) -> AdapterConfigV2 | None:
@@ -386,11 +391,16 @@ def check_config_v2(
         wrong.append(f"rank {acfg.r} (expected {expected.rank})")
     if expected.alpha is not None and acfg.lora_alpha != expected.alpha:
         wrong.append(f"alpha {acfg.lora_alpha} (expected {expected.alpha})")
-    if expected.target_modules and sorted(acfg.target_modules) != sorted(expected.target_modules):
-        wrong.append(
-            f"target_modules {sorted(acfg.target_modules)} "
-            f"(expected {sorted(expected.target_modules)})"
-        )
+    if expected.target_modules:
+        uses_group_aliases = any(t in _TARGET_GROUP_ALIASES for t in expected.target_modules)
+        if uses_group_aliases:
+            if not acfg.target_modules:
+                wrong.append("target_modules is empty")
+        elif sorted(acfg.target_modules) != sorted(expected.target_modules):
+            wrong.append(
+                f"target_modules {sorted(acfg.target_modules)} "
+                f"(expected {sorted(expected.target_modules)})"
+            )
     if wrong:
         raise Refused(
             "config_mismatch",

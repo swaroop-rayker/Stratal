@@ -35,6 +35,16 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-047 — Remote adapter import refused `model.json` and group-name `target_modules`
+
+- **Date:** 2027-01-02
+- **Seen:** Importing a real Colab T4 `seq2seq_adapter` result (`rr_90d16cdd7bcb`, `opus-mt-en-hi` rank 16 on `iitb50k`) failed at Step 2 with `unexpected_file: model.json is not on the allow-list for remote train (adapter_config.json, adapter_model.safetensors, result.json)`. Inspection also showed Step 5 (`config_mismatch`) compared semantic group names (`['self_attn', 'cross_attn']`) against PEFT's resolved leaf layer names (`['k_proj', 'out_proj', 'q_proj', 'v_proj']`).
+- **Where:** M21, `src/stratal/bundles/checks_v2.py` (`REG-1.8`)
+- **Cause:** `remote_runner.py` writes `model.json` for all `train` outputs, but `allowed_files_for("train", is_adapter=True)` omitted `"model.json"` from its optional set; and `check_config_v2` required exact string equality even when Stratal's fine-tune config stored target group aliases instead of leaf `nn.Linear` names.
+- **Fix:** Added `"model.json"` to `allowed_files_for("train", is_adapter=True)` optional files and updated `check_config_v2` to allow resolved non-empty leaf `target_modules` when `expected.target_modules` uses semantic group aliases (while Step 6 still verifies every tensor shape at 0-VRAM `meta`).
+- **Guard:** `test_E047_adapter_import_allows_model_json_and_resolved_group_targets` (`tests/unit/test_RUN_1_14_bundles_v2.py`).
+- **Status:** verified
+
 ### E-046 — Format-2 builder bundles failed on Colab with `No module named 'stratal.data'` and missed tokenized / v2 graphs
 
 - **Date:** 2027-01-02

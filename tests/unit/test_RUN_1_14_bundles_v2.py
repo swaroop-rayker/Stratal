@@ -279,3 +279,67 @@ def test_E046_builder_standalone_bundle_imports_without_installed_stratal(
 
     assert _parse_token_ids("2 132 57 3", seq_len=6, vocab=100) == [2, 99, 57, 3, 0, 0]
     assert _parse_token_ids("[4, 5, 6, 7]", seq_len=3, vocab=50) == [4, 5, 6]
+
+
+def test_E047_adapter_import_allows_model_json_and_resolved_group_targets(
+    tmp_path: Path,
+) -> None:
+    """Adapter train outputs include optional ``model.json`` and resolve semantic target
+    group names (e.g. ``self_attn``, ``cross_attn``) to PEFT leaf linear names (E-047)."""
+    mapped = check_files_v2(
+        ["adapter_model.safetensors", "adapter_config.json", "model.json", "result.json"],
+        kind="train",
+        is_adapter=True,
+    )
+    assert set(mapped) == {
+        "adapter_model.safetensors",
+        "adapter_config.json",
+        "model.json",
+        "result.json",
+    }
+
+    res_p = tmp_path / "result.json"
+    res_p.write_text(
+        json.dumps(
+            {
+                "bundle_id": "rr_90d16cdd7bcb",
+                "format": 2,
+                "kind": "train",
+                "family": "seq2seq_adapter",
+                "gpu": "Tesla T4",
+                "precision": "fp16",
+                "seconds": 42.0,
+                "versions": {"torch": "2.6.0"},
+                "steps": 100,
+                "val_loss": 1.2,
+            }
+        ),
+        encoding="utf-8",
+    )
+    acfg_p = tmp_path / "adapter_config.json"
+    acfg_p.write_text(
+        json.dumps(
+            {
+                "peft_type": "LORA",
+                "r": 16,
+                "lora_alpha": 16,
+                "target_modules": ["k_proj", "out_proj", "q_proj", "v_proj"],
+                "base_model_name_or_path": "opus-mt-en-hi@abc",
+            }
+        ),
+        encoding="utf-8",
+    )
+    exp = ExpectedV2(
+        bundle_id="rr_90d16cdd7bcb",
+        kind="train",
+        family="seq2seq_adapter",
+        already_imported=False,
+        is_adapter=True,
+        base_model="opus-mt-en-hi@abc",
+        rank=16,
+        alpha=16,
+        target_modules=("self_attn", "cross_attn"),
+    )
+    parsed = check_result_v2(res_p, exp)
+    checked = check_config_v2(parsed, acfg_p, exp)
+    assert checked is not None and checked.r == 16
