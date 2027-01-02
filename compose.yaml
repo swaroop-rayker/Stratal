@@ -235,6 +235,9 @@ services:
       target: dev
     environment:
       <<: *stratal-env
+      # Pyright runs on Node inside dev (mem_limit 2500m); V8's 50% default (1250 MB)
+      # ran out of heap once the codebase passed 800 files. Match frontend-tools' pattern.
+      NODE_OPTIONS: --max-old-space-size=1800
     volumes:
       - .:/app
       - stratal-data:/data
