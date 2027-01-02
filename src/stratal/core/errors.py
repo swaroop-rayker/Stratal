@@ -158,6 +158,15 @@ class VramExceedsNfr1(StratalError):
     http_status = 422
 
 
+class VramExceedsRemoteBudget(StratalError):
+    """A remote bundle export's estimated VRAM exceeds the chosen remote GPU profile
+    or uses unsupported quantization on that GPU (RUN-1.14.AC2, ADR-0035 §3)."""
+
+    code = "vram_exceeds_remote_budget"
+    title = "Estimated VRAM exceeds remote GPU budget"
+    http_status = 422
+
+
 class WeightsDeleted(StratalError):
     """A version's weights were deleted by retention; its metadata remains (REG-2.7)."""
 

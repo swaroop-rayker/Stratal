@@ -75,6 +75,27 @@ export interface PreflightUploadResponse extends ModelProposalView {
   session_id: string | null;
 }
 
+export interface RemoteEvalProvenance {
+  computed_remotely: boolean;
+  recomputed_locally?: boolean;
+  remote_run_id?: string;
+  target_profile?: string;
+  gpu?: string;
+  precision?: string;
+  seconds?: number;
+  versions?: Record<string, string>;
+  spot_check?: {
+    status: string;
+    sample_size?: number;
+    matched_count?: number;
+    agreement_rate?: number;
+    max_abs_diff?: number;
+    tolerance?: number;
+    reason?: string;
+    detail?: string;
+  };
+}
+
 export interface AdapterEvalReport {
   id: number;
   version_id: string;
@@ -82,21 +103,24 @@ export interface AdapterEvalReport {
   created_at: string;
   report: {
     task: string;
-    primary_metric: string;
-    higher_is_better: boolean;
-    rows: number;
-    base: Record<string, unknown>;
-    adapter: Record<string, unknown>;
-    delta: number;
-    ci_95: [number, number];
-    better: number;
-    same: number;
-    worse: number;
-    improved: boolean;
+    primary_metric?: string;
+    higher_is_better?: boolean;
+    rows?: number;
+    rows_scored?: number;
+    base?: Record<string, unknown>;
+    adapter?: Record<string, unknown>;
+    metrics?: Record<string, unknown>;
+    delta?: number;
+    ci_95?: [number, number];
+    better?: number | null;
+    same?: number | null;
+    worse?: number | null;
+    improved?: boolean;
     base_head_untrained?: boolean;
     base_model?: string;
     family?: string;
     role?: string;
+    provenance?: RemoteEvalProvenance;
   };
 }
 

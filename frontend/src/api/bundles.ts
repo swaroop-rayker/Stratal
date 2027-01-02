@@ -5,7 +5,16 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api, ApiError, call, type Job, type Schemas } from "./client";
 
-export type RemoteRun = Schemas["RemoteRunView"];
+export type RemoteRun = Schemas["RemoteRunView"] & {
+  kind?: string;
+  family?: string;
+  target_profile?: string;
+  format_version?: number;
+  model_version_id?: string | null;
+  pack_ids?: string[];
+  output_dataset_version_id?: string | null;
+  eval_report_id?: number | null;
+};
 
 export const bundleKeys = {
   runs: (state: string | null) => ["remote-runs", state] as const,
@@ -32,9 +41,14 @@ export function colabUrl(id: string): string {
 }
 
 export function useRemoteRun(id: string | null) {
-  return useQuery({
+  return useQuery<RemoteRun>({
     queryKey: bundleKeys.run(id ?? ""),
-    queryFn: () => call(() => api.GET("/api/v1/remote-runs/{remote_run_id}", { params: { path: { remote_run_id: id ?? "" } } })),
+    queryFn: () =>
+      call(() =>
+        api.GET("/api/v1/remote-runs/{remote_run_id}", {
+          params: { path: { remote_run_id: id ?? "" } },
+        }),
+      ),
     enabled: id !== null,
   });
 }

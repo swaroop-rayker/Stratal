@@ -35,6 +35,26 @@ These seven come from the owner's input (SPEC §8.2). They describe failures the
 
 ## Log
 
+### E-047 — Remote adapter import refused `model.json` and group-name `target_modules`
+
+- **Date:** 2027-01-02
+- **Seen:** Importing a real Colab T4 `seq2seq_adapter` result (`rr_90d16cdd7bcb`, `opus-mt-en-hi` rank 16 on `iitb50k`) failed at Step 2 with `unexpected_file: model.json is not on the allow-list for remote train (adapter_config.json, adapter_model.safetensors, result.json)`. Inspection also showed Step 5 (`config_mismatch`) compared semantic group names (`['self_attn', 'cross_attn']`) against PEFT's resolved leaf layer names (`['k_proj', 'out_proj', 'q_proj', 'v_proj']`).
+- **Where:** M21, `src/stratal/bundles/checks_v2.py` (`REG-1.8`)
+- **Cause:** `remote_runner.py` writes `model.json` for all `train` outputs, but `allowed_files_for("train", is_adapter=True)` omitted `"model.json"` from its optional set; and `check_config_v2` required exact string equality even when Stratal's fine-tune config stored target group aliases instead of leaf `nn.Linear` names.
+- **Fix:** Added `"model.json"` to `allowed_files_for("train", is_adapter=True)` optional files and updated `check_config_v2` to allow resolved non-empty leaf `target_modules` when `expected.target_modules` uses semantic group aliases (while Step 6 still verifies every tensor shape at 0-VRAM `meta`).
+- **Guard:** `test_E047_adapter_import_allows_model_json_and_resolved_group_targets` (`tests/unit/test_RUN_1_14_bundles_v2.py`).
+- **Status:** verified
+
+### E-046 — Format-2 builder bundles failed on Colab with `No module named 'stratal.data'` and missed tokenized / v2 graphs
+
+- **Date:** 2027-01-02
+- **Seen:** Running an exported `train/builder` v1 `lstm_text` bundle (`rr_41631f225785`) on Google Colab failed at Cell 6 with `File "/content/bundle/stratal/build/layers.py", line 25, in <module>: from stratal.data.dataset_types import Family — ModuleNotFoundError: No module named 'stratal.data'`. Inspection also found that `remote_runner.py` checked `graph_data.get("version") == 2` instead of `spec_version == 2`, did not pass `dict` inputs to `GraphModuleV2`, and treated 1D tokenized builder inputs (`labelled_text`) as `float32` vectors instead of `torch.long` token IDs with `vocab`.
+- **Where:** M21, `src/stratal/bundles/export_v2_stage.py`, `src/stratal/train/remote_runner.py`, `src/stratal/bundles/import_v2_stage.py` (`RUN-1.14`, `REG-1.8`)
+- **Cause:** `BUILDER_STANDALONE_MODULES` omitted three transitive pure modules (`storage/manifest.py`, `data/dataset_types.py`, `build/fixes.py`), and `test_RUN_1_14_round_trip_torch.py` had only tested a reference `mlp` (which never imported `stratal.build.compile`), so the missing bundle modules were hidden by the local test container.
+- **Fix:** Added `storage/manifest.py`, `data/dataset_types.py`, `build/fixes.py` (and `stratal/storage/__init__.py`, `stratal/data/__init__.py`) to `BUILDER_STANDALONE_MODULES`; recorded `input_kind` (`tokens`/`image`/`vector`) and `vocab` in exported `model_meta`; updated `remote_runner.py` and `import_v2_stage.py` to support `spec_version == 2` (`_builder_forward`), tokenized `torch.long` inputs (`_parse_token_ids`), and token-input local smoke tests.
+- **Guard:** `test_E046_builder_standalone_bundle_imports_without_installed_stratal` (`tests/unit/test_RUN_1_14_bundles_v2.py`) and `test_E046_builder_token_v1_and_v2_graphs_compile_inside_isolated_bundle` (`tests/integration/test_RUN_1_14_round_trip_torch.py`).
+- **Status:** verified
+
 ### E-045 — Stale manifests in shared `STRATAL_DATA_DIR` broke `test_IMG_1_3_a_lora_run_reports_before_and_after`
 
 - **Date:** 2026-12-30

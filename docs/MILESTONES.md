@@ -1512,6 +1512,66 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 
 ---
 
+## Phase 11 in detail (M21)
+
+| | |
+|---|---|
+| Status | **Approved by the owner on 2026-12-31** ("Approved,you write owner units"): K1 to K10 as below, 0 MB downloads, zero new Python or npm dependencies. Draft: `docs/drafts/M21-kickoff-plan-v1.md` (untracked). Runs on `m21-remote-compute`, from `main` `13b6c61` |
+| Done when | Reusable SHA-256-verified Data Packs & Weights Packs export cleanly (`DATA-1.6`); any supported PyTorch training/fine-tuning job (builder full/LoRA, `encoder_base`, `vision_base`, `seq2seq_base`/`translator`, `llm_base` QLoRA, and existing `image_lora`) exports as a self-contained Kaggle/Colab bundle with byte-identical local stage code, `--resume` checkpointing, generated Colab notebook, and pre-export remote-GPU VRAM cap check (`RUN-1.14`); remote test-split evaluation recomputes metrics locally, spot-checks a seeded sample locally where the model fits, and persists reports marked `"computed_remotely": true` (`EVAL-1.6`); remote batch inference imports predictions back as a linked immutable dataset version (`RUN-1.15`); and small or multi-GB results import safely via streamed HTTP upload (`<= 200 MB`), cap-free `.\imports\` drop folder, or unlimited in-place folder import under `.\remote\<id>\` with per-family 8-step `NFR-8` checks (`REG-1.8`) |
+| Requirements | RUN-1.14 (P1), RUN-1.15 (P2), EVAL-1.6 (P1), REG-1.8 (P1), DATA-1.6 (P2), plus amendments to IMG-1.4, §5 Out of Scope, and NFR-7 — phase 11, approved 2026-12-31 in SPEC (`168 → 173`) |
+| Owner units 👤 | `pack_manifest_and_verify` (`DATA-1.6`), `remote_vram_profiles` (`RUN-1.14.AC2`), `remote_spot_check` (`EVAL-1.6`, `RUN-1.15`). All three handed to the agent on 2026-12-31 (recorded in ADR-0012). Stubs, contracts, strict expected-failure tests and fakes still come first |
+
+### Decisions (approved 2026-12-31)
+
+| # | Decision |
+|---|---|
+| K1 | Add `RUN-1.14`, `RUN-1.15`, `EVAL-1.6`, `REG-1.8`, `DATA-1.6` as Phase 11 and amend `IMG-1.4`, §5 Out of Scope, and `NFR-7` in `SPEC.md` (`168 → 173`); update `test_NFR_9_traceability.py` |
+| K2 | Keep `format: 1` for M14 `image_lora`; introduce `format: 2` (`kind ∈ {train, eval, infer}`, 6 families: `image_lora`, `builder`, `encoder_adapter`, `vision_adapter`, `seq2seq_adapter`, `qlora`); one Alembic migration widening `remote_runs` and adding `data_packs`; classical ML stays local on CPU |
+| K3 | Inline small data (`<= 250 MB`) and starting weights (`<= 500 MB`) by default; export reusable SHA-256-verified Data Packs & Weights Packs (`DATA-1.6`) for larger datasets, full weights, and M20 local-only `external_models`; Hub bases stay unbundled and download directly at pinned revisions on the remote GPU |
+| K4 | Pure-Python remote GPU target profiles (`t4_16gb` default `13,056 MiB` safe cap, `p100_16gb`, `l4_24gb`, `a100_40gb`), handling T4 SM 7.5 `fp16` + `GradScaler` vs RTX 4050 `bf16`, refusing `bitsandbytes` 4/8-bit on P100, and refusing over-budget exports with concrete smaller settings (`RUN-1.14.AC2`) |
+| K5 | Byte-identical zero-Stratal-import core modules copied verbatim into `stratal_remote/`, tested with `python -I --network none` (`RUN-1.14.AC1`), plus epoch + 10-minute safetensors checkpoints for `--resume` |
+| K6 | Per-family 8-step import checks (`REG-1.8`), including 0-VRAM `torch.device("meta")` exact tensor name & shape verification even for oversized remote-only models (recording `smoke_skipped: "exceeds_local_vram"` explicitly when local GPU smoke cannot run) |
+| K7 | Local metric recomputation from `per_row.parquet` (`EVAL-1.6.AC2`) + seeded 16-row local spot-check with S-25-calibrated cross-precision (`fp16` vs `bf16`) tolerances (`EVAL-1.6.AC1`, `RUN-1.15.AC1`) + `"computed_remotely"` provenance on `eval_reports` |
+| K8 | Three ingress paths (`REG-1.8`): streamed HTTP upload (`<= 200 MB` default), cap-free `.\imports\` drop-folder pickup, and unlimited in-place folder import via read-only `${STRATAL_REMOTE_DIR:-./remote}:/remote:ro` on `api`, `worker-cpu`, `worker-gpu`, and `dev` |
+| K9 | Zero new Python or npm dependencies, 0 MB downloads, unchanged `9,024 MiB` container RAM budget (`NFR-2`), zero outbound API calls or stored credentials (`NFR-7`) |
+| K10 | Full UI/UX gate (G1 `SCREENS.md` v20 → G2 `M21-remote-compute_v1.html` → G3) and 4-part delivery on `m21-remote-compute` |
+
+### Spike
+
+- **S-25 — Multi-family bundle packaging, `--resume` checkpointing, T4 16 GB VRAM sizing, and round-trip import/spot-check calibration (before heavy Part 2/3 implementation).** Report in `docs/spikes/S-25-remote-compute.md`.
+
+### Architecture to settle first
+
+| ADR / Addendum | Covers |
+|---|---|
+| ADR-0035 General remote compute: multi-family bundles, verified data & weights packs, remote evaluation & batch inference, and folder import | K2–K9: `format: 2` bundle layout & allow-list; `train`/`eval`/`infer` contracts; `data_packs` & widened `remote_runs` migration; GPU profiles & SM 7.5 `fp16` policy; standalone module boundary & `--resume`; per-family 8-step checks; spot-check & provenance; `remote_infer` version commit; folder import & Colab notebook v2 |
+| ADR-0027 Addendum C | Connects `image_lora` (`format: 1`) into ADR-0035; preserves backward compat; lifts 200 MB cap on `.\imports\` local pickup |
+| ADR-0015 Addendum D | Registry, retention, and purge rules for remote full-weight models, `data_packs` purge cleanup, and remote evaluation provenance |
+
+---
+
+## M21 — Remote compute (training, evaluation & batch inference on Kaggle/Colab)
+
+**Size** L · **Branch** `m21-remote-compute` (from `main` `13b6c61`) · **Serves** RUN-1.14, RUN-1.15, EVAL-1.6, REG-1.8, DATA-1.6, IMG-1.4 (amended)
+
+**Done when**
+
+- [x] ADR-0035 (+ ADR-0027 Addendum C, ADR-0015 Addendum D) accepted by the owner before code that depends on it (*2026-12-31*)
+- [x] G1 (`SCREENS.md` v20) and G2 (`docs/design/screens/M21-remote-compute_v2.html`) approved before frontend code (*2026-12-31, logged in `docs/design/APPROVALS.md`*)
+- [x] S-25 reported (`docs/spikes/S-25-remote-compute.md`), stop rules checked (*2027-01-02: pack build 66.1 ms / verify 13.5 ms; all 5 new families passed isolated `python -I --tiny` + `--resume` round trips; RTX 4050 `fp16` vs `bf16` spot-check drift 0.0002 on DistilBERT & 0.0016 on ViT with 16/16 exact label match; 4B Qwen2 meta-device 504-tensor shape check in 624.6 ms at 0.0 MiB VRAM delta; 260 MB folder safetensors checked in 190.7 ms at 1,263 MiB `RssAnon`*)
+- [x] Owner units 👤: stubs, contracts, strict expected-failure tests and fakes delivered first (`60e5a09`); then all 3 units implemented (`cc7b864`: `packs.py`, `profiles.py`, `remote_spot_check.py`)
+- [x] `test_DATA_1_6_*`: deterministic Data Pack & Weights Pack export, rule-7 leak scan, pack reuse across bundles, purge support, and `run.py` / `verify_pack` SHA-256 tamper refusal (AC1) (`test_M21_owner_units.py`, `test_DATA_1_6_packs.py`)
+- [x] `test_RUN_1_14_*`: byte-identical standalone training modules across all 6 families verified in isolated `python -I --network none` (AC1); pre-export remote-GPU VRAM cap refusal with smaller-setting suggestions (AC2); isolated `--tiny` + `--resume` round trip for every family + Colab notebook v2 + real owner Colab T4 round trip (`rr_90d16cdd7bcb`, `opus-mt-en-hi` rank 16 on `iitb50k` trained on Colab T4 and imported as `mv_f39c007ae322`, AC3) (`test_M21_owner_units.py`, `test_RUN_1_14_bundles_v2.py`, `test_RUN_1_14_and_REG_1_8.py`, `test_RUN_1_14_round_trip_torch.py`, `Builder.test.tsx`, `M21.test.tsx`)
+- [x] `test_REG_1_8_*`: streamed upload (`<= 200 MB`), cap-free `.\imports\` drop folder, and unlimited in-place `.\remote\<id>\` folder import all enforce per-family 8-step checks (symlink/path safety, allow-list, safetensors-only/no-pickle, bundle/config/meta-shape/finite checks, smoke/spot-check) (AC1) (`test_RUN_1_14_bundles_v2.py`, `test_RUN_1_14_and_REG_1_8.py`, `test_RUN_1_14_round_trip_torch.py`, `M21.test.tsx`)
+- [x] `test_EVAL_1_6_*`: remote test-split evaluation recomputes aggregate metrics locally from `per_row.parquet` (`row_key` coverage checked, AC2), runs seeded local spot-check where model fits and refuses on `spot_check_mismatch` (AC1), and persists `eval_reports` marked `"computed_remotely": true` with provenance (`test_M21_owner_units.py`, `test_EVAL_1_6_and_RUN_1_15.py`, `M21.test.tsx`)
+- [x] `test_RUN_1_15_*`: remote batch inference spot-checks where model fits and commits an immutable dataset version (`stage="remote_infer"`, `INV-01`–`INV-04`) linked to source version, model version, and `remote_run_id` (AC1) (`test_EVAL_1_6_and_RUN_1_15.py`, `M21.test.tsx`)
+- [x] G3 approved for M21 UI screens (SCR-09 *Where to train* + profiles + packs on both fine-tune and builder runs, SCR-03 *Export data pack…* / *Predict remotely…*, SCR-06/SCR-11 *Score remotely…* + `Computed remotely` badges + *Import remote result…* folder pickup, SCR-04 `BundleView`) (*2027-01-02, `docs/design/g3/M21.md`, logged in `docs/design/APPROVALS.md`*)
+- [x] Docs updated (`SPEC.md`, `MILESTONES.md`, `ARCHITECTURE.md`, `DATA_MODEL.md`, `API.md`, `ERRORS.md` E-046/E-047, `ADR-0012`, `ADR-0035` + addenda, `SCREENS.md`, `APPROVALS.md`, `AGENTS.md`, `CLAUDE.md`, `docs/learning/`); `tests/meta` updated for 173 requirements & Phase 11 (*2027-01-02*)
+- [x] Images rebuilt (after owner OK) and full gate (`.\scripts\check.ps1 -Gpu`) passed (*2027-01-02: full gate passed in 62.9 min — 813 files formatted, 0 lint, 0 pyright, unit+meta 1,107 passed, ml 97 passed, frontend 375 passed + no-raw-hex + build, integration 367 passed across 4 shards, integration-ml 16 passed across 2 shards, torch-unit 4 shards passed, torch-integration 148 passed across 3 containers, gpu 29 passed; post-E-047 fast gate + M21 integration suites verified clean*)
+- [x] Owner's OK to merge into `main` (`--no-ff`) and tag `phase-11` (*2027-01-02, "Approved"*)
+
+---
+
 ## Later phases (outline)
 
 Every numbered requirement is assigned to exactly one milestone. Scope and checklists are written at each phase kickoff. M8–M17 are detailed above, replacing their outline rows.
@@ -1530,4 +1590,4 @@ Every numbered requirement is assigned to exactly one milestone. Scope and check
 | M19 | *Detailed above (merged 2026-12-29, tag `phase-9`):* dense prediction and multimodal: `boxes_masks` dataset type, FCOS/CenterNet detection & semantic segmentation, CLIP-style dual encoder & captioner, `mAP`/`mIoU`/`Recall@k`/`CIDEr-D` evaluation | DATA-5.7; RUN-1.19, 1.20; EVAL-1.9 |
 | M19b | *Detailed above (merged 2026-12-30, tag `phase-9b`):* hybrid text/knowledge + image–caption VLM training (Mode A scratch + optional Mode B CLIP+Qwen3), forgetting guard, `hybrid_eval` & unified *Try it* | RUN-1.22; EVAL-1.10 |
 | M20 | *Detailed above (approved 2026-12-30):* adapters for every pretrained model type (`encoder_base`, `vision_base`, widened `llm_base`/`seq2seq_base`), builder LoRA (`> 1 M`), classical `warm_start`/`partial_fit`, metadata-only `models propose`, `/predict` adapter serving, and base-vs-adapter `adapter_eval` | RUN-1.12, 1.13; ML-1.6; REG-1.6, 1.7, 1.3 (amended); EVAL-1.5 |
-| M21 | *Proposed, not approved:* remote compute for training, evaluation and batch inference (the same draft's §6) | to be proposed (draft: RUN-1.14, 1.15; EVAL-1.6; REG-1.8; DATA-1.6) |
+| M21 | *Detailed above (merged 2027-01-02, tag `phase-11`):* remote compute for training, evaluation and batch inference on Kaggle/Colab (`train`/`eval`/`infer` bundles, Data & Weights Packs, remote GPU target profiles, local spot-check & provenance, unlimited folder import) | RUN-1.14, 1.15; EVAL-1.6; REG-1.8; DATA-1.6; IMG-1.4 (amended) |

@@ -665,6 +665,7 @@ def test_DATA_3_6_the_api_plans_checks_the_token_and_queues_a_job(world: World) 
         "generations": 0,
         "encode_caches": 0,
         "bundles": 0,
+        "packs": 0,
         "blocked": 0,
     }
     world.child(raw, "clean", threshold=2)  # what the dataset holds changed since

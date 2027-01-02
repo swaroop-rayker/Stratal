@@ -8,10 +8,20 @@ type Answer = unknown;
  * answers; a Response is returned as is, anything else as JSON 200. Unknown paths are 404. */
 export function stubApi(routes: Record<string, Answer>) {
   const calls: { method: string; url: URL; body: unknown }[] = [];
-  const fetch = vi.fn(async (request: Request) => {
-    const url = new URL(request.url);
-    const body: unknown = request.method === "GET" ? undefined : await request.clone().json().catch(() => undefined);
-    calls.push({ method: request.method, url, body });
+  const fetch = vi.fn(async (input: Request | string | URL, init?: RequestInit) => {
+    const isReq = typeof input === "object" && !(input instanceof URL);
+    const rawUrl = isReq ? input.url : input.toString();
+    const url = new URL(rawUrl, "http://localhost");
+    const method = (isReq ? input.method : (init?.method ?? "GET")).toUpperCase();
+    let body: unknown;
+    if (method !== "GET") {
+      if (isReq) {
+        body = await input.clone().json().catch(() => undefined);
+      } else if (typeof init?.body === "string") {
+        try { body = JSON.parse(init.body) as unknown; } catch { body = undefined; }
+      }
+    }
+    calls.push({ method, url, body });
     const key = Object.keys(routes).find((path) =>
       path.endsWith("*") ? url.pathname.startsWith(path.slice(0, -1)) : url.pathname === path,
     );

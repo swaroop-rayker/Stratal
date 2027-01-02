@@ -73,7 +73,7 @@ function Run-Parallel($steps) {
 # Phase 1 (--no-deps): format + lint + pyright + sharded unit/meta, ml unit, and frontend
 # run concurrently; none of them touches Postgres, Redis or the GPU.
 $devFastCmd = @(
-    "ruff format --check . && ruff check . && pyright",
+    "ruff format --check . && ruff check . && NODE_OPTIONS=--max-old-space-size=1800 pyright",
     "mkdir -p /tmp/work/docs /tmp/work/frontend",
     "cp -r /app/src /app/tests /app/scripts /tmp/work/",
     "cp /app/compose.yaml /app/pyproject.toml /app/alembic.ini /tmp/work/",

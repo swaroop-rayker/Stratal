@@ -19,6 +19,7 @@ from stratal.api.jobs import router as jobs_router
 from stratal.api.ml import router as ml_router
 from stratal.api.models import router as models_router
 from stratal.api.monitoring import router as monitoring_router
+from stratal.api.packs import router as packs_router
 from stratal.api.pretrained import router as pretrained_router
 from stratal.api.problem import install_error_handlers
 from stratal.api.purge import router as purge_router
@@ -76,6 +77,7 @@ def create_app() -> FastAPI:
     app.include_router(purge_router, prefix=API_PREFIX)
     app.include_router(pretrained_router, prefix=API_PREFIX)
     app.include_router(generations_router, prefix=API_PREFIX)
+    app.include_router(packs_router, prefix=API_PREFIX)
     app.include_router(bundles_router, prefix=API_PREFIX)
     app.include_router(fine_tune_router, prefix=API_PREFIX)
     return app

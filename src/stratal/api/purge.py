@@ -97,6 +97,7 @@ class PlanCounts(BaseModel):
     generations: int = 0
     encode_caches: int = 0
     bundles: int = 0
+    packs: int = 0
     blocked: int
 
 
@@ -128,6 +129,16 @@ class PlanBundle(BaseModel):
     why: str
 
 
+class PlanPack(BaseModel):
+    """A Data or Weights Pack zip going; its metadata row stays (M21, ADR-0015 Addendum D)."""
+
+    id: str
+    kind: str
+    bytes: int
+    created_at: datetime
+    why: str
+
+
 class PurgePlan(BaseModel):
     datasets: list[PlanDataset]
     versions: list[PlanVersion]
@@ -138,6 +149,7 @@ class PurgePlan(BaseModel):
     generations: list[PlanGenerations] = []
     encode_caches: list[PlanEncodeCache] = []
     bundles: list[PlanBundle] = []
+    packs: list[PlanPack] = []
     blocked: list[PlanBlocked]
     counts: PlanCounts
     bytes_to_free: int

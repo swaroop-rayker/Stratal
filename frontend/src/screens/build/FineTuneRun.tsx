@@ -20,10 +20,16 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { useDebounced } from "../../api/builder";
 import { ApiError, api, call, type Schemas } from "../../api/client";
 import { useDatasets, useStageSchema, useSystem } from "../../api/queries";
+import {
+  type BundleFamily,
+  useDataPacks,
+  useRemoteEstimate,
+  useRemoteProfiles,
+} from "../../api/remoteCompute";
 import { show } from "../../components/SchemaForm";
 import { ErrorState } from "../../components/states";
 import { Badge, Button, Icon, Skeleton } from "../../components/ui";
-import { bytes, count, duration } from "../../lib/format";
+import { bytes, count, duration, gb } from "../../lib/format";
 import { langName } from "../../lib/languages";
 import { useCrumbs } from "../../shell/hooks";
 import { plain } from "./LoraRun";
@@ -343,11 +349,16 @@ export function FineTuneRunScreen() {
   const [dataDone, setDataDone] = useState(search.get("version") !== null);
   const [method, setMethod] = useState<Schemas["MethodView"]["method"] | null>(null);
   const [edits, setEdits] = useState<Values | null>(null);
-  const [where, setWhere] = useState<"here" | "bundle">("here");
+  const [where, setWhere] = useState<"here" | "bundle">(
+    search.get("where") === "bundle" ? "bundle" : "here",
+  );
+  const [targetProfile, setTargetProfile] = useState("t4_16gb");
+  const [dataPackId, setDataPackId] = useState("");
+  const [weightsPackId, setWeightsPackId] = useState("");
   const [failure, setFailure] = useState<unknown>(null);
   const [starting, setStarting] = useState(false);
 
-  const items = bases.data?.items ?? [];
+  const items: Base[] = bases.data?.items ?? [];
   const slugs = (datasets.data?.items ?? []).map((d) => d.slug);
   const versionLists = useQueries({
     queries: slugs.map((slug) => ({
@@ -397,10 +408,42 @@ export function FineTuneRunScreen() {
   const ready = modelDone && dataDone && base !== null && version !== null && shape !== null && values !== null && misfit(base, version) === null;
   const body = ready ? requestOf(shape, values, from, family, base.name) : null;
   const debounced = useDebounced(body, 300);
+  const remoteFamily: BundleFamily =
+    shape === "lora"
+      ? "image_lora"
+      : shape === "qlora"
+        ? "qlora"
+        : shape === "seq2seq"
+          ? "seq2seq_adapter"
+          : shape === "adapter"
+            ? base?.role === "vision_base"
+              ? "vision_adapter"
+              : "encoder_adapter"
+            : "builder";
+  const remoteProfiles = useRemoteProfiles(where === "bundle");
+  const dataPacks = useDataPacks(
+    version ? { kind: "data", dataset_version_id: version.version_id } : undefined,
+    where === "bundle" && version !== null,
+  );
+  const weightsPacks = useDataPacks({ kind: "weights" }, where === "bundle");
+  const remoteEstimate = useRemoteEstimate(
+    ready && where === "bundle" && debounced !== null
+      ? {
+          family: remoteFamily,
+          kind: "train",
+          target_profile: targetProfile,
+          config: debounced,
+          model_version_id: from,
+          base: base.name,
+          dataset_version: version.version_id,
+        }
+      : null,
+    ready && where === "bundle" && debounced !== null,
+  );
   const estimate = useQuery({
     queryKey: ["fine-tune-validate", shape, version?.version_id, debounced],
     queryFn: () => call(() => api.POST("/api/v1/jobs/validate", { body: { kind: "train", dataset_version: version?.version_id ?? "", [keyOf(shape ?? "seq2seq")]: debounced } as never })),
-    enabled: ready && debounced !== null,
+    enabled: ready && debounced !== null && where === "here",
     placeholderData: keepPreviousData,
     retry: false,
   });
@@ -436,9 +479,36 @@ export function FineTuneRunScreen() {
     setStarting(true);
     setFailure(null);
     try {
-      const made = where === "bundle" && shape === "lora"
-        ? await call(() => api.POST("/api/v1/bundles", { body: { dataset_version: version.version_id, lora: body } as never }))
-        : await call(() => api.POST("/api/v1/jobs", { body: { kind: "train", dataset_version: version.version_id, [keyOf(shape)]: body } as never }));
+      let made: unknown;
+      if (where === "bundle") {
+        if (shape === "lora" && !dataPackId && !weightsPackId && targetProfile === "t4_16gb") {
+          made = await call(() =>
+            api.POST("/api/v1/bundles", { body: { dataset_version: version.version_id, lora: body } as never }),
+          );
+        } else {
+          made = await call(() =>
+            api.POST("/api/v1/bundles", {
+              body: {
+                dataset_version: version.version_id,
+                kind: "train",
+                family: remoteFamily,
+                target_profile: targetProfile,
+                config: body,
+                model_version_id: from,
+                data_pack_id: dataPackId || null,
+                weights_pack_id: weightsPackId || null,
+                base: base?.name ?? null,
+              } as never,
+            }),
+          );
+        }
+      } else {
+        made = await call(() =>
+          api.POST("/api/v1/jobs", {
+            body: { kind: "train", dataset_version: version.version_id, [keyOf(shape)]: body } as never,
+          }),
+        );
+      }
       void navigate(`/jobs/${(made as { id: string }).id}`);
     } catch (error) {
       setFailure(error);
@@ -669,14 +739,76 @@ export function FineTuneRunScreen() {
             </div>
           ))
         )}
-        {shape === "lora" ? (
-          <div className="field">
-            <label htmlFor="ft-where">Where to train</label>
-            <select id="ft-where" className="select" value={where} onChange={(e) => { setWhere(e.target.value as "here" | "bundle"); }}>
-              <option value="here">This laptop</option>
-              <option value="bundle">Kaggle or Colab bundle</option>
-            </select>
-            <small>A bundle trains on a free T4 and comes back through Import (IMG-1.4); a continued adapter travels with it.</small>
+        <div className="field">
+          <label htmlFor="ft-where">Where to train</label>
+          <select id="ft-where" className="select" value={where} onChange={(e) => { setWhere(e.target.value as "here" | "bundle"); }}>
+            <option value="here">This laptop (6 GB)</option>
+            <option value="bundle">Kaggle or Colab bundle</option>
+          </select>
+          <small>
+            A bundle exports byte-identical stage code for a free T4/L4/A100 GPU with --resume checkpointing and comes back through Import (RUN-1.14).
+          </small>
+        </div>
+        {where === "bundle" ? (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--sp-3)" }}>
+            <div className="field">
+              <label htmlFor="ft-remote-profile">Remote GPU profile</label>
+              <select
+                id="ft-remote-profile"
+                className="select"
+                value={targetProfile}
+                onChange={(e) => { setTargetProfile(e.target.value); }}
+              >
+                {(remoteProfiles.data?.items ?? [
+                  { id: "t4_16gb", display: "Kaggle / Colab T4 (16 GB)", safe_cap_mb: 13056, recommended_precision: "fp16" },
+                  { id: "p100_16gb", display: "Kaggle P100 (16 GB)", safe_cap_mb: 13926, recommended_precision: "fp16" },
+                  { id: "l4_24gb", display: "Colab L4 (24 GB)", safe_cap_mb: 20400, recommended_precision: "bf16" },
+                  { id: "a100_40gb", display: "Colab A100 (40 GB)", safe_cap_mb: 34816, recommended_precision: "bf16" },
+                ]).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.display} · cap {gb(p.safe_cap_mb)} GB ({p.recommended_precision})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="ft-data-pack">Data transfer (DATA-1.6)</label>
+              <select
+                id="ft-data-pack"
+                className="select"
+                value={dataPackId}
+                onChange={(e) => { setDataPackId(e.target.value); }}
+              >
+                <option value="">Inline in bundle zip (≤ 250 MB)</option>
+                {(dataPacks.data?.items ?? [])
+                  .filter((p) => p.downloadable)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      Reuse Data Pack {p.id} ({bytes(p.pack_bytes)} · verified)
+                    </option>
+                  ))}
+              </select>
+            </div>
+            {(weightsPacks.data?.items ?? []).some((p) => p.downloadable) ? (
+              <div className="field">
+                <label htmlFor="ft-weights-pack">Weights Pack (optional)</label>
+                <select
+                  id="ft-weights-pack"
+                  className="select"
+                  value={weightsPackId}
+                  onChange={(e) => { setWeightsPackId(e.target.value); }}
+                >
+                  <option value="">None (Hub base or inline ≤ 500 MB)</option>
+                  {(weightsPacks.data?.items ?? [])
+                    .filter((p) => p.downloadable)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        Reuse Weights Pack {p.id} ({bytes(p.pack_bytes)})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -701,15 +833,66 @@ export function FineTuneRunScreen() {
     stepSeconds = 0.15;
     suggestions = found.adapter.suggestions;
   }
-  const fits = found !== undefined && total <= cap;
+  const remEst = where === "bundle" ? remoteEstimate.data : undefined;
+  const fits = where === "bundle" ? Boolean(remEst?.fits_remote) : (found !== undefined && total <= cap);
   const pct = (n: number) => `${String(Math.min(100, (100 * n) / card))}%`;
-  const canStart = ready && fits && !estimate.isFetching && Object.keys(serverErrors).length === 0 && refusal === null && !starting;
+  const canStart = where === "bundle"
+    ? ready && fits && !remoteEstimate.isFetching && !starting
+    : ready && fits && !estimate.isFetching && Object.keys(serverErrors).length === 0 && refusal === null && !starting;
   const estimateCard = (
     <aside className="card check" aria-label="Estimate">
-      <header><h2>Estimate</h2><span className="req">NFR-1</span></header>
+      <header>
+        <h2>{where === "bundle" ? "Remote GPU estimate" : "Estimate"}</h2>
+        <span className="req">{where === "bundle" ? "RUN-1.14" : "NFR-1"}</span>
+      </header>
       <div className="b">
         {!ready ? (
           <span className="note">The memory and time appear once a model and a dataset are chosen.</span>
+        ) : where === "bundle" ? (
+          remoteEstimate.isError ? (
+            <ErrorState error={remoteEstimate.error} title="Remote estimate failed" onRetry={() => void remoteEstimate.refetch()} />
+          ) : remEst ? (
+            <>
+              <div className="vram" aria-busy={remoteEstimate.isFetching}>
+                <div className="vbar" aria-hidden="true">
+                  <i
+                    className="fix"
+                    style={{ width: `${String(Math.min(100, (100 * remEst.vram_mb) / Math.max(1, remEst.safe_cap_mb / 0.85)))}%` }}
+                  />
+                  <span className="cap" style={{ left: "85%" }} />
+                </div>
+                <div className="vscale">
+                  <span>0</span>
+                  <span style={{ marginLeft: "auto", marginRight: "6%" }}>cap {gb(remEst.safe_cap_mb)} GB</span>
+                  <span>{gb(remEst.safe_cap_mb / 0.85)} GB</span>
+                </div>
+              </div>
+              <div className="kv2">
+                <span>Target GPU</span><span>{remEst.profile_display}</span>
+                <span>Runtime precision</span><span className="mono">{remEst.runtime_precision}</span>
+                <span className="tot">Est. peak VRAM</span><span className="tot">{gb(remEst.vram_mb)} GB</span>
+              </div>
+              {remEst.fits_remote ? (
+                <div className="callout ok" role="status">
+                  <Icon name="check" />
+                  <span>
+                    <b>Fits {remEst.profile_display} ({gb(Math.max(0, remEst.headroom_mb))} GB headroom).</b>{" "}
+                    {remEst.precision_note ?? "Local 6 GB cap bypassed safely; byte-identical code with --resume checkpoints."}
+                  </span>
+                </div>
+              ) : (
+                <div className="callout err" role="alert">
+                  <Icon name="alert" />
+                  <span>
+                    <b>{remEst.incompatibility_reason ?? `Over ${remEst.profile_display} safe cap (${gb(remEst.safe_cap_mb)} GB).`}</b>{" "}
+                    {remEst.suggestions.join(" · ")}
+                  </span>
+                </div>
+              )}
+            </>
+          ) : (
+            <span className="skeleton" style={{ width: 300, height: 120, display: "inline-block" }} />
+          )
         ) : refusal ? (
           <div className="callout err" role="alert"><Icon name="alert" /><span><b>{refusal.detail}</b> {refusal.suggested_action}</span></div>
         ) : estimate.isError && Object.keys(serverErrors).length === 0 ? (
@@ -737,8 +920,12 @@ export function FineTuneRunScreen() {
           <span className="skeleton" style={{ width: 300, height: 120, display: "inline-block" }} />
         )}
         {failure && Object.keys(errorsOf(failure, key)).length === 0 ? <ErrorState error={failure} title="The run could not be started" /> : null}
-        <Button variant="primary" disabled={!canStart} onClick={() => { void start(); }}>{where === "bundle" && shape === "lora" ? "Export bundle" : "Start run"}<Icon name="play" /></Button>
-        <span className="note">Opens the job’s live view (SCR-04).</span>
+        <Button variant="primary" disabled={!canStart} onClick={() => { void start(); }}>{where === "bundle" ? "Export bundle" : "Start run"}<Icon name="play" /></Button>
+        <span className="note">
+          {where === "bundle"
+            ? "Opens the export job (SCR-04) with bundle & Colab notebook downloads."
+            : "Opens the job’s live view (SCR-04)."}
+        </span>
       </div>
     </aside>
   );

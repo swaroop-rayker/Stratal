@@ -12,15 +12,16 @@ import { useQuery } from "@tanstack/react-query";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
-import { type Optimizer, useSpecSchema, useTemplates, useValidate } from "../../api/builder";
+import { type Optimizer, useDebounced, useSpecSchema, useTemplates, useValidate } from "../../api/builder";
 import { ApiError, api, call } from "../../api/client";
 import { useDatasets, useStageSchema, useSystem, useVersion, useVersions } from "../../api/queries";
 import { useSettings, useVersionDetail } from "../../api/registry";
+import { useDataPacks, useRemoteEstimate, useRemoteProfiles } from "../../api/remoteCompute";
 import { fieldName, type Marker, useStudy } from "../../api/studies";
 import { type FieldDecor, SchemaForm } from "../../components/SchemaForm";
 import { EmptyState, ErrorState } from "../../components/states";
 import { Badge, Button, Icon, Skeleton } from "../../components/ui";
-import { bytes, count } from "../../lib/format";
+import { bytes, count, gb } from "../../lib/format";
 import { emptyGraph, type Graph, loadDraft } from "../../lib/graph";
 import { loadDraftV2 } from "../../lib/graph_v2";
 import { useCrumbs } from "../../shell/hooks";
@@ -212,13 +213,13 @@ function RuledOut({ id, choices, task, dataset }: { id: string; choices: Estimat
  * classical model's. */
 export function RunScreen() {
   const [params] = useSearchParams();
+  const kind = params.get("kind");
   const fromJob = params.get("from");
   const job = useQuery({
     queryKey: ["jobs", fromJob],
     queryFn: () => call(() => api.GET("/api/v1/jobs/{job_id}", { params: { path: { job_id: fromJob ?? "" } } })),
-    enabled: fromJob !== null,
+    enabled: fromJob !== null && kind !== "finetune",
   });
-  const kind = params.get("kind");
   // Keyed by kind: changing between the fine-tune and the model from scratch starts a fresh form.
   if (kind === "finetune") return <FineTuneRunScreen />;
   if (kind === "seq2seq" || kind === "scratch" || (job.data && isSeq2SeqJob(job.data))) return <Seq2SeqRunScreen key={kind ?? "from"} />;
@@ -393,6 +394,13 @@ function ModelRunScreen() {
   const [limits, setLimits] = useState<StudyLimits | null>(null);
   const [spaceProblems, setSpaceProblems] = useState<Map<string, string>>(new Map());
   const [adding, setAdding] = useState(false);
+  // M21 (RUN-1.14, DATA-1.6): run locally or export a format-2 bundle for Kaggle/Colab.
+  const [where, setWhere] = useState<"here" | "bundle">(
+    params.get("where") === "bundle" ? "bundle" : "here",
+  );
+  const [targetProfile, setTargetProfile] = useState("t4_16gb");
+  const [dataPackId, setDataPackId] = useState("");
+  const [weightsPackId, setWeightsPackId] = useState("");
 
   const optimizer = optimizerOf(values ?? {});
   const validation = useValidate(version, graph ?? emptyGraph(), optimizer);
@@ -478,6 +486,30 @@ function ModelRunScreen() {
   const nextCheck = nextBatch !== undefined && memory && system.data?.vram_total_mb ? vramCheck(memory.total_bytes, memory.activation_bytes_per_sample, nextBatch, system.data.vram_total_mb) : null;
   const rows = trainRows(versionInfo.data?.counts);
   const steps = rows === null ? null : Math.ceil(rows / batch);
+  const remoteActive = mode === "network" && !studyOn && where === "bundle";
+  const debouncedValues = useDebounced(values, 250);
+  const remoteProfiles = useRemoteProfiles(remoteActive);
+  const dataPacks = useDataPacks(
+    { kind: "data", dataset_version_id: version ?? undefined },
+    remoteActive && version !== null,
+  );
+  const weightsPacks = useDataPacks(
+    { kind: "weights", model_version_id: fineTune && parentId ? parentId : undefined },
+    remoteActive && fineTune && parentId !== null,
+  );
+  const remoteEstimate = useRemoteEstimate(
+    remoteActive && version && debouncedValues
+      ? {
+          family: "builder",
+          kind: "train",
+          target_profile: targetProfile,
+          dataset_version: version,
+          model_version_id: fineTune && parentId ? parentId : null,
+          config: { ...debouncedValues, model, ...fineTuneFields },
+        }
+      : null,
+    remoteActive && version !== null && debouncedValues !== null,
+  );
 
   // Search space rows, in the order fields were tuned.
   const trainSchema = (schema.data?.properties ?? {}) as Record<string, RJSFSchema>;
@@ -560,6 +592,29 @@ function ModelRunScreen() {
           hybrid_mode: hybridMode,
         }
       : {};
+    if (remoteActive) {
+      try {
+        const created = (await call(() =>
+          api.POST("/api/v1/bundles", {
+            body: {
+              dataset_version: version,
+              kind: "train",
+              family: "builder",
+              target_profile: targetProfile,
+              config: { ...cleanValues, model, ...fineTuneFields, ...hybridFields },
+              ...(fineTune && parentId ? { model_version_id: parentId } : {}),
+              ...(dataPackId ? { data_pack_id: dataPackId } : {}),
+              ...(weightsPackId ? { weights_pack_id: weightsPackId } : {}),
+            } as never,
+          }),
+        )) as { id: string };
+        void navigate(`/jobs/${created.id}`);
+      } catch (error) {
+        setStarting(false);
+        setFailure(error);
+      }
+      return;
+    }
     const base = mode === "classical"
       ? {
           classical: {
@@ -890,19 +945,105 @@ function ModelRunScreen() {
               {fineTune && !builderLora && parent && parent.weights_status === "present" ? (
                 <FreezeCard report={report} graph={graph} freeze={freeze} onChange={setFreeze} resetHead={resetHead} problems={ft?.freeze_problems ?? []} reference={reference} />
               ) : null}
-              <section className="card">
-                <header><h2>Device</h2><span className="req">RUN-1.9</span></header>
-                <div className="b">
-                  <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
-                    <span className="group-btns" role="group" aria-label="Device">
-                      {(["auto", "gpu", "cpu"] as const).map((d) => (
-                        <Button key={d} size="sm" aria-pressed={device === d} onClick={() => { setDevice(d); }}>{d === "auto" ? "Auto" : d.toUpperCase()}</Button>
-                      ))}
-                    </span>
-                    <span>{device === "auto" ? "Under 1 M parameters, Auto times 20 steps on each device and trains on the faster; larger models use the GPU." : device === "gpu" ? "Trains on the GPU queue." : "Trains on the CPU worker."}</span>
+              {!studyOn ? (
+                <section className="card" aria-label="Where to train">
+                  <header>
+                    <h2>Where to train</h2>
+                    <span className="req">RUN-1.14 · DATA-1.6</span>
+                  </header>
+                  <div className="b" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+                    <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center", flexWrap: "wrap" }}>
+                      <span className="group-btns" role="group" aria-label="Where to train">
+                        <Button size="sm" aria-pressed={where === "here"} onClick={() => { setWhere("here"); }}>
+                          Here on this laptop
+                        </Button>
+                        <Button size="sm" aria-pressed={where === "bundle"} onClick={() => { setWhere("bundle"); }}>
+                          Remote bundle (Kaggle / Colab)
+                        </Button>
+                      </span>
+                      <span className="note2">
+                        {where === "bundle"
+                          ? "Exports a self-contained format-2 bundle + Colab notebook with Stratal's byte-identical runner code."
+                          : "Trains locally on this laptop's CPU or GPU worker."}
+                      </span>
+                    </div>
+                    {where === "bundle" ? (
+                      <>
+                        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: "var(--sp-3)" }}>
+                          <div className="field">
+                            <label htmlFor="run-rem-profile">Remote GPU profile</label>
+                            <select
+                              id="run-rem-profile"
+                              className="select"
+                              value={targetProfile}
+                              onChange={(e) => { setTargetProfile(e.target.value); }}
+                            >
+                              {(remoteProfiles.data?.items ?? [
+                                { id: "t4_16gb", display: "Kaggle / Colab T4 (16 GB)", safe_cap_mb: 13056, recommended_precision: "fp16" },
+                                { id: "l4_24gb", display: "Colab L4 (24 GB)", safe_cap_mb: 20400, recommended_precision: "bf16" },
+                                { id: "a100_40gb", display: "Colab A100 (40 GB)", safe_cap_mb: 34816, recommended_precision: "bf16" },
+                              ]).map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.display} · cap {gb(p.safe_cap_mb)} GB ({p.recommended_precision})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="field">
+                            <label htmlFor="run-rem-datapack">Data transfer</label>
+                            <select
+                              id="run-rem-datapack"
+                              className="select"
+                              value={dataPackId}
+                              onChange={(e) => { setDataPackId(e.target.value); }}
+                            >
+                              <option value="">Inline in bundle (all-in-one zip)</option>
+                              {(dataPacks.data?.items ?? []).map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  Data Pack {p.id} ({bytes(p.pack_bytes)})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                        {(weightsPacks.data?.items ?? []).length > 0 ? (
+                          <div className="field">
+                            <label htmlFor="run-rem-weightspack">Weights pack (optional)</label>
+                            <select
+                              id="run-rem-weightspack"
+                              className="select"
+                              value={weightsPackId}
+                              onChange={(e) => { setWeightsPackId(e.target.value); }}
+                            >
+                              <option value="">Inline parent weights in bundle</option>
+                              {(weightsPacks.data?.items ?? []).map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  Weights Pack {p.id} ({bytes(p.pack_bytes)})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        ) : null}
+                      </>
+                    ) : null}
                   </div>
-                </div>
-              </section>
+                </section>
+              ) : null}
+              {!remoteActive ? (
+                <section className="card">
+                  <header><h2>Device</h2><span className="req">RUN-1.9</span></header>
+                  <div className="b">
+                    <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
+                      <span className="group-btns" role="group" aria-label="Device">
+                        {(["auto", "gpu", "cpu"] as const).map((d) => (
+                          <Button key={d} size="sm" aria-pressed={device === d} onClick={() => { setDevice(d); }}>{d === "auto" ? "Auto" : d.toUpperCase()}</Button>
+                        ))}
+                      </span>
+                      <span>{device === "auto" ? "Under 1 M parameters, Auto times 20 steps on each device and trains on the faster; larger models use the GPU." : device === "gpu" ? "Trains on the GPU queue." : "Trains on the CPU worker."}</span>
+                    </div>
+                  </div>
+                </section>
+              ) : null}
             </>
           ) : (
             <StartFromCard
@@ -965,9 +1106,75 @@ function ModelRunScreen() {
         <aside className="card check" aria-label={mode === "network" ? "VRAM check" : "Where it runs"}>
           {mode === "network" ? (
             <>
-              <header><h2>VRAM check</h2><span className="req">NFR-1</span>{fineTune && ft ? <Badge>trainable only</Badge> : null}{isStudy ? <span className="note">worst case in the space</span> : null}</header>
+              <header>
+                <h2>{remoteActive ? "Remote VRAM check" : "VRAM check"}</h2>
+                <span className="req">{remoteActive ? "RUN-1.14" : "NFR-1"}</span>
+                {fineTune && ft ? <Badge>trainable only</Badge> : null}
+                {isStudy ? <span className="note">worst case in the space</span> : null}
+              </header>
               <div className="b">
-                {check ? (
+                {remoteActive ? (
+                  remoteEstimate.data ? (
+                    (() => {
+                      const est = remoteEstimate.data;
+                      const prof = (remoteProfiles.data?.items ?? []).find((p) => p.id === est.profile_id);
+                      const cardMb = prof?.total_vram_mb ?? Math.round(est.safe_cap_mb / 0.85);
+                      return (
+                        <>
+                          <div className="vram">
+                            <div className="vbar" aria-hidden="true">
+                              <i
+                                className="fix"
+                                style={{
+                                  width: `${String(Math.min(100, (100 * est.vram_mb) / Math.max(1, cardMb)))}%`,
+                                }}
+                              />
+                              <span
+                                className="cap"
+                                style={{
+                                  left: `${String((100 * est.safe_cap_mb) / Math.max(1, cardMb))}%`,
+                                }}
+                              />
+                            </div>
+                            <div className="vscale">
+                              <span>0</span>
+                              <span style={{ marginLeft: "auto", marginRight: "9%" }}>
+                                cap {gb(est.safe_cap_mb)} GB
+                              </span>
+                              <span>{gb(cardMb)} GB</span>
+                            </div>
+                          </div>
+                          <div className="kv2">
+                            <span>Target GPU</span><span>{est.profile_display}</span>
+                            <span>Precision</span><span className="mono">{est.runtime_precision}</span>
+                            <span className="tot">Estimated peak</span>
+                            <span className="tot">{gb(est.vram_mb)} GB</span>
+                          </div>
+                          {est.fits_remote ? (
+                            <div className="callout ok" role="status">
+                              <Icon name="check" />
+                              <span>
+                                Fits {est.profile_display} ({gb(est.vram_mb)} GB / {gb(est.safe_cap_mb)} GB cap).
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="callout err" role="alert">
+                              <Icon name="alert" />
+                              <span>
+                                <b>Exceeds {est.profile_display} safe cap ({gb(est.safe_cap_mb)} GB).</b>{" "}
+                                {est.incompatibility_reason ?? est.suggestions.join(" · ")}
+                              </span>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()
+                  ) : remoteEstimate.isError ? (
+                    <ErrorState error={remoteEstimate.error} title="Remote VRAM estimate failed" />
+                  ) : (
+                    <Skeleton width={300} height={60} />
+                  )
+                ) : check ? (
                   <>
                     <div className="vram">
                       <div className="vbar" aria-hidden="true">
@@ -1018,7 +1225,14 @@ function ModelRunScreen() {
                   <Skeleton width={300} height={60} />
                 )}
                 <div className="plan">
-                  {isStudy ? (
+                  {remoteActive ? (
+                    <>
+                      Exports a self-contained format-2 bundle + Colab notebook for{" "}
+                      <b>{remoteEstimate.data?.profile_display ?? targetProfile}</b>.
+                      {dataPackId ? <> Reuses Data Pack <span className="mono">{dataPackId}</span>.</> : " Includes the split inline."}
+                      {" "}Run on Kaggle/Colab, then import via <b>Models → Import…</b> (REG-1.8).
+                    </>
+                  ) : isStudy ? (
                     <>Up to <b>{String(limitsNow.n_trials)} trials</b> or <b>{String(limitsNow.minutes)} min</b>, whichever comes first. Each trial is its own job on the <b>{device === "cpu" ? "CPU" : "GPU"} queue</b>, one at a time, {text(epochs)} epochs each{steps ? ` of ${count(steps)} steps` : ""}, plus about {String(TRIAL_START_S)} s to start (S-09). Only the best trial is registered; the test split is used once, on it, at the end.</>
                   ) : fineTune && parent ? (
                     <>
@@ -1033,13 +1247,37 @@ function ModelRunScreen() {
                     <>Will run <b>{text(values?.epochs)} epochs</b>{steps ? <> of <b>{count(steps)} steps</b></> : null} on the <b>{device === "cpu" ? "CPU" : "GPU"} queue</b>, checkpointing every epoch and every {String(Math.round(Number(values?.checkpoint_every_s ?? 300) / 60))} min.</>
                   )}
                 </div>
-                {failure ? <ErrorState error={failure} title={`The ${isStudy ? "study" : "run"} could not be started`} /> : null}
+                {failure ? <ErrorState error={failure} title={remoteActive ? "The remote bundle could not be exported" : `The ${isStudy ? "study" : "run"} could not be started`} /> : null}
                 {fineTune && ftBlocked && parent ? <span className="note">Start is disabled until every check passes.</span> : null}
-                <Button variant="primary" disabled={starting || problems.length > 0 || values === null || !version || ftBlocked} onClick={() => { void start(); }}>
-                  {check && !check.fits && !isStudy ? "Start anyway" : startWord}
-                  <Icon name="play" />
+                <Button
+                  variant="primary"
+                  disabled={
+                    starting ||
+                    problems.length > 0 ||
+                    values === null ||
+                    !version ||
+                    ftBlocked ||
+                    (remoteActive && remoteEstimate.data !== undefined && !remoteEstimate.data.fits_remote)
+                  }
+                  onClick={() => { void start(); }}
+                >
+                  {remoteActive ? (
+                    <>
+                      Export bundle
+                      <Icon name="download" />
+                    </>
+                  ) : (
+                    <>
+                      {check && !check.fits && !isStudy ? "Start anyway" : startWord}
+                      <Icon name="play" />
+                    </>
+                  )}
                 </Button>
-                <span className="note">Opens {isStudy ? "the study (SCR-10)" : "the run's live view (SCR-04)"}. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> starts it.</span>
+                <span className="note">
+                  {remoteActive
+                    ? "Opens the export job (SCR-04) with bundle & Colab notebook downloads."
+                    : <>Opens {isStudy ? "the study (SCR-10)" : "the run's live view (SCR-04)"}. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> starts it.</>}
+                </span>
               </div>
             </>
           ) : (

@@ -260,6 +260,48 @@ describe("SCR-09", () => {
     expect(screen.getByText(/batch_size was 128 in/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "GPU" })).toHaveAttribute("aria-pressed", "true");
   });
+
+  test("test_RUN_1_14_where_to_train_exports_builder_bundle", async () => {
+    saveDraft("ds_a", GRAPH);
+    const calls = stubApi(routes({
+      "/api/v1/model-specs/validate": { dataset: ends("ds_a", [3, 32, 32], 10), report: report() },
+      "/api/v1/config/schemas/train": {
+        type: "object",
+        properties: { epochs: { type: "integer", default: 10 }, batch_size: { type: "integer", default: 128 } },
+      },
+      "/api/v1/settings": { sections: [] },
+      "/api/v1/system": { vram_total_mb: 6141 },
+      "/api/v1/bundles/profiles": {
+        items: [{ id: "t4_16gb", display: "Kaggle / Colab T4 (16 GB)", total_vram_mb: 15360, safe_cap_mb: 13056, sm_major: 7, sm_minor: 5, native_bf16: false, supports_bitsandbytes_quant: true, recommended_precision: "fp16" }],
+      },
+      "/api/v1/packs": { items: [] },
+      "/api/v1/bundles/estimate": {
+        profile_id: "t4_16gb", profile_display: "Kaggle / Colab T4 (16 GB)", vram_mb: 1400,
+        safe_cap_mb: 13056, headroom_mb: 11656, fits_remote: true, fits_local_nfr1: true,
+        runtime_precision: "fp16", precision_note: null, compatible: true,
+        incompatibility_reason: null, suggestions: [],
+      },
+      "/api/v1/bundles": { id: "job_rem1" },
+    }));
+    const router = renderAt("/runs/new?version=ds_a&kind=network");
+
+    const remoteBtn = await screen.findByRole("button", { name: /Remote bundle/ });
+    fireEvent.click(remoteBtn);
+    expect(await screen.findByText(/Fits Kaggle \/ Colab T4/)).toBeInTheDocument();
+
+    const exportBtn = screen.getByRole("button", { name: /Export bundle/ });
+    await waitFor(() => { expect(exportBtn).toBeEnabled(); });
+    fireEvent.click(exportBtn);
+
+    await waitFor(() => { expect(router.state.location.pathname).toBe("/jobs/job_rem1"); });
+    const post = calls.find((c) => c.url.pathname === "/api/v1/bundles");
+    expect(post?.body).toMatchObject({
+      dataset_version: "ds_a",
+      kind: "train",
+      family: "builder",
+      target_profile: "t4_16gb",
+    });
+  });
 });
 
 describe("SCR-09 study part", () => {

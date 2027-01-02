@@ -14,6 +14,7 @@ import { GenEvalSection } from "./GenPanel";
 import { ImgReport } from "./ImgReport";
 import { LmEvalSection } from "./LmPanel";
 import { isM19Task, M19EvalSection } from "./M19Panel";
+import { RemoteModelActions } from "./RemoteModelActions";
 import { TranslateReport } from "./TranslateReport";
 import { VersionLabel } from "./parts";
 import { TaskMetrics } from "./TaskMetrics";
@@ -192,7 +193,17 @@ export function VersionDrawer({ versionId, onClose, onTry }: {
               <span>Retention</span>
               <span>{v.retention_reason}</span>
             </div>
-            {isAdapter && !imageLora && !translation ? <AdapterEvalCard versionId={v.id} /> : null}
+            {!imageLora && !translation ? <AdapterEvalCard versionId={v.id} /> : null}
+            <RemoteModelActions
+              versionId={v.id}
+              datasetVersionId={v.dataset_version_id}
+              weightsKind={v.weights_kind}
+              baseModel={v.base_model}
+              remoteRunId={v.remote_run_id}
+              metrics={metrics}
+              config={v.config}
+              usable={usable}
+            />
             {translation || scratch ? (
               <TranslateReport versionId={v.id} canBuild={usable} />
             ) : imageLora ? (
