@@ -278,7 +278,7 @@ export function PredictRemotelyDrawer({
                   { id: "a100_40gb", display: "Colab A100 (40 GB)", safe_cap_mb: 34816, recommended_precision: "bf16" },
                 ]).map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.display} (safe cap {gb(p.safe_cap_mb)})
+                    {p.display} · cap {gb(p.safe_cap_mb)} GB
                   </option>
                 ))}
               </select>
@@ -340,8 +340,8 @@ export function PredictRemotelyDrawer({
                 <Icon name={estimate.data.fits_remote ? "check" : "alert"} />
                 <span>
                   <b>
-                    Est. inference VRAM: {gb(estimate.data.vram_mb)} /{" "}
-                    {gb(estimate.data.safe_cap_mb)} ({estimate.data.profile_display}).
+                    Est. inference VRAM: {gb(estimate.data.vram_mb)} GB /{" "}
+                    {gb(estimate.data.safe_cap_mb)} GB ({estimate.data.profile_display}).
                   </b>{" "}
                   {estimate.data.fits_remote
                     ? "On import, Stratal runs a 16-row local spot-check where the model fits and commits an immutable remote_infer dataset version."

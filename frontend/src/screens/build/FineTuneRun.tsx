@@ -750,7 +750,7 @@ export function FineTuneRunScreen() {
           </small>
         </div>
         {where === "bundle" ? (
-          <div className="ft-g">
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--sp-3)" }}>
             <div className="field">
               <label htmlFor="ft-remote-profile">Remote GPU profile</label>
               <select
@@ -766,7 +766,7 @@ export function FineTuneRunScreen() {
                   { id: "a100_40gb", display: "Colab A100 (40 GB)", safe_cap_mb: 34816, recommended_precision: "bf16" },
                 ]).map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.display} (safe cap {gb(p.safe_cap_mb)} · {p.recommended_precision})
+                    {p.display} · cap {gb(p.safe_cap_mb)} GB ({p.recommended_precision})
                   </option>
                 ))}
               </select>
@@ -863,20 +863,20 @@ export function FineTuneRunScreen() {
                 </div>
                 <div className="vscale">
                   <span>0</span>
-                  <span style={{ marginLeft: "auto", marginRight: "6%" }}>cap {gb(remEst.safe_cap_mb)}</span>
-                  <span>{gb(remEst.safe_cap_mb / 0.85)}</span>
+                  <span style={{ marginLeft: "auto", marginRight: "6%" }}>cap {gb(remEst.safe_cap_mb)} GB</span>
+                  <span>{gb(remEst.safe_cap_mb / 0.85)} GB</span>
                 </div>
               </div>
               <div className="kv2">
                 <span>Target GPU</span><span>{remEst.profile_display}</span>
                 <span>Runtime precision</span><span className="mono">{remEst.runtime_precision}</span>
-                <span className="tot">Est. peak VRAM</span><span className="tot">{gb(remEst.vram_mb)}</span>
+                <span className="tot">Est. peak VRAM</span><span className="tot">{gb(remEst.vram_mb)} GB</span>
               </div>
               {remEst.fits_remote ? (
                 <div className="callout ok" role="status">
                   <Icon name="check" />
                   <span>
-                    <b>Fits {remEst.profile_display} ({gb(Math.max(0, remEst.headroom_mb))} headroom).</b>{" "}
+                    <b>Fits {remEst.profile_display} ({gb(Math.max(0, remEst.headroom_mb))} GB headroom).</b>{" "}
                     {remEst.precision_note ?? "Local 6 GB cap bypassed safely; byte-identical code with --resume checkpoints."}
                   </span>
                 </div>
@@ -884,7 +884,7 @@ export function FineTuneRunScreen() {
                 <div className="callout err" role="alert">
                   <Icon name="alert" />
                   <span>
-                    <b>{remEst.incompatibility_reason ?? `Over ${remEst.profile_display} safe cap (${gb(remEst.safe_cap_mb)}).`}</b>{" "}
+                    <b>{remEst.incompatibility_reason ?? `Over ${remEst.profile_display} safe cap (${gb(remEst.safe_cap_mb)} GB).`}</b>{" "}
                     {remEst.suggestions.join(" · ")}
                   </span>
                 </div>
@@ -921,7 +921,11 @@ export function FineTuneRunScreen() {
         )}
         {failure && Object.keys(errorsOf(failure, key)).length === 0 ? <ErrorState error={failure} title="The run could not be started" /> : null}
         <Button variant="primary" disabled={!canStart} onClick={() => { void start(); }}>{where === "bundle" ? "Export bundle" : "Start run"}<Icon name="play" /></Button>
-        <span className="note">Opens the job’s live view (SCR-04).</span>
+        <span className="note">
+          {where === "bundle"
+            ? "Opens the export job (SCR-04) with bundle & Colab notebook downloads."
+            : "Opens the job’s live view (SCR-04)."}
+        </span>
       </div>
     </aside>
   );

@@ -147,9 +147,14 @@ export function RemoteModelActions({
         <Button
           size="sm"
           onClick={() => {
-            void navigate(
-              `/runs/fine-tune?from=${encodeURIComponent(versionId)}&where=bundle`,
-            );
+            if (weightsKind === "adapter" && baseModel && !baseModel.startsWith("version:")) {
+              const baseName = baseModel.split("@")[0] ?? "";
+              void navigate(
+                `/runs/new?kind=finetune&model=${encodeURIComponent(baseName)}&from=${encodeURIComponent(versionId)}&where=bundle`,
+              );
+            } else {
+              void navigate(`/runs/new?init_from=${encodeURIComponent(versionId)}`);
+            }
           }}
         >
           <Icon name="branch" />
@@ -246,7 +251,7 @@ export function RemoteModelActions({
                 { id: "a100_40gb", display: "Colab A100 (40 GB)", safe_cap_mb: 34816, recommended_precision: "bf16" },
               ]).map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.display} (safe cap {gb(p.safe_cap_mb)} · {p.recommended_precision})
+                  {p.display} · cap {gb(p.safe_cap_mb)} GB ({p.recommended_precision})
                 </option>
               ))}
             </select>
@@ -285,7 +290,7 @@ export function RemoteModelActions({
               <Icon name={estimate.data.fits_remote ? "check" : "alert"} />
               <span>
                 <b>
-                  Est. {gb(estimate.data.vram_mb)} / {gb(estimate.data.safe_cap_mb)} on{" "}
+                  Est. {gb(estimate.data.vram_mb)} GB / {gb(estimate.data.safe_cap_mb)} GB on{" "}
                   {estimate.data.profile_display}.
                 </b>{" "}
                 {estimate.data.fits_remote

@@ -212,13 +212,13 @@ function RuledOut({ id, choices, task, dataset }: { id: string; choices: Estimat
  * classical model's. */
 export function RunScreen() {
   const [params] = useSearchParams();
+  const kind = params.get("kind");
   const fromJob = params.get("from");
   const job = useQuery({
     queryKey: ["jobs", fromJob],
     queryFn: () => call(() => api.GET("/api/v1/jobs/{job_id}", { params: { path: { job_id: fromJob ?? "" } } })),
-    enabled: fromJob !== null,
+    enabled: fromJob !== null && kind !== "finetune",
   });
-  const kind = params.get("kind");
   // Keyed by kind: changing between the fine-tune and the model from scratch starts a fresh form.
   if (kind === "finetune") return <FineTuneRunScreen />;
   if (kind === "seq2seq" || kind === "scratch" || (job.data && isSeq2SeqJob(job.data))) return <Seq2SeqRunScreen key={kind ?? "from"} />;
