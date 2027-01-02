@@ -1558,7 +1558,7 @@ Facts checked 2026-12-11 from hub and PyPI metadata only.
 
 - [x] ADR-0035 (+ ADR-0027 Addendum C, ADR-0015 Addendum D) accepted by the owner before code that depends on it (*2026-12-31*)
 - [x] G1 (`SCREENS.md` v20) and G2 (`docs/design/screens/M21-remote-compute_v2.html`) approved before frontend code (*2026-12-31, logged in `docs/design/APPROVALS.md`*)
-- [ ] S-25 reported (`docs/spikes/S-25-remote-compute.md`), stop rules checked
+- [x] S-25 reported (`docs/spikes/S-25-remote-compute.md`), stop rules checked (*2027-01-02: pack build 66.1 ms / verify 13.5 ms; all 5 new families passed isolated `python -I --tiny` + `--resume` round trips; RTX 4050 `fp16` vs `bf16` spot-check drift 0.0002 on DistilBERT & 0.0016 on ViT with 16/16 exact label match; 4B Qwen2 meta-device 504-tensor shape check in 624.6 ms at 0.0 MiB VRAM delta; 260 MB folder safetensors checked in 190.7 ms at 1,263 MiB `RssAnon`*)
 - [x] Owner units 👤: stubs, contracts, strict expected-failure tests and fakes delivered first (`60e5a09`); then all 3 units implemented (`cc7b864`: `packs.py`, `profiles.py`, `remote_spot_check.py`)
 - [x] `test_DATA_1_6_*`: deterministic Data Pack & Weights Pack export, rule-7 leak scan, pack reuse across bundles, purge support, and `run.py` / `verify_pack` SHA-256 tamper refusal (AC1) (`test_M21_owner_units.py`, `test_DATA_1_6_packs.py`)
 - [ ] `test_RUN_1_14_*`: byte-identical standalone training modules across all 6 families verified in isolated `python -I --network none` (AC1); pre-export remote-GPU VRAM cap refusal with smaller-setting suggestions (AC2); isolated `--tiny` + `--resume` round trip for every family + Colab notebook v2 + owner real T4 run (AC3)
