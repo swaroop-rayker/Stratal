@@ -153,7 +153,7 @@ export function RemoteModelActions({
                 `/runs/new?kind=finetune&model=${encodeURIComponent(baseName)}&from=${encodeURIComponent(versionId)}&where=bundle`,
               );
             } else {
-              void navigate(`/runs/new?init_from=${encodeURIComponent(versionId)}`);
+              void navigate(`/runs/new?init_from=${encodeURIComponent(versionId)}&where=bundle`);
             }
           }}
         >
