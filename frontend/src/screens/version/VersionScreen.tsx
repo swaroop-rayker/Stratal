@@ -25,6 +25,11 @@ import { LineageStrip } from "./LineageStrip";
 import { ModelsTab } from "./ModelsTab";
 import { ParallelActions, ParallelReasons, ParallelTiles } from "./Parallel";
 import { RefineTiles } from "./Refined";
+import {
+  DataPacksBar,
+  PredictRemotelyDrawer,
+  RemoteInferProvenanceBanner,
+} from "./RemoteDatasetPanels";
 import { RowDrawer } from "./RowDrawer";
 import { count as versionCount, type Row, STATUS_COLOR, type Status, type Version } from "./rows";
 import { RowsPanel, RowStatus, STATUSES } from "./RowsPanel";
@@ -501,6 +506,7 @@ export function VersionScreen() {
   const [drawer, setDrawer] = useState(false);
   const [review, setReview] = useState(false);
   const [training, setTraining] = useState(false);
+  const [predictRemote, setPredictRemote] = useState(false);
   const [selected, setSelected] = useState(0);
   const [loaded, setLoaded] = useState<Row[]>([]);
 
@@ -682,6 +688,11 @@ export function VersionScreen() {
       ) : (
         <span className="skeleton" style={{ height: 62, display: "block" }} />
       )}
+
+      <RemoteInferProvenanceBanner version={v} />
+      {accepted > 0 && kind !== "chunks" ? (
+        <DataPacksBar version={v} onPredictRemotely={() => { setPredictRemote(true); }} />
+      ) : null}
 
       {accepted === 0 && topReason ? (
         <div className="notice" role="status">
@@ -922,6 +933,9 @@ export function VersionScreen() {
       ) : null}
       {review ? <ReviewModal version={v} open onOpenChange={setReview} /> : null}
       {training ? <TrainDrawer open version={v.version_id} onOpenChange={setTraining} /> : null}
+      {predictRemote ? (
+        <PredictRemotelyDrawer version={v} open onOpenChange={setPredictRemote} />
+      ) : null}
     </div>
   );
 }
