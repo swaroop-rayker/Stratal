@@ -26,8 +26,8 @@ from stratal.db.models import Job, RemoteRun
 from stratal.runtime.jobs import Enqueue
 
 NAME = re.compile(r"(rr_[0-9a-f]{12})[^/\\]*\.zip", re.IGNORECASE)
-LIMIT = 200 * 2**20
-"""The upload's cap (ADR-0027 rule 11)."""
+LIMIT: int | None = None
+"""ADR-0027 Addendum C2: drop-folder pickup is cap-free for local large remote results."""
 PROCESSING, DONE, REFUSED = "processing", "done", "refused"
 ACTIVE = frozenset({"queued", "running", "stalled", "paused"})
 
@@ -164,10 +164,10 @@ class DropFolder:
             if job is not None and job.state in ACTIVE:
                 report.waiting.append(path.name)  # one import at a time per bundle
                 return
-        if size > LIMIT:
+        if LIMIT is not None and size > LIMIT:
             self._refuse(
-                path, "unsafe_zip", "The file is over 200 MB; output.zip is a few MB.",
-                "Save the output.zip that run.py wrote.", report,
+                path, "unsafe_zip", f"The file is over {LIMIT // 2**20} MB.",
+                "Use the .\\remote\\ folder import for very large results.", report,
             )  # fmt: skip
             return
         target = upload_path(self.data_dir, remote_run_id)

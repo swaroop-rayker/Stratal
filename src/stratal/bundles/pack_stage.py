@@ -294,6 +294,11 @@ def _check_safetensors_header(path: Path) -> int:
     return len(tensors)
 
 
+PACK_ROW_SCHEMA = _PACK_ROW_SCHEMA
+copy_clean_blob = _copy_clean_blob
+check_safetensors_header = _check_safetensors_header
+
+
 def _stage_data_pack(
     run: StageRun,
     staging: Path,

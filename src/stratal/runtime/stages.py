@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from stratal.bundles.config import BundleStageConfig
+from stratal.bundles.config import BundleStageConfig, BundleV2StageConfig
 from stratal.bundles.import_config import ImportStageConfig
 from stratal.bundles.pack_stage import PackStageConfig
 from stratal.core.errors import StratalError, ValidationFailed
@@ -1388,3 +1388,21 @@ def _run_pack_export(run: StageRun) -> StageResult:
 
 
 register(StageDef("pack_export", "cpu", PackStageConfig, _run_pack_export))
+
+
+def _run_bundle_v2(run: StageRun) -> StageResult:
+    from stratal.bundles.export_v2_stage import run_bundle_v2
+
+    return run_bundle_v2(run)
+
+
+register(StageDef("bundle_v2", "cpu", BundleV2StageConfig, _run_bundle_v2))
+
+
+def _run_remote_import(run: StageRun) -> StageResult:
+    from stratal.bundles.import_v2_stage import run_remote_import
+
+    return run_remote_import(run)
+
+
+register(StageDef("remote_import", "gpu", ImportStageConfig, _run_remote_import))

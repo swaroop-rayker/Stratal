@@ -1435,13 +1435,58 @@ def continue_adapter(
         ) from exc
 
 
+def _remote_model_meta_for_estimate(
+    session: Session,
+    *,
+    family: str,
+    base_name: str | None,
+    model_version_id: str | None,
+    config: dict[str, Any],
+) -> dict[str, Any]:
+    """Gather lightweight model metadata for ``estimate_remote_vram`` (no PyTorch import)."""
+    from stratal.db.models import ExternalModel, ModelLineage
+    from stratal.pretrained.catalog import CATALOG
+
+    meta: dict[str, Any] = {}
+    if model_version_id:
+        mv = session.get(ModelVersion, model_version_id)
+        if mv is not None:
+            lin = session.get(ModelLineage, mv.lineage_id)
+            if lin is not None:
+                meta["parameters"] = int(lin.parameters or 0)
+                meta["input_shape"] = list(lin.input_shape or [])
+                meta["task"] = lin.task
+                meta["classes"] = list(lin.classes or [])
+            if not base_name and mv.base_model and not mv.base_model.startswith("version:"):
+                base_name = mv.base_model.split("@", 1)[0]
+    if base_name:
+        ext = session.get(ExternalModel, base_name)
+        if ext is not None and ext.config_summary:
+            meta.update(ext.config_summary)
+        elif base_name in CATALOG:
+            entry = CATALOG[base_name]
+            # Rough parameter count from safetensors weights_bytes (fp16/bf16 ~2 B/param)
+            if "params" not in meta and "parameters" not in meta and entry.weights_bytes:
+                meta["params"] = int(entry.weights_bytes // 2)
+    if (
+        family == "builder"
+        and "parameters" not in meta
+        and isinstance(config.get("parameters"), int)
+    ):
+        meta["parameters"] = int(config["parameters"])
+    return meta
+
+
 def create_export_job(session: Session, request: Any) -> tuple[Job, Enqueue, str]:
-    """An ``export`` job: one ``bundle`` stage on the CPU queue (IMG-1.4, ADR-0027 rule 1).
-    The split is checked as for a local LoRA run; SD 1.5 need not be pulled here, since the
-    remote side downloads it. Returns the job, its enqueue and the remote run's ID."""
+    """An ``export`` job: format-1 ``bundle`` (M14 image_lora) or format-2 ``bundle_v2``
+    (ADR-0035: multi-family ``train``/``eval``/``infer`` with pre-export remote GPU VRAM cap
+    check ``RUN-1.14.AC2``)."""
     import secrets
 
-    from stratal.bundles.config import BundleRequest, BundleStageConfig
+    from stratal.bundles.config import BundleRequest, BundleStageConfig, BundleV2StageConfig
+    from stratal.bundles.profiles import estimate_remote_vram_from_config, get_remote_profile
+    from stratal.core.errors import VramExceedsRemoteBudget
+    from stratal.db.models import DataPack, ModelLineage
 
     assert isinstance(request, BundleRequest)
     try:
@@ -1451,26 +1496,182 @@ def create_export_job(session: Session, request: Any) -> tuple[Job, Enqueue, str
             f"dataset_version {request.dataset_version!r} is not a known dataset version.",
             errors=[FieldProblem(loc=["dataset_version"], msg="unknown version", code="not_found")],
         ) from exc
-    if version.dtype != stage_registry.IMAGE_CAPTION or version.stage != "split":
+
+    try:
+        profile = get_remote_profile(request.target_profile)
+    except ValueError as exc:
         raise ValidationFailed(
-            f"Version {version.version_id} is a {version.stage} version of type "
-            f"{version.dtype or 'none'}; a bundle needs a split of image-caption pairs.",
-            suggested_action="Export from the split version of an image-caption pipeline.",
-            errors=[
-                FieldProblem(
-                    loc=["dataset_version"], msg="not an image-caption split", code="invalid"
-                )
-            ],
+            f"Unknown remote GPU target profile {request.target_profile!r}.",
+            suggested_action="Choose one of t4_16gb, p100_16gb, l4_24gb, a100_40gb.",
+            errors=[FieldProblem(loc=["target_profile"], msg="unknown profile", code="invalid")],
+        ) from exc
+
+    is_legacy_v1 = (
+        request.kind == "train"
+        and (request.family is None or request.family == "image_lora")
+        and not request.config
+        and request.model_version_id is None
+        and request.data_pack_id is None
+        and request.weights_pack_id is None
+        and request.base is None
+    )
+
+    if is_legacy_v1:
+        if version.dtype != stage_registry.IMAGE_CAPTION or version.stage != "split":
+            raise ValidationFailed(
+                f"Version {version.version_id} is a {version.stage} version of type "
+                f"{version.dtype or 'none'}; a bundle needs a split of image-caption pairs.",
+                suggested_action="Export from the split version of an image-caption pipeline.",
+                errors=[
+                    FieldProblem(
+                        loc=["dataset_version"], msg="not an image-caption split", code="invalid"
+                    )
+                ],
+            )
+        config = request.lora
+        est = estimate_remote_vram_from_config(
+            family="image_lora",
+            kind="train",
+            config=config.model_dump(mode="json"),
+            profile_id=request.target_profile,
         )
-    config = request.lora
-    seed = config.seed if config.seed is not None else secrets.randbelow(2**31)
+        if not est.fits_remote:
+            detail_msg = (
+                est.incompatibility_reason
+                if not est.compatible and est.incompatibility_reason
+                else (
+                    f"Estimated remote VRAM ({est.vram_mb:,.0f} MiB) exceeds "
+                    f"{profile.display}'s safe cap ({est.safe_cap_mb:,.0f} MiB)."
+                )
+            )
+            raise VramExceedsRemoteBudget(
+                detail_msg,
+                suggested_action=(
+                    "; ".join(est.suggestions)
+                    if est.suggestions
+                    else "Lower batch_size or rank, or choose a larger remote GPU profile."
+                ),
+                extensions={"estimate": est.to_dict()},
+            )
+        seed = config.seed if config.seed is not None else secrets.randbelow(2**31)
+        remote_run_id = f"rr_{secrets.token_hex(6)}"
+        lora = lora_request(session, config)
+        stage = BundleStageConfig(
+            remote_run_id=remote_run_id,
+            split_version_id=version.version_id,
+            lora={**lora, "seed": seed},
+        ).model_dump(mode="json")
+        dataset = session.get(Dataset, version.dataset_id)
+        job, enqueue = create_job_from_plan(
+            session,
+            kind="export",
+            spec={
+                "kind": "export",
+                "dataset": dataset.slug if dataset is not None else None,
+                "dataset_version": version.version_id,
+                "remote_run_id": remote_run_id,
+            },
+            plan=[("bundle", stage)],
+            dataset_id=version.dataset_id,
+            input_version_id=version.version_id,
+            queues={"bundle": "cpu"},
+        )
+        return job, enqueue, remote_run_id
+
+    # ---- Format-2 multi-family bundle (ADR-0035) ----
+    family = request.family or "builder"
+    if request.kind in ("eval", "infer") and not request.model_version_id:
+        raise ValidationFailed(
+            f"Remote {request.kind} requires model_version_id.",
+            suggested_action="Select a trained model version to evaluate or run inference with.",
+            errors=[FieldProblem(loc=["model_version_id"], msg="required", code="missing")],
+        )
+    if request.model_version_id:
+        mv = session.get(ModelVersion, request.model_version_id)
+        if mv is None:
+            raise ValidationFailed(
+                f"Unknown model_version_id {request.model_version_id!r}.",
+                errors=[
+                    FieldProblem(loc=["model_version_id"], msg="unknown version", code="not_found")
+                ],
+            )
+        lin = session.get(ModelLineage, mv.lineage_id)
+        if lin is not None and (lin.model_spec or {}).get("kind") == "sklearn":
+            raise ValidationFailed(
+                f"{mv.id} is a classical scikit-learn model; classical ML runs locally on CPU.",
+                suggested_action="Run classical models locally rather than exporting a GPU bundle.",
+                errors=[
+                    FieldProblem(loc=["model_version_id"], msg="classical model", code="invalid")
+                ],
+            )
+    if request.data_pack_id:
+        dp = session.get(DataPack, request.data_pack_id)
+        if dp is None or dp.kind != "data":
+            raise ValidationFailed(
+                f"Unknown Data Pack {request.data_pack_id!r}.",
+                errors=[FieldProblem(loc=["data_pack_id"], msg="unknown pack", code="not_found")],
+            )
+    if request.weights_pack_id:
+        wp = session.get(DataPack, request.weights_pack_id)
+        if wp is None or wp.kind != "weights":
+            raise ValidationFailed(
+                f"Unknown Weights Pack {request.weights_pack_id!r}.",
+                errors=[
+                    FieldProblem(loc=["weights_pack_id"], msg="unknown pack", code="not_found")
+                ],
+            )
+
+    base_name = request.base or (
+        str(request.config["base"]) if request.config.get("base") else None
+    )
+    meta = _remote_model_meta_for_estimate(
+        session,
+        family=family,
+        base_name=base_name,
+        model_version_id=request.model_version_id,
+        config=request.config,
+    )
+    est = estimate_remote_vram_from_config(
+        family=family,
+        kind=request.kind,
+        config=request.config,
+        model_meta=meta,
+        profile_id=request.target_profile,
+    )
+    if not est.fits_remote:
+        detail_msg = (
+            est.incompatibility_reason
+            if not est.compatible and est.incompatibility_reason
+            else (
+                f"Estimated remote VRAM ({est.vram_mb:,.0f} MiB) exceeds "
+                f"{profile.display}'s safe cap ({est.safe_cap_mb:,.0f} MiB)."
+            )
+        )
+        raise VramExceedsRemoteBudget(
+            detail_msg,
+            suggested_action=(
+                "; ".join(est.suggestions)
+                if est.suggestions
+                else "Lower batch_size, rank, or max_tokens, or choose a larger remote GPU profile."
+            ),
+            extensions={"estimate": est.to_dict()},
+        )
+
+    raw_seed = request.config.get("seed")
+    seed = int(raw_seed) if raw_seed is not None else secrets.randbelow(2**31)
     remote_run_id = f"rr_{secrets.token_hex(6)}"
-    # ADR-0026 Addendum A4, ADR-0027 Addendum B: a bundle may carry the adapter it continues
-    lora = lora_request(session, config)
-    stage = BundleStageConfig(
+    stage_v2 = BundleV2StageConfig(
         remote_run_id=remote_run_id,
+        kind=request.kind,
+        family=family,
+        target_profile=request.target_profile,
         split_version_id=version.version_id,
-        lora={**lora, "seed": seed},
+        config={**request.config, "seed": seed},
+        seed=seed,
+        model_version_id=request.model_version_id,
+        data_pack_id=request.data_pack_id,
+        weights_pack_id=request.weights_pack_id,
+        base_name=base_name,
     ).model_dump(mode="json")
     dataset = session.get(Dataset, version.dataset_id)
     job, enqueue = create_job_from_plan(
@@ -1478,14 +1679,18 @@ def create_export_job(session: Session, request: Any) -> tuple[Job, Enqueue, str
         kind="export",
         spec={
             "kind": "export",
+            "export_kind": "bundle_v2",
+            "bundle_kind": request.kind,
+            "family": family,
+            "target_profile": request.target_profile,
             "dataset": dataset.slug if dataset is not None else None,
             "dataset_version": version.version_id,
             "remote_run_id": remote_run_id,
         },
-        plan=[("bundle", stage)],
+        plan=[("bundle_v2", stage_v2)],
         dataset_id=version.dataset_id,
         input_version_id=version.version_id,
-        queues={"bundle": "cpu"},
+        queues={"bundle_v2": "cpu"},
     )
     return job, enqueue, remote_run_id
 
@@ -1498,10 +1703,7 @@ def create_import_job(
     source: str = "upload",
     dropped: str | None = None,
 ) -> tuple[Job, Enqueue]:
-    """An ``import`` job: one ``lora_import`` stage on the GPU queue, which the smoke test
-    needs (IMG-1.4, ADR-0027 rule 11). ``upload`` is the saved zip, relative to the data
-    folder; ``source`` says whether it was uploaded or picked up from the drop folder
-    (Addendum A3), with the dropped file's name."""
+    """An ``import`` job: ``lora_import`` (format 1) or ``remote_import`` (format 2) on GPU."""
     from stratal.bundles.import_config import ImportStageConfig
     from stratal.db.models import RemoteRun
 
@@ -1510,6 +1712,7 @@ def create_import_job(
         raise NotFound(
             f"No remote run {remote_run_id!r}.", suggested_action="List them with GET /remote-runs."
         )
+    stage_name = "remote_import" if row.format_version == 2 else "lora_import"
     stage = ImportStageConfig.model_validate(
         {"remote_run_id": remote_run_id, "upload": upload, "source": source, "dropped": dropped}
     ).model_dump(mode="json")
@@ -1520,16 +1723,18 @@ def create_import_job(
         kind="import",
         spec={
             "kind": "import",
+            "bundle_kind": row.kind,
+            "family": row.family,
             "dataset": dataset.slug if dataset is not None else None,
             "remote_run_id": remote_run_id,
             "dataset_version": row.dataset_version_id,
             "source": source,
             "dropped": dropped,
         },
-        plan=[("lora_import", stage)],
+        plan=[(stage_name, stage)],
         dataset_id=version.dataset_id if version is not None else None,
         input_version_id=row.dataset_version_id,
-        queues={"lora_import": "gpu"},
+        queues={stage_name: "gpu"},
     )
     row.import_job_id = job.id
     return job, enqueue

@@ -6,8 +6,9 @@ Owner unit (ADR-0012, ADR-0035 §3), implemented by the agent at the owner's req
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from stratal.pretrained.memory_estimate import (
     CUDA_CONTEXT_MB,
@@ -107,6 +108,23 @@ class RemoteVramEstimate:
     compatible: bool = True
     incompatibility_reason: str | None = None
     suggestions: tuple[str, ...] = field(default_factory=tuple)
+
+    def to_dict(self) -> dict[str, Any]:
+        profile = PROFILES.get(self.profile_id)
+        return {
+            "profile_id": self.profile_id,
+            "profile_display": profile.display if profile else self.profile_id,
+            "vram_mb": self.vram_mb,
+            "safe_cap_mb": self.safe_cap_mb,
+            "headroom_mb": round(self.safe_cap_mb - self.vram_mb, 1),
+            "fits_remote": self.fits_remote,
+            "fits_local_nfr1": self.fits_local_nfr1,
+            "runtime_precision": self.runtime_precision,
+            "precision_note": self.precision_note,
+            "compatible": self.compatible,
+            "incompatibility_reason": self.incompatibility_reason,
+            "suggestions": list(self.suggestions),
+        }
 
 
 def get_remote_profile(profile_id: str) -> RemoteGpuProfile:
@@ -356,4 +374,60 @@ def estimate_remote_vram(
         compatible=compatible,
         incompatibility_reason=incompatibility_reason,
         suggestions=tuple(dict.fromkeys(suggestions)),
+    )
+
+
+def estimate_remote_vram_from_config(
+    *,
+    family: str,
+    kind: str,
+    config: Mapping[str, Any],
+    model_meta: Mapping[str, Any] | None = None,
+    profile_id: str = DEFAULT_PROFILE_ID,
+) -> RemoteVramEstimate:
+    """Convenience adapter mapping bundle request/meta dicts into :func:`estimate_remote_vram`."""
+    meta = dict(model_meta or {})
+    raw_params = meta.get("parameters") or meta.get("params") or config.get("parameters") or 0
+    parameters = (
+        int(raw_params) if isinstance(raw_params, (int, float)) and raw_params > 0 else 66_000_000
+    )
+    trainable_params: int | None = None
+    if family == "builder" and isinstance(config.get("lora"), Mapping):
+        lora_r = int(config["lora"].get("rank", 8))
+        trainable_params = max(16_000, int(parameters * min(0.05, lora_r / 256.0)))
+    shape = list(meta.get("input_shape") or [3, 32, 32])
+    input_elements = 1
+    for d in shape:
+        input_elements *= max(1, int(d))
+    rank = int(
+        config.get("rank")
+        or (config["lora"].get("rank") if isinstance(config.get("lora"), Mapping) else None)
+        or 8
+    )
+    batch_size = max(1, int(config.get("batch_size") or 8))
+    max_tokens = max(1, int(config.get("max_tokens") or 512))
+    token_budget = max(1, int(config.get("token_budget") or 1024))
+    precision = str(config.get("precision") or ("fp32" if family == "builder" else "bf16"))
+    grad_ckpt = bool(config.get("grad_checkpointing", family in ("qlora", "image_lora")))
+    dims: ConfigDims | None = None
+    if meta.get("hidden_size") or meta.get("model_type"):
+        dims = ConfigDims.from_config_json(dict(meta), num_parameters=parameters)
+    targets = tuple(str(t) for t in (config.get("target_modules") or ()))
+    classes = list(meta.get("classes") or [])
+    return estimate_remote_vram(
+        family=family,
+        kind=kind,
+        profile_id=profile_id,
+        dims=dims,
+        parameters=parameters,
+        trainable_parameters=trainable_params,
+        input_elements=input_elements,
+        batch_size=batch_size,
+        rank=rank,
+        max_tokens=max_tokens,
+        token_budget=token_budget,
+        precision=precision,
+        grad_checkpointing=grad_ckpt,
+        target_modules=targets,
+        num_labels=max(2, len(classes)),
     )

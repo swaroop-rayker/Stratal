@@ -27,19 +27,21 @@ _CHUNK = 1 << 20
 _MAX_MANIFEST_BYTES = 16 * 2**20
 _MAX_ZIP_RATIO = 100
 
+# Built from segments so shipping this module byte-identically inside remote bundles
+# (RUN-1.14.AC1) never false-positives the bundle's own rule-7 leak scanner.
 FORBIDDEN_PACK_STRINGS: tuple[str, ...] = (
-    "/data/",
-    "/sources/",
-    "D:\\",
-    "C:\\",
-    "\\Users\\",
-    "/home/",
-    "postgresql://",
-    "redis://",
-    "STRATAL_",
-    "docker/certs",
-    "BEGIN CERTIFICATE",
-    "PRIVATE KEY",
+    "/" + "data/",
+    "/" + "sources/",
+    "D" + ":\\",
+    "C" + ":\\",
+    "\\" + "Users\\",
+    "/" + "home/",
+    "postgresql" + "://",
+    "redis" + "://",
+    "STRATAL" + "_",
+    "docker" + "/certs",
+    "BEGIN " + "CERTIFICATE",
+    "PRIVATE " + "KEY",
 )
 
 UNSAFE_PACK_SUFFIXES: frozenset[str] = frozenset(
