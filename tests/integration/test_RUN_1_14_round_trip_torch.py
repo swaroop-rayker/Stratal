@@ -10,8 +10,6 @@ import zipfile
 from pathlib import Path
 
 import pytest
-import torch
-from safetensors.torch import load_file, save_file
 from sqlalchemy.orm import Session
 
 from stratal.core.settings import get_settings
@@ -19,6 +17,11 @@ from stratal.db.engine import get_engine
 from stratal.db.models import ModelVersion, RemoteRun
 from stratal.testing.harness import Runner
 from stratal.testing.pipeline import PipelineApi
+
+torch = pytest.importorskip("torch")
+safetensors_torch = pytest.importorskip("safetensors.torch")
+load_file = safetensors_torch.load_file
+save_file = safetensors_torch.save_file
 
 pytestmark = [pytest.mark.integration, pytest.mark.torch, pytest.mark.usefixtures("fake_units")]
 
